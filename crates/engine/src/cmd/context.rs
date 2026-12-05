@@ -33,7 +33,8 @@ fn clip(s: &str, n: usize) -> String {
 
 /// The title from params: trimmed, `None` when empty. `null` or an empty string clears it.
 fn title_of(cmd: &str, p: &Value) -> crate::Result<Option<Option<String>>> {
-    match get(p, "title") {
+    // `get` drops JSON null, so read the key directly: an explicit null clears the title.
+    match p.get("title") {
         None => Ok(None),
         Some(Value::Null) => Ok(Some(None)),
         Some(Value::String(t)) => {

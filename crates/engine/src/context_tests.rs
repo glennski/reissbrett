@@ -280,3 +280,19 @@ fn copies_without_context_name_what_they_drop_and_markdown_export_keeps_the_text
     assert!(s.execute("context.export", &json!({"ids": [9_999_999]})).is_err());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_null_title_clears_it_alone_or_with_text() {
+    let mut s = Session::new();
+    let id = add(&mut s, json!({"title": "Tonality", "markdown": "warm"}));
+    ex(&mut s, "context.edit", json!({"id": id, "title": null}));
+    let e = get(&mut s, id);
+    assert!(e["title"].is_null());
+    assert_eq!(e["name"], "Context 1");
+    assert_eq!(e["markdown"], "warm");
+    ex(&mut s, "context.edit", json!({"id": id, "title": "Back"}));
+    ex(&mut s, "context.edit", json!({"id": id, "title": null, "markdown": "cool"}));
+    let e = get(&mut s, id);
+    assert!(e["title"].is_null());
+    assert_eq!(e["markdown"], "cool");
+}
