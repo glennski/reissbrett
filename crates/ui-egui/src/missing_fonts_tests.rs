@@ -445,3 +445,49 @@ fn text_added_while_the_window_is_open_shows_in_its_list() {
     assert_eq!(layers("Reissbrett Missing Live"), Some(json!(3)), "{families}");
     assert_eq!(layers("Reissbrett Missing Live Two"), Some(json!(1)), "{families}");
 }
+
+#[test]
+fn the_controls_of_the_missing_fonts_window_have_names_roles_and_states() {
+    use egui::accesskit::Role;
+    if !fonts_indexed() {
+        return eprintln!("skipped: system fonts opted out");
+    }
+    reissbrett_engine::fonts::download::use_store_dir(std::env::temp_dir().join(format!("reissbrett-ui-font-store-{}", std::process::id())));
+    let Some(store) = ["Lato", "Merriweather"].into_iter().find(|f| !reissbrett_text::has_family(f)) else {
+        return eprintln!("skipped: these fonts are installed");
+    };
+    let made_up = "Reissbrett Missing Names";
+    let path = saved("names", &[made_up, store]);
+    let mut u = Ui::new(Session::new());
+    u.ctx.enable_accesskit();
+    u.app.run_user("file.open", json!({"path": path}));
+    std::fs::remove_file(&path).unwrap();
+    let tree = |u: &mut Ui| {
+        u.frame(vec![]);
+        u.frame_output(vec![]).platform_output.accesskit_update.expect("an AccessKit update").nodes.into_iter().map(|(_, n)| n).collect::<Vec<_>>()
+    };
+    let nodes = tree(&mut u);
+    let find = |nodes: &[egui::accesskit::Node], role: Role, label: &str| {
+        nodes.iter().find(|n| n.role() == role && n.label() == Some(label)).cloned().unwrap_or_else(|| panic!("no {role:?} named {label:?}"))
+    };
+    // The title-bar X, the window's own Close, and the store family's Download are buttons.
+    find(&nodes, Role::Button, "Close Missing fonts");
+    find(&nodes, Role::Button, "Close");
+    find(&nodes, Role::Button, "Download");
+    // Each family's dropdown names the family it is for, says what it shows and that it is closed.
+    for family in [made_up, store] {
+        let combo = find(&nodes, Role::ComboBox, &format!("Replace with (for {family})"));
+        assert_eq!(combo.value(), Some("Choose a font"));
+        assert_eq!(combo.is_expanded(), Some(false));
+    }
+    // Replace is there but off until a replacement is chosen.
+    let replaces = |nodes: &[egui::accesskit::Node]| {
+        nodes.iter().filter(|n| n.role() == Role::Button && n.label() == Some("Replace")).map(|n| n.is_disabled()).collect::<Vec<_>>()
+    };
+    assert_eq!(replaces(&nodes), vec![true, true]);
+    let with = reissbrett_text::family_names().into_iter().next().expect("an installed font");
+    u.app.ui.missing_fonts.as_mut().unwrap().choice.insert(store.to_lowercase(), with.clone());
+    let nodes = tree(&mut u);
+    assert_eq!(replaces(&nodes).iter().filter(|off| !**off).count(), 1, "only the family with a choice can be replaced");
+    assert_eq!(find(&nodes, Role::ComboBox, &format!("Replace with (for {store})")).value(), Some(with.as_str()));
+}

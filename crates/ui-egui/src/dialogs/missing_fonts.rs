@@ -172,7 +172,10 @@ pub fn show(app: &mut FigApp, ctx: &egui::Context) {
     if focus {
         ctx.move_to_top(egui::LayerId::new(egui::Order::Middle, window_id()));
     }
-    top_window(tr("Missing fonts"), ctx, MISSING_FONTS_AT).id(window_id()).open(&mut open).show(ctx, |ui| clicks = body(ui, &t, shown, focus));
+    let window =
+        top_window(tr("Missing fonts"), ctx, MISSING_FONTS_AT).id(window_id()).open(&mut open).show(ctx, |ui| clicks = body(ui, &t, shown, focus));
+    let layer = egui::LayerId::new(egui::Order::Middle, window_id());
+    crate::dialogs::name_close_button(ctx, layer, window.map(|w| w.response.rect), tr("Missing fonts"));
     let close = !open || clicks.close;
     if focus
         && clicks.focused
@@ -443,7 +446,11 @@ fn row(
             if let Some(f) = pick.and_then(|p| p.picked).filter(|f| reissbrett_text::has_family(f)) {
                 clicks.choose = Some(f);
             }
-            clicks.replace = crate::widgets::button(ui, tr("Replace"), false, choice.is_some()).clicked();
+            let replace = crate::widgets::button(ui, tr("Replace"), false, choice.is_some());
+            if choice.is_none() {
+                crate::a11y::disabled(&replace);
+            }
+            clicks.replace = replace.clicked();
         }
     });
     clicks

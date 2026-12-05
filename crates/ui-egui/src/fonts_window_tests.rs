@@ -210,3 +210,103 @@ fn escape_closes_the_window_in_front_when_fonts_and_missing_fonts_are_both_open(
     u.frame(escape());
     assert_eq!(both(&u), (true, false));
 }
+
+fn nodes_with_ids(out: egui::FullOutput) -> Vec<(egui::accesskit::NodeId, egui::accesskit::Node)> {
+    out.platform_output.accesskit_update.expect("an AccessKit update").nodes
+}
+
+/// Gives the keyboard to the control with AccessKit id `node` in one of the two font windows.
+fn focus_node(u: &mut Ui, node: egui::accesskit::NodeId) {
+    let layers = [crate::dialogs::missing_fonts::window_id(), crate::dialogs::fonts::window_id()];
+    let id = u
+        .ctx
+        .viewport(|v| {
+            layers.into_iter().find_map(|l| {
+                v.prev_pass.widgets.get_layer(egui::LayerId::new(egui::Order::Middle, l)).map(|w| w.id).find(|id| id.accesskit_id() == node)
+            })
+        })
+        .expect("a control of the font windows");
+    u.ctx.memory_mut(|m| m.request_focus(id));
+}
+
+#[test]
+fn the_title_bar_close_button_of_each_font_window_is_a_button_that_names_its_window() {
+    use egui::accesskit::Role;
+    let mut u = Ui::new(Session::new());
+    u.ctx.enable_accesskit();
+    u.app.run("text.missingFonts", json!({}));
+    u.app.run_user("font.manager", json!({"tab": "installed"}));
+    let mut nodes = Vec::new();
+    for _ in 0..3 {
+        nodes = nodes_with_ids(u.frame_output(vec![]));
+    }
+    for (name, other) in [("Close Fonts", "Close Missing fonts"), ("Close Missing fonts", "Close Fonts")] {
+        let (id, node) =
+            nodes.iter().find(|(_, n)| n.label() == Some(name)).unwrap_or_else(|| panic!("no {name:?}: the title-bar X has no name of its own"));
+        assert_eq!(node.role(), Role::Button, "{name}");
+        assert!(!nodes.iter().any(|(_, n)| n.label() == Some("Close window")), "egui's own name is replaced");
+        // With the keyboard on it, the app knows its name too (`ui.inspect` › `focus.control`).
+        focus_node(&mut u, *id);
+        u.frame(vec![]);
+        assert_eq!(crate::a11y::focused_name(&u.ctx), name);
+        assert_ne!(crate::a11y::focused_name(&u.ctx), other);
+    }
+}
+
+#[test]
+fn the_fonts_and_missing_fonts_windows_do_not_cover_each_other_when_both_are_open() {
+    let mut u = Ui::new(Session::new());
+    u.app.run("text.missingFonts", json!({}));
+    u.app.run_user("font.manager", json!({"tab": "installed"}));
+    for _ in 0..3 {
+        u.frame(vec![]);
+    }
+    let rect = |id| u.ctx.memory(|m| m.area_rect(id)).expect("the window is open");
+    let (fonts, missing) = (rect(crate::dialogs::fonts::window_id()), rect(crate::dialogs::missing_fonts::window_id()));
+    assert!(!fonts.intersects(missing), "each title and body stays readable: {fonts:?} and {missing:?}");
+}
+
+#[test]
+fn the_keyboard_moving_into_the_window_behind_brings_it_to_the_front() {
+    use egui::accesskit::Role;
+    let mut u = Ui::new(Session::new());
+    u.ctx.enable_accesskit();
+    u.app.run("text.missingFonts", json!({}));
+    u.app.run_user("font.manager", json!({"tab": "installed"}));
+    let mut nodes = Vec::new();
+    for _ in 0..3 {
+        nodes = nodes_with_ids(u.frame_output(vec![]));
+    }
+    let layer = |id| egui::LayerId::new(egui::Order::Middle, id);
+    // The Fonts window was asked for last: it is in front.
+    assert_eq!(u.ctx.top_layer_id(), Some(layer(crate::dialogs::fonts::window_id())));
+    // Tab (or Shift+Tab) lands on the other window's Close button.
+    let (close, _) = nodes
+        .iter()
+        .find(|(_, n)| n.role() == Role::Button && n.label() == Some("Close Missing fonts"))
+        .expect("the Missing fonts window's close button");
+    focus_node(&mut u, *close);
+    for _ in 0..2 {
+        u.frame(vec![]);
+    }
+    assert_eq!(u.ctx.top_layer_id(), Some(layer(crate::dialogs::missing_fonts::window_id())), "the window with the keyboard is in front");
+    // A click on the other window's title is not undone while the keyboard stays where it is.
+    u.ctx.move_to_top(layer(crate::dialogs::fonts::window_id()));
+    for _ in 0..2 {
+        u.frame(vec![]);
+    }
+    assert_eq!(u.ctx.top_layer_id(), Some(layer(crate::dialogs::fonts::window_id())));
+}
+
+#[test]
+fn the_fonts_window_asks_for_consent_with_the_internet_address_note_before_any_download() {
+    let mut u = Ui::new(Session::new());
+    u.app.run_user("font.manager", json!({"tab": "store"}));
+    u.frame(vec![]);
+    u.app.ui.fonts.as_mut().unwrap().consent = Some("Reissbrett Consent".into());
+    u.frame(vec![]);
+    let texts = crate::import_report_tests::shown_texts(u.frame_output(vec![]).shapes);
+    assert!(texts.iter().any(|t| t == "Allow downloading fonts?"), "{texts:?}");
+    assert!(texts.iter().any(|t| t.contains("internet address") && t.contains("jsDelivr")), "{texts:?}");
+    assert!(reissbrett_engine::fonts::downloads().is_empty(), "nothing downloads before the user allows it");
+}

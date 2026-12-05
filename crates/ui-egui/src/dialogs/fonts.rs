@@ -97,7 +97,7 @@ pub struct Shown {
     /// The family waiting for the user to confirm its removal.
     confirm_remove: Option<String>,
     /// The family whose Download asks the user to turn downloading on.
-    consent: Option<String>,
+    pub(crate) consent: Option<String>,
     /// What the last Add fonts did, one line per file: (text, a warning).
     added: Vec<(String, bool)>,
     /// Families downloading as of the last frame: when this changes, the lists are read again.
@@ -185,7 +185,8 @@ pub fn show(app: &mut FigApp, ctx: &egui::Context) {
     let mut open = true;
     let mut action = None;
     let embedding = EmbedView::of(app, shown.selected.as_deref());
-    top_window(tr("Fonts"), ctx, FONTS_AT).id(window_id()).open(&mut open).show(ctx, |ui| action = body(ui, &t, &mut shown, &embedding));
+    let window = top_window(tr("Fonts"), ctx, FONTS_AT).id(window_id()).open(&mut open).show(ctx, |ui| action = body(ui, &t, &mut shown, &embedding));
+    crate::dialogs::name_close_button(ctx, egui::LayerId::new(egui::Order::Middle, window_id()), window.map(|w| w.response.rect), tr("Fonts"));
     let close = !open || matches!(action, Some(Action::Close));
     if !close {
         app.ui.fonts = Some(shown);

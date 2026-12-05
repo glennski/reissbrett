@@ -95,10 +95,55 @@ pub(crate) fn top_window<'a>(title: &'a str, ctx: &Context, offset: egui::Vec2) 
     floating(title, ctx).anchor(Align2::CENTER_TOP, offset)
 }
 
-/// Where the Fonts window and the Missing fonts window sit: both below the top, a little apart, so
-/// that when both are open the title of the one behind shows.
-pub(crate) const FONTS_AT: egui::Vec2 = vec2(36.0, 96.0);
-pub(crate) const MISSING_FONTS_AT: egui::Vec2 = vec2(-36.0, 64.0);
+/// Where the Fonts window and the Missing fonts window sit: side by side, the Missing fonts window
+/// (480 pt wide with its margins) left of the centre and the Fonts window (560 pt) right of it,
+/// with a gap between, so that when both are open neither covers the other's title. On a screen
+/// too narrow for both they overlap; the Fonts window then starts 72 pt lower, below the other's
+/// title.
+pub(crate) const FONTS_AT: egui::Vec2 = vec2(290.0, 120.0);
+pub(crate) const MISSING_FONTS_AT: egui::Vec2 = vec2(-250.0, 48.0);
+
+/// Gives the title-bar close button that egui draws for a window opened with `.open(..)` a
+/// translated name that says which window it closes ("Close Fonts"), as a button. egui names it
+/// "Close window", untranslated and the same on every window, and the app's own record of the
+/// control with the keyboard (`ui.inspect`) does not know it. `window` is the window's rectangle
+/// (what `show` returned); call it right after `show`.
+pub(crate) fn name_close_button(ctx: &Context, layer: egui::LayerId, window: Option<egui::Rect>, title: &str) {
+    let Some(window) = window else { return };
+    // The close button is the small square control nearest the window's top-right corner.
+    let found = ctx.viewport(|v| {
+        v.this_pass
+            .widgets
+            .get_layer(layer)
+            .filter(|w| w.sense.senses_click() && (w.rect.width() - w.rect.height()).abs() < 0.5 && w.rect.width() <= 32.0)
+            .min_by(|a, b| {
+                let d = |w: &egui::WidgetRect| w.rect.center().distance(window.right_top());
+                d(a).total_cmp(&d(b))
+            })
+            .map(|w| w.id)
+    });
+    if let Some(resp) = found.and_then(|id| ctx.read_response(id)) {
+        crate::a11y::named_button(&resp, &trf("Close {name}", &[("name", &title)]));
+    }
+}
+
+/// When the keyboard moves into one of `windows` (Tab, Shift+Tab, a command that asks for it), that
+/// window comes to the front: a control with the keyboard behind another window is hidden and
+/// Enter on it opens a popup nobody sees. Only a move raises it, so a click on the window in
+/// front is not undone while the keyboard stays in the one behind.
+pub(crate) fn raise_window_with_keyboard(ctx: &Context, windows: &[egui::Id]) {
+    let key = egui::Id::unique("raise_window_with_keyboard");
+    let now = ctx.memory(|m| m.focused());
+    let before = ctx.data_mut(|d| d.get_temp::<Option<egui::Id>>(key).unwrap_or_default());
+    if now == before {
+        return;
+    }
+    ctx.data_mut(|d| d.insert_temp(key, now));
+    let layer = now.and_then(|id| ctx.viewport(|v| v.this_pass.widgets.get(id).map(|w| w.layer_id)));
+    if let Some(layer) = layer.filter(|l| l.order == egui::Order::Middle && windows.contains(&l.id)) {
+        ctx.move_to_top(layer);
+    }
+}
 
 /// A window styled like the dialogs that the user can move.
 pub(crate) fn floating<'a>(title: &'a str, ctx: &Context) -> egui::Window<'a> {
@@ -266,6 +311,7 @@ pub fn show(app: &mut FigApp, ctx: &Context) {
     crate::import_report::show(app, ctx);
     crate::missing_fonts::show(app, ctx);
     crate::dialogs::fonts::show(app, ctx);
+    raise_window_with_keyboard(ctx, &[crate::missing_fonts::window_id(), crate::dialogs::fonts::window_id()]);
     crate::sampled_color::show(app, ctx);
     let t = Tokens::get(ctx);
     if app.ui.about {
