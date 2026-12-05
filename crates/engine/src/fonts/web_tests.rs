@@ -290,6 +290,7 @@ fn a_full_storage_is_said_and_the_font_still_works_until_the_page_reloads() {
     let notes = web.take_notes();
     assert!(notes.len() == 1 && notes[0].contains("full") && notes[0].contains("reload"), "said in plain words: {notes:?}");
     assert!(web.take_notes().is_empty(), "once");
+    assert_eq!(web.notes(), notes, "and a command still finds it after the page showed it");
 }
 
 #[test]
@@ -318,6 +319,18 @@ fn an_upload_is_taken_by_what_it_is() {
     let again = web.add_upload("Kinds.TTF", font).unwrap();
     assert!(again.unchanged);
     assert_eq!(web.queued().len(), 1);
+}
+
+#[test]
+fn another_font_under_a_name_taken_before_is_a_new_font() {
+    let web = WebFonts::default();
+    let first = web.add_upload("Regular.ttf", synthetic_mono_font("Rsb114 Same Name A")).unwrap();
+    let second = web.add_upload("Regular.ttf", synthetic_mono_font("Rsb114 Same Name B")).unwrap();
+    assert!(!first.unchanged && !second.unchanged, "the content tells, not the name");
+    assert_eq!(second.families, ["Rsb114 Same Name B"]);
+    assert!(reissbrett_text::has_family("Rsb114 Same Name B"), "loaded");
+    assert_eq!(web.records().len(), 2);
+    assert_eq!(web.queued().len(), 2, "and kept next to the first");
 }
 
 #[test]

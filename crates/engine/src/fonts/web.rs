@@ -98,7 +98,7 @@ pub enum Kind {
 /// A font file as the browser keeps it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SavedFont {
-    /// Its name in the storage, unique: `store/<source>/<family>/<file>` or `upload/<file>`.
+    /// Its name in the storage, unique: `store/<source>/<family>/<file>` or `upload/<sha256 of the file>/<file>`.
     pub key: String,
     pub kind: Kind,
     /// The file's name.
@@ -156,8 +156,10 @@ struct State {
     jobs: BTreeMap<String, (String, Download)>,
     queue: VecDeque<Task>,
     records: Vec<Record>,
-    /// What went wrong that nobody asked about: shown to the person once.
+    /// What went wrong that nobody asked about. The page shows each to the person once
+    /// (`announced` of them are shown), and they stay listed for commands.
     notes: Vec<String>,
+    announced: usize,
     /// Fonts came in after a command returned: text measured in a fallback fits them.
     changed: bool,
     pumping: bool,
@@ -312,14 +314,19 @@ impl WebFonts {
         self.lock().records.clone()
     }
 
-    /// What went wrong that nobody asked about so far (fonts that were not kept, a damaged one).
+    /// What went wrong that nobody asked about so far (fonts that were not kept, a damaged one),
+    /// also what the page showed already: a command reads it later and still finds it.
     pub fn notes(&self) -> Vec<String> {
         self.lock().notes.clone()
     }
 
-    /// [`notes`](Self::notes), and they are not listed again: the page told the person.
+    /// The [`notes`](Self::notes) the page did not show yet, once each: the page tells the person,
+    /// and the notes stay listed in [`notes`](Self::notes).
     pub fn take_notes(&self) -> Vec<String> {
-        std::mem::take(&mut self.lock().notes)
+        let mut st = self.lock();
+        let fresh = st.notes[st.announced..].to_vec();
+        st.announced = st.notes.len();
+        fresh
     }
 
     /// Fonts came in after the last call that had to be fitted by the text (a download finished, the
@@ -395,14 +402,15 @@ impl WebFonts {
             let named = if file.is_empty() { "the file" } else { file.as_str() };
             return Err(bad(CMD, format!("{named}: {why}")));
         }
-        let key = format!("upload/{file}");
-        let known = self.lock().records.iter().find(|r| r.key == key).cloned();
-        if let Some(r) = known {
-            return Ok(Uploaded { file, families: r.families, rights: r.rights, unchanged: true });
-        }
         if bytes.is_empty() || bytes.len() as u64 > MAX_UPLOAD_BYTES {
             let mb = MAX_UPLOAD_BYTES >> 20;
             return Err(bad(CMD, format!("{file}: a font file is taken from 1 byte up to {mb} MB, this one is {} bytes", bytes.len())));
+        }
+        // The content is part of the key: another font under a name taken before is a new font.
+        let key = format!("upload/{}/{file}", sha256_hex(&bytes));
+        let known = self.lock().records.iter().find(|r| r.key == key).cloned();
+        if let Some(r) = known {
+            return Ok(Uploaded { file, families: r.families, rights: r.rights, unchanged: true });
         }
         let sfnt = fontfile::unpack(&bytes).map_err(|e| bad(CMD, format!("{file}: {}", e.why())))?;
         if read_faces(&sfnt).is_empty() {
