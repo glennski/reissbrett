@@ -1149,6 +1149,19 @@ fn touch(events: &mut Vec<egui::Event>, e: &Value, at: egui::Pos2) -> Result<(),
     Ok(())
 }
 
+/// The modifiers `{alt?, shift?, cmd?, ctrl?}` of an input event as the window reports them: `cmd` is
+/// the Command key on macOS (egui's `mac_cmd`, with no Control) and Control elsewhere; `ctrl` is the
+/// separate Control key on macOS and the same as `cmd` elsewhere. Setting both for `cmd` made Cmd+Z
+/// arrive as Cmd+Control+Z on macOS, which no shortcut matches.
+fn input_modifiers(mac: bool, e: &Value) -> egui::Modifiers {
+    let (cmd, ctrl) = (b(e, "cmd"), b(e, "ctrl"));
+    if mac {
+        egui::Modifiers { alt: b(e, "alt"), shift: b(e, "shift"), ctrl, mac_cmd: cmd, command: cmd }
+    } else {
+        egui::Modifiers { alt: b(e, "alt"), shift: b(e, "shift"), ctrl: cmd || ctrl, mac_cmd: false, command: cmd || ctrl }
+    }
+}
+
 fn ui_input(app: &mut FigApp, ctx: &Context, p: &Value) -> Result<Value, String> {
     let list = p.get("events").and_then(Value::as_array).ok_or(
         "`events` required: [{move|down|up: [x, y]} | {touch: [x, y], phase, finger?} | {key, shift?, alt?, cmd?} | {text} | {leave: true}]",
@@ -1163,8 +1176,7 @@ fn ui_input(app: &mut FigApp, ctx: &Context, p: &Value) -> Result<Value, String>
     for e in list.iter().take(256) {
         let button =
             if e.get("button").and_then(Value::as_str) == Some("secondary") { egui::PointerButton::Secondary } else { egui::PointerButton::Primary };
-        let command = b(e, "cmd") || b(e, "ctrl");
-        let mods = egui::Modifiers { alt: b(e, "alt"), ctrl: command, shift: b(e, "shift"), mac_cmd: false, command };
+        let mods = input_modifiers(crate::shortcuts::platform() == reissbrett_engine::keymap::Platform::Mac, e);
         if let Some(p) = e.get("move").and_then(pos) {
             events.push(egui::Event::PointerMoved(p));
         } else if let Some((p, pressed)) = e.get("down").and_then(pos).map(|p| (p, true)).or_else(|| e.get("up").and_then(pos).map(|p| (p, false))) {
@@ -1194,13 +1206,7 @@ fn ui_input(app: &mut FigApp, ctx: &Context, p: &Value) -> Result<Value, String>
         } else if b(e, "leave") {
             events.push(egui::Event::PointerGone);
         } else if let Some(h) = e.get("hold") {
-            let held = egui::Modifiers {
-                alt: b(h, "alt"),
-                ctrl: b(h, "cmd") || b(h, "ctrl"),
-                shift: b(h, "shift"),
-                mac_cmd: false,
-                command: b(h, "cmd") || b(h, "ctrl"),
-            };
+            let held = input_modifiers(crate::shortcuts::platform() == reissbrett_engine::keymap::Platform::Mac, h);
             events.push(egui::Event::ModifiersChanged(held));
         } else {
             return Err(format!("unknown input event {e}"));
@@ -1743,3 +1749,28 @@ mod capture_tests;
 
 #[cfg(test)]
 mod document_tests;
+
+#[cfg(test)]
+mod input_modifier_tests {
+    use super::input_modifiers;
+    use reissbrett_engine::keymap::{Context, Platform, lookup};
+    use serde_json::json;
+
+    /// `cmd` in `ui.input` is the Command key on macOS and Control elsewhere, so a shortcut keyed to Cmd
+    /// (Undo) matches on each platform; it used to arrive with Control held too and match nothing on macOS.
+    #[test]
+    fn cmd_in_input_events_reaches_the_cmd_shortcuts_of_each_platform() {
+        for (mac, platform) in [(true, Platform::Mac), (false, Platform::Other)] {
+            let m = crate::shortcuts::mods(input_modifiers(mac, &json!({"cmd": true})));
+            assert_eq!(lookup(platform, Context::Canvas, "Z", m).map(|b| b.id), Some("edit.undo"), "Cmd+Z on {platform:?}");
+        }
+    }
+
+    /// On macOS `ctrl` stays the separate Control key; elsewhere it is the command key as `cmd` is.
+    #[test]
+    fn ctrl_in_input_events_is_the_control_key_only_on_macos() {
+        assert!(!input_modifiers(true, &json!({"ctrl": true})).command);
+        assert!(input_modifiers(true, &json!({"ctrl": true})).ctrl);
+        assert!(input_modifiers(false, &json!({"ctrl": true})).command);
+    }
+}
