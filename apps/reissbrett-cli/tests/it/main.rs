@@ -17,3 +17,4 @@ mod pdf_print;
 mod rfc18;
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod vector_drawable;
+mod xd;
