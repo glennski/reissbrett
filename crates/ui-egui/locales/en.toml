@@ -259,6 +259,22 @@ name = "English"
 "This file uses fonts that aren't installed on this computer. Their text is drawn in a fallback font until you install them." = "This file uses fonts that aren't installed on this computer. Their text is drawn in a fallback font until you install them."
 "This font has no licence flags: nothing in the file forbids embedding it." = "This font has no licence flags: nothing in the file forbids embedding it."
 "This session only" = "This session only"
+"Embed in document" = "Embed in document"
+"Embedded: {size} of font files travel with this file." = "Embedded: {size} of font files travel with this file."
+"Not embedded. Embedding adds about {size} to the file, so it can be opened where this font is not installed." = "Not embedded. Embedding adds about {size} to the file, so it can be opened where this font is not installed."
+"This font is built into Reißbrett and every copy has it: there is nothing to embed." = "This font is built into Reißbrett and every copy has it: there is nothing to embed."
+"This family isn't installed here, so there is no font file to embed." = "This family isn't installed here, so there is no font file to embed."
+"Embedding this font would pass a limit of the document: {why}" = "Embedding this font would pass a limit of the document: {why}"
+"The licence forbids embedding this font in a document, so it is not offered." = "The licence forbids embedding this font in a document, so it is not offered."
+"The licence allows embedding this font to view and print only, and a design file is opened to be edited, so it is not offered." = "The licence allows embedding this font to view and print only, and a design file is opened to be edited, so it is not offered."
+"The licence allows embedding only bitmaps of this font's glyphs, which a document cannot use, so it is not offered." = "The licence allows embedding only bitmaps of this font's glyphs, which a document cannot use, so it is not offered."
+"{kb} KB" = "{kb} KB"
+"Embedded {family} in this document ({size} added)" = "Embedded {family} in this document ({size} added)"
+"Stopped embedding {family}" = "Stopped embedding {family}"
+"In document" = "In document"
+"Provided by this document" = "Provided by this document"
+"No font this file uses is missing" = "No font this file uses is missing"
+"These fonts are not installed on this computer. The document carries them, so its text uses them." = "These fonts are not installed on this computer. The document carries them, so its text uses them."
 "Those layers are no longer in this file." = "Those layers are no longer in this file."
 "Thin" = "Thin"
 "Tidy up the spacing and alignment" = "Tidy up the spacing and alignment"
@@ -2325,6 +2341,7 @@ name = "English"
 "{n} rows" = { one = "{n} row", other = "{n} rows" }
 "{n} styles" = { one = "{n} style", other = "{n} styles" }
 "{n} text layers" = { one = "{n} text layer", other = "{n} text layers" }
+"This document embeds {n} font files ({size})." = { one = "This document embeds {n} font file ({size}).", other = "This document embeds {n} font files ({size})." }
 "{n} variables" = { one = "{n} variable", other = "{n} variables" }
 "{n} votes" = { one = "{n} vote", other = "{n} votes" }
 "{n} votes left" = { one = "{n} vote left", other = "{n} votes left" }
