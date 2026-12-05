@@ -53,6 +53,12 @@ fn save_fig(app: &mut FigApp, name: &str) {
     });
 }
 
+/// The words that tell an export of a file with motion clips that it holds the layers at rest
+/// (images, SVG, PDF and XML have no animation); `None` when the file has no clip.
+fn motion_notice_text(doc: &reissbrett_doc::Document) -> Option<&'static str> {
+    (!doc.motion.is_empty()).then(|| tr("This file's motion clips are left out of these exports, which show the layers as they are at rest."))
+}
+
 /// What the Export dialog was asked to do.
 enum ExportChoice {
     /// Every layer with export settings, with those settings.
@@ -124,6 +130,11 @@ pub(super) fn export_dialog(app: &mut FigApp, ctx: &Context) {
             }
         };
         let row = |ui: &mut egui::Ui, label: &str| row_tip(ui, label, None);
+        if let Some(text) = motion_notice_text(&doc) {
+            let resp = ui.add(egui::Label::new(RichText::new(text).font(regular(11.0)).color(t.text)).wrap());
+            crate::a11y::label(&resp, text);
+            ui.add_space(6.0);
+        }
         if !jobs.is_empty() {
             caption(ui, tr("With the layers' export settings"));
             const SHOWN: usize = 6;
@@ -185,5 +196,18 @@ pub(super) fn export_dialog(app: &mut FigApp, ctx: &Context) {
     }
     if close {
         app.ui.export_preview = false;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_file_with_motion_clips_tells_its_exports_leave_them_out() {
+        let mut doc = reissbrett_doc::Document::new("motion");
+        assert!(motion_notice_text(&doc).is_none(), "a file without clips has nothing to say");
+        doc.motion.push(reissbrett_doc::MotionClip::new(doc.next_motion_id(), "Intro", 1000));
+        assert!(motion_notice_text(&doc).is_some_and(|t| t.contains("motion clips")));
     }
 }
