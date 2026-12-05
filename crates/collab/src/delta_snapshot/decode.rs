@@ -6,19 +6,19 @@ use std::io::Read;
 use std::mem::size_of;
 use std::sync::Arc;
 
-use reissbrett_doc::MAX_CONTEXT_ENTRIES;
 use reissbrett_doc::color::Paint;
 use reissbrett_doc::proto::Interaction;
 use reissbrett_doc::{
     Annotation, CodeLink, DevResource, Document, Effect, ExportSetting, Guide, LayoutGrid, Measurement, Node, NodeId, NodeKind, Region, Segment,
     VectorNetwork, Vertex,
 };
+use reissbrett_doc::{MAX_CONTEXT_ENTRIES, MAX_MOTION_CLIPS};
 use serde::de::{self, DeserializeSeed, MapAccess, SeqAccess, Visitor};
 
 use super::fields::{FieldDelta, apply_field_delta};
 use super::{DEFAULT_MAX_MATERIALIZED_BYTES, HEADER_LEN, WireMeta, WireRecord, parse_header};
 use crate::Error;
-use crate::docprops::{check_context, clamp_design_review_config, validate_image_base64};
+use crate::docprops::{check_context, check_motion, clamp_design_review_config, validate_image_base64};
 use crate::frac;
 use crate::replica::{Positions, Replica};
 
@@ -141,6 +141,14 @@ pub(super) fn est_meta_bytes(meta: &WireMeta) -> usize {
         .context
         .iter()
         .fold(0usize, |a, e| a.saturating_add(e.markdown.len()).saturating_add(e.title.as_ref().map_or(0, String::len)).saturating_add(96));
+    let motion = meta.motion.iter().fold(0usize, |a, c| {
+        let keys = c.tracks.iter().fold(0usize, |k, t| {
+            k.saturating_add(t.property.len())
+                .saturating_add(64)
+                .saturating_add(t.keyframes.len().saturating_mul(size_of::<reissbrett_doc::Keyframe>()))
+        });
+        a.saturating_add(c.name.len()).saturating_add(keys).saturating_add(96)
+    });
     let styles = meta.styles.iter().fold(0usize, |a, s| a.saturating_add(s.id.len()).saturating_add(s.name.len()).saturating_add(128));
     let dev_snaps = meta.dev_snapshots.values().fold(0usize, |a, s| s.nodes.iter().fold(a, |b, n| b.saturating_add(est_node_bytes(n))));
     let vars = meta.variables.collections.len().saturating_mul(128).saturating_add(meta.variables.variables.len().saturating_mul(128));
@@ -156,6 +164,7 @@ pub(super) fn est_meta_bytes(meta: &WireMeta) -> usize {
         .saturating_add(images)
         .saturating_add(comments)
         .saturating_add(context)
+        .saturating_add(motion)
         .saturating_add(styles)
         .saturating_add(dev_snaps)
         .saturating_add(vars)
@@ -413,6 +422,10 @@ fn apply_meta(doc: &mut Document, mut meta: WireMeta) {
     meta.context.truncate(MAX_CONTEXT_ENTRIES);
     meta.context.retain(|e| check_context(e).is_ok());
     doc.context = meta.context;
+    // The same for motion clips: past the limits the `motion.*` commands keep, a clip is left out.
+    meta.motion.truncate(MAX_MOTION_CLIPS);
+    meta.motion.retain(|c| check_motion(c).is_ok());
+    doc.motion = meta.motion;
     doc.libraries = Arc::new(meta.libraries);
     doc.color_profile = meta.color_profile;
     doc.image_presets = meta.image_presets;
