@@ -1,7 +1,7 @@
 //! A file changed under its tab (RSB-118), driven headless: the banner says so, the window offers
 //! reload, save anyway and save a copy, and each does what it says without losing the others.
 
-use egui::pos2;
+use egui::{Event, Key, Modifiers, pos2};
 use reissbrett_engine::{DiskChange, Session};
 use serde_json::json;
 
@@ -137,4 +137,103 @@ fn a_refused_save_opens_the_window_and_leaves_everything_as_it_was() {
     u.frame(vec![]);
     assert!(u.app.ui.file_conflict.is_none());
     assert_eq!(u.app.session.ds().unwrap().disk_change(), Some(DiskChange::Changed));
+}
+
+fn tab(u: &mut Ui) -> egui::FullOutput {
+    let key = |pressed| Event::Key { key: Key::Tab, physical_key: None, pressed, repeat: false, modifiers: Modifiers::NONE };
+    u.frame_output(vec![key(true), key(false)])
+}
+
+/// Whether the focus ring (the focus colour's 2 pt outline) was painted.
+fn ring_painted(u: &Ui, out: &egui::FullOutput) -> bool {
+    fn walk(shape: &egui::Shape, colour: egui::Color32) -> bool {
+        match shape {
+            egui::Shape::Vec(v) => v.iter().any(|s| walk(s, colour)),
+            egui::Shape::Rect(r) => r.stroke.color == colour && r.stroke.width >= 2.0,
+            _ => false,
+        }
+    }
+    let colour = crate::theme::Tokens::get(&u.ctx).focus;
+    out.shapes.iter().any(|c| walk(&c.shape, colour))
+}
+
+#[test]
+fn tab_inside_the_window_moves_the_keyboard_and_shows_the_focus_ring() {
+    let dir = Folder::new("ring");
+    let (mut u, _) = app_with_a_changed_file(&dir);
+    let uid = u.app.session.ds().unwrap().uid;
+    crate::file_conflict::open(&mut u.app, uid);
+    u.frames(3, Vec::new);
+    let first = crate::a11y::focused_name(&u.ctx);
+    assert!(!u.app.ui.nav.keyboard, "opening the window by a click is not keyboard use");
+    let out = tab(&mut u);
+    assert_ne!(crate::a11y::focused_name(&u.ctx), first, "Tab moved the focus");
+    assert!(u.app.ui.nav.keyboard, "keyboard mode is on");
+    assert!(ring_painted(&u, &out), "the control with the keyboard shows a ring");
+    // Shift+Tab goes back and keeps the ring.
+    let key = |pressed| Event::Key { key: Key::Tab, physical_key: None, pressed, repeat: false, modifiers: Modifiers::SHIFT };
+    let out = u.frame_output(vec![key(true), key(false)]);
+    assert_eq!(crate::a11y::focused_name(&u.ctx), first);
+    assert!(ring_painted(&u, &out));
+}
+
+#[test]
+fn a_tab_that_another_window_saved_is_taken_in_and_says_so() {
+    let dir = Folder::new("autoreload");
+    let path = dir.0.join("a.figcraft").to_string_lossy().into_owned();
+    let mut setup = Session::new();
+    setup.execute("shape.rectangle", &json!({"x": 0, "y": 0, "width": 10, "height": 10})).unwrap();
+    setup.execute("file.save", &json!({"path": path})).unwrap();
+    let mut mine = Session::new();
+    mine.execute("file.open", &json!({"path": path})).unwrap();
+    let mut other = Session::new();
+    other.execute("file.open", &json!({"path": path})).unwrap();
+    other.execute("page.rename", &json!({"name": "Theirs"})).unwrap();
+    other.execute("file.save", &json!({})).unwrap();
+    let mut u = Ui::new(mine);
+    u.app.ui.next_refresh = 0.0;
+    u.frame(vec![]);
+    assert_eq!(page_name(&u.app.session), "Theirs", "no unsaved changes: the file is taken in");
+    let said = u.app.ui.toast.as_ref().map(|t| t.0.clone()).unwrap_or_default();
+    assert!(said.contains("was updated from disk"), "the change is announced, not silent: {said:?}");
+}
+
+#[test]
+fn save_here_again_says_the_file_was_written_to_its_old_place() {
+    let dir = Folder::new("recreated");
+    let (mut u, path) = app_with_a_changed_file(&dir);
+    std::fs::remove_file(&path).unwrap();
+    u.run("file.refresh", json!({"auto": true}));
+    assert_eq!(u.app.session.ds().unwrap().disk_change(), Some(DiskChange::Missing));
+    let uid = u.app.session.ds().unwrap().uid;
+    crate::file_conflict::open(&mut u.app, uid);
+    u.frames(2, Vec::new);
+    let out = u.frame_output(vec![]);
+    click(&mut u, find_text(&out, "Save here again").unwrap());
+    assert!(std::path::Path::new(&path).exists());
+    let said = u.app.ui.toast.as_ref().map(|t| t.0.clone()).unwrap_or_default();
+    assert!(said.contains("old place") && said.contains("two files"), "{said:?}");
+}
+
+#[test]
+fn the_banner_and_the_window_are_in_the_inspected_state_with_their_role_and_names() {
+    let dir = Folder::new("inspect");
+    let (mut u, _) = app_with_a_changed_file(&dir);
+    u.frame(vec![]);
+    let state = u.app.inspect()["fileConflict"].clone();
+    assert_eq!(state["banner"]["role"], "status");
+    assert!(state["banner"]["name"].as_str().unwrap().contains("was changed by another window or app"));
+    assert!(state["dialog"].is_null());
+    let uid = u.app.session.ds().unwrap().uid;
+    crate::file_conflict::open(&mut u.app, uid);
+    u.frames(2, Vec::new);
+    let state = u.app.inspect()["fileConflict"].clone();
+    assert!(state["banner"].is_null(), "the window replaces the banner");
+    let buttons: Vec<_> = state["dialog"]["buttons"].as_array().unwrap().iter().filter_map(|b| b.as_str()).collect();
+    assert_eq!(buttons, ["Reload (discard my changes)", "Save anyway (overwrite)", "Save as copy…", "Cancel"]);
+    assert_eq!(state["dialog"]["keyboardInside"], true);
+    // Settled: nothing to report.
+    u.run("file.save", json!({"overwrite": true}));
+    u.frame(vec![]);
+    assert!(u.app.inspect()["fileConflict"].is_null());
 }

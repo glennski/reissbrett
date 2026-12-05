@@ -53,16 +53,82 @@ fn headline(change: DiskChange, file: &str) -> String {
     }
 }
 
+/// The banner of the active tab, if it has one: its tab (uid), what happened and the line it says.
+fn banner_of(app: &FigApp) -> Option<(u64, DiskChange, String)> {
+    let ds = app.session.ds().ok()?;
+    let change = ds.disk_change()?;
+    // A branch tab saves its main file: the banner is on the main file's tab.
+    if ds.branch_of.is_some() || app.ui.file_conflict.is_some_and(|s| s.uid == ds.uid) {
+        return None;
+    }
+    Some((ds.uid, change, headline(change, &ds.doc.name)))
+}
+
+/// The buttons of the dialog: what each does, its label, why in a line, and whether it is offered.
+fn options(change: DiskChange, dirty: bool) -> [(Choice, &'static str, &'static str, bool); 3] {
+    [
+        (
+            Choice::Reload,
+            if dirty { tr("Reload (discard my changes)") } else { tr("Reload") },
+            tr("Take the file as it is on disk. What you changed here since you last saved is dropped and cannot be undone."),
+            change == DiskChange::Changed,
+        ),
+        (
+            Choice::SaveAnyway,
+            if change == DiskChange::Missing { tr("Save here again") } else { tr("Save anyway (overwrite)") },
+            if change == DiskChange::Missing {
+                tr("Write this window's version to the old place again. If the file was moved or renamed, you will have two files.")
+            } else {
+                tr("Replace the file on disk with this window's version. What the other window or app saved is lost.")
+            },
+            true,
+        ),
+        (
+            Choice::SaveCopy,
+            tr("Save as copy…"),
+            tr("Keep this window's version in a new file and leave the file on disk as it is. This window stays on the original."),
+            true,
+        ),
+    ]
+}
+
+/// What `ui.inspect` reports (`fileConflict`): the banner (its role and the line a screen reader
+/// reads) and the open dialog (its title and the buttons in Tab order), so automation can check
+/// both without a screenshot. Null while no tab has a changed file and no dialog is open.
+pub fn inspect(app: &FigApp) -> serde_json::Value {
+    let banner = banner_of(app).map(|(uid, change, text)| {
+        let tab = app.session.docs.iter().find(|d| d.uid == uid).map(|d| d.doc.name.clone());
+        json!({"tab": tab, "change": change_id(change), "role": "status", "name": text, "button": tr("Resolve…")})
+    });
+    let dialog = app.ui.file_conflict.and_then(|shown| {
+        let ds = app.session.docs.iter().find(|d| d.uid == shown.uid)?;
+        let change = ds.disk_change()?;
+        let buttons: Vec<&str> = options(change, ds.is_dirty())
+            .iter()
+            .filter(|o| o.3)
+            .map(|o| o.1)
+            .chain(std::iter::once(tr("Cancel")))
+            .collect();
+        Some(json!({"tab": ds.doc.name, "change": change_id(change), "title": tr("File changed on disk"), "buttons": buttons, "keyboardInside": shown.focused}))
+    });
+    if banner.is_none() && dialog.is_none() {
+        return serde_json::Value::Null;
+    }
+    json!({"banner": banner, "dialog": dialog})
+}
+
+fn change_id(change: DiskChange) -> &'static str {
+    match change {
+        DiskChange::Changed => "changed",
+        DiskChange::Missing => "missing",
+    }
+}
+
 /// On the tab whose file changed: a banner over the canvas with what happened and a Resolve button.
 /// It stays until the tab is settled; the canvas stays usable under it.
 pub fn banner(app: &mut FigApp, ctx: &Context, canvas: Rect) {
+    let Some((uid, _, text)) = banner_of(app) else { return };
     let Ok(ds) = app.session.ds() else { return };
-    let Some(change) = ds.disk_change() else { return };
-    // A branch tab saves its main file: the banner is on the main file's tab.
-    if ds.branch_of.is_some() || app.ui.file_conflict.is_some_and(|s| s.uid == ds.uid) {
-        return;
-    }
-    let (uid, text) = (ds.uid, headline(change, &ds.doc.name));
     // Below the banner of a shown version or a focus view, which float in the same place.
     let canvas = if ds.preview.is_some() || ds.focus.is_some() { canvas.with_min_y(canvas.min.y + 52.0) } else { canvas };
     let t = Tokens::get(ctx);
@@ -118,31 +184,8 @@ pub fn show(app: &mut FigApp, ctx: &Context) {
             ui.label(RichText::new(&path).font(regular(11.0)).color(t.text_secondary));
         }
         ui.add_space(12.0);
-        let options: &[(Choice, &str, &str, bool)] = &[
-            (
-                Choice::Reload,
-                if dirty { tr("Reload (discard my changes)") } else { tr("Reload") },
-                tr("Take the file as it is on disk. What you changed here since you last saved is dropped and cannot be undone."),
-                change == DiskChange::Changed,
-            ),
-            (
-                Choice::SaveAnyway,
-                if change == DiskChange::Missing { tr("Save here again") } else { tr("Save anyway (overwrite)") },
-                if change == DiskChange::Missing {
-                    tr("Write this window's version to the old place again. If the file was moved or renamed, you will have two files.")
-                } else {
-                    tr("Replace the file on disk with this window's version. What the other window or app saved is lost.")
-                },
-                true,
-            ),
-            (
-                Choice::SaveCopy,
-                tr("Save as copy…"),
-                tr("Keep this window's version in a new file and leave the file on disk as it is. This window stays on the original."),
-                true,
-            ),
-        ];
-        for (choice, label, why, shown_here) in options {
+        let options = options(change, dirty);
+        for (choice, label, why, shown_here) in &options {
             if !shown_here {
                 continue;
             }
@@ -174,6 +217,18 @@ pub fn show(app: &mut FigApp, ctx: &Context) {
     }
 }
 
+/// What the toast says after Save anyway: a plain "Saved", unless the file was gone and has been
+/// written to its old place again, which can leave a second copy where it was moved to.
+fn saved_text(saved: &serde_json::Value, name: &str) -> String {
+    match (saved["recreated"].as_bool(), saved["path"].as_str()) {
+        (Some(true), Some(path)) => trf(
+            "Saved {name} at its old place again: {path}. If the file was moved or renamed, you now have two files.",
+            &[("name", &name), ("path", &path)],
+        ),
+        _ => tr("Saved").to_string(),
+    }
+}
+
 /// Carry out what the dialog's buttons asked for on tab `i`. A choice that fails leaves the dialog
 /// open with the engine's reason shown, so it can be tried again.
 fn resolve(app: &mut FigApp, i: usize, choice: Choice) {
@@ -189,9 +244,9 @@ fn resolve(app: &mut FigApp, i: usize, choice: Choice) {
             }
         }
         Choice::SaveAnyway => {
-            if app.run("file.save", json!({"overwrite": true})).is_some() {
+            if let Some(saved) = app.run("file.save", json!({"overwrite": true})) {
                 app.ui.file_conflict = None;
-                app.toast(tr("Saved"));
+                app.toast(saved_text(&saved, &name));
             }
         }
         Choice::SaveCopy => {

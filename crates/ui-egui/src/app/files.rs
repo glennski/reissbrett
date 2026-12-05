@@ -319,7 +319,7 @@ impl FigApp {
         repaint_in(ctx, AUTOSAVE_SECS);
     }
 
-    /// At most every [`REFRESH_POLL_SECS`], on a frame that is drawn anyway, the open files are looked at for saves made by another window
+    /// Every [`REFRESH_POLL_SECS`] (an idle window is woken for it), the open files are looked at for saves made by another window
     /// or app: a tab without unsaved changes reads its file again (`file.refresh`), one with them
     /// keeps its edits and says so once. A file that couldn't be read is tried again every
     /// [`REFRESH_RETRY_SECS`] even if it didn't change again.
@@ -327,13 +327,19 @@ impl FigApp {
         if cfg!(target_arch = "wasm32") {
             return;
         }
-        // No wake-up of its own: the UI draws no frames while idle, so this looks at the files on
-        // the next frame at least `REFRESH_POLL_SECS` after the last look (any input, a window
-        // gaining focus), which is when a stale tab matters.
+        // Only a file with a place on this computer can change under its tab.
+        if !self.session.docs.iter().any(|d| d.path.is_some()) {
+            return;
+        }
+        // An idle window draws no frames, so the next look wakes it: a change made by another
+        // window or app shows up while this one sits in the background, not only at the next
+        // input or focus event.
         if now < self.ui.next_refresh {
+            repaint_in(ctx, self.ui.next_refresh - now);
             return;
         }
         self.ui.next_refresh = now + REFRESH_POLL_SECS;
+        repaint_in(ctx, REFRESH_POLL_SECS);
         let retry = now >= self.ui.next_refresh_retry;
         if retry {
             self.ui.next_refresh_retry = now + REFRESH_RETRY_SECS;
@@ -343,6 +349,18 @@ impl FigApp {
             let news = tabs.filter(|t| t["new"] == json!(true) && t["status"] != json!("refreshed"));
             if let Some(error) = news.filter_map(|t| t["error"].as_str()).next() {
                 self.toast(error.to_string());
+            }
+            // A tab taken in from its file changed what the window shows while nobody was looking:
+            // say so, so it is read out and not mistaken for an edit of one's own.
+            let refreshed: Vec<String> = result["tabs"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|t| t["status"] == json!("refreshed"))
+                .filter_map(|t| self.session.docs.get(usize::try_from(t["index"].as_u64()?).ok()?).map(|d| d.doc.name.clone()))
+                .collect();
+            for name in refreshed {
+                self.toast(i18n::trf("{name} was updated from disk", &[("name", &name)]));
             }
             if result["refreshed"].as_u64().unwrap_or(0) > 0 {
                 ctx.request_repaint();
