@@ -307,3 +307,63 @@ fn the_text_size_handle_lands_exactly_on_whole_pixels() {
     drag(&mut s, (h[0], h[1]), (h[0], -1000.0), false);
     assert_eq!(text_style(&s, id).0, 1.0, "49 down to exactly 1, not a rounding error below it");
 }
+
+fn font_size(s: &Session, id: NodeId) -> f64 {
+    text_style(s, id).0
+}
+
+#[test]
+fn a_press_where_a_locked_texts_size_handle_would_be_changes_nothing() {
+    let mut s = Session::new();
+    let id = create(&mut s, "text.create", json!({"text": "Hello", "x": 100, "y": 100, "props": {"fontSize": 20, "lineHeight": 24}}));
+    let h = size_handle(&s, id);
+    let (_, _, at) = text_style(&s, id);
+    s.execute("node.set", &json!({"ids": [id], "props": {"locked": true}})).unwrap();
+    drag(&mut s, (h[0], h[1]), (h[0], h[1] + 80.0), false);
+    assert_eq!(font_size(&s, id), 20.0, "a locked text keeps its size");
+    assert!((text_style(&s, id).2 - at).hypot() < 1e-6, "and its place");
+}
+
+#[test]
+fn a_drag_over_the_bottom_edge_of_several_selected_texts_resizes_none() {
+    let mut s = Session::new();
+    let a = create(&mut s, "text.create", json!({"text": "One", "x": 0, "y": 0, "props": {"fontSize": 20}}));
+    let b = create(&mut s, "text.create", json!({"text": "Two", "x": 0, "y": 200, "props": {"fontSize": 30}}));
+    let h = size_handle(&s, a);
+    s.set_selection(vec![a, b]);
+    assert!(handles(s.doc().unwrap(), &[a, b], 1.0).is_empty(), "the size handle is for one text only");
+    drag(&mut s, (h[0], h[1]), (h[0], h[1] + 60.0), false);
+    assert_eq!((font_size(&s, a), font_size(&s, b)), (20.0, 30.0), "a multi-selection never resizes through the edge");
+}
+
+#[test]
+fn text_size_step_resizes_the_way_the_handle_does_in_one_undo_step() {
+    let mut s = Session::new();
+    let a = create(&mut s, "text.create", json!({"text": "One", "x": 0, "y": 0, "props": {"fontSize": 20, "lineHeight": 30}}));
+    let b = create(&mut s, "text.create", json!({"text": "Two", "x": 0, "y": 200, "props": {"fontSize": 10, "lineHeight": 12}}));
+    s.set_selection(vec![a, b]);
+    let r = s.execute("text.sizeStep", &json!({"delta": 5})).unwrap();
+    assert_eq!(r["changed"], 2);
+    assert_eq!((font_size(&s, a), font_size(&s, b)), (25.0, 15.0), "each text takes the same number of pixels");
+    let (size, line, _) = text_style(&s, a);
+    assert_eq!(line, reissbrett_doc::LineHeight::Pixels(size * 30.0 / 20.0), "the line height keeps its share, as with the handle");
+    s.undo().unwrap();
+    assert_eq!((font_size(&s, a), font_size(&s, b)), (20.0, 10.0), "one undo step for the call");
+}
+
+#[test]
+fn text_size_step_stays_inside_the_limits_and_skips_locked_text() {
+    let mut s = Session::new();
+    let a = create(&mut s, "text.create", json!({"text": "One", "x": 0, "y": 0, "props": {"fontSize": 4}}));
+    let b = create(&mut s, "text.create", json!({"text": "Two", "x": 0, "y": 200, "props": {"fontSize": 20}}));
+    s.execute("node.set", &json!({"ids": [b], "props": {"locked": true}})).unwrap();
+    s.set_selection(vec![a, b]);
+    let r = s.execute("text.sizeStep", &json!({"delta": -100})).unwrap();
+    assert_eq!(font_size(&s, a), 1.0, "never under 1 px");
+    assert_eq!(font_size(&s, b), 20.0, "a locked text is left alone");
+    assert!(r["warnings"][0].as_str().unwrap().contains("locked"), "and the call says so: {r}");
+    s.execute("text.sizeStep", &json!({"ids": [a], "delta": 100000})).unwrap();
+    assert_eq!(font_size(&s, a), 5000.0, "never over 5000 px");
+    let e = s.execute("text.sizeStep", &json!({"ids": [b]})).unwrap_err();
+    assert!(matches!(e, crate::EngineError::Disabled(..)), "nothing to change is refused, not reported as done: {e:?}");
+}
