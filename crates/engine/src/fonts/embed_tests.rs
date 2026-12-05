@@ -261,3 +261,14 @@ fn every_file_of_a_family_the_machine_lacks_is_used_not_only_the_first() {
     assert!(reissbrett_text::has_family(&second), "the family's other file is loaded too");
 }
 
+#[test]
+fn restoring_a_version_keeps_the_fonts_the_file_embeds() {
+    let family = unique("Restored");
+    install(&family, Some(0));
+    let mut s = Session::new();
+    let v = run(&mut s, "file.saveVersion", json!({"name": "before embedding"}));
+    run(&mut s, "font.embed", json!({"family": family}));
+    run(&mut s, "version.restore", json!({"id": v["id"]}));
+    assert!(s.doc().unwrap().embedded_fonts.has_family(&family), "the fonts belong to the file, not to a version");
+}
+
