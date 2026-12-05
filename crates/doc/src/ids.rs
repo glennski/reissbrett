@@ -151,13 +151,19 @@ impl Document {
         self.session_number(taken).unwrap_or_else(|| self.next_context_id())
     }
 
+    /// A new motion clip id.
+    pub fn new_motion_id(&mut self) -> u64 {
+        let taken: Vec<u64> = self.motion.iter().map(|c| c.id).collect();
+        self.session_number(taken).unwrap_or_else(|| self.next_motion_id())
+    }
+
     /// The highest client id space any id in the document lies in (layers, comments, styles,
     /// variables, collections, modes): a session hands out client ids above it, so ids made in
     /// earlier sessions are never made again. Space `u32::MAX` doesn't count: numbers too big for
     /// any client's space land there ([`space_of`]) and no session hands that client id out.
     pub fn highest_id_space(&self) -> u32 {
         let nodes = self.ids().map(|id| id.0);
-        let comments = self.comments.iter().map(|c| c.id).chain(self.context.iter().map(|e| e.id));
+        let comments = self.comments.iter().map(|c| c.id).chain(self.context.iter().map(|e| e.id)).chain(self.motion.iter().map(|c| c.id));
         let styles = self.styles.iter().filter_map(|s| id_number(&s.id, STYLE_ID_PREFIX));
         let vars = self.variables.variables.iter().filter_map(|v| id_number(&v.id, VARIABLE_ID_PREFIX));
         let colls = self.variables.collections.iter().filter_map(|c| id_number(&c.id, COLLECTION_ID_PREFIX));
