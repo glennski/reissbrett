@@ -1122,6 +1122,22 @@ fn draw(p: &P, icon: Icon) {
                 .collect();
             p.path(&curve, false);
         }
+        ContextNote => {
+            p.poly(&[(3.5, 2.5), (9.5, 2.5), (12.5, 5.5), (12.5, 13.5), (3.5, 13.5)], true);
+            p.poly(&[(9.5, 2.5), (9.5, 5.5), (12.5, 5.5)], false);
+            p.line(5.5, 8.0, 10.5, 8.0);
+            p.line(5.5, 10.5, 9.0, 10.5);
+        }
+        ContextCard => {
+            p.dashed_box(1.5, 1.5, 14.5, 14.5, 3);
+            p.fill_rect(4.5, 4.5, 11.5, 11.5, 1.0);
+        }
+        ContextBound => {
+            p.rect(1.5, 1.5, 7.5, 7.5, 1.0);
+            p.fill_rect(8.5, 8.5, 14.5, 14.5, 1.0);
+            p.line(7.5, 4.5, 11.5, 4.5);
+            p.line(11.5, 4.5, 11.5, 8.5);
+        }
         Logo => {
             // Reißbrett's own mark: the curled tail of the chameleon on the app icon. One bold
             // stroke: a shaft along the bottom, then three half turns, each tighter than the last.
