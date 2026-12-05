@@ -112,7 +112,7 @@ pub fn draw(app: &FigApp, painter: &Painter, t: &Tokens, doc: &Document, id: Nod
     } else if selected || hovered {
         crate::theme::canvas_accent(painter.ctx())
     } else {
-        t.text_secondary
+        crate::theme::on_canvas_page(painter.ctx(), t.text_secondary, |o| o.text_secondary)
     };
     // Drawn upright at the corner, then turned with the frame.
     let from = painter.add(Shape::Noop);

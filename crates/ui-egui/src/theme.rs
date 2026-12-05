@@ -71,12 +71,29 @@ pub const ACCENT: Color32 = palette::CYAN_675;
 pub const ACCENT_ON: Color32 = palette::GRAY_950;
 /// Id of the canvas overlays' cyan for this frame ([`set_canvas_page`]).
 const CANVAS_ACCENT: &str = "reissbrett-canvas-accent";
+/// Id of the page colour the canvas shows this frame ([`set_canvas_page`]).
+const CANVAS_PAGE: &str = "reissbrett-canvas-page";
 
 /// Remember the page colour the canvas shows. Its overlays (outlines, handles, arrows) take
 /// whichever cyan contrasts more with it: the bright one on a dark page, the darker on a light one.
 pub fn set_canvas_page(ctx: &Context, page: Color32) {
     let pick = if c(BRAND).contrast(c(page)) > c(ACCENT).contrast(c(page)) { BRAND } else { ACCENT };
-    ctx.data_mut(|d| d.insert_temp(egui::Id::unique(CANVAS_ACCENT), pick));
+    ctx.data_mut(|d| {
+        d.insert_temp(egui::Id::unique(CANVAS_ACCENT), pick);
+        d.insert_temp(egui::Id::unique(CANVAS_PAGE), page);
+    });
+}
+
+/// `text` for lettering drawn straight on the page (frame names): the page's colour is part of the
+/// file, so a light interface over a dark page (or the reverse) would leave it unreadable. When
+/// `text` reaches 4.5:1 on the page it stays, else the other theme's `pick` of it is used.
+pub fn on_canvas_page(ctx: &Context, text: Color32, pick: impl Fn(&Tokens) -> Color32) -> Color32 {
+    let Some(page) = ctx.data(|d| d.get_temp::<Color32>(egui::Id::unique(CANVAS_PAGE))) else { return text };
+    if c(text).contrast(c(page)) >= 4.5 {
+        return text;
+    }
+    let other = pick(&if Tokens::get(ctx).dark { Tokens::light() } else { Tokens::dark() });
+    if c(other).contrast(c(page)) > c(text).contrast(c(page)) { other } else { text }
 }
 
 /// `x` (opaque) as a document colour, for its contrast with another.
@@ -569,6 +586,21 @@ mod tests {
         let k = 1.0 - f32::from(fill.a()) / 255.0;
         let mix = |f: u8, b: u8| (f32::from(f) + f32::from(b) * k).round().min(255.0) as u8;
         Color32::from_rgb(mix(fill.r(), bg.r()), mix(fill.g(), bg.g()), mix(fill.b(), bg.b()))
+    }
+
+    #[test]
+    fn lettering_on_the_page_stays_readable_whichever_theme_and_page_colour() {
+        let page = Color32::from_rgb(0x1E, 0x1E, 0x1E);
+        for (themed, tokens) in [("light", Tokens::light()), ("dark", Tokens::dark())] {
+            let ctx = Context::default();
+            apply(&ctx, tokens);
+            assert_eq!(on_canvas_page(&ctx, tokens.text_secondary, |t| t.text_secondary), tokens.text_secondary, "no page shown yet");
+            for page in [page, Color32::WHITE] {
+                set_canvas_page(&ctx, page);
+                let ink = on_canvas_page(&ctx, tokens.text_secondary, |t| t.text_secondary);
+                assert!(c(ink).contrast(c(page)) >= 4.5, "{themed} theme on page {page:?}: {ink:?}");
+            }
+        }
     }
 
     #[test]
