@@ -138,6 +138,8 @@ mod context_menu_locked_tests;
 #[cfg(test)]
 mod context_menu_tests;
 #[cfg(test)]
+mod context_ui_tests;
+#[cfg(test)]
 mod corner_individual_tests;
 #[cfg(test)]
 mod create_multiple_menu_tests;
@@ -258,6 +260,8 @@ mod live_text_tests;
 mod local_fonts_tests;
 #[cfg(test)]
 mod make_slot_naming_tests;
+#[cfg(test)]
+mod markdown_tests;
 #[cfg(test)]
 mod measure_nudge_tests;
 #[cfg(test)]
@@ -444,6 +448,7 @@ pub use canvas::board_bar;
 pub use canvas::board_connect;
 pub use canvas::board_facilitate;
 pub use canvas::comments;
+pub use canvas::context_cards;
 pub use canvas::cursors;
 pub use canvas::frame_labels;
 pub use canvas::frame_stats;
@@ -469,6 +474,7 @@ pub use home::home_recents;
 pub use home::online;
 pub use panels::assets_panel;
 pub use panels::component_panel;
+pub use panels::context_panel;
 pub use panels::dev_compare;
 pub use panels::dev_mode;
 pub use panels::export_panel;
@@ -512,6 +518,7 @@ pub use control::{ControlReply, ControlRequest, RequestGate, RequestState};
 
 mod app;
 mod clock;
+mod markdown;
 mod open;
 mod selection_cache;
 mod services;
@@ -751,6 +758,8 @@ pub struct UiState {
     /// on the right, the Design panel on the left, popovers beside it on its right.
     pub mirrored: bool,
     pub comments: comments::CommentUi,
+    /// The Context tab: the entry being edited, its search, and the card being dragged.
+    pub context: context_panel::ContextUi,
     pub versions: versions::VersionUi,
     /// The branch review dialog, while open.
     pub branch_review: Option<branch_ui::ReviewView>,
@@ -933,6 +942,7 @@ impl Default for UiState {
             narrow: false,
             mirrored: false,
             comments: comments::CommentUi::default(),
+            context: context_panel::ContextUi::default(),
             versions: versions::VersionUi::default(),
             branch_review: None,
             dev: dev_mode::DevUi::default(),

@@ -105,6 +105,7 @@ pub fn rail(app: &mut FigApp, ui: &mut Ui) -> bool {
     let mut items = vec![
         (Icon::Page, tr("File"), Some(LeftTab::File)),
         (Icon::Assets, tr("Assets"), Some(LeftTab::Assets)),
+        (Icon::ContextNote, tr("Context"), Some(LeftTab::Context)),
         (Icon::Styles, tr("Variables"), None),
     ];
     // The Agent sits with the file tabs on the desktop: it takes the whole panel while it is open.
@@ -185,6 +186,7 @@ pub fn left_panel(app: &mut FigApp, ui: &mut Ui) {
         // Reached only in the browser build, where the tab has no conversation.
         LeftTab::Agent => Some(tr("Agent")),
         LeftTab::Icons => Some(tr("Icons")),
+        LeftTab::Context => Some(tr("Context")),
         LeftTab::File => None,
     } {
         ui.painter().text(pos2(fx(head.min.x + 16.0), head.min.y + 24.0), align, title, semibold(13.0), t.text);
@@ -237,6 +239,7 @@ pub fn left_panel(app: &mut FigApp, ui: &mut Ui) {
         #[cfg(target_arch = "wasm32")]
         LeftTab::Icons => {}
         LeftTab::Assets => crate::assets_panel::show(app, ui),
+        LeftTab::Context => crate::context_panel::show(app, ui),
         LeftTab::Plugins => crate::dialogs::plugins_ui::docked(app, ui),
     }
 }

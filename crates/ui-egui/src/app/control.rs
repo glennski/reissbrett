@@ -121,6 +121,7 @@ impl FigApp {
         state["viewOnly"] = json!(self.ui.view_only.as_ref().map(crate::view_only::ViewOnly::inspect));
         state["frameTimes"] = self.frame_stats.times();
         state["notices"] = self.ui.notices.inspect();
+        state["context"] = crate::context_panel::inspect(self);
         state
     }
 }
