@@ -88,6 +88,19 @@ fn the_preview_shows_the_clip_at_the_playhead_and_stopping_leaves_the_layers_as_
 }
 
 #[test]
+fn every_preview_copy_has_a_number_of_its_own_for_the_canvas_to_tell_them_apart() {
+    let (mut u, _, c) = setup();
+    open(&mut u, json!({"on": true, "clip": c, "time": 200}));
+    let base = u.app.session.ds().unwrap().doc.clone();
+    let (_, first) = u.app.ui.motion.preview_copy(&base).expect("a copy at 200 ms");
+    open(&mut u, json!({"on": true, "clip": c, "time": 700}));
+    let (_, second) = u.app.ui.motion.preview_copy(&base).expect("a copy at 700 ms");
+    assert_ne!(first, second, "a new copy must not look like the old one to the canvas, whatever its address");
+    let ds = u.app.session.ds().unwrap();
+    assert_eq!(u.app.canvas_document(ds).2, Some(second), "the canvas's render key carries the number");
+}
+
+#[test]
 fn an_edit_while_previewing_is_not_drawn_from_a_stale_copy() {
     let (mut u, r, c) = setup();
     open(&mut u, json!({"on": true, "clip": c, "time": 500}));

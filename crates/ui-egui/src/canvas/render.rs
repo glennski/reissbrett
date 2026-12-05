@@ -18,6 +18,8 @@ pub(super) struct JobKey {
     dots: Option<reissbrett_render::Dots>,
     dark_sections: bool,
     pub(super) highlighter_generation: Option<u64>,
+    /// Which copy the motion preview shows (the address in `doc` can be reused by another copy).
+    motion_preview: Option<u64>,
 }
 
 /// Whether a finished render goes on screen: an image of the file and page shown (`shown`), and
@@ -77,11 +79,11 @@ pub(super) fn request_render(
     };
     // A drag's sprite renders the document the drag started from, without the dragged layers;
     // otherwise the edited text (an IME composition included) or a highlighter stroke is drawn live.
-    let (doc, skip, highlighter_generation) = match sprite {
-        Some((doc, skip)) => (doc, skip, None),
+    let (doc, skip, highlighter_generation, motion_preview) = match sprite {
+        Some((doc, skip)) => (doc, skip, None, None),
         None => {
-            let (doc, generation) = app.canvas_document(ds);
-            (doc, vec![], generation)
+            let (doc, generation, motion_preview) = app.canvas_document(ds);
+            (doc, vec![], generation, motion_preview)
         }
     };
     let outlined = if ds.view.outlines_selection { ds.selection.clone() } else { vec![] };
@@ -112,6 +114,7 @@ pub(super) fn request_render(
         dots,
         dark_sections,
         highlighter_generation,
+        motion_preview,
     };
     if let Some(previous) = &app.canvas.submitted {
         let previous_origin = (previous.origin.0 as f64 / 1000.0, previous.origin.1 as f64 / 1000.0);

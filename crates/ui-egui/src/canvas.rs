@@ -398,16 +398,17 @@ impl FigApp {
         (Arc::ptr_eq(&p.key.0, &doc) && p.key.1 == pe && p.key.2 == caret).then_some(p)
     }
 
-    pub(crate) fn canvas_document(&self, ds: &reissbrett_engine::DocState) -> (Arc<Document>, Option<u64>) {
+    pub(crate) fn canvas_document(&self, ds: &reissbrett_engine::DocState) -> (Arc<Document>, Option<u64>, Option<u64>) {
         if let Some(preedit) = self.preedit_view() {
-            (preedit.doc.clone(), None)
+            (preedit.doc.clone(), None, None)
         } else if let Some((doc, generation)) = self.session.highlighter_preview_doc() {
-            (doc, Some(generation))
-        } else if let Some(doc) = self.motion_preview_doc(&ds.doc) {
-            // The motion preview: a copy of the document as of the playhead; the file keeps its own values.
-            (doc, None)
+            (doc, Some(generation), None)
+        } else if let Some((doc, copy)) = self.motion_preview_doc(&ds.doc) {
+            // The motion preview: a copy of the document as of the playhead; the file keeps its own
+            // values. Its number goes in the render job's key, since the copy's address is reused.
+            (doc, None, Some(copy))
         } else {
-            (ds.doc.clone(), None)
+            (ds.doc.clone(), None, None)
         }
     }
 }

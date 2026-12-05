@@ -9,6 +9,7 @@
 //! the panel or switching files puts the canvas back on them.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use egui::accesskit::Role;
 use egui::{
@@ -64,7 +65,12 @@ struct Cache {
     clip: u64,
     time_bits: u64,
     doc: Arc<Document>,
+    /// Counts up for every copy made. The canvas keys its render jobs on the copy's address, and a
+    /// freed address can come back for a copy with other content; this tells the copies apart.
+    id: u64,
 }
+
+static NEXT_PREVIEW_ID: AtomicU64 = AtomicU64::new(1);
 
 /// The timeline's state (in [`crate::UiState`]).
 #[derive(Default)]
@@ -176,8 +182,13 @@ impl MotionUi {
     /// The document the canvas draws while the preview is on: the copy as of the playhead, if it was
     /// made from `base` (an edit since makes a new base, and the copy waits to be made again).
     pub fn preview_doc(&self, base: &Arc<Document>) -> Option<Arc<Document>> {
+        self.preview_copy(base).map(|(doc, _)| doc)
+    }
+
+    /// [`Self::preview_doc`] with the number of the copy, new for every copy made.
+    pub fn preview_copy(&self, base: &Arc<Document>) -> Option<(Arc<Document>, u64)> {
         let c = self.cache.as_ref()?;
-        (self.preview && Arc::ptr_eq(&c.base, base) && Some(c.clip) == self.clip && c.time_bits == self.time.to_bits()).then(|| c.doc.clone())
+        (self.preview && Arc::ptr_eq(&c.base, base) && Some(c.clip) == self.clip && c.time_bits == self.time.to_bits()).then(|| (c.doc.clone(), c.id))
     }
 
     /// The playhead in whole milliseconds.
@@ -365,8 +376,8 @@ pub(crate) fn toggle_key(app: &mut FigApp, clip_id: u64, node: NodeId, prop: &st
 
 impl FigApp {
     /// The document the canvas draws instead of `base` while the motion preview is on.
-    pub(crate) fn motion_preview_doc(&self, base: &Arc<Document>) -> Option<Arc<Document>> {
-        self.ui.motion.preview_doc(base)
+    pub(crate) fn motion_preview_doc(&self, base: &Arc<Document>) -> Option<(Arc<Document>, u64)> {
+        self.ui.motion.preview_copy(base)
     }
 }
 
@@ -434,7 +445,15 @@ fn refresh_preview(app: &mut FigApp, base: &Arc<Document>) {
         return;
     }
     match engine::document_at(base, clip, m.time) {
-        Ok(doc) => m.cache = Some(Cache { base: base.clone(), clip, time_bits: m.time.to_bits(), doc: Arc::new(doc) }),
+        Ok(doc) => {
+            m.cache = Some(Cache {
+                base: base.clone(),
+                clip,
+                time_bits: m.time.to_bits(),
+                doc: Arc::new(doc),
+                id: NEXT_PREVIEW_ID.fetch_add(1, Ordering::Relaxed),
+            })
+        }
         Err(_) => {
             m.cache = None;
             m.preview = false;
