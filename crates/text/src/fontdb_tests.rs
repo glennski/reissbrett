@@ -705,3 +705,30 @@ fn a_collection_header_naming_billions_of_faces_loads_a_bounded_few() {
     assert!(faces.len() <= 64, "{}", faces.len());
     assert!(start.elapsed() < std::time::Duration::from_secs(5), "{:?}", start.elapsed());
 }
+
+/// The faces a core build left out are not embedded, and `cargo test -p reissbrett-text embedded_font_sizes
+/// -- --nocapture` prints what is embedded and what is left out (RSB-113, docs/fonts.md).
+#[test]
+fn embedded_font_sizes() {
+    let embedded: u64 = CRAFT_FONTS.iter().map(|f| f.bytes.len() as u64).sum();
+    let left: u64 = EXTERNAL_FONTS.iter().map(|f| f.bytes).sum();
+    let mib = |n: u64| n as f64 / 1_048_576.0;
+    eprintln!("embedded: {} faces, {} bytes ({:.1} MiB)", CRAFT_FONTS.len(), embedded, mib(embedded));
+    eprintln!("left out: {} faces, {} bytes ({:.1} MiB)", EXTERNAL_FONTS.len(), left, mib(left));
+    let mut families: Vec<(&str, u64)> = Vec::new();
+    for (family, bytes) in CRAFT_FONTS.iter().map(|f| (f.family, f.bytes.len() as u64)).chain(EXTERNAL_FONTS.iter().map(|f| (f.family, f.bytes))) {
+        match families.iter_mut().find(|(f, _)| *f == family) {
+            Some(row) => row.1 += bytes,
+            None => families.push((family, bytes)),
+        }
+    }
+    families.sort_by_key(|(_, bytes)| std::cmp::Reverse(*bytes));
+    for (family, bytes) in &families {
+        let state = if EXTERNAL_FONTS.iter().any(|f| f.family == *family) { "left out" } else { "embedded" };
+        eprintln!("{state:9} {family:24} {bytes:>10} bytes");
+    }
+    assert!(
+        EXTERNAL_FONTS.iter().all(|e| !CRAFT_FONTS.iter().any(|c| c.family == e.family && c.style == e.style)),
+        "a face is either embedded or left out"
+    );
+}

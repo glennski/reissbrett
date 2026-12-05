@@ -1,0 +1,30 @@
+# The core: the font faces a desktop build embeds (REISSBRETT_EMBED_FONTS=core, the default).
+# Every other family of the craft-fonts manifests is left out of the binary and is fetched when a
+# document needs it: the Missing fonts window and font.download find it through the font store's
+# built-in index (docs/fonts.md has the reasons in prose and the sizes).
+#
+# Format, one family per line, fields separated by " | ":
+#   family | styles | why
+# `styles` is `*` (every face of the family in the manifests) or a comma-separated list of styles.
+# A family is in the core for one of three reasons, which the last field starts with:
+#   ui:        the app draws it without being asked (UI font, wordmark, the UI languages' fonts)
+#   fallback:  it is in the glyph fallback list (FALLBACK_FAMILIES in src/fontdb.rs), so text in a
+#              script that the text's own font lacks is drawn on a machine without system fonts
+#   no-store:  the font store has no family of that name, so it could not be fetched later
+# Families that are not listed here are only obtainable from the font store (downloads on): add a
+# family to this file only with one of those reasons. `cargo test -p reissbrett-text` and
+# `cargo test -p reissbrett-engine` check that everything left out can be downloaded.
+Inter | * | ui: the UI font, the default text font and the stand-in for every font a machine lacks
+Archivo | SemiBold | ui: the wordmark (embedded when the craft-fonts checkout has it, else the system's)
+Noto Sans Arabic | * | ui: the Arabic, Persian and Urdu UI, and the Arabic glyph fallback
+Noto Sans Hebrew | * | ui: the Hebrew UI, and the Hebrew glyph fallback
+Noto Sans Georgian | * | ui: the Georgian UI, and the Georgian glyph fallback
+Noto Sans Thai | * | ui: the Thai UI, and the Thai glyph fallback
+BIZ UDPGothic | * | ui: the Japanese UI font and the Japanese glyph fallback ahead of the system's (Regular and Bold)
+NanumGothic | * | no-store: the Korean face; the store lists it as "Nanum Gothic", so a document naming "NanumGothic" couldn't fetch it
+Noto Sans Devanagari | * | fallback: Devanagari (Hindi, Marathi, Nepali) text
+Noto Sans Symbols | * | fallback: symbols and arrows no text face has
+Noto Sans Symbols 2 | * | fallback: more symbols, and the shortcut glyphs of the UI
+Liberation Sans | * | no-store: the metric-compatible stand-in for Arial, not in the font store
+Liberation Serif | * | no-store: the metric-compatible stand-in for Times New Roman, not in the font store
+Liberation Mono | * | no-store: the monospace stand-in for Menlo, SF Mono and Courier New, not in the font store

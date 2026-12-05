@@ -20,6 +20,15 @@ pub struct CraftFont {
     pub bytes: &'static [u8],
 }
 
+/// A face the build left out of the binary (a desktop core build, `crates/text/core-fonts.txt`):
+/// the font store has it, and a document that needs it downloads it once.
+pub struct ExternalFont {
+    pub family: &'static str,
+    pub style: &'static str,
+    /// The size of its file.
+    pub bytes: u64,
+}
+
 include!(concat!(env!("OUT_DIR"), "/craft_fonts.rs"));
 
 #[derive(Clone)]
