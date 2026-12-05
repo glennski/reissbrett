@@ -21,25 +21,46 @@ ready and followed by its release. No other change gets a pull request, however 
 The type comes first and the version second because git cannot hold both `0.20.0` and
 `0.20.0/feature/…` as branches (the first is a file in `refs/heads`, the second needs a directory).
 
+## Order of work for a version
+
+The maintainer's order for every version, whichever it is. It decides **when** checks run, so where
+[`AGENTS.md`](../AGENTS.md) says to run the checks of a crate for each change (rule 33, "Checks"), this
+file wins: they run bundled, after the development, not per change.
+
+1. **Read every ticket of the version first** (all of them, with descriptions and comments).
+2. **Develop the code for all tickets** and **commit locally**. While developing, compile only
+   (`cargo fmt`, `cargo check -p <crate>`) and run just the targeted tests of the code you write.
+   No full test suite, no workspace clippy, no review per change. Nothing is pushed and no release is cut.
+3. **Then test once, bundled:** `cargo fmt --check`, `cargo xtask layers`, `cargo xtask parity`,
+   `cargo xtask assets`, `cargo clippy --workspace --all-targets`, `cargo test --workspace`, an
+   independent review of the changes and, for UI work, a real run of the app with screenshots and
+   the accessibility tree.
+4. **Then correct:** fix what step 3 found and commit the corrections as commits of their own; run the
+   bundled checks again.
+5. **Only when everything counts as finished** do the changelog ([`changelog.md`](changelog.md)), the
+   ticket states, the version's pull request and the release (prereleases first).
+
 ## Working on a version
 
 1. **Start a version.** Branch `X.Y.Z` from `main` and set its version in the first commit
    (`cargo xtask version set X.Y.Z`).
 2. **Commit on the version branch.** Work goes straight onto `X.Y.Z` in small commits, one topic per
-   commit series, with the checks of the crates you changed (`cargo fmt`, `cargo clippy -p <crate>
-   --all-targets`, `cargo test -p <crate>`). No branch and no pull request per change.
+   commit series. While you develop, compile (`cargo fmt`, `cargo check -p <crate>`) and run the
+   targeted tests of what you write; the full checks (`cargo clippy`, `cargo test`, see "Order of
+   work") run bundled once the tickets are developed, then the corrections follow as their own
+   commits. No branch and no pull request per change.
 3. **Major changes get a sub-branch.** Use `<type>/X.Y.Z/<topic>` for anything large, risky or
    experimental that may not land: changes to `.github/workflows/`, to the trust lists in
    `packaging/` (for example `REVIEWED_STABLE_RELEASE_CALLERS`), to release, signing, authentication
    or secrets handling, and anything that touches many crates. Small changes need no branch. Work on
-   the sub-branch with the same checks as on the version branch, and read its diff yourself before
+   the sub-branch under the same rule as on the version branch (compile while developing, bundled checks afterwards), and read its diff yourself before
    merging (`git diff X.Y.Z...<branch>`). A sub-branch stays local; push it only to keep work from
    being lost (a long task, another machine): the pushed copy is a backup, not a review step.
 4. **Merge the sub-branch into `X.Y.Z` yourself** with a merge commit (`git merge --no-ff`) once it
-   is done and its checks pass, then delete it, locally and on GitHub if it was pushed. **There is no
+   is done and compiles (the bundled checks run on the version branch afterwards), then delete it, locally and on GitHub if it was pushed. **There is no
    pull request for it.** A sub-branch that does not land is deleted unmerged, or kept local.
 5. **Check the version branch yourself, and run CI when it counts.** A push to `X.Y.Z` starts no
-   workflow: the checks of the crates you changed (step 2) are the gate while you work, and each push
+   workflow: the bundled checks (step 2 and "Order of work") are the gate while you work, and each push
    used to cost a full CI run. Continuous integration (`ci.yml`, `lockfile.yml`, `packaging-lint.yml`,
    `sonarcloud.yml`) runs on the version's pull request, on pushes to `main`, and when started by
    hand. Start it by hand before a prerelease, since its tag points at the branch tip:
@@ -79,7 +100,7 @@ next release candidate instead.
 
 ## Agents
 
-An agent commits on the version branch as described and runs the crate checks before it pushes. It
+An agent commits on the version branch as described and runs the bundled checks of "Order of work" before it pushes (not a full test run per change). It
 puts a major change on a `<type>/X.Y.Z/<topic>` sub-branch and merges it into the version branch
 itself; it never opens a pull request for it. It asks before it opens the version's pull request,
 merges a version into `main`, deletes a branch that was not its own sub-branch, or starts a release,
