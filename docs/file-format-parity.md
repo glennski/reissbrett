@@ -216,7 +216,7 @@ Markdown notes that travel with a file (design principles, tone, a hint on one f
 FigCraft's compact codec is not part of this repository and no real compact file was available, so the
 exchange with current FigCraft files is unchecked (`context` is an extra key of `document.json` that a reader
 which ignores unknown keys skips). The tests (`crates/format/src/context_tests.rs`) cover a save and reopen of all three
-placements, a file from before the key, an unversioned list, a newer block, hostile input and the copy.
+placements, a file from before the key, an unversioned list, a newer block, hostile input and the copy. The Context tab, the cards and the copy dialogs on top of these commands are described in [`ui-parity.md`](ui-parity.md); the Markdown the preview understands is the subset in `crates/ui-egui/src/markdown.rs` (the stored text is always the plain Markdown as typed).
 
 ## Motion
 
