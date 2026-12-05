@@ -49,6 +49,7 @@ pub mod measure_overlay;
 pub mod proto_canvas;
 pub mod render_worker;
 pub(crate) mod selection_spacing;
+pub(crate) mod text_size_handle;
 pub mod widget_bar;
 
 pub struct CanvasState {
@@ -585,6 +586,7 @@ pub fn show(app: &mut FigApp, ui: &mut Ui, worker: &mut Worker) {
     crate::dev_mode::refresh_measurements(app);
     app.session.tool.labels = overlays(app, &painter, &t);
     crate::frame_labels::rename_field(app, ui);
+    text_size_handle::show(app, ui);
     // The zoom tool's area.
     if let (Some(start), Some(p)) = (app.canvas.zoom_drag, ctx.input(|i| i.pointer.hover_pos())) {
         let area = Rect::from_two_pos(start, p);

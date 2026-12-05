@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 
 use crate::FigApp;
 use crate::i18n::{tr, trf, trn};
+use crate::notices::Origin;
 
 const LIST: &str = "account.files.list";
 const SYNC: &str = "account.sync.run";
@@ -58,8 +59,8 @@ fn listed(app: &mut FigApp, ctx: &Context) {
     let Some(a) = app.session.account() else { return };
     let online = !a.offline;
     match app.ui.unified.online.replace(online) {
-        Some(true) if !online => app.toast(offline_text()),
-        Some(false) if online => app.toast(tr("Back online: your changes are being sent")),
+        Some(true) if !online => app.toast_from(Origin::Server, offline_text()),
+        Some(false) if online => app.toast_from(Origin::Server, tr("Back online: your changes are being sent")),
         _ => {}
     }
     let drafts = app.session.unified_rows().iter().any(|r| r.draft);
@@ -71,7 +72,7 @@ fn listed(app: &mut FigApp, ctx: &Context) {
             Box::new(|app, _, r| {
                 let n = r["uploaded"].as_array().map_or(0, Vec::len);
                 if n > 0 {
-                    app.toast(trn("{n} files made while you were offline are now in your account", n, &[]));
+                    app.toast_from(Origin::Server, trn("{n} files made while you were offline are now in your account", n, &[]));
                 }
             }),
         );

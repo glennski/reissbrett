@@ -2688,8 +2688,10 @@ turned off 0°.
   top-left corner like the Scale tool (font size, pixel line height and letter spacing together);
   only the vertical travel counts, the font size lands on whole pixels from 1 to 5000, and a press
   that moves less than 3 screen px changes nothing and records no undo step. One undo step per
-  drag; `tool.overlay.shape` holds the readout. Without a pointer, `transform.scale` and
-  `node.set {fontSize}` do the same.
+  drag; `tool.overlay.shape` holds the readout. Without a pointer, `text.sizeStep {delta?, ids?}` steps
+  the size the way the handle does (whole pixels from 1 to 5000, line height and runs in step; a
+  locked text or a layer that is no text is skipped and named in `warnings`, and a call with nothing
+  left to change is refused), and `transform.scale` and `node.set {fontSize}` do the same.
   `node.set {pointCount}` keeps stars to 3–60 points; `miterAngle` (degrees, the Design panel's
   Miter angle) sets the miter limit (`limit = 1 / sin(angle / 2)`); `get_node` reports a join
   other than miter (`strokeJoin`) or a miter angle other than the default ~28.96° (`miterAngle`).

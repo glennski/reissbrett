@@ -6,11 +6,12 @@ use std::sync::{Arc, Mutex};
 
 use egui::Key;
 use egui::Pos2;
-use egui::accesskit::HasPopup;
+use egui::accesskit::{HasPopup, Live, Node, Role};
 use reissbrett_engine::Session;
 use serde_json::json;
 
 use crate::layers_drag_tests::Ui;
+use crate::notices::Origin;
 use crate::plugins_browse_tests::{centre, click, named};
 
 /// Services whose system clipboard is a string.
@@ -24,6 +25,11 @@ impl crate::Services for Clipboard {
 
 fn at(u: &mut Ui, label: &str) -> Pos2 {
     centre(named(u, label).first().unwrap_or_else(|| panic!("{label} shows")))
+}
+
+/// Every node of the accessibility tree of the next frame.
+fn nodes(u: &mut Ui) -> Vec<Node> {
+    u.frame_output(vec![]).platform_output.accesskit_update.unwrap().nodes.into_iter().map(|(_, n)| n).collect()
 }
 
 fn press_key(u: &mut Ui, key: Key) {
@@ -119,6 +125,88 @@ fn a_view_only_window_has_no_list_to_open() {
     let open = crate::control::handle(&mut u.app, &ctx, "ui.set", &json!({"notices": true}));
     assert!(open.is_err(), "a window without a tab bar refuses to open the list");
     assert!(!u.app.ui.notices.is_open());
-    // Closing and clearing stay allowed, and the message is still kept.
+    // Closing and clearing stay allowed, and the message is still kept (and shown as a toast).
     assert!(crate::control::handle(&mut u.app, &ctx, "ui.set", &json!({"notices": false})).is_ok());
+    assert_eq!(u.app.ui.notices.inspect()["items"][0]["text"], json!("Saved"));
+    assert!(u.app.ui.toast.is_some(), "the viewer sees the message as a toast, and only that");
+}
+
+#[test]
+fn a_message_that_shows_again_is_one_row_with_a_count() {
+    let mut u = Ui::new(Session::new());
+    u.app.run("file.new", json!({}));
+    u.ctx.enable_accesskit();
+    for _ in 0..3 {
+        u.app.toast("Saved");
+    }
+    u.frame(vec![]);
+    let items = u.app.ui.notices.inspect()["items"].clone();
+    assert_eq!(items.as_array().map(Vec::len), Some(1), "three times the same words is one entry");
+    assert_eq!(items[0]["count"], json!(3));
+    let bell = at(&mut u, "Notifications, 1 unread");
+    click(&mut u, bell);
+    assert!(nodes(&mut u).iter().any(|n| n.label().or(n.value()) == Some("×3")), "the row says how often it showed");
+}
+
+#[test]
+fn each_row_says_its_origin_count_and_unread_state_and_copy_names_its_message() {
+    let mut u = Ui::new(Session::new());
+    u.app.run("file.new", json!({}));
+    u.ctx.enable_accesskit();
+    u.app.toast("Saved");
+    u.app.toast("Saved");
+    u.app.toast_from(Origin::Server, "Offline");
+    u.frame(vec![]);
+    let bell = at(&mut u, "Notifications, 2 unread");
+    click(&mut u, bell);
+    let all = nodes(&mut u);
+    let rows: Vec<&str> = all.iter().filter(|n| n.role() == Role::ListItem).filter_map(|n| n.label()).collect();
+    let row = |what: &str| rows.iter().find(|r| r.contains(what)).unwrap_or_else(|| panic!("a row for {what} in {rows:?}"));
+    assert!(row("Offline").contains("Server") && row("Offline").contains("unread"), "origin and state: {rows:?}");
+    assert!(row("Saved").contains("2 times"), "how often: {rows:?}");
+    assert!(!row("Saved").contains("Server"), "the app's own messages carry no origin");
+    let copies: Vec<&str> = all.iter().filter(|n| n.label() == Some("Copy")).filter_map(|n| n.description()).collect();
+    assert!(copies.contains(&"Saved") && copies.contains(&"Offline"), "each Copy says which message it copies: {copies:?}");
+    // Read, the rows no longer say unread.
+    click(&mut u, bell);
+    click(&mut u, bell);
+    let all = nodes(&mut u);
+    assert!(all.iter().filter(|n| n.role() == Role::ListItem).filter_map(|n| n.label()).all(|l| !l.contains("unread")));
+}
+
+#[test]
+fn the_toast_is_read_out_with_its_origin_when_it_is_not_the_apps_own() {
+    let mut u = Ui::new(Session::new());
+    u.app.run("file.new", json!({}));
+    u.ctx.enable_accesskit();
+    u.app.toast_from(Origin::Server, "Offline");
+    u.frame(vec![]);
+    let said = named(&mut u, "Server: Offline");
+    assert_eq!(said.first().map(Node::live), Some(Some(Live::Polite)), "a server message is announced, naming the server");
+    u.app.toast("Saved");
+    u.frame(vec![]);
+    assert_eq!(named(&mut u, "Saved").first().map(Node::live), Some(Some(Live::Polite)), "the app's own are announced as they are");
+}
+
+#[test]
+fn a_message_raised_during_a_control_call_is_automations_and_a_returned_error_stays_the_callers() {
+    let mut u = Ui::new(Session::new());
+    u.app.run("file.new", json!({}));
+    let ctx = u.ctx.clone();
+    // A call that fails answers with its error; the list does not take it over.
+    let failed = crate::control::handle(&mut u.app, &ctx, "engine.execute", &json!({"command": "no.such.command"}));
+    assert!(failed.is_err(), "the caller still gets the error");
+    assert_eq!(u.app.ui.notices.inspect()["items"], json!([]), "and the list has nothing the caller already has");
+    // A message a control call raises is kept as automation's, apart from the same words from the app.
+    u.app.control_synthetic = true;
+    u.app.toast("Export finished");
+    u.app.control_synthetic = false;
+    u.app.toast("Export finished");
+    let items = u.app.ui.notices.inspect()["items"].clone();
+    assert_eq!(items.as_array().map(Vec::len), Some(2), "the same words from two origins are two entries");
+    assert_eq!((items[0]["origin"].clone(), items[1]["origin"].clone()), (json!("app"), json!("automation")));
+    // A command the person ran that fails still shows its error as before, and the list keeps it.
+    assert!(u.app.run("no.such.command", json!({})).is_none());
+    assert!(u.app.ui.last_error.is_some() && u.app.ui.toast.is_some());
+    assert_eq!(u.app.ui.notices.inspect()["items"].as_array().map(Vec::len), Some(3));
 }

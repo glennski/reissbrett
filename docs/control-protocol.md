@@ -441,7 +441,11 @@ refused in a view-only window, which has no tab bar; false closes it and marks e
 `stylePickerView`, `comments`: `open`, `draft`, `filter`, `sort`, `search`, `editing` and the
 `mentions` the picker offers, `devCompare` (`{id, mode, split, version}` or `null`), `devFocus` (the frame the
 focus view shows, or `null`), `annotationFilter` and `notices`: `{open, unread, items}`, the
-session's messages newest first, each `{text, at, read}` with `at` in Unix seconds).
+session's messages newest first, each `{text, at, read, origin, count}` with `at` in Unix seconds, `origin` one of
+`app` (the person's own actions), `automation` (raised while a control-channel call ran: the agent's and MCP's tool calls,
+and scripts) or `server` (account, sync, sharing), and `count` how often that message from that origin showed: the same
+message again is one entry, moved to the top and unread again. An error a control call returns stays that call's
+answer; it is not added to the list).
 
 ### `ui.screenshot {path?}`
 
