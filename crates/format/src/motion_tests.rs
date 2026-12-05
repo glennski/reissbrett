@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use reissbrett_color::Color;
+use reissbrett_doc::color::Color;
 use reissbrett_doc::geom::Easing;
 use reissbrett_doc::{Document, Keyframe, MotionClip, MotionProp, MotionTrack, MotionValue, NodeKind};
 
