@@ -15,6 +15,7 @@ use crate::a11y::{self, Tip};
 use crate::home::{FileRow, file_row};
 use crate::i18n::{tr, trf};
 use crate::icons::{self, Icon};
+use crate::notices::Origin;
 use crate::theme::{Tokens, regular, semibold};
 use crate::widgets;
 
@@ -309,7 +310,7 @@ pub fn dialogs(app: &mut FigApp, ctx: &egui::Context) {
         });
         if go {
             let said = trf("{name} was deleted", &[("name", &name)]);
-            app.run_background(ctx, DELETE, json!({"id": id}), Box::new(move |app, _, _| app.toast(said)));
+            app.run_background(ctx, DELETE, json!({"id": id}), Box::new(move |app, _, _| app.toast_from(Origin::Server, said)));
         } else if open && !cancel {
             app.ui.home_view.account.remove = Some((id, name));
         }

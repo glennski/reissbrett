@@ -12,6 +12,7 @@ use serde_json::json;
 use crate::FigApp;
 use crate::a11y;
 use crate::i18n::{tr, tr_noop, trf, trn};
+use crate::notices::Origin;
 use crate::theme::Tokens;
 use crate::widgets;
 
@@ -169,9 +170,12 @@ fn sign_out(app: &mut FigApp, ui: &mut Ui, ctx: &Context, t: &Tokens) {
         let done: crate::Done = Box::new(move |app, _, r| {
             let kept = r["unsent"].as_u64().unwrap_or(0) as usize;
             if remove {
-                app.toast(tr("Signed out. The copies of your files were removed from this computer"));
+                app.toast_from(Origin::Server, tr("Signed out. The copies of your files were removed from this computer"));
             } else if kept > 0 {
-                app.toast(trn("{n} files still have changes that haven't reached your account: they stay on this computer", kept, &[]));
+                app.toast_from(
+                    Origin::Server,
+                    trn("{n} files still have changes that haven't reached your account: they stay on this computer", kept, &[]),
+                );
             }
         });
         app.ui.account.confirm = None;

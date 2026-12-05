@@ -210,3 +210,31 @@ fn a_message_raised_during_a_control_call_is_automations_and_a_returned_error_st
     assert!(u.app.ui.last_error.is_some() && u.app.ui.toast.is_some());
     assert_eq!(u.app.ui.notices.inspect()["items"].as_array().map(Vec::len), Some(3));
 }
+
+#[test]
+fn a_background_command_that_fails_is_listed_as_the_servers_even_during_a_control_call() {
+    let mut u = Ui::new(Session::new());
+    u.app.run("file.new", json!({}));
+    let ctx = u.ctx.clone();
+    u.app.run_background(&ctx, "no.such.command", json!({}), Box::new(|_, _, _| {}));
+    u.app.control_synthetic = true;
+    u.app.run_background(&ctx, "no.such.command", json!({}), Box::new(|_, _, _| {}));
+    u.app.control_synthetic = false;
+    let items = u.app.ui.notices.inspect()["items"].clone();
+    assert!(items.as_array().is_some_and(|l| !l.is_empty()), "the failure is kept");
+    assert!(items.as_array().unwrap().iter().all(|i| i["origin"] == json!("server")), "every failure says it came from the server: {items}");
+    assert!(u.app.ui.last_error.is_some(), "and it stays the last error");
+}
+
+#[test]
+fn the_toast_shows_the_origin_that_its_accessible_name_starts_with() {
+    let mut u = Ui::new(Session::new());
+    u.app.run("file.new", json!({}));
+    u.ctx.enable_accesskit();
+    u.app.toast_from(Origin::Server, "Offline");
+    u.frame(vec![]);
+    let out = u.frame_output(vec![]);
+    let drawn: Vec<String> =
+        out.shapes.iter().filter_map(|s| if let egui::Shape::Text(t) = &s.shape { Some(t.galley.text().to_owned()) } else { None }).collect();
+    assert!(drawn.iter().any(|t| t == "Server: Offline"), "the visible toast carries the origin too: {drawn:?}");
+}

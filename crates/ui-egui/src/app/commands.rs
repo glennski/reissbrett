@@ -82,15 +82,27 @@ impl FigApp {
 
     /// Show command `id`'s error.
     pub(crate) fn failed(&mut self, id: &str, e: &reissbrett_engine::EngineError) {
+        let origin = self.own_origin();
+        self.failed_from(origin, id, e);
+    }
+
+    /// [`failed`](Self::failed) for a command that came from `origin`.
+    pub(crate) fn failed_from(&mut self, origin: crate::notices::Origin, id: &str, e: &reissbrett_engine::EngineError) {
         let msg = e.to_string();
         // A plugin's failure text may carry CR or terminal controls: log it escaped.
         log::warn!("{id}: {}", msg.escape_debug());
-        self.show_error(msg);
+        self.show_error_from(origin, msg);
     }
 
     /// Show an error as a toast, kept as the last error.
     pub fn show_error(&mut self, msg: String) {
-        self.toast(msg.clone());
+        let origin = self.own_origin();
+        self.show_error_from(origin, msg);
+    }
+
+    /// [`show_error`](Self::show_error) for an error that came from `origin`.
+    pub fn show_error_from(&mut self, origin: crate::notices::Origin, msg: String) {
+        self.toast_from(origin, msg.clone());
         self.ui.last_error = Some(msg);
     }
 
@@ -105,7 +117,7 @@ impl FigApp {
         match r {
             Ok(Some(v)) => done(self, ctx, v),
             Ok(None) => self.waiting.push((id.to_string(), done)),
-            Err(e) => self.failed(id, &e),
+            Err(e) => self.failed_from(crate::notices::Origin::Server, id, &e),
         }
     }
 
@@ -123,7 +135,7 @@ impl FigApp {
             match (r, done) {
                 (Ok(v), Some(done)) => done(self, ctx, v),
                 (Ok(_), None) => {}
-                (Err(e), _) => self.failed(&id, &e),
+                (Err(e), _) => self.failed_from(crate::notices::Origin::Server, &id, &e),
             }
         }
     }
