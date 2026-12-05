@@ -537,6 +537,8 @@ mod measure_tests;
 #[cfg(test)]
 mod menu_gaps_tests;
 #[cfg(test)]
+mod motion_tests;
+#[cfg(test)]
 mod move_shortcut_tests;
 #[cfg(test)]
 mod moved_by_tests;

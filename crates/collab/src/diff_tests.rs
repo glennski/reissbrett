@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use reissbrett_color::{Color, Paint};
 use reissbrett_doc::{
-    Comment, ContextEntry, ContextPlacement, DesignPreset, DevSnapshot, Document, ImageData, MAX_DISABLED, Message, Node, NodeId, NodeKind, Style,
-    StyleKind,
+    Comment, ContextEntry, ContextPlacement, DesignPreset, DevSnapshot, Document, ImageData, MAX_DISABLED, Message, MotionClip, MotionProp,
+    MotionTrack, MotionValue, Node, NodeId, NodeKind, Style, StyleKind,
 };
 
 use crate::change::{Change, DocProp, Entry, Json, Prop};
@@ -112,7 +112,7 @@ fn context_entries_round_trip_reach_a_snapshot_and_stay_out_of_what_an_old_peer_
     // A snapshot carries them; a peer that doesn't announce context reads everything else.
     let snapshot = diff(&Replica::new(Document::without_pages("")), &b).unwrap().changes;
     assert_eq!(Replica::from_snapshot(snapshot.clone()).unwrap().document().context, b.context);
-    let old = Change::without_unread(snapshot.clone(), true, false);
+    let old = Change::without_unread(snapshot.clone(), true, false, true);
     assert!(old.iter().all(|c| !c.is_context()) && old.len() < snapshot.len());
     assert_eq!(Replica::from_snapshot(old).unwrap().document().context.len(), 0);
     assert!(message::reads_context(&message::client_version()) && !message::reads_context("0.19.0 signals hosting comments packed"));
@@ -126,6 +126,52 @@ fn a_peer_cannot_hand_over_an_oversized_context_entry() {
     let mut r = a.clone();
     assert!(r.apply(std::slice::from_ref(&change), Mode::Strict).is_err());
     assert!(r.document().context.is_empty());
+}
+
+fn clip(id: u64, name: &str, node: NodeId) -> MotionClip {
+    let mut c = MotionClip::new(id, name, 1000);
+    let mut t = MotionTrack::new(node, MotionProp::X);
+    t.set_key(0, MotionValue::Number(0.0), None);
+    t.set_key(1000, MotionValue::Number(100.0), None);
+    c.tracks.push(t);
+    c
+}
+
+#[test]
+fn motion_clips_round_trip_reach_a_snapshot_and_stay_out_of_what_an_old_peer_reads() {
+    let (a, _, frame, _) = setup();
+    let mut b = a.document().clone();
+    b.motion = vec![clip(1, "Enter", frame), clip(2, "Exit", frame), clip(3, "Idle", frame)];
+    let changes = round_trip(&a, &b);
+    assert!(changes.iter().any(Change::is_motion));
+    // Editing one clip and reordering sends those clips only.
+    let mut c = b.clone();
+    c.motion[0].name = "Changed".into();
+    c.motion.reverse();
+    let step = round_trip(&Replica::from_snapshot(diff(&Replica::new(Document::without_pages("")), &b).unwrap().changes).unwrap(), &c);
+    assert!(step.len() < 6, "{step:?}");
+    // A snapshot carries them; a peer that doesn't announce motion reads everything else.
+    let snapshot = diff(&Replica::new(Document::without_pages("")), &b).unwrap().changes;
+    assert_eq!(Replica::from_snapshot(snapshot.clone()).unwrap().document().motion, b.motion);
+    let old = Change::without_unread(snapshot.clone(), true, true, false);
+    assert!(old.iter().all(|c| !c.is_motion()) && old.len() < snapshot.len());
+    assert_eq!(Replica::from_snapshot(old).unwrap().document().motion.len(), 0);
+    assert!(message::reads_motion(&message::client_version()) && !message::reads_motion("0.19.0 signals hosting comments packed context"));
+}
+
+#[test]
+fn a_peer_cannot_hand_over_an_oversized_or_invalid_motion_clip() {
+    let (a, _, frame, _) = setup();
+    let mut r = a.clone();
+    let mut long = clip(9, "Long", frame);
+    long.duration = reissbrett_doc::MAX_MOTION_MS + 1;
+    let change = Change::Put { entry: Entry::Motion(9), value: Json::of(&long).unwrap() };
+    assert!(r.apply(std::slice::from_ref(&change), Mode::Strict).is_err());
+    let mut many = clip(9, "Many", frame);
+    many.tracks = (0..reissbrett_doc::MAX_MOTION_TRACKS as u64 + 1).map(|i| MotionTrack::new(NodeId(i + 1), MotionProp::Y)).collect();
+    let change = Change::Put { entry: Entry::Motion(9), value: Json::of(&many).unwrap() };
+    assert!(r.apply(std::slice::from_ref(&change), Mode::Strict).is_err());
+    assert!(r.document().motion.is_empty());
 }
 
 #[test]

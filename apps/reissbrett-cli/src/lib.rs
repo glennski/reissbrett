@@ -107,11 +107,16 @@ fn dispatch(cli: Cli, io: &mut Io) -> CliResult<i32> {
                 node: a.node,
                 strict: a.strict,
                 layout: a.layout,
+                motion_time: a.motion.motion_time,
+                motion_clip: a.motion.motion_clip,
             };
             confined(&a.roots, || files::export(&a.file, &a.out, &target, io))
         }
         Command::Convert(a) => confined(&a.roots, || files::convert(&a.input, &a.output, a.strict, io)),
-        Command::Render(a) => confined(&a.roots, || files::render(&a.file, &a.out, a.scale.scale, a.page.as_deref(), io)),
+        Command::Render(a) => {
+            let motion = (a.motion.motion_clip.as_deref(), a.motion.motion_time);
+            confined(&a.roots, || files::render(&a.file, &a.out, a.scale.scale, a.page.as_deref(), motion, io))
+        }
         Command::Run(a) => confined(&a.roots, || files::run_script(&a.script, a.input.as_deref(), a.out.as_deref(), a.strict, io)),
         Command::Commands(a) => {
             commands(a.json, a.filter.as_deref(), io);

@@ -163,7 +163,7 @@ $ reissbrett-cli diff design.fig roundtrip.fig
 show what was dropped or added, not what changed inside a layer: equal counts don't prove the files
 are identical.
 
-### `export <file> -o <out> [--format png|jpg|svg|webp|pdf|xml|fig|penpot] [--scale N] [--page NAME] [--node ID|NAME] [--bleed LENGTH] [--crop-marks] [--bleed-marks] [--cmyk] [--vd-compat bestEffort|exact|ignore] [--strict] [--layout flat|flutter|ios|android]`
+### `export <file> -o <out> [--format png|jpg|svg|webp|pdf|xml|fig|penpot] [--scale N] [--page NAME] [--node ID|NAME] [--bleed LENGTH] [--crop-marks] [--bleed-marks] [--cmyk] [--vd-compat bestEffort|exact|ignore] [--strict] [--layout flat|flutter|ios|android] [--motion-time MS] [--motion-clip ID|NAME]`
 
 - `<out>` is a directory: one file per top-level frame of the selected page, named
   after the frame (`Home.png`, `Settings.png`…); with no frames, one file per top-level layer.
@@ -216,6 +216,13 @@ are identical.
   `docs/mcp.md`), which also returns `renamed` for the numbered layers.
 - The format comes from `--format`, else `<out>`'s extension, else png. `--scale` (default 1, max 64)
   applies to raster formats.
+- A file with motion clips exports the layers at rest and prints a `note:` that the motion is left
+  out (`.fig` and `.penpot` name it in their own notes). `--motion-time MS` writes a still frame
+  instead: the file as of that many milliseconds into the clip `--motion-clip` (an id or name; the
+  file's only clip when there is just one), with a `note:` naming the clip and the time. A looping
+  clip wraps and any other holds its last values past its end. It is a usage error with `.fig` and
+  `.penpot`, which hold no motion, and an error for a file without that clip. `--strict` does not
+  treat motion as left-out content. See "Motion" in `docs/mcp.md`.
 - SVG/PDF/XML exports with visible descendants more than 256 levels below an exported root fail with
   an error instead of writing an incomplete file. Select an inner layer with `--node` or reduce
   nesting. An existing destination file is kept on this failure.
@@ -259,10 +266,13 @@ When converting from a `.penpot` file, import warnings are printed to stderr as 
 `--strict` refuses to write a `.fig` or `.penpot` `<out>` that would leave out or change content,
 as for `export` (a `.figcraft` `<out>` keeps everything); with other outputs it is a usage error.
 
-### `render <file> -o <out.png> [--scale N] [--page NAME]`
+### `render <file> -o <out.png> [--scale N] [--page NAME] [--motion-time MS] [--motion-clip ID|NAME]`
 
 The whole page with its background, as png, jpg or webp. `--page` defaults to the first non-divider
 page, as for `export`. Large pages are scaled down to fit 16384 px.
+
+`--motion-time` and `--motion-clip` render a still frame of a motion clip, as for `export`; without
+them the page is rendered at rest and a `note:` says the file's motion is left out.
 
 ### `run <script.json|script.jsonl> [--in <file>] [--out <file>] [--in-place] [--strict]`
 
@@ -445,7 +455,7 @@ Exit status: 0 on success, 1 when the server refuses, can't be reached or you ar
 download, so `files render`, `files export` and `files run` open it the way the apps do and work on
 it there. `FILE` is the file's id or its exact name (a name two files share is refused: give the id).
 `files render` and `files export` take the options of `render` and `export` (`--out`, `--scale`,
-`--page`, `--node`, `--format`, the PDF and `--strict` options) and read the file as it is at that
+`--page`, `--node`, `--format`, `--motion-time`, `--motion-clip`, the PDF and `--strict` options) and read the file as it is at that
 moment; they change nothing. `files run FILE SCRIPT` runs a script of the `run` kind as one
 all-or-nothing step **on the file itself**: every edit is saved on the server as it is made, anyone
 with the file open sees it at once, and the command waits a moment before it ends so the last edits

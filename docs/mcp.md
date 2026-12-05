@@ -1836,6 +1836,58 @@ and `file.saveCopy {compat: true}` report them in their result as `contextLoss` 
 a number), or returns the texts when no `dir` is given. The `.fig` and Penpot exports leave the
 entries out and say so in their `warnings`.
 
+### Motion
+
+A file carries keyframe animation as **motion clips**. A clip has a stable numeric `id`, a `name`
+(unique, ignoring case), a `duration` in ms (1 to 3600000) and a `loop` flag, and holds **tracks**: one
+per layer and property, each a list of **keyframes** `{time (ms), value, easing}`. The properties are
+`x`, `y`, `width`, `height`, `rotation`, `opacity` (0 to 1), `cornerRadius`, `fill` (the first solid
+fill, a colour) and `fontSize` (text layers). Between two keyframes the value is mixed (colours in
+OKLab, `rotation` as a plain number) after the **easing** of the keyframe the segment starts at:
+`linear`, `ease-in`, `ease-out`, `ease-in-out`, `cubic-bezier(x1, y1, x2, y2)` (`x1` and `x2` from 0
+to 1, `y` may overshoot), `steps(n[, start|end])`, or the object form `{kind, ...}` and the array form
+`[x1, y1, x2, y2]`. Before the first keyframe a track holds its first value and after the last its last
+value; a looping clip wraps. Wherever a command takes a `clip` it is the id or the name.
+
+`motion.clip.create {name?, duration?, loop?}` returns `{id}`; `motion.clip.rename {clip, name}`,
+`motion.clip.duration {clip, duration, trim?}` (a clip shorter than its last keyframe is refused unless
+`trim: true` deletes the keyframes past the new end), `motion.clip.loop {clip, loop}` and
+`motion.clip.delete {clip}` change them. `motion.keyframe.set {clip, node, property, time, value?,
+easing?}` makes the track when it is missing and replaces the keyframe at that time (without `value`
+the layer's own value is used; a `time` past the clip's duration is refused);
+`motion.keyframe.move {clip, node, property, from, to}`, `motion.keyframe.delete {clip, node,
+property, time}` (the last keyframe takes its track with it), `motion.easing.set {clip, node,
+property, time, easing}`, `motion.track.add` and `motion.track.remove {clip, node, property}` edit the
+rest. Each is one undo step; setting what is already there is no edit.
+
+`motion.list {clip?, full?}` returns the clips (with tracks and keyframes for one `clip` or with
+`full`) and `orphanedTracks`. `motion.evaluate {clip, time?}` is the **overlay**: the clip as of a time
+as `{values: [{node, property, state, value, base}]}`, where `value` is what the clip says and `base`
+what the layer holds. It writes nothing: the layers keep their own values, and the engine
+(`reissbrett_engine::cmd::motion::document_at`) builds the document as of a time the same way, through
+the rules of `node.set`. `file.export`, `file.exportSvg` and `file.exportLayers` take `motionClip` (an
+id or name; the file's only clip when there is just one) and `motionTime` (ms, default 0) for a **still
+frame** of that moment and report it as `motion: {clip, name, time, still: true}`. The CLI has
+`--motion-time` and `--motion-clip` for `export` and `render`. Nothing here plays the animation.
+
+**Deleted layers.** A track whose layer is deleted is kept and reads `state: "orphaned"` (the other
+states are `live`, `unsupported` for a property or value this build doesn't know and `inapplicable`,
+for example `fontSize` on a layer that is not text); the overlay skips it, and undoing the delete
+brings the animation back. `motion.prune {}` deletes the orphaned tracks, one undo step.
+
+Clips are saved in the file (`document.json`, key `motion`, a block `{version, clips}`; absent when
+there are none), a file without them is unchanged, and they reopen with the same ids and keyframes (see
+[file-format-parity.md](file-format-parity.md#motion)). In a live session a clip syncs as one unit and
+each change is one undo step; a peer of an older build that doesn't read them gets the rest of every
+batch.
+
+What a format without motion drops: SVG, PDF, Android Vector Drawable, PNG, JPG, WebP, `.fig` and
+Penpot exports hold the layers at rest, and so does a compatibility copy
+(`file.saveCopy {compat: true}`, also in its versions and branches). `motion.loss` lists the clips
+they leave out, and the results of those exports and of the compatibility copy carry the same list as
+`motionLoss` and a `motionWarning` (and, for `.fig`, Penpot and the copy, an entry in `warnings`), like
+`missingFonts` for fonts; the file you have open keeps them.
+
 ### Version history
 
 Named snapshots of the document, kept in the `.figcraft` file (they persist once the file is saved;

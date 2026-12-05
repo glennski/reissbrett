@@ -136,6 +136,9 @@ struct WireMeta {
     /// The file's context entries (absent when there are none).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     context: Vec<reissbrett_doc::ContextEntry>,
+    /// The file's motion clips (absent when there are none).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    motion: Vec<reissbrett_doc::MotionClip>,
 }
 
 /// Serialization envelope written in canonical order (`meta`, `vectors`, `records`).

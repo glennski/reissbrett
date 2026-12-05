@@ -75,6 +75,18 @@ impl FileSnapshot {
         Ok(self)
     }
 
+    /// The snapshot of a compatibility copy without motion clips, in the document, its versions and
+    /// its branches.
+    fn without_motion(mut self) -> Result<Self> {
+        let other = |e: reissbrett_format::FormatError| EngineError::Other(e.to_string());
+        if !self.doc.motion.is_empty() {
+            self.doc = Arc::new(self.doc.without_motion());
+        }
+        self.versions = self.versions.iter().map(|v| v.without_motion()).collect::<std::result::Result<_, _>>().map_err(other)?;
+        self.branches = self.branches.iter().map(|b| b.without_motion()).collect::<std::result::Result<_, _>>().map_err(other)?;
+        Ok(self)
+    }
+
     pub fn of(ds: &DocState) -> Self {
         Self {
             uid: ds.uid,
@@ -375,8 +387,9 @@ pub(super) fn save_copy(s: &mut Session, p: &Value) -> Result<Value> {
     refuse_dropping_images(ds, &path)?;
     let compat = crate::params::boolean(p, "compat").unwrap_or(false);
     let loss = crate::cmd::context::loss(&ds.doc);
+    let motion_loss = crate::cmd::motion::loss(&ds.doc);
     let snapshot = FileSnapshot::of(ds);
-    let snapshot = if compat { snapshot.without_context()? } else { snapshot };
+    let snapshot = if compat { snapshot.without_context()?.without_motion()? } else { snapshot };
     #[cfg(not(target_arch = "wasm32"))]
     let bytes_len = {
         let (doc_to_save, thumb) = snapshot.prepared(Some(&path));
@@ -397,9 +410,16 @@ pub(super) fn save_copy(s: &mut Session, p: &Value) -> Result<Value> {
         // The copy has no context entries: say which ones it leaves out, like a `.fig` export does.
         out["compat"] = json!(true);
         out["contextLoss"] = json!(loss);
+        let mut warnings = Vec::new();
         if !loss.is_empty() {
-            out["warnings"] =
-                json!([format!("{} context entries were left out of the compatibility copy (the file you have open keeps them)", loss.len())]);
+            warnings.push(format!("{} context entries were left out of the compatibility copy (the file you have open keeps them)", loss.len()));
+        }
+        if let Some(m) = &motion_loss {
+            warnings.push(format!("{} motion clips were left out of the compatibility copy (the file you have open keeps them)", m["count"]));
+            out["motionLoss"] = m.clone();
+        }
+        if !warnings.is_empty() {
+            out["warnings"] = json!(warnings);
         }
     }
     Ok(out)
