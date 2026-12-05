@@ -75,7 +75,8 @@ puts them under `/usr/local` (`man/man1`, `share/bash-completion`, `share/zsh/si
 ## Fonts
 
 Text lays out and renders with the same fonts as the desktop app: the fonts built into Reißbrett
-plus the installed system fonts. The system fonts are indexed once per run, the first time text is
+(a core of them: Inter, the UI languages' fonts and the glyph fallbacks, see [`fonts.md`](fonts.md);
+`REISSBRETT_EMBED_FONTS=all` at build time embeds every family) plus the installed system fonts. The system fonts are indexed once per run, the first time text is
 laid out (about 60 ms warm on a Windows machine with ~900 font files; a run without text skips it).
 Every subcommand takes `--no-system-fonts` (or set `REISSBRETT_NO_SYSTEM_FONTS=1`, which the desktop
 app honours too) to use only the built-in fonts, for renders that come out the same on every
@@ -87,7 +88,10 @@ the families (`run` also puts `missingFonts` and `fontWarning` on its last resul
 script with `{"command": "font.replace", "params": {"family": "Roboto", "with": "Inter"}}` to use an
 installed family instead (undoable in the app, saved with `--out`); `reissbrett-cli info` lists the
 missing families. Downloading a font (`font.download`) needs the user's consent in the app and is
-refused here.
+refused here, so a run on a machine without the font (a container without a connection, say) goes on
+with the stand-in and says so in its result and on stderr: take its text sizes and exports as
+approximate. Families the build left out of its core (Roboto, Open Sans, Lato and others) behave like
+any other missing family.
 
 On Linux and other Unix systems except macOS, user fonts are read from
 `$XDG_DATA_HOME/fonts`, or `$HOME/.local/share/fonts` when `XDG_DATA_HOME` is unset,
