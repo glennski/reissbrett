@@ -485,6 +485,7 @@ pub use panels::layout_panel;
 pub use panels::list_drag;
 pub use panels::mind_outline;
 pub use panels::motion_easing;
+pub use panels::motion_inspector;
 pub use panels::motion_panel;
 pub use panels::proto_editor;
 pub use panels::proto_panel;

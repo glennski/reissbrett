@@ -11,6 +11,7 @@ pub mod layout_panel;
 pub mod list_drag;
 pub mod mind_outline;
 pub mod motion_easing;
+pub mod motion_inspector;
 pub mod motion_panel;
 pub mod proto_editor;
 pub mod proto_panel;
