@@ -456,7 +456,7 @@ fn selected_lines(chars: &[char], a: usize, b: usize) -> Vec<(usize, usize)> {
     for i in 0..=chars.len() {
         if i == chars.len() || chars[i] == '\n' {
             // A line is touched when the selection overlaps it or the caret sits in it.
-            if a <= i && (b > start || b == a) {
+            if a <= i && (b > start || (b == a && a >= start)) {
                 lines.push((start, i));
             }
             start = i + 1;

@@ -95,6 +95,16 @@ fn headings_step_up_and_off_per_line() {
 }
 
 #[test]
+fn a_caret_changes_its_own_line_and_no_later_one() {
+    // The caret in the middle line of three, nothing selected: the usual case.
+    assert_eq!(heading("a\nb\nc", 2, 2, 1).text, "a\n# b\nc");
+    assert_eq!(list("a\nb\nc", 2, 2, false).text, "a\n- b\nc");
+    assert_eq!(list("a\nb\nc", 4, 4, true).text, "a\nb\n1. c");
+    // The toggle-off check looks at that line only.
+    assert_eq!(heading("# a\nb\nc", 0, 0, 1).text, "a\nb\nc");
+}
+
+#[test]
 fn lists_toggle_and_number_the_selected_lines() {
     let bullets = list("a\nb\nc", 0, 3, false);
     assert_eq!(bullets.text, "- a\n- b\nc");
