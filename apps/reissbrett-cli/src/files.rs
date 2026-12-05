@@ -168,6 +168,12 @@ pub fn write_doc(doc: &Document, page: NodeId, out: &str, strict: bool, io: &mut
         reissbrett_engine::file_access::save_native_file(out, doc, thumb.as_deref(), &[], &[], &[]).map_err(|e| CliError::Failed(e.to_string()))?;
         return Ok(());
     }
+    // Formats that hold no motion say so (`.fig` and `.penpot` do it with their own warnings).
+    if matches!(e.as_str(), "svg" | "png" | "jpg" | "jpeg" | "webp" | "pdf")
+        && let Some(note) = doc.motion_loss_note()
+    {
+        errln!(io, "note: {note}");
+    }
     let bytes = match e.as_str() {
         "json" => {
             let v = reissbrett_format::to_json(doc).map_err(|e| CliError::Failed(e.to_string()))?;
@@ -845,6 +851,28 @@ mod tests {
         assert!(String::from_utf8_lossy(&err).contains("motion clip"), "a plain export says the motion is left out");
         assert!(matches!(motion_frame(&doc, None, Some(0.0), true, io!()), Err(CliError::Usage(_))));
         assert!(matches!(motion_frame(&doc, Some("Nope"), None, false, io!()), Err(CliError::Failed(_))));
+    }
+
+    /// A conversion to a format without motion says the clips are left out; one to a native file
+    /// keeps them and says nothing.
+    #[test]
+    fn convert_names_the_motion_a_format_leaves_out() {
+        use reissbrett_doc::{MotionClip, MotionProp, MotionTrack, MotionValue};
+        let mut doc = Document::new("motion");
+        let page = doc.first_page().unwrap();
+        let r = doc.create(page, reissbrett_doc::NodeKind::Rectangle, "Box", 0.0, 0.0, 10.0, 10.0).unwrap();
+        let mut track = MotionTrack::new(r, MotionProp::Width);
+        track.set_key(0, MotionValue::Number(10.0), None);
+        let mut clip = MotionClip::new(doc.next_motion_id(), "Slide", 1000);
+        clip.tracks.push(track);
+        doc.motion.push(clip);
+        let dir = temp_dir("convert-motion");
+        for (name, noted) in [("a.svg", true), ("a.png", true), ("a.pdf", true), ("a.figcraft", false)] {
+            let (mut out, mut err) = (Vec::new(), Vec::new());
+            write_doc(&doc, page, dir.join(name).to_str().unwrap(), false, &mut Io { out: &mut out, err: &mut err }).unwrap();
+            assert_eq!(String::from_utf8_lossy(&err).contains("motion clip"), noted, "{name}: {}", String::from_utf8_lossy(&err));
+        }
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     fn temp_dir(tag: &str) -> std::path::PathBuf {
