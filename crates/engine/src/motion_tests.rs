@@ -262,7 +262,10 @@ fn clips_survive_save_and_open_and_the_compatibility_copy_leaves_them_out_and_sa
     let (back, _) = crate::cmd::file::load(&full).unwrap();
     assert_eq!(back.motion, s.doc().unwrap().motion);
     let mut reopened = Session::with_document(back);
-    assert_eq!(value_at(&mut reopened, c, 750.0, "rotation"), 90.0);
+    // The clip loops, so 750 ms wraps to its start: the check is a time inside it, where the easing shows too.
+    let (before, after) = (value_at(&mut s, c, 400.0, "rotation"), value_at(&mut reopened, c, 400.0, "rotation"));
+    assert!(after > 0.0 && after < 90.0, "{after}");
+    assert_eq!(before, after, "the reopened document evaluates like the saved one");
     // The compatibility copy has none, says which it left out, and the open file keeps them.
     let compat = temp("compat");
     let r2 = ex(&mut s, "file.saveCopy", json!({"path": compat, "compat": true}));

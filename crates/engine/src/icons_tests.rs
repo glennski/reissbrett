@@ -16,7 +16,9 @@ use crate::automation::file_access as fa;
 use crate::fonts::Download;
 use crate::{EngineError, Session};
 
-const SQUARE: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="currentColor"><path d="M0,0H256V256H0Z"/></svg>"#;
+/// An icon no primitive matches (a plain square would import as a rectangle layer, not a vector).
+const POINTED: &str =
+    r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="currentColor"><path d="M128,0L256,256Q128,200 0,256Z"/></svg>"#;
 
 /// A gzipped tar of `files` (path, contents), as npm packs one.
 fn tgz(files: &[(&str, &str)]) -> Vec<u8> {
@@ -54,10 +56,10 @@ fn a_downloaded_library_is_searched_and_its_icons_placed_at_any_size_colour_and_
     let lib = &LIBRARIES[0];
     let archive = tgz(&[
         ("package/LICENSE", "MIT"),
-        ("package/assets/regular/star.svg", SQUARE),
-        ("package/assets/regular/star-four.svg", SQUARE),
-        ("package/assets/regular/house.svg", SQUARE),
-        ("package/assets/bold/star-bold.svg", SQUARE),
+        ("package/assets/regular/star.svg", POINTED),
+        ("package/assets/regular/star-four.svg", POINTED),
+        ("package/assets/regular/house.svg", POINTED),
+        ("package/assets/bold/star-bold.svg", POINTED),
         ("package/dist/index.mjs", "export {}"),
     ]);
     assert_eq!(unpack(lib, &archive, &dir().unwrap()), Ok(4));
@@ -207,7 +209,7 @@ fn pinned_as(id: &'static str, archive: &[u8]) -> Library {
 
 #[test]
 fn an_archive_that_is_not_the_pinned_file_is_refused_and_installs_nothing() {
-    let archive = tgz(&[("package/icons/star.svg", SQUARE)]);
+    let archive = tgz(&[("package/icons/star.svg", POINTED)]);
     let lib = pinned_to(&archive);
     let into = dir().unwrap().join("pinned-check");
 
@@ -241,7 +243,7 @@ fn the_pinned_archives_of_the_shipped_libraries_name_a_version_and_a_digest() {
 /// A pinned library whose archive is `archive()`, under an id of its own.
 fn archive() -> &'static [u8] {
     static A: OnceLock<Vec<u8>> = OnceLock::new();
-    A.get_or_init(|| tgz(&[("package/LICENSE", "MIT"), ("package/icons/star.svg", SQUARE)]))
+    A.get_or_init(|| tgz(&[("package/LICENSE", "MIT"), ("package/icons/star.svg", POINTED)]))
 }
 
 fn managed() -> &'static Library {
@@ -277,7 +279,7 @@ fn an_update_replaces_the_copy_only_with_the_pinned_archive() {
     fa::app_owned(|| fa::write(root.join("managed/INSTALLED"), b"0.9.0 00\n")).unwrap();
     assert!(!up_to_date_in(&root, lib));
     let stray = root.join("managed/regular/stray.svg");
-    fa::app_owned(|| fa::write(&stray, SQUARE.as_bytes())).unwrap();
+    fa::app_owned(|| fa::write(&stray, POINTED.as_bytes())).unwrap();
 
     // A download that isn't the pinned file changes nothing: the old copy stays, the failure shows.
     run_job(lib, &root, tampered);
