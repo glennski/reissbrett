@@ -362,6 +362,19 @@ fn keys(app: &mut FigApp, ctx: &Context) {
     {
         app.ui.nav.region = r;
     }
+    // Tab or Shift+Tab inside a window of its own (a dialog, a floating window) moves egui's focus
+    // there and has to show the ring as it does in the panels. The runtime takes the key out of
+    // egui's input before the frame, so this goes by the focus: it left one control of the window
+    // for another one, and no press and no code of the app did it (the app moves the keyboard
+    // into a window from outside it, which is another layer).
+    if press.is_none()
+        && !on_background
+        && let (Some(Some(before)), Some(now)) = (at_end, widget)
+        && Some(before) != focused
+        && last_widget(ctx, before).is_some_and(|w| w.layer_id == now.layer_id)
+    {
+        app.ui.nav.keyboard = true;
+    }
     // Dialogs, the Actions palette and the presenter keep egui's own keyboard handling.
     if blocked(app) {
         app.ui.nav.pending = None;
