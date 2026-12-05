@@ -19,5 +19,7 @@ base64 = { workspace = true }
 log = { workspace = true }
 
 [dev-dependencies]
+# `.xd` archives built in code (`xd::fixtures`).
+reissbrett-format = { workspace = true, features = ["test-support"] }
 proptest = { workspace = true }
 image = { workspace = true }

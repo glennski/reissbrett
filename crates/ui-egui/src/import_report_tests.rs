@@ -95,6 +95,24 @@ fn opening_a_rest_json_file_reports_what_was_skipped() {
     assert_eq!(app.inspect()["importReport"]["warningCount"], report.note_count);
 }
 
+/// An `.xd` file opened by the user shows what the import left out in the report window, with how
+/// often; opened by a program it does not.
+#[test]
+fn opening_an_xd_file_reports_what_was_left_out() {
+    let layers = json!([{"type": "widget"}, {"type": "widget"}]);
+    let bytes = reissbrett_format::xd::fixtures::one_board(0.0, 0.0, layers, json!({}));
+    let path = std::env::temp_dir().join(format!("reissbrett-import-report-{}.xd", std::process::id()));
+    std::fs::write(&path, bytes).unwrap();
+    let mut app = FigApp::new(Session::new(), Box::new(NoServices));
+    assert!(app.run("file.open", json!({"path": path.to_string_lossy()})).is_some());
+    assert!(app.ui.import_report.is_none());
+    let opened = app.run_user("file.open", json!({"path": path.to_string_lossy()}));
+    std::fs::remove_file(&path).unwrap();
+    assert!(opened.is_some());
+    let report = app.ui.import_report.as_ref().expect("a report for the XD import");
+    assert!(report.notes.iter().any(|n| n.contains("widget") && n.ends_with("(×2)")), "{:?}", report.notes);
+}
+
 #[test]
 fn escape_closes_the_import_report_like_other_simple_dialogs() {
     let mut u = crate::layers_drag_tests::Ui::new(Session::new());

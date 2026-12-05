@@ -25,7 +25,7 @@ fn warn_missing_fonts(doc: &Document, io: &mut Io) {
 
 pub fn load(path: &str, io: &mut Io) -> CliResult<Document> {
     let (doc, notes) = load_noted(path)?;
-    if ext(path) == "penpot" {
+    if is_noted_import(path) {
         for note in notes {
             errln!(io, "note: {note}");
         }
@@ -36,6 +36,11 @@ pub fn load(path: &str, io: &mut Io) -> CliResult<Document> {
 /// The document with the loader's notes (repairs of a damaged file, or import warnings).
 pub(crate) fn load_noted(path: &str) -> CliResult<(Document, Vec<String>)> {
     reissbrett_engine::cmd::file::load(path).map_err(|e| CliError::Failed(format!("can't open {path}: {e}")))
+}
+
+/// Whether the import of `path` says on stderr what it left out: `.penpot` and `.xd` files.
+fn is_noted_import(path: &str) -> bool {
+    matches!(ext(path).as_str(), "penpot" | "xd")
 }
 
 fn ext(path: &str) -> String {
@@ -470,7 +475,7 @@ fn refuse_dropping_images_from_script(input: Option<(&str, usize)>, active: &rei
 pub fn convert(input: &str, out: &str, strict: bool, io: &mut Io) -> CliResult<i32> {
     let (loaded, _) = reissbrett_engine::cmd::file::load_path(input, None).map_err(|e| CliError::Failed(format!("can't open {input}: {e}")))?;
     refuse_dropping_images(input, out, loaded.images_past_budget)?;
-    if ext(input) == "penpot" {
+    if is_noted_import(input) {
         for note in &loaded.issues {
             errln!(io, "note: {note}");
         }
@@ -554,7 +559,12 @@ pub fn run_script(script: &str, input: Option<&str>, out: Option<&str>, strict: 
     let (mut s, input_images_left_out) = match input {
         Some(path) => {
             let mut s = Session::empty();
-            s.execute("file.open", &json!({"path": path})).map_err(|e| CliError::Failed(format!("can't open {path}: {e}")))?;
+            let opened = s.execute("file.open", &json!({"path": path})).map_err(|e| CliError::Failed(format!("can't open {path}: {e}")))?;
+            if is_noted_import(path) {
+                for note in opened["warnings"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+                    errln!(io, "note: {}", plain(note));
+                }
+            }
             let left_out = s.ds().map_err(|e| CliError::Failed(e.to_string()))?.images_lost_saving_to(path).unwrap_or(0);
             (s, left_out)
         }

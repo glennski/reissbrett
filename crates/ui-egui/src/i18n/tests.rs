@@ -187,14 +187,14 @@ fn sources(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
     out
 }
 
-/// The importers' fixed notes: the string literals passed to `warn` in the `.fig` and REST import
+/// The importers' fixed notes: the string literals passed to `warn` in the `.fig`, REST and `.xd` import
 /// sources. The import report shows a note translated when the catalog has it, so each one is a key
 /// `en.toml` (and every complete language) must have, and an entry for a note the importers no
 /// longer give shows up as unused.
 fn importer_notes() -> BTreeSet<String> {
     let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../format/src");
     let mut keys = BTreeSet::new();
-    for dir in ["fig", "rest"] {
+    for dir in ["fig", "rest", "xd"] {
         // The module root sits beside its directory (`fig.rs` + `fig/`) or inside it (`fig/mod.rs`).
         let root = src.join(format!("{dir}.rs"));
         for path in sources(&src.join(dir)).into_iter().chain(root.exists().then_some(root)) {

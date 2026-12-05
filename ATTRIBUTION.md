@@ -19,6 +19,13 @@ them is in this repository or its builds.
 | `docs/images/` (all screenshots and exports: `shot-*.png`, `art-*.png`) | Reißbrett contributors | Screenshots of Reißbrett showing synthetic demo documents made in Reißbrett, and PNG exports of those documents by Reißbrett's renderer | MIT OR Apache-2.0 | No third-party artwork |
 | `examples/*.figcraft` | Reißbrett contributors | Synthetic demo documents built through Reißbrett's command API; invented copy, shapes and vectors drawn from scratch, no images or embedded fonts | MIT OR Apache-2.0 | Text uses Inter (OFL, from craft-fonts or the system); no third-party artwork |
 
+## Code taken from upstream
+
+| Path | Author | Source | Licence | Notes |
+|---|---|---|---|---|
+| `crates/format/src/xd.rs`, `crates/format/src/xd/tests.rs` | ArtCraft Team and the FigCraft contributors | [storytold/figcraft](https://github.com/storytold/figcraft) pull request 2912 (commit `c7546e9e0`, "Open and import Adobe XD (.xd) files, best effort"), a fork of the same repository | MIT OR Apache-2.0 | The `.xd` reader, taken with the crate names changed and extended here (ratio and size limits, a loss report with counts, an error when no artboard reads). Its notes say it was written from XD files published under open licences and Adobe's public plug-in API reference; no Adobe code was read for this fork either |
+| `crates/format/src/xd/fixtures.rs` | Reißbrett contributors | Written for this fork | MIT OR Apache-2.0 | `.xd` archives built from made-up JSON (layers, names, colours and a 4 × 4 generated PNG), plus a zip bomb, deeply nested JSON and a recursive clip path built in code. No Adobe sample or XD file is used or shipped |
+
 ## Fonts (build input, not in this repository)
 
 Release builds embed fonts from the optional craft-fonts build input
