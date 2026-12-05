@@ -580,7 +580,9 @@ mod tests {
             ..Default::default()
         };
         let mut to = None;
-        let _ = egui::Context::default().run_ui(input, |ui| to = key_target(ui, at, 4, len, 3, rtl));
+        let mut out = egui::Context::default().run_ui(input, |ui| to = key_target(ui, at, 4, len, 3, rtl));
+        // An unapplied texture change panics when the output is dropped.
+        out.textures_delta.clear();
         to
     }
 

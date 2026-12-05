@@ -71,6 +71,8 @@ fn embed_in_document_is_offered_with_its_size_and_not_for_a_font_whose_licence_f
     u.frame(vec![]);
 
     crate::dialogs::fonts::select(&mut u.app, ok);
+    // The line under the checkbox is shown from the frame after the family was selected.
+    u.frame(vec![]);
     let shown = crate::import_report_tests::shown_texts(u.frame_output(vec![]).shapes);
     assert!(state(&u)["embedOffer"]["bytes"].as_u64().unwrap() > 0, "{}", state(&u));
     assert!(shown.iter().any(|t| t == "Embed in document"), "{shown:?}");

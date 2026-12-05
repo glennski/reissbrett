@@ -93,6 +93,8 @@ fn save_anyway_replaces_the_file_and_settles_the_tab() {
     let (mut u, path) = app_with_a_changed_file(&dir);
     let uid = u.app.session.ds().unwrap().uid;
     crate::file_conflict::open(&mut u.app, uid);
+    // A window is drawn from its second frame on: the first one only measures it.
+    u.frames(2, Vec::new);
     let out = u.frame_output(vec![]);
     click(&mut u, find_text(&out, "Save anyway (overwrite)").unwrap());
     assert!(u.app.ui.file_conflict.is_none());
@@ -109,6 +111,8 @@ fn reload_takes_the_files_version_and_drops_the_local_changes() {
     let (mut u, _) = app_with_a_changed_file(&dir);
     let uid = u.app.session.ds().unwrap().uid;
     crate::file_conflict::open(&mut u.app, uid);
+    // A window is drawn from its second frame on: the first one only measures it.
+    u.frames(2, Vec::new);
     let out = u.frame_output(vec![]);
     click(&mut u, find_text(&out, "Reload (discard my changes)").unwrap());
     assert!(u.app.ui.file_conflict.is_none());

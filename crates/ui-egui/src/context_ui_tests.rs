@@ -97,7 +97,7 @@ fn a_bound_card_follows_its_layer_and_the_entry_stays_when_the_layer_goes() {
     u.frame(vec![]);
     let (after, _) = node(&mut u, "Note").expect("still there");
     assert!(after.x > before.x + 50.0, "the card moved with its layer: {before:?} to {after:?}");
-    ex(&mut u.app.session, "node.delete", json!({"id": f}));
+    ex(&mut u.app.session, "edit.delete", json!({"ids": [f]}));
     u.frame(vec![]);
     assert!(node(&mut u, "Note").is_none(), "the card left the canvas with its layer");
     u.app.ui.left_tab = LeftTab::Context;
