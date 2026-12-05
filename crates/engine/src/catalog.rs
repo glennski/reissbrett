@@ -75,6 +75,8 @@ pub static MENU: &[MenuItem] = &[
     // Reißbrett's own (in `OWN`): a copy whose mains are instances of the originals.
     m!("Edit", "Duplicate as instances", "edit.duplicateAsInstances"),
     m!("Edit", "Delete", "edit.delete"),
+    // Reißbrett's own (in `OWN`): a Markdown note that travels with the document.
+    m!("Edit", "Add context entry", "context.add"),
     m!("Edit", SEP, ""),
     m!("Edit", "Find and replace…", "edit.findReplace"),
     m!("Edit", "Copy properties", "edit.copyProperties"),
@@ -122,6 +124,8 @@ pub static MENU: &[MenuItem] = &[
     m!("View/Panels", "Reset panel widths", "view.panelWidths"),
     m!("View/Panels", "Layers", "view.layers"),
     m!("View/Panels", "Assets", "view.assets"),
+    // Reißbrett's own (in `OWN`): the document's Markdown context entries.
+    m!("View/Panels", "Context", "view.context"),
     m!("View/Panels", "Design", "view.design"),
     m!("View/Panels", "Prototype", "view.prototype"),
     m!("View", SEP, ""),
@@ -313,7 +317,7 @@ pub fn items() -> impl Iterator<Item = &'static MenuItem> {
 
 /// Items the parity count leaves out (as it does the `collab.` ones): Reißbrett's own, and the
 /// navigation bar's auto-hide, whose place in the reference menu isn't recorded here.
-const OWN: [&str; 11] = [
+const OWN: [&str; 13] = [
     "edit.duplicateAsInstances",
     "file.exportPrototypeHtml",
     "file.newFromTemplate",
@@ -325,6 +329,8 @@ const OWN: [&str; 11] = [
     "text.directionAuto",
     "view.autoHideNavBar",
     "view.agentCursors",
+    "view.context",
+    "context.add",
 ];
 
 /// Coverage: (implemented, total, missing ids). `extra` lists ids implemented by the UI layer.
