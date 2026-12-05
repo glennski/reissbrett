@@ -237,3 +237,26 @@ fn a_clip_path_holding_its_own_group_does_not_recurse() {
     assert!(doc.nodes().any(|n| n.is_mask), "the clip path's own shape still clips");
     assert!(doc.nodes().count() < 20, "no copies pile up: {}", doc.nodes().count());
 }
+
+#[test]
+fn ellipses_and_polygons_come_across() {
+    let layers = json!([
+        {"type": "shape", "name": "Oval", "transform": at(0.0, 0.0), "style": {"fill": solid(0, 0, 255)},
+         "shape": {"type": "ellipse", "cx": 20, "cy": 10, "rx": 20, "ry": 10}},
+        {"type": "shape", "name": "Triangle", "transform": at(100.0, 0.0), "style": {"fill": solid(0, 255, 0)},
+         "shape": {"type": "polygon", "points": [{"x": 0, "y": 30}, {"x": 15, "y": 0}, {"x": 30, "y": 30}]}},
+        {"type": "shape", "name": "Pairs", "transform": at(200.0, 0.0), "style": {"fill": solid(0, 255, 0)},
+         "shape": {"type": "polygon", "points": [[0, 0], [10, 0], [10, 10]]}},
+        {"type": "shape", "name": "Sliver", "shape": {"type": "polygon", "points": [{"x": 0, "y": 0}, {"x": 1, "y": 1}]}}
+    ]);
+    let (doc, warnings) = import(&one_board(0.0, 0.0, layers, json!({})), "Design").unwrap();
+    let oval = named(&doc, "Oval");
+    assert!(matches!(oval.kind, NodeKind::Ellipse { .. }));
+    assert!(oval.width > oval.height, "{} by {}", oval.width, oval.height);
+    for name in ["Triangle", "Pairs"] {
+        assert!(matches!(named(&doc, name).kind, NodeKind::Vector { .. }), "{name}");
+    }
+    assert!(doc.nodes().all(|n| n.name != "Sliver"));
+    assert!(warnings.iter().any(|w| w.contains("fewer than three")), "{warnings:?}");
+    assert!(!warnings.iter().any(|w| w.contains("not supported")), "{warnings:?}");
+}

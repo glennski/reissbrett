@@ -11,7 +11,7 @@
 //! layers are in (`artwork/<folder>/graphics/graphicContent.agc`, JSON); `pasteboard` holds the
 //! layers outside artboards. `resources/graphics/graphicContent.agc` holds what layers refer to
 //! by id (gradients, clip paths) and `resources/<uid>` the image files. Layers are `shape` (a
-//! `rect`, `circle`, `line` or SVG `path`), `text` and `group`, each with a 2D affine
+//! `rect`, `circle`, `ellipse`, `polygon`, `line` or SVG `path`), `text` and `group`, each with a 2D affine
 //! `transform` into its parent's space; an artboard's layers are in document coordinates.
 //!
 //! The layers map onto the REST API file JSON shape and the REST importer builds the document,
@@ -237,6 +237,27 @@ impl Cx<'_> {
                 let r = num(s, "r")?.max(0.0);
                 let (cx, cy) = (num(s, "cx").unwrap_or(r), num(s, "cy").unwrap_or(r));
                 placed("ELLIPSE", m * Affine::translate((cx - r, cy - r)), 2.0 * r, 2.0 * r)
+            }
+            "ellipse" => {
+                let (rx, ry) = (num(s, "rx")?.max(0.0), num(s, "ry")?.max(0.0));
+                let (cx, cy) = (num(s, "cx").unwrap_or(rx), num(s, "cy").unwrap_or(ry));
+                placed("ELLIPSE", m * Affine::translate((cx - rx, cy - ry)), 2.0 * rx, 2.0 * ry)
+            }
+            "polygon" => {
+                // The corners are `{x, y}` objects or `[x, y]` pairs; fewer than three make no area.
+                let points: Vec<(f64, f64)> = list(s, "points")
+                    .iter()
+                    .filter_map(|p| match p.as_array() {
+                        Some(a) => Some((a.first()?.as_f64()?, a.get(1)?.as_f64()?)),
+                        None => Some((num(p, "x")?, num(p, "y")?)),
+                    })
+                    .collect();
+                if points.len() < 3 {
+                    self.warn("polygons with fewer than three corners were skipped");
+                    return None;
+                }
+                let d: String = points.iter().enumerate().map(|(i, (x, y))| format!("{}{x} {y}", if i == 0 { "M" } else { "L" })).collect();
+                self.vector(&format!("{d}Z"), m)?
             }
             "line" => {
                 let p = |k: &str| num(s, k).unwrap_or(0.0);
