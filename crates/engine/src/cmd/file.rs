@@ -117,7 +117,7 @@ pub fn specs() -> Vec<CommandSpec> {
         spec!(
             "file.saveCopy",
             "Save a copy",
-            "{path} (no extension adds .figcraft) → {path, bytes, copy: true}: writes the shown file to `path` and changes nothing about the tab (its name, its path, whether it has unsaved changes): a copy to keep or send. For a file of your account, which is saved on the server as you edit, it is how to have a file on this computer. A .fig path writes an experimental export copy",
+            "{path, compat? (true: a compatibility copy for apps that know no context entries: the file without them, in its versions and branches too; the result lists them as `contextLoss`, see `context.loss`)} (no extension adds .figcraft) → {path, bytes, copy: true}: writes the shown file to `path` and changes nothing about the tab (its name, its path, whether it has unsaved changes): a copy to keep or send. For a file of your account, which is saved on the server as you edit, it is how to have a file on this computer. A .fig path writes an experimental export copy",
             false,
             save_copy
         ),

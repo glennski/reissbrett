@@ -55,7 +55,12 @@ Design review: design.audit {scope} reports spacing, radii, type, colour, contra
 with severities; design.fix repairs the fixable ones as one undo step; design.rules lists the rules and \
 presets; design.configure {preset, grid, radii, brand, disabled} sets the file's design system, and \
 design.assert {failOn, minScore} is a read-only CI gate. \
-Resources: figcraft://document, figcraft://node/{id}, figcraft://command/{id}, figcraft://comments. \
+Context: the document carries Markdown context entries (design principles, tone, notes on a frame) that you should \
+read before designing. context.list {node} returns the document-wide entries plus those bound to a layer and its \
+ancestors (each with a relation); context.list {page} returns a page's cards; context.get {id} returns one entry's \
+Markdown text. context.add, context.edit, context.bind, context.place, context.toRail and context.remove change them. \
+Resources: figcraft://document, figcraft://node/{id}, figcraft://command/{id}, figcraft://comments, \
+figcraft://context, figcraft://context/{id}, figcraft://context/node/{id}. \
 A layer link the user copied (Copy link to selection, Cmd/Ctrl+L: figcraft://node/{id}) works wherever a layer id \
 goes, and as that layer's resource. \
 prompts/list has workflows, including fix_comments, design_review and implement_design (build the selected design in a codebase).";

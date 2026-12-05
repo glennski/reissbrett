@@ -325,6 +325,8 @@ mod components_scale_tests;
 #[cfg(test)]
 mod connector_anywhere_tests;
 #[cfg(test)]
+mod context_tests;
+#[cfg(test)]
 mod convert_container_tests;
 #[cfg(test)]
 mod cursor_tests;

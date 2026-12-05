@@ -161,7 +161,7 @@ are identical.
   written from public format notes, including variables with their modes and bindings and shared
   styles with their layer links. Checked by opening it again in Reißbrett and, on the example
   documents and small test files, in other software; other apps may not open every file. What was
-  left out (comments, Developer Mode data, some bindings and settings…) is printed as `note:` lines;
+  left out (comments, context entries, Developer Mode data, some bindings and settings…) is printed as `note:` lines;
   `docs/file-format-parity.md` lists what was checked and what is unchecked.
 - `--format xml` (or an `<out>` ending in `.xml`) writes an Android Vector Drawable, e.g.
   `reissbrett-cli export app.figcraft --node Icon -o ic_icon.xml`. What the format can't draw is
@@ -332,6 +332,28 @@ reissbrett-cli render in/doc.figcraft -o ./escaped.png \
 
 This is for driving the CLI from a script or an agent that should not reach the rest of the disk;
 the flags leave the output identical when nothing strays outside the roots.
+
+### Context entries
+
+A file's Markdown context entries (design principles, tone, notes bound to a frame) are read and
+changed with the `context.*` commands, so a script (`run`) or an agent (`mcp`) does what the app does:
+
+```json
+[
+  {"command": "context.add", "params": {"title": "Tone", "markdown": "Plain and friendly."}},
+  {"command": "context.list", "params": {"node": 12}},
+  {"command": "context.get", "params": {"id": 1}},
+  {"command": "context.export", "params": {"dir": "notes"}}
+]
+```
+
+`context.list {node}` answers "what applies to this layer": the document-wide entries and those
+bound to the layer and its ancestors; `context.list {page}` returns a page's cards. A `.fig` or
+`.penpot` export (`export --format fig|penpot`, `convert`) prints a `note:` line saying how many
+entries it leaves out; `file.saveCopy {path, compat: true}` writes a `.figcraft` without them
+and returns them as `contextLoss`. `context.loss` lists them beforehand and `context.export` writes
+each text as `.md`. The commands are listed by `commands --filter context`; see
+[mcp.md](mcp.md#context-entries) for their parameters.
 
 ### `commands [--json] [--filter TEXT]`
 

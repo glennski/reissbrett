@@ -127,23 +127,27 @@ pub(super) fn export(s: &mut Session, p: &Value) -> Result<Value> {
 pub(super) fn export_fig(s: &mut Session, p: &Value) -> Result<Value> {
     let doc = s.doc()?;
     let (bytes, warnings) = fig_bytes(doc)?;
-    match string(p, "path") {
-        Some(path) => {
-            write(&path, &bytes)?;
-            Ok(json!({"path": path, "bytes": bytes.len(), "format": "fig", "warnings": warnings}))
-        }
-        None => Ok(json!({"format": "fig", "data": base64::engine::general_purpose::STANDARD.encode(&bytes), "warnings": warnings})),
-    }
+    whole_file_result("fig", p, &bytes, warnings, doc)
 }
 
 fn export_penpot(s: &mut Session, p: &Value) -> Result<Value> {
-    let (bytes, warnings) = penpot_bytes(s.doc()?)?;
+    let doc = s.doc()?;
+    let (bytes, warnings) = penpot_bytes(doc)?;
+    whole_file_result("penpot", p, &bytes, warnings, doc)
+}
+
+/// The result of a whole-file export: where it went, its `warnings` and `contextLoss` (the context
+/// entries the format has no place for, as `context.loss` lists them).
+fn whole_file_result(format: &str, p: &Value, bytes: &[u8], warnings: Vec<String>, doc: &Document) -> Result<Value> {
+    let loss = crate::cmd::context::loss(doc);
     match string(p, "path") {
         Some(path) => {
-            write(&path, &bytes)?;
-            Ok(json!({"path": path, "bytes": bytes.len(), "format": "penpot", "warnings": warnings}))
+            write(&path, bytes)?;
+            Ok(json!({"path": path, "bytes": bytes.len(), "format": format, "warnings": warnings, "contextLoss": loss}))
         }
-        None => Ok(json!({"format": "penpot", "data": base64::engine::general_purpose::STANDARD.encode(&bytes), "warnings": warnings})),
+        None => {
+            Ok(json!({"format": format, "data": base64::engine::general_purpose::STANDARD.encode(bytes), "warnings": warnings, "contextLoss": loss}))
+        }
     }
 }
 

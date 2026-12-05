@@ -1747,6 +1747,45 @@ means the cursor is ahead (the app restarted), and `dropped` counts events older
 window. Headless returns immediately; the control method behind it is `events.poll` (see
 [control-protocol.md](control-protocol.md)).
 
+### Context entries
+
+A file carries Markdown notes for people and agents: design principles, tone, a hint on one frame.
+Each entry has a stable numeric `id`, an optional `title` (without one it is named "Context N" by its
+place in the list) and its Markdown `markdown`. An entry is in one of three places: **rail** (context
+for the whole document), **canvas** (a free card on a page at `x`, `y`) or **layer** (a card bound to
+a layer, which follows it and sits outside any layout flow). `x` and `y` are always page coordinates.
+
+`context.add {title?, markdown?, target? | page?, x?, y?}` makes one (`target`: bound; `page`, `x` or
+`y`: free; neither: rail) and returns `{id, entry}`. `context.edit {id, title?, markdown?}` (an
+empty or `null` title clears it), `context.remove {id}`, `context.place {id, page?, x?, y?}` (also
+frees a bound card), `context.bind {id, target, x?, y?}`, `context.unbind {id}` (the card stays where
+it is), `context.toRail {id}` and `context.move {id, x, y}` change them; placing, linking, releasing and
+returning keep `id`, title and text, and each is one undo step. When the page or the layer of a card is
+deleted the entry reads as `rail` with `detached: true` (and `boundTo`) and is kept; undoing the delete
+brings the card back. `context.show {id}` switches to the card's page and centres it.
+
+`context.get {id}` returns one entry with its whole Markdown text. `context.list {placement?, page?,
+node?, query?, full?}` returns `{entries}` with a text preview (the whole text with `full`): `page`
+lists a page's cards, free and bound; `node` answers "what applies to this layer": the document-wide
+entries, those bound to the layer and those bound to its ancestors, each with a `relation`
+(`document`, `target` or `ancestor`). The same data is the resources `figcraft://context`,
+`figcraft://context/{id}` and `figcraft://context/node/{id}`.
+
+Entries are saved in the file (`document.json`, key `context`, a block `{version, entries}`; absent
+when there are none) and reopen with the same ids, text and placement (see
+[file-format-parity.md](file-format-parity.md#context-entries)). In a live session they sync like
+comments, one entry at a time, and each change is one undo step; a peer of an older build that
+doesn't read them gets the rest of every batch.
+
+What a copy without context entries drops: `context.loss` lists the entries a `.fig` or Penpot
+export and a compatibility copy leave out (`file.saveCopy {compat: true}` writes the `.figcraft`
+without them, in its versions and branches too). `file.export` with `format: "fig"` or `"penpot"`
+and `file.saveCopy {compat: true}` report them in their result as `contextLoss` (and in
+`warnings`), like `missingFonts` for fonts; the file you have open keeps them.
+`context.export {dir?, ids?}` writes each text as a `.md` file (`<name>.md`, a repeated name gets
+a number), or returns the texts when no `dir` is given. The `.fig` and Penpot exports leave the
+entries out and say so in their `warnings`.
+
 ### Version history
 
 Named snapshots of the document, kept in the `.figcraft` file (they persist once the file is saved;
@@ -2649,6 +2688,9 @@ A name a tool or command doesn't take (`run_command {args}` for `params`, a step
 | `figcraft://document` | The active document (like `inspect_document` at depth 8). |
 | `figcraft://commands` | The command catalog. |
 | `figcraft://comments` | Every open comment thread on every page, as JSON. |
+| `figcraft://context` | Every context entry with its whole Markdown text, as JSON. |
+| `figcraft://context/{id}` (template) | One context entry. |
+| `figcraft://context/node/{id}` (template) | The context that applies to a layer: document-wide entries plus those bound to it and its ancestors. |
 | `figcraft://node/{id}` (template) | One layer with children to depth 2; the link Copy link to selection copies. |
 | `figcraft://command/{id}` (template) | One command's docs, e.g. `figcraft://command/layout.add`. |
 
