@@ -1,6 +1,6 @@
 //! Exercise shaping with the actual default web catalog, without desktop font fallbacks.
 
-use super::{craft_fonts, pack_font};
+use super::{Output, craft_fonts, pack_font};
 
 #[path = "../../src/embedded.rs"]
 mod embedded;
@@ -27,7 +27,7 @@ fn default_web_fonts_render_persian_and_arabic_without_system_fonts() {
     let mut faces = Vec::new();
     for manifest in ["fonts/latin-manifest.txt", "fonts/manifest.txt"] {
         if dir.join(manifest).is_file() {
-            faces.extend(craft_fonts(&dir, manifest, true, false, &[], &[], None).unwrap().faces);
+            faces.extend(craft_fonts(&dir, manifest, true, false, &[], &[], Output { packed_dir: None, core: None }).unwrap().faces);
         }
     }
 

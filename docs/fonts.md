@@ -1,0 +1,99 @@
+# Fonts
+
+Where Reißbrett's fonts come from, which of them are inside the program, and what happens to a
+document that names a font this machine lacks (RSB-113, RSB-112, RSB-108).
+
+## Where a font comes from
+
+| Origin | What it is | Managed in the Fonts window (Text > Fonts) |
+|---|---|---|
+| built-in | The core embedded in the program (below) | listed, cannot be removed |
+| system | The operating system's and the user's font folders | listed |
+| own | Files the user added (`font.add`), where they are | `font.forget` takes them off the list, never deletes |
+| store | Families downloaded from the font store (Google Fonts, Noto) into `reissbrett/Fonts` in the OS cache folder | `font.remove` deletes the files |
+| session | Loaded for this session only (`text.loadFont`) | listed |
+
+A family a document needs and the user downloads lands in the store origin, so it is in the local font
+catalog like any other installed family: `font.installed` and the Installed tab show it with its
+source and licence, and it is there the next time any document names it.
+
+## The core embedded in a desktop build
+
+A desktop build (the app and `reissbrett-cli`) embeds a small core of fonts, not every family of
+craft-fonts. `crates/text/core-fonts.txt` is the one place that defines it: one row per family, the
+styles kept and the reason, and the build refuses a row without a reason. A family may be in the core
+for one of three reasons:
+
+- `ui:` the app draws it without being asked: Inter (the UI font, the default of the Text tool and the
+  stand-in for any font a machine lacks), the wordmark font, and one font per script whose UI language
+  the app ships (Arabic, Hebrew, Georgian, Thai, Japanese, Korean), so a machine without system fonts
+  shows its UI in every language.
+- `fallback:` it is in the glyph fallback list (`FALLBACK_FAMILIES` in `crates/text/src/fontdb.rs`):
+  Devanagari and the two symbol fonts, so text in those scripts and arrows or shortcut glyphs are drawn
+  where the text's own font lacks them.
+- `no-store:` the font store has no family of that name, so it could not be fetched later: the
+  Liberation faces (the stand-ins for Arial, Times New Roman and Menlo) and NanumGothic (the store
+  lists it as "Nanum Gothic").
+
+Every other family of the craft-fonts manifests is left out of the binary and is listed in
+`reissbrett_text::EXTERNAL_FONTS` (family, style, file size). They are Carlito, Caladea, Lato,
+Merriweather, Montserrat, Nunito Sans, Open Sans, Playfair Display, Poppins, Roboto, BIZ UDMincho and
+Shippori Mincho, as measured below. Chinese was never embedded by default (`REISSBRETT_EMBED_CJK`).
+
+### What happens to a document that names a left-out family
+
+Nothing disappears; the font is one download away.
+
+1. Opening the file lists the family as missing, with where it comes from (`source`: Google Fonts or
+   Noto), in the Missing fonts window and in `text.missingFonts`. The text is laid out and drawn in
+   the stand-in font (Inter) until the font is there.
+2. The window offers Download, with the user's consent as for any font (`font.download`; the setting
+   is the user's alone). The font is checked against the store's pinned checksum, lands in the store
+   origin and the text is fitted to it. The window also offers a dropdown to replace the family by an
+   installed one (`font.replace`) and Use it again to take that back exactly.
+3. The font catalog is built into the program (`Index::bundled`): there is no request at start-up and
+   no standing connection. A request goes out only when the user asks for a download.
+
+`cargo test -p reissbrett-engine every_family_a_core_build_left_out_can_be_downloaded` checks that the
+store knows every family the build left out, so adding a family to the exclusion without a store
+entry fails a test, not a user.
+
+### Headless, offline
+
+`reissbrett-cli` and the MCP server have no window to ask for consent, and a Docker image has no
+connection. They keep working as if the font existed: text is measured and exported in the stand-in
+font, and the result says so instead of failing: `missingFonts` and `fontWarning` in the results of
+`file.open`, `file.export` and the CLI's `run`, a `warning:` line on stderr for `export` and `render`.
+Treat sizes and exports of such a run as approximate. Settle it with `font.replace` (a script can
+start with it), or connect to a machine with the fonts. With downloads allowed by the user,
+`font.download` fetches the real font, as before.
+
+### Build switch
+
+| `REISSBRETT_EMBED_FONTS` | Embeds |
+|---|---|
+| `core` (default, unset) | `crates/text/core-fonts.txt` |
+| `all` | every family of the manifests, as before this change |
+
+The browser build ignores the switch: it keeps its own allow-list (`REISSBRETT_WEB_FONTS`,
+`REISSBRETT_EMBED_SCRIPTS`). The build prints one `cargo::warning` line with the embedded and the left
+out size.
+`cargo test -p reissbrett-text embedded_font_sizes -- --nocapture` prints the table per family.
+
+## Sizes
+
+Measured with the pinned craft-fonts checkout used by CI (`CRAFT_FONTS_DIR`), from the file sizes the
+build reads (uncompressed, as embedded):
+
+| | Faces | Bytes | MiB |
+|---|---|---|---|
+| Embedded in a core build | 26 | 20,638,356 | 19.7 |
+| Left out of a core build | 29 | 26,625,796 | 25.4 |
+| Embedded with `all` (before) | 55 | 47,264,152 | 45.1 |
+
+The sizes of the release binaries were not measured: release builds are switched off while 0.20.0 is
+developed, so the table is the embedded font bytes, not a binary size. Measure `reissbrett-cli` built
+with `REISSBRETT_EMBED_FONTS=all` and with the default, side by side, when release builds are allowed.
+The core is bigger than "Inter and a wordmark" because of BIZ UDPGothic (8.9 MiB), the Japanese UI
+font; dropping it would leave the Japanese UI on the system's fonts, which a machine without CJK fonts
+(a container) lacks. That is the main candidate if the core must shrink further.

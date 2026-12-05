@@ -164,6 +164,37 @@ fn adding_reads_only_inside_the_automation_roots() {
     run(&mut s, "font.forget", json!({"path": inside.p(&name)}));
 }
 
+/// The scan reads every level of a listed folder, so a folder is added only when all of it is
+/// inside the roots: a link in a subfolder to a font outside them refuses the whole folder.
+#[cfg(unix)]
+#[test]
+fn adding_a_folder_checks_every_level_against_the_automation_roots() {
+    let _one = one_at_a_time();
+    let Some((bytes, ext)) = stand_in() else { return eprintln!("skipped: no font file on this machine") };
+    let (outside, inside) = (Dir::new("tree-outside"), Dir::new("tree-inside"));
+    let name = format!("rsb112-tree-{}.{ext}", std::process::id());
+    std::fs::write(outside.0.join(&name), &bytes).unwrap();
+    std::fs::create_dir_all(inside.0.join("fonts/deeper")).unwrap();
+    std::fs::write(inside.0.join("fonts").join(&name), &bytes).unwrap();
+    let roots = Arc::new(Roots::new(&[inside.p("")], &[]).unwrap());
+    let mut s = Session::new();
+
+    // Everything inside: added.
+    let ok = confined(Some(&roots), || s.execute("font.add", &json!({"path": inside.p("fonts")}))).unwrap();
+    assert_eq!(ok["files"][0]["state"], "added");
+    run(&mut s, "font.forget", json!({"path": inside.p("fonts")}));
+
+    // A link two levels down leads outside: nothing is listed, though the top level is fine.
+    std::os::unix::fs::symlink(outside.0.join(&name), inside.0.join("fonts/deeper").join(&name)).unwrap();
+    let e = confined(Some(&roots), || s.execute("font.add", &json!({"path": inside.p("fonts")}))).unwrap_err().to_string();
+    assert!(e.contains("outside the automation roots"), "{e}");
+    assert!(reissbrett_text::userfonts::user_font_paths().is_empty(), "not listed");
+
+    // The same folder is fine without roots: the user's own app.
+    run(&mut s, "font.add", json!({"path": inside.p("fonts")}));
+    run(&mut s, "font.forget", json!({"path": inside.p("fonts")}));
+}
+
 #[test]
 fn only_fonts_the_store_downloaded_are_removed() {
     let _one = one_at_a_time();
@@ -194,6 +225,10 @@ fn a_font_the_store_installed_is_removed_with_its_files() {
 
     let r = run(&mut s, "font.remove", json!({"family": family.to_lowercase()}));
     assert_eq!(r["removed"], json!([family]));
+    // The deleted files are not kept, so removing is no undo step and the result says so.
+    assert!(!crate::cmd::find_command("font.remove").unwrap().history);
+    assert_eq!(r["undoable"], json!(false), "{r}");
+    assert!(r["note"].as_str().unwrap().contains("font.download"), "{r}");
     assert!(!dir.join(folder).join(file).exists());
     assert!(!store(Caller::Agent).unwrap().installed().iter().any(|f| f.family == family));
 }

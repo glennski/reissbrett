@@ -249,7 +249,7 @@ cargo test --workspace                     # the test suite
 cargo xtask ci                             # fmt, clippy, tests, layering and asset checks (lint + verify)
 ```
 
-Fonts for the UI and the Text tool come from [craft-fonts](https://github.com/storytold/craft-fonts), cloned next to this repository (`../craft-fonts`); without it Reißbrett falls back to your system fonts.
+Fonts for the UI and the Text tool come from [craft-fonts](https://github.com/storytold/craft-fonts), cloned next to this repository (`../craft-fonts`); without it Reißbrett falls back to your system fonts. A build embeds only a core of them; `REISSBRETT_EMBED_FONTS=all` embeds every family ([`docs/fonts.md`](docs/fonts.md)).
 
 ```sh
 git clone https://github.com/storytold/craft-fonts ../craft-fonts
@@ -278,7 +278,7 @@ instructions in [`docs/releasing.md`](docs/releasing.md).
 ## Privacy and online sharing
 
 Reißbrett works offline: it has no account and no telemetry, and it contacts no server until you
-share or join a file. Live sessions are a **preview**. Before you share anything that matters,
+share or join a file or ask for a font. Live sessions are a **preview**. Before you share anything that matters,
 know what sharing does:
 
 - **Share ▸ Online uploads the file to a server.** By default that is the public server at
@@ -297,6 +297,13 @@ know what sharing does:
   the session and others connect to it directly, so use it on networks you trust.
 - **No guarantees.** The public server is offered as is, without backups or uptime promises, and
   files on it can be removed. Keep your own saved copy of anything you share.
+
+- **Fonts are downloaded only when you ask.** The font catalog is built into the app, so nothing is
+  requested at start-up and there is no standing connection. A file that names a font you don't have
+  lists it as missing; Download (in the Missing fonts or Fonts window) is the one thing that contacts
+  the font store (Google Fonts, Noto), once per family, after you allowed downloads. The files are
+  checked against pinned checksums and kept in Reißbrett's font cache folder
+  ([`docs/fonts.md`](docs/fonts.md)). Without a connection the text shows in a stand-in font.
 
 The default server's terms are in [`docs/online-sharing-terms.md`](docs/online-sharing-terms.md).
 

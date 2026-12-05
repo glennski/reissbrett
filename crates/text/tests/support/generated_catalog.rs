@@ -1,6 +1,6 @@
 //! Compile and execute the generated web catalog independently of Cargo and optional font assets.
 
-use super::{catalog_source, craft_fonts, pack_font, tests::Fixture};
+use super::{Output, catalog_source, craft_fonts, pack_font, tests::Fixture};
 use std::fmt::Write as _;
 
 /// Generated Rust must preserve each face's inputs, skip rejected faces, and initialize only once.
@@ -27,7 +27,8 @@ fn generated_web_catalog_compiles_and_initializes() {
     }
     expected.push_str("];\n");
     std::fs::write(fixture.0.join("fonts/manifest.txt"), manifest).unwrap();
-    let entries = craft_fonts(&fixture.0, "fonts/manifest.txt", true, false, &[], &[], Some(&fixture.0)).unwrap().entries;
+    let entries =
+        craft_fonts(&fixture.0, "fonts/manifest.txt", true, false, &[], &[], Output { packed_dir: Some(&fixture.0), core: None }).unwrap().entries;
     for populated in [true, false] {
         let catalog = catalog_source(if populated { &entries } else { "" }, true);
         compile_and_run(&fixture.0, &format!("const POPULATED: bool = {populated};\n{expected}{catalog}{HARNESS}"));
