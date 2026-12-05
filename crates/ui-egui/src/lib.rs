@@ -387,6 +387,8 @@ mod text_mixed_fill_tests;
 #[cfg(test)]
 mod text_paste_style_tests;
 #[cfg(test)]
+mod text_size_handle_tests;
+#[cfg(test)]
 mod tidy_tests;
 #[cfg(test)]
 mod titlebar_tests;

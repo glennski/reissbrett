@@ -164,3 +164,39 @@ fn the_chip_of_the_page_background_opens_the_variable_picker() {
     assert!(marked(&mut u, "canvas/alt"));
     assert!(!marked(&mut u, "canvas/base"));
 }
+
+#[test]
+fn a_selection_colors_chip_opens_the_picker_and_changes_only_its_own_rows_paints() {
+    let mut s = Session::new();
+    let mut ids = Vec::new();
+    for color in ["#ff0000", "#0000ff"] {
+        let v = s.execute("shape.rectangle", &json!({"width": 40, "height": 40, "props": {"fill": color}})).unwrap();
+        ids.push(NodeId(v["id"].as_u64().unwrap()));
+    }
+    s.execute("variable.createCollection", &json!({"name": "Theme"})).unwrap();
+    s.execute("variable.create", &json!({"collection": "Theme", "name": "text/primary", "type": "color", "value": "#000000"})).unwrap();
+    let v = s.execute("variable.create", &json!({"collection": "Theme", "name": "text/secondary", "type": "color", "value": "#808080"})).unwrap();
+    s.execute("variable.bind", &json!({"ids": [ids[1]], "field": "fill", "variable": v["id"]})).unwrap();
+    s.execute("select.set", &json!({"ids": ids})).unwrap();
+    let mut u = Ui::new(s);
+    u.ctx.enable_accesskit();
+    u.frame(vec![]);
+    let (red, blue) = (u.app.session.doc().unwrap().node(ids[0]).unwrap().clone(), u.app.session.doc().unwrap().node(ids[1]).unwrap().clone());
+    let p = chip(&mut u, "text/secondary");
+    click(&mut u, p);
+    assert!(u.app.ui.style_picker.is_some(), "the chip of a row bound to a variable opens the picker");
+    assert!(marked(&mut u, "text/secondary"), "the variable in use is marked");
+    assert!(!marked(&mut u, "text/primary"));
+    let other = nodes(&mut u)
+        .iter()
+        .map(|(_, n)| n)
+        .find(|n| n.role() == Role::RadioButton && n.label() == Some("text/primary"))
+        .and_then(|n| n.bounds())
+        .map(|b| pos2(((b.x0 + b.x1) / 2.0) as f32, ((b.y0 + b.y1) / 2.0) as f32))
+        .expect("the other variable's row");
+    click(&mut u, other);
+    let doc = u.app.session.doc().unwrap();
+    assert_ne!(doc.node(ids[1]).unwrap().bound, blue.bound, "the row's paints follow the picked variable");
+    assert_eq!(doc.node(ids[0]).unwrap().bound, red.bound, "the other row keeps what it had");
+    assert_eq!(doc.node(ids[0]).unwrap().fills, red.fills);
+}

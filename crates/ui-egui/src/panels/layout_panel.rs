@@ -515,6 +515,8 @@ pub fn show(app: &mut FigApp, ctx: &egui::Context) {
 /// so they read disabled; the baselines stay the instance's own. `grab`: the first control takes
 /// the keyboard (and clears it).
 fn settings(app: &mut FigApp, ui: &mut Ui, ids: &[NodeId], l: &AutoLayout, in_instance: bool, grab: &mut bool) {
+    // A screen reader meets the popover as a dialog named as its button.
+    crate::a11y::container(ui, egui::accesskit::Role::Dialog, tr("Layout settings"));
     let t = Tokens::get(ui.ctx());
     let w = ui.available_width();
     // (key, the row's name, its value, the menu: (value, item, the field's shorter label))

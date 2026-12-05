@@ -48,6 +48,45 @@ fn style(s: &mut Session, p: &Value, f: impl Fn(&mut TextStyle)) -> Result<Value
     ok()
 }
 
+/// `text.sizeStep`: each unlocked text layer among the targets takes `delta` more pixels of font
+/// size through the size handle's own scaling.
+fn size_step(s: &mut Session, p: &Value) -> Result<Value> {
+    const CMD: &str = "text.sizeStep";
+    let delta = if get(p, "delta").is_some() { req_num(CMD, p, "delta")? } else { 1.0 };
+    let ids = req_targets(CMD, s, p)?;
+    let doc = s.doc_mut()?;
+    let mut warnings = Vec::new();
+    let mut texts = Vec::new();
+    for i in ids {
+        let Some(n) = doc.node(i) else { continue };
+        let label = format!("{} “{}”", n.id, n.name);
+        if !matches!(n.kind, NodeKind::Text(_)) {
+            warnings.push(format!("{label} is not a text layer"));
+        } else if crate::tools::locked_in(doc, i) {
+            warnings.push(format!("{label} is locked"));
+        } else {
+            texts.push(i);
+        }
+    }
+    if texts.is_empty() {
+        return Err(crate::EngineError::Disabled(CMD.into(), warnings.join("; ")));
+    }
+    let mut changed = 0;
+    for i in texts {
+        let before = doc.get(i).ok().and_then(|n| if let NodeKind::Text(t) = &n.kind { Some(t.style.font_size) } else { None });
+        let Some(base) = before else { continue };
+        crate::shape_handles::set_text_size(doc, i, base + delta)?;
+        if matches!(doc.node(i).map(|n| &n.kind), Some(NodeKind::Text(t)) if t.style.font_size != base) {
+            changed += 1;
+        }
+    }
+    let mut out = json!({"ok": true, "changed": changed});
+    if !warnings.is_empty() {
+        out["warnings"] = json!(warnings);
+    }
+    Ok(out)
+}
+
 fn para(s: &mut Session, p: &Value, f: impl Fn(&mut TextData)) -> Result<Value> {
     let ids = match textedit::selected_range(s) {
         Some((id, _, _)) => vec![id],
@@ -400,6 +439,13 @@ pub fn specs() -> Vec<CommandSpec> {
         spec!("text.alignJustify", "Justify", "{ids?}", true, |s, p| para(s, p, |t| t.align_h = TextAlignH::Justified)),
         spec!("text.sizeUp", "Increase font size", "{ids?}", true, |s, p| style(s, p, |st| st.font_size = (st.font_size + 1.0).min(5000.0))),
         spec!("text.sizeDown", "Decrease font size", "{ids?}", true, |s, p| style(s, p, |st| st.font_size = (st.font_size - 1.0).max(1.0))),
+        spec!(
+            "text.sizeStep",
+            "Step font size",
+            "{delta? (pixels, default 1, negative for smaller), ids?}  grows or shrinks whole text layers by `delta` the way the size handle on the canvas does: the font size lands on a whole pixel between 1 and 5000, and line height, letter spacing and runs keep their share. A locked text (or one inside a locked layer) and a layer that is no text stay as they are and are named in `warnings`; with nothing left to change the call is refused. One undo step → {ok, changed (texts resized), warnings?}",
+            true,
+            size_step
+        ),
         spec!("text.weightUp", "Increase font weight", "{ids?}", true, |s, p| step_weight(s, p, true)),
         spec!("text.weightDown", "Decrease font weight", "{ids?}", true, |s, p| step_weight(s, p, false)),
         spec!("text.lineHeightUp", "Increase line height", "{ids?}", true, |s, p| {
