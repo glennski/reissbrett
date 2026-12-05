@@ -498,17 +498,30 @@ may be 1 MiB.
   `start`/`end` raises or lowers only those chars; it wins over the layer's `sups` / `subs`
   features, which move onto the chars the first time a position is set.
 - **Icon libraries** (desktop): `icons.libraries` lists the openly licensed icon sets Reißbrett
-  can download (Phosphor Icons and Bootstrap Icons, both MIT), whether each is downloaded, and
-  whether downloading them is allowed (`{allowed, libraries: [{id, name, licence, variants,
-  installed, state?}]}`). `icons.download {library}` downloads one in the background: a pinned npm
-  archive, checked against its size and sha256, unpacked into Reißbrett's icons folder. Like
-  `font.download`, it works only after the user allowed it with Download in the Icons tab, which
-  no command can do. Call it again or call `icons.libraries` for progress. `icons.search {query?,
-  library?, variant?, limit?}` finds icons by name (`{icons: [{library, variant, name}], total}`),
-  and `icons.insert {library, name, variant?, size?, color?, x?, y?}` places one as a frame of
-  vector layers centred on the point (default: the middle of the view), `size` px wide (default
-  24) and drawn in `color` (default black), and selects it (`{id}`). Variants: Phosphor
-  `regular`, `thin`, `light`, `bold`, `fill`, `duotone`; Bootstrap `regular`, `fill`.
+  can download (Phosphor Icons and Bootstrap Icons, both MIT) with their credit, whether each is
+  downloaded, which version, whether that is the version this build pins, and whether downloading
+  is allowed (`{allowed, libraries: [{id, name, licence, credit, homepage, variants, version,
+  bytes, installed, installedVersion?, upToDate?, state?}]}`). A library is downloaded once, then
+  works offline: `icons.search`, `icons.insert` and `icons.libraries` never touch the network.
+  **No agent can allow downloads.** `icons.download {library}` fetches a pinned npm archive,
+  checked against its size and sha256, and unpacks it into Reißbrett's icons folder, but only
+  after the person at the app clicked Download in the Icons tab (like `font.download`), and never
+  in a session confined to automation roots, which MCP always is. Without that, and without a
+  cached library, `icons.download`, `icons.search` and `icons.insert` answer with a `Disabled`
+  error that names who can turn downloads on and where. Tell the person to download the library
+  once in the app. `icons.update {library, force?}` fetches the pinned archive again under the
+  same permission, checks it and replaces the copy only when it passes (the old copy stays on a
+  failure); it does nothing when the copy already is the pinned version. `icons.remove {library}`
+  deletes a downloaded library (`{removed, undoable: false}`): Undo can't bring the files back,
+  icons already placed stay as ordinary layers. An agent started inside the app asks the person
+  before any of the three. `icons.search {query?, library?, variant?, limit?}` finds icons by name
+  (`{icons: [{library, variant, name}], total, notInstalled?, hint?}`), and `icons.insert {library,
+  name, variant?, size?, color?, x?, y?}` places one as a frame of editable vector layers centred
+  on the point (default: the middle of the view), in the frame or auto layout slot under it,
+  `size` px wide (default 24) and drawn in `color` (default black), and selects it (`{id,
+  parent}`). Variants: Phosphor `regular`, `thin`, `light`, `bold`, `fill`, `duotone`; Bootstrap
+  `regular`, `fill`. In the browser build the same ids answer that icon libraries are desktop
+  only.
 - **Wrap style** (`auto`, `balance`, `pretty`) works at three levels: `wrapStyle` on `node.set`
   sets the layer (every paragraph); with `start`/`end` it sets the paragraphs those chars touch,
   and a paragraph's own style beats the layer's. `text.wrapStyle` sets the selected paragraphs while

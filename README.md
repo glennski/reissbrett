@@ -278,7 +278,7 @@ instructions in [`docs/releasing.md`](docs/releasing.md).
 ## Privacy and online sharing
 
 Reißbrett works offline: it has no account and no telemetry, and it contacts no server until you
-share or join a file or ask for a font. Live sessions are a **preview**. Before you share anything that matters,
+share or join a file or ask for a font or an icon library. Live sessions are a **preview**. Before you share anything that matters,
 know what sharing does:
 
 - **Share ▸ Online uploads the file to a server.** By default that is the public server at
@@ -304,6 +304,14 @@ know what sharing does:
   the font store (Google Fonts, Noto), once per family, after you allowed downloads. The files are
   checked against pinned checksums and kept in Reißbrett's font cache folder
   ([`docs/fonts.md`](docs/fonts.md)). Without a connection the text shows in a stand-in font.
+
+- **Icon libraries are downloaded only when you ask.** The Icons tab (desktop only) lists Phosphor
+  Icons and Bootstrap Icons, both MIT. Download (or Update) is the one thing that contacts the npm
+  registry, once per library, after your click; the archive is a pinned version checked against its
+  size and sha256 before anything is unpacked, and it stays on your computer, so searching and placing
+  icons work offline afterwards. Remove deletes a library again. No command, script or AI agent can
+  turn downloading on: from the CLI, the control channel or MCP a library you haven't downloaded is
+  refused, with a message that says where you can allow it.
 
 The default server's terms are in [`docs/online-sharing-terms.md`](docs/online-sharing-terms.md).
 
