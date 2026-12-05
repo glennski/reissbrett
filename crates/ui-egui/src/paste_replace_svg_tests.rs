@@ -73,3 +73,47 @@ fn a_clipboard_with_no_text_still_replaces_with_our_copied_layers() {
     app.poll_dialog(&egui::Context::default());
     assert!(app.session.doc().unwrap().node(chosen).is_none(), "replaced by the copied ellipse");
 }
+
+#[test]
+fn a_failed_read_leaves_the_file_the_selection_and_the_copy_as_they_were_and_the_window_keeps_running() {
+    let (mut app, answer, chosen, _) = asked();
+    let page = app.session.page().unwrap();
+    let layers = |app: &FigApp| app.session.doc().unwrap().node(page).unwrap().children.clone();
+    let (before, selected, copied) = (layers(&app), app.session.selection().to_vec(), app.session.clipboard.layers_generation);
+    // Frames go on while the clipboard hasn't answered: nothing waits for it.
+    let ctx = egui::Context::default();
+    for _ in 0..3 {
+        app.poll_dialog(&ctx);
+        assert_eq!(layers(&app), before, "still waiting, nothing changed");
+    }
+    *answer.borrow_mut() = Some(Err(()));
+    app.poll_dialog(&ctx);
+    assert_eq!(layers(&app), before, "the failed read replaced nothing");
+    assert_eq!(app.session.selection(), selected.as_slice(), "the selection is as it was");
+    assert_eq!(app.session.clipboard.layers_generation, copied, "and the copied layers are untouched");
+    assert!(app.session.doc().unwrap().node(chosen).is_some());
+    // The window is free for the next thing: a second ask reads again.
+    *answer.borrow_mut() = Some(Ok(Some(SVG.into())));
+    crate::menus::invoke(&mut app, "edit.pasteReplace");
+    app.poll_dialog(&ctx);
+    assert!(app.session.doc().unwrap().node(chosen).is_none(), "a later read that works replaces the chosen layer");
+}
+
+#[test]
+fn text_that_is_no_svg_pastes_our_copy_and_broken_svg_replaces_nothing() {
+    let (mut app, answer, chosen, _) = asked();
+    let ctx = egui::Context::default();
+    let page = app.session.page().unwrap();
+    let layers = |app: &FigApp| app.session.doc().unwrap().node(page).unwrap().children.clone();
+    // Starts like an SVG but is cut off: the engine refuses it, nothing is replaced, the user is told.
+    let before = layers(&app);
+    *answer.borrow_mut() = Some(Ok(Some(SVG[..SVG.len() - 10].into())));
+    app.poll_dialog(&ctx);
+    assert_eq!(layers(&app), before, "a cut-off SVG replaces nothing");
+    assert!(app.ui.toast.is_some(), "and the error is shown");
+    // Some other text: the copied layers replace the chosen one, as with no text at all.
+    crate::menus::invoke(&mut app, "edit.pasteReplace");
+    *answer.borrow_mut() = Some(Ok(Some("just some words".into())));
+    app.poll_dialog(&ctx);
+    assert!(app.session.doc().unwrap().node(chosen).is_none(), "words are not a reason to leave the copy unpasted");
+}
