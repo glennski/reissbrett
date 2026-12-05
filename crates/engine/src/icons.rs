@@ -565,6 +565,7 @@ fn insert(s: &mut Session, p: &Value) -> Result<Value> {
         crate::cmd::arrange::scale_node(doc, id, size / side)?;
     }
     let n = doc.get_mut(id)?;
+    n.plugin_data.insert(crate::canvas::drop::ICON_DATA.into(), format!("{}/{variant}/{name}", lib.id));
     n.transform = reissbrett_geom::Affine::translate(((x - n.width / 2.0).round(), (y - n.height / 2.0).round()));
     // Reparenting keeps the icon where it is on the page. A frame that can't take it leaves it on the page.
     if slot.parent != page {

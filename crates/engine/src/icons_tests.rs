@@ -122,6 +122,21 @@ fn a_downloaded_library_is_searched_and_its_icons_placed_at_any_size_colour_and_
     let b = doc.world_bounds(inside).unwrap();
     assert!(b.contains(reissbrett_geom::Point::new(1050.0, 1050.0)), "still where it was dropped after moving into the frame");
 
+    // An icon is a picture, not a container: dropped on one that is already there, an icon goes
+    // beside it, in the same parent, never inside it (on the page and in a frame alike).
+    for (x, y, parent) in [(3000.0, 3000.0, None), (1150.0, 1150.0, Some(frame))] {
+        let first = s.execute("icons.insert", &json!({"library": "phosphor", "name": "house", "size": 40, "x": x, "y": y})).unwrap();
+        let second = s.execute("icons.insert", &json!({"library": "phosphor", "name": "star", "size": 20, "x": x + 5.0, "y": y})).unwrap();
+        let (first, second): (reissbrett_doc::NodeId, reissbrett_doc::NodeId) =
+            (serde_json::from_value(first["id"].clone()).unwrap(), serde_json::from_value(second["id"].clone()).unwrap());
+        let doc = s.doc().unwrap();
+        assert_ne!(doc.node(second).unwrap().parent, Some(first), "not inside the icon it was dropped on");
+        assert_eq!(doc.node(second).unwrap().parent, doc.node(first).unwrap().parent, "beside it");
+        if let Some(parent) = parent {
+            assert_eq!(doc.node(second).unwrap().parent, Some(parent));
+        }
+    }
+
     for bad in [
         json!({"library": "phosphor", "name": "../../secret"}),
         json!({"library": "phosphor", "name": "missing"}),
