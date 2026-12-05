@@ -1,0 +1,221 @@
+//! The motion timeline, driven through egui headless: opening it with `view.motion`, the preview
+//! that overlays the clip's values without touching the layers' own, the keyboard on the playhead and
+//! on keyframes, the keyframe button, and the panel with no clip, an empty clip or a deleted layer.
+
+use egui::{Event, Key, Modifiers};
+use reissbrett_doc::{MotionProp, MotionValue, NodeId};
+use reissbrett_engine::Session;
+use reissbrett_engine::cmd::motion as engine;
+use serde_json::{Value, json};
+
+use crate::layers_drag_tests::Ui;
+use crate::motion_panel::{KeyAction, KeyRef, key_action, toggle_key};
+
+fn id(v: Value) -> NodeId {
+    NodeId(v["id"].as_u64().unwrap())
+}
+
+fn press(u: &mut Ui, key: Key, modifiers: Modifiers) {
+    u.frame(vec![
+        Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers },
+        Event::Key { key, physical_key: None, pressed: false, repeat: false, modifiers },
+    ]);
+}
+
+fn settle(u: &mut Ui) {
+    for _ in 0..3 {
+        u.frame(vec![]);
+    }
+}
+
+/// A rectangle at x = 0 and a one-second clip that moves it to x = 200.
+fn setup() -> (Ui, NodeId, u64) {
+    let mut s = Session::new();
+    let r = id(s.execute("shape.rectangle", &json!({"x": 0, "y": 0, "width": 40, "height": 30})).unwrap());
+    let c = s.execute("motion.clip.create", &json!({"name": "Slide", "duration": 1000})).unwrap()["id"].as_u64().unwrap();
+    s.execute("motion.keyframe.set", &json!({"clip": c, "node": r, "property": "x", "time": 0, "value": 0})).unwrap();
+    s.execute("motion.keyframe.set", &json!({"clip": c, "node": r, "property": "x", "time": 1000, "value": 200})).unwrap();
+    s.execute("select.none", &json!({})).unwrap();
+    (Ui::new(s), r, c)
+}
+
+fn own_x(u: &Ui, r: NodeId) -> f64 {
+    match engine::base_value(u.app.session.doc().unwrap(), r, MotionProp::X) {
+        Some(MotionValue::Number(n)) => n,
+        other => panic!("no x: {other:?}"),
+    }
+}
+
+fn key_times(u: &Ui, c: u64, r: NodeId) -> Vec<u32> {
+    let doc = u.app.session.doc().unwrap();
+    doc.motion_clip(c).and_then(|c| c.track(r, "x")).map(|t| t.keyframes.iter().map(|k| k.time).collect()).unwrap_or_default()
+}
+
+fn open(u: &mut Ui, params: Value) {
+    u.app.run("view.motion", params);
+    settle(u);
+}
+
+#[test]
+fn the_preview_shows_the_clip_at_the_playhead_and_stopping_leaves_the_layers_as_they_were() {
+    let (mut u, r, c) = setup();
+    let before = u.app.session.execute("node.get", &json!({"id": r})).unwrap();
+    let clips_before = u.app.session.execute("motion.list", &json!({})).unwrap();
+    open(&mut u, json!({"on": true, "clip": c, "time": 500}));
+    assert!(u.app.ui.motion.open && u.app.ui.motion.preview);
+    let base = u.app.session.ds().unwrap().doc.clone();
+    let shown = u.app.ui.motion.preview_doc(&base).expect("the preview has a copy of the document as of the playhead");
+    let animated = match engine::base_value(&shown, r, MotionProp::X) {
+        Some(MotionValue::Number(n)) => n,
+        other => panic!("no x in the preview: {other:?}"),
+    };
+    assert!(animated > own_x(&u, r), "the preview is ahead of the layer's own value: {animated}");
+    assert_eq!(u.app.session.execute("node.get", &json!({"id": r})).unwrap(), before, "the preview never writes to the layers");
+    // Playing moves the playhead and still leaves the layers alone.
+    press(&mut u, Key::Space, Modifiers::NONE);
+    assert!(u.app.ui.motion.playing);
+    u.advance_clock(1.0);
+    u.frame(vec![]);
+    u.frame(vec![]);
+    assert_eq!(u.app.session.execute("node.get", &json!({"id": r})).unwrap(), before);
+    // Closing returns to the layers' own values: no preview copy, and the properties compare equal.
+    open(&mut u, json!({"on": false}));
+    let base = u.app.session.ds().unwrap().doc.clone();
+    assert!(u.app.ui.motion.preview_doc(&base).is_none());
+    assert!(!u.app.ui.motion.playing && !u.app.ui.motion.preview);
+    assert_eq!(u.app.session.execute("node.get", &json!({"id": r})).unwrap(), before);
+    assert_eq!(u.app.session.execute("motion.list", &json!({})).unwrap(), clips_before, "the clip is as it was");
+}
+
+#[test]
+fn an_edit_while_previewing_is_not_drawn_from_a_stale_copy() {
+    let (mut u, r, c) = setup();
+    open(&mut u, json!({"on": true, "clip": c, "time": 500}));
+    u.app.session.execute("node.set", &json!({"ids": [r], "y": 77})).unwrap();
+    let base = u.app.session.ds().unwrap().doc.clone();
+    // Either there is no copy yet or it was made from this very document; never one from before the edit.
+    if let Some(copy) = u.app.ui.motion.preview_doc(&base) {
+        assert_eq!(engine::base_value(&copy, r, MotionProp::Y), engine::base_value(&base, r, MotionProp::Y));
+    }
+    settle(&mut u);
+    let base = u.app.session.ds().unwrap().doc.clone();
+    let copy = u.app.ui.motion.preview_doc(&base).expect("the copy is made again from the edited document");
+    assert_eq!(engine::base_value(&copy, r, MotionProp::Y), engine::base_value(&base, r, MotionProp::Y));
+}
+
+#[test]
+fn the_keyboard_moves_the_playhead_and_the_time_is_read_out() {
+    let (mut u, _, c) = setup();
+    open(&mut u, json!({"on": true, "clip": c}));
+    assert!(u.app.ui.motion.has_focus, "the shortcut puts the keyboard on the playhead");
+    let start = u.app.ui.motion.time;
+    press(&mut u, Key::ArrowRight, Modifiers::NONE);
+    let one = u.app.ui.motion.time;
+    assert!(one > start, "an arrow moves the playhead on: {start} -> {one}");
+    assert!(u.app.ui.motion.live, "a move from the keyboard is announced");
+    press(&mut u, Key::ArrowRight, Modifiers::SHIFT);
+    assert!(u.app.ui.motion.time - one > one - start, "Shift takes a bigger step");
+    press(&mut u, Key::ArrowRight, Modifiers::COMMAND);
+    assert_eq!(u.app.ui.motion.time, 1000.0, "Cmd/Ctrl jumps to the next keyframe");
+    press(&mut u, Key::Home, Modifiers::NONE);
+    assert_eq!(u.app.ui.motion.time, 0.0);
+    press(&mut u, Key::End, Modifiers::NONE);
+    assert_eq!(u.app.ui.motion.time, 1000.0);
+}
+
+#[test]
+fn the_keyframe_button_adds_updates_and_removes_a_keyframe_at_the_playhead() {
+    let (mut u, r, c) = setup();
+    open(&mut u, json!({"on": true, "clip": c, "time": 400}));
+    let doc = u.app.session.ds().unwrap().doc.clone();
+    assert_eq!(key_action(&doc, doc.motion_clip(c).unwrap(), r, "x", 400), KeyAction::Add);
+    toggle_key(&mut u.app, c, r, "x");
+    assert_eq!(key_times(&u, c, r), vec![0, 400, 1000]);
+    assert_eq!(u.app.ui.motion.selected, Some(KeyRef { node: r, property: "x".into(), time: 400 }));
+    // The new key holds the layer's own value, so the same button takes it away again.
+    toggle_key(&mut u.app, c, r, "x");
+    assert_eq!(key_times(&u, c, r), vec![0, 1000]);
+    // A key that differs from the layer's own value is updated, not removed.
+    u.app.session.execute("motion.keyframe.set", &json!({"clip": c, "node": r, "property": "x", "time": 400, "value": 90})).unwrap();
+    let doc = u.app.session.ds().unwrap().doc.clone();
+    assert_eq!(key_action(&doc, doc.motion_clip(c).unwrap(), r, "x", 400), KeyAction::Update);
+    toggle_key(&mut u.app, c, r, "x");
+    assert_eq!(key_times(&u, c, r), vec![0, 400, 1000]);
+    let doc = u.app.session.ds().unwrap().doc.clone();
+    assert_eq!(key_action(&doc, doc.motion_clip(c).unwrap(), r, "x", 400), KeyAction::Remove);
+    assert_eq!(own_x(&u, r), 0.0, "the layer's own value was not touched by any of it");
+}
+
+#[test]
+fn a_keyframe_is_moved_duplicated_and_deleted_with_the_keyboard() {
+    let (mut u, r, c) = setup();
+    open(&mut u, json!({"on": true, "clip": c, "time": 0}));
+    let key = KeyRef { node: r, property: "x".into(), time: 1000 };
+    u.app.ui.motion.selected = Some(key.clone());
+    u.app.ui.motion.focus_key = Some(key);
+    settle(&mut u);
+    press(&mut u, Key::ArrowLeft, Modifiers::ALT);
+    let moved = key_times(&u, c, r);
+    assert_eq!(moved.len(), 2, "a move keeps both keys: {moved:?}");
+    assert!(moved[1] < 1000, "Alt+arrow moves the keyframe earlier: {moved:?}");
+    settle(&mut u);
+    u.app.session.execute("edit.undo", &json!({})).unwrap();
+    assert_eq!(key_times(&u, c, r), vec![0, 1000], "a move is one undo step");
+    // Duplicate to the playhead, then delete it again.
+    u.app.ui.motion.selected = Some(KeyRef { node: r, property: "x".into(), time: 1000 });
+    u.app.ui.motion.focus_key = u.app.ui.motion.selected.clone();
+    u.app.ui.motion.time = 500.0;
+    settle(&mut u);
+    press(&mut u, Key::D, Modifiers::COMMAND);
+    assert_eq!(key_times(&u, c, r), vec![0, 500, 1000], "Cmd/Ctrl+D copies the key to the playhead");
+    settle(&mut u);
+    press(&mut u, Key::Delete, Modifiers::NONE);
+    assert!(key_times(&u, c, r).len() < 3, "Delete takes the focused keyframe away");
+}
+
+#[test]
+fn a_file_without_a_clip_an_empty_clip_and_a_deleted_layer_each_draw_without_failing() {
+    // No clip: the panel opens, shows its empty state and has nothing to preview.
+    let mut s = Session::new();
+    let r = id(s.execute("shape.rectangle", &json!({"x": 0, "y": 0, "width": 40, "height": 30})).unwrap());
+    let mut u = Ui::new(s);
+    open(&mut u, json!({"on": true}));
+    assert!(u.app.ui.motion.open && u.app.ui.motion.clip.is_none());
+    let base = u.app.session.ds().unwrap().doc.clone();
+    assert!(u.app.ui.motion.preview_doc(&base).is_none());
+    // A clip with no keyframes: it is picked, the playhead moves, and the preview equals the layers.
+    let c = u.app.session.execute("motion.clip.create", &json!({"name": "Empty", "duration": 800})).unwrap()["id"].as_u64().unwrap();
+    settle(&mut u);
+    assert_eq!(u.app.ui.motion.clip, Some(c));
+    press(&mut u, Key::ArrowRight, Modifiers::NONE);
+    assert!(u.app.ui.motion.time > 0.0);
+    u.app.session.execute("motion.keyframe.set", &json!({"clip": c, "node": r, "property": "x", "time": 0, "value": 5})).unwrap();
+    u.app.session.execute("motion.keyframe.set", &json!({"clip": c, "node": r, "property": "x", "time": 800, "value": 50})).unwrap();
+    settle(&mut u);
+    // The layer goes away: its track is orphaned, still listed, and the panel keeps drawing.
+    u.app.session.execute("select.set", &json!({"ids": [r]})).unwrap();
+    u.app.run("edit.delete", json!({}));
+    settle(&mut u);
+    let doc = u.app.session.ds().unwrap().doc.clone();
+    let track = doc.motion_clip(c).and_then(|c| c.track(r, "x")).expect("the track is kept");
+    assert_ne!(doc.motion_track_state(track), reissbrett_doc::MotionTrackState::Live);
+    u.app.run("edit.undo", json!({}));
+    settle(&mut u);
+    let doc = u.app.session.ds().unwrap().doc.clone();
+    let track = doc.motion_clip(c).and_then(|c| c.track(r, "x")).expect("the track survives the undo");
+    assert_eq!(doc.motion_track_state(track), reissbrett_doc::MotionTrackState::Live);
+}
+
+#[test]
+fn the_timeline_follows_the_file_it_is_shown_for() {
+    let (mut u, _, c) = setup();
+    open(&mut u, json!({"on": true, "clip": c, "time": 300}));
+    assert_eq!(u.app.ui.motion.clip, Some(c));
+    // Deleting the clip leaves the panel with no clip to name, and no preview.
+    u.app.session.execute("motion.clip.delete", &json!({"clip": c})).unwrap();
+    settle(&mut u);
+    assert_eq!(u.app.ui.motion.clip, None);
+    let base = u.app.session.ds().unwrap().doc.clone();
+    assert!(u.app.ui.motion.preview_doc(&base).is_none());
+    assert!(!u.app.ui.motion.playing);
+}

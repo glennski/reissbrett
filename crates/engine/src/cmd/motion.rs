@@ -153,6 +153,11 @@ fn clip_by(cmd: &str, doc: &Document, v: &Value) -> Result<u64> {
     found.ok_or_else(|| bad(cmd, format!("no motion clip {shown} (motion.list lists them)")))
 }
 
+/// The clip the optional `clip` param names (an id or a name): `None` when it is absent.
+pub fn clip_param(cmd: &str, doc: &Document, p: &Value) -> Result<Option<u64>> {
+    get(p, "clip").map(|v| clip_by(cmd, doc, v)).transpose()
+}
+
 fn req_clip(cmd: &str, doc: &Document, p: &Value) -> Result<u64> {
     match get(p, "clip") {
         Some(v) => clip_by(cmd, doc, v),
@@ -545,6 +550,29 @@ fn keyframe_move(s: &mut Session, p: &Value) -> Result<Value> {
     ok()
 }
 
+fn keyframe_duplicate(s: &mut Session, p: &Value) -> Result<Value> {
+    let cmd = "motion.keyframe.duplicate";
+    let doc = s.doc()?;
+    let cid = req_clip(cmd, doc, p)?;
+    let node = id(p, "node").ok_or_else(|| bad(cmd, "`node` must be a layer id"))?;
+    let prop = track_property(cmd, p)?;
+    let clip = doc.motion_clip(cid).ok_or_else(|| bad(cmd, "no clip"))?;
+    let from = time_in(cmd, p, "time", MAX_MOTION_MS)?;
+    let to = time_in(cmd, p, "to", clip.duration)?;
+    let Some(track) = clip.track(node, &prop) else { return Err(bad(cmd, format!("no track of {prop} on layer {node} in this clip"))) };
+    let Some(source) = track.key_at(from).copied() else { return Err(bad(cmd, format!("no keyframe at {from} ms on {prop} of layer {node}"))) };
+    if to != from && track.keyframes.len() >= MAX_MOTION_KEYFRAMES && track.key_at(to).is_none() {
+        return Err(bad(cmd, format!("a track keeps at most {MAX_MOTION_KEYFRAMES} keyframes")));
+    }
+    edit_clip(s, cmd, cid, |c| {
+        if let Some(t) = c.track_mut(node, &prop) {
+            t.set_key(to, source.value, Some(source.easing));
+        }
+        Ok(())
+    })?;
+    Ok(json!({"clip": cid, "node": node, "property": prop, "time": to, "value": value_json(&source.value), "easing": source.easing.name()}))
+}
+
 fn keyframe_delete(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "motion.keyframe.delete";
     let doc = s.doc()?;
@@ -709,6 +737,13 @@ pub fn specs() -> Vec<CommandSpec> {
             "{clip (an id or name), node, property, from (ms), to (ms, within the clip; a keyframe there is replaced)}",
             true,
             keyframe_move
+        ),
+        spec!(
+            "motion.keyframe.duplicate",
+            "Duplicate keyframe",
+            "{clip (an id or name), node, property, time (ms: the keyframe to copy), to (ms, within the clip; a keyframe there is replaced)}  → {time, value, easing}: the copy has the value and the easing of the original",
+            true,
+            keyframe_duplicate
         ),
         spec!(
             "motion.keyframe.delete",

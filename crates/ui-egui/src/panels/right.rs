@@ -341,6 +341,9 @@ fn design(app: &mut FigApp, ui: &mut Ui) {
     widgets::separator(ui);
     effects(app, ui, &shown, &sel);
     widgets::separator(ui);
+    if crate::motion_inspector::section(app, ui, &shown, &sel) {
+        widgets::separator(ui);
+    }
     crate::selection_colors::section(app, ui, &shown, &sel);
     if crate::selection_cache::every(&shown, &sel, |n| n.kind.is_frame_like()) {
         grids(app, ui, &shown, &sel);

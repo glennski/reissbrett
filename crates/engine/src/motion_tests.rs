@@ -304,3 +304,42 @@ fn clips_sync_between_people_and_one_person_undoes_only_their_own_edit() {
     assert_eq!(doc.motion_clip(ca).unwrap().tracks[0].keyframes.len(), 2, "and nothing else of A's clip");
     assert!(doc.motion_clip(cb).is_some());
 }
+
+#[test]
+fn a_keyframe_is_duplicated_with_its_value_and_easing_in_one_undo_step() {
+    let mut s = Session::new();
+    let r = rect(&mut s, 0.0);
+    let c = clip(&mut s, "Copy", 1000);
+    key(&mut s, c, r, "x", 100, json!(40));
+    key(&mut s, c, r, "x", 900, json!(200));
+    ex(&mut s, "motion.easing.set", json!({"clip": c, "node": r, "property": "x", "time": 100, "easing": "ease-out"}));
+    let depth = s.ds().unwrap().history.undo.len();
+    let copy = ex(&mut s, "motion.keyframe.duplicate", json!({"clip": c, "node": r, "property": "x", "time": 100, "to": 500}));
+    assert_eq!((copy["value"].as_f64(), copy["easing"].as_str()), (Some(40.0), Some("ease-out")));
+    let keys = ex(&mut s, "motion.list", json!({"clip": c}))["clips"][0]["tracks"][0]["keyframes"].clone();
+    let times: Vec<u64> = keys.as_array().unwrap().iter().map(|k| k["time"].as_u64().unwrap()).collect();
+    assert_eq!(times, [100, 500, 900], "the copy sits between, in time order, and the original stays");
+    assert_eq!(s.ds().unwrap().history.undo.len(), depth + 1);
+    ex(&mut s, "edit.undo", json!({}));
+    assert_eq!(ex(&mut s, "motion.list", json!({"clip": c}))["clips"][0]["keyframeCount"], 2);
+    for bad in [json!({"time": 300, "to": 400}), json!({"time": 100, "to": 1500}), json!({"time": 100})] {
+        let mut p = json!({"clip": c, "node": r, "property": "x"});
+        p.as_object_mut().unwrap().extend(bad.as_object().unwrap().clone());
+        assert!(s.execute("motion.keyframe.duplicate", &p).is_err(), "{p}");
+    }
+}
+
+#[test]
+fn the_timeline_command_asks_the_window_for_the_clip_and_time_and_refuses_junk() {
+    let mut s = Session::new();
+    let c = clip(&mut s, "Shown", 2000);
+    s.ui_requests.clear();
+    ex(&mut s, "view.motion", json!({"clip": "shown", "time": 750}));
+    let ask = s.ui_requests.iter().find(|r| r.kind == "panel.motion").expect("the window is asked for the timeline");
+    assert_eq!((ask.data["clip"].as_u64(), ask.data["time"].as_f64()), (Some(c), Some(750.0)));
+    ex(&mut s, "view.motion", json!({"on": false}));
+    assert!(s.ui_requests.iter().any(|r| r.kind == "panel.motion" && r.data["on"] == false));
+    assert!(s.execute("view.motion", &json!({"clip": "nope"})).is_err());
+    assert!(s.execute("view.motion", &json!({"time": -5})).is_err());
+    assert!(s.execute("view.motion", &json!({"time": "later"})).is_err());
+}
