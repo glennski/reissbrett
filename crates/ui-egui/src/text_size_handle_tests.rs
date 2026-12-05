@@ -106,3 +106,35 @@ fn the_canvas_shortcuts_stay_on_while_the_handle_has_the_keyboard() {
     u.frame(vec![key(Key::Z, Modifiers::COMMAND)]);
     assert_eq!(font_size(&u, id), 41.0, "Cmd/Ctrl+Z undoes the last step from the slider");
 }
+
+#[test]
+fn a_step_at_the_limit_says_so_instead_of_failing_in_the_log() {
+    let (mut u, id) = scene();
+    u.app.run("node.set", json!({"ids": [id], "props": {"fontSize": 1}}));
+    let (node, _) = slider(&mut u).unwrap();
+    u.app.ui.toast = None;
+    u.frame(vec![action(Action::Decrement, node)]);
+    let said = u.app.ui.toast.as_ref().map(|t| t.0.clone()).unwrap_or_default();
+    assert!(said.contains("smallest"), "the stop is shown: {said:?}");
+    assert_eq!(font_size(&u, id), 1.0);
+    assert!(u.app.ui.last_error.is_none(), "it is a notice, not a failed command");
+}
+
+#[test]
+fn f6_on_the_canvas_moves_the_keyboard_onto_the_slider_and_shift_f6_back() {
+    let (mut u, id) = scene();
+    slider(&mut u).unwrap();
+    let canvas = crate::a11y::canvas_id(&u.ctx).expect("the canvas was drawn");
+    u.ctx.memory_mut(|m| m.request_focus(canvas));
+    u.frame(vec![]);
+    u.frame(vec![key(Key::F6, Modifiers::NONE)]);
+    u.frame(vec![]);
+    let (node, _) = slider(&mut u).unwrap();
+    assert_ne!(u.ctx.memory(|m| m.focused()), Some(canvas), "F6 left the canvas");
+    // The arrows now step the size, as with the assistive Focus action.
+    u.frame(vec![key(Key::ArrowUp, Modifiers::NONE)]);
+    assert!(font_size(&u, id) > 40.0, "the slider has the keyboard (node {node:?})");
+    u.frame(vec![key(Key::F6, Modifiers::SHIFT)]);
+    u.frame(vec![]);
+    assert_eq!(u.ctx.memory(|m| m.focused()), Some(canvas), "Shift+F6 gives the canvas the keyboard back");
+}

@@ -337,6 +337,28 @@ pub fn begin(app: &mut FigApp, ctx: &Context, root_scope: Id) {
     });
 }
 
+/// The canvas's companion control (the text size handle's slider, drawn last frame) is one stop of
+/// its own between the canvas and the next region: F6 on the canvas goes into it, Shift+F6 from it
+/// goes back to the canvas. True when `mv` did that.
+fn into_companion(app: &mut FigApp, ctx: &Context, mv: Move, focused: Option<Id>) -> bool {
+    let companion = shared(ctx, |s| s.canvas_companion);
+    let canvas = app.ui.nav.last.canvas;
+    let Some(c) = companion.filter(|_| app.ui.nav.region == Region::Canvas) else { return false };
+    let to = match mv {
+        Move::Step(1) if focused.is_some() && focused == canvas => Some(c),
+        Move::Step(-1) if focused == Some(c) => canvas,
+        _ => None,
+    };
+    let Some(to) = to else { return false };
+    ctx.memory_mut(|m| {
+        m.move_focus(FocusDirection::None);
+        m.request_focus(to);
+    });
+    app.ui.nav.keyboard = true;
+    ctx.request_repaint();
+    true
+}
+
 fn keys(app: &mut FigApp, ctx: &Context) {
     // A press hides the ring, and the keyboard goes to the region pressed in.
     let press = ctx.input(|i| i.pointer.any_pressed().then(|| i.pointer.interact_pos()).flatten());
@@ -389,6 +411,9 @@ fn keys(app: &mut FigApp, ctx: &Context) {
         app.ui.nav.step(if id == NEXT_REGION { 1 } else { -1 });
     }
     if let Some(mv) = app.ui.nav.pending.take() {
+        if into_companion(app, ctx, mv, focused) {
+            return;
+        }
         let to = match mv {
             Move::To(r) => r,
             Move::Step(s) => next_region(&app.ui.nav, s),
