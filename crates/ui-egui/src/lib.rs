@@ -459,7 +459,6 @@ use canvas::selection_spacing;
 pub use canvas::widget_bar;
 pub use dialogs::branch_ui;
 pub use dialogs::credits;
-#[cfg(not(target_arch = "wasm32"))]
 pub use dialogs::fonts;
 pub use dialogs::import_report;
 pub use dialogs::missing_fonts;
@@ -701,7 +700,6 @@ pub struct UiState {
     pub font_checks: Vec<u64>,
     pub missing_fonts: Option<missing_fonts::Shown>,
     /// The Fonts window (Text ▸ Fonts, `font.manager`).
-    #[cfg(not(target_arch = "wasm32"))]
     pub fonts: Option<fonts::Shown>,
     /// The eyedropper's Cmd/Ctrl+Shift pick, to make a colour style or variable of.
     pub sampled_color: Option<sampled_color::SampledColor>,
@@ -905,7 +903,6 @@ impl Default for UiState {
             fig_import_retries: Default::default(),
             font_checks: Vec::new(),
             missing_fonts: None,
-            #[cfg(not(target_arch = "wasm32"))]
             fonts: None,
             sampled_color: None,
             screenshot_requests: Vec::new(),

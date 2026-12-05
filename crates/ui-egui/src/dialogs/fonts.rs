@@ -8,11 +8,19 @@
 //!
 //! Downloading is the user's decision, in this window as in Missing fonts: the first Download asks
 //! to turn it on (the setting every Craft app shares), and nothing is requested before that.
+//!
+//! The browser has the same window (RSB-114): fonts are downloaded into the browser's storage, the
+//! user's own font files are uploaded (a file picker, no folders) and kept there too, and Remove
+//! deletes both kinds. It reads `fonts::web_manager` where the desktop reads `fonts::manager`.
 
 use std::collections::BTreeSet;
 
 use egui::{Id, RichText};
-use reissbrett_engine::fonts::manager::{self, Found, Info, Installed, Origin};
+use reissbrett_engine::fonts::listing::{Found, Info, Installed, Origin};
+#[cfg(not(target_arch = "wasm32"))]
+use reissbrett_engine::fonts::manager;
+#[cfg(target_arch = "wasm32")]
+use reissbrett_engine::fonts::web_manager as manager;
 use reissbrett_engine::fonts::{Download, allow_downloads, downloads, downloads_allowed};
 use reissbrett_text::fontfile::{Embedding, EmbeddingRights};
 use serde_json::{Value, json};
@@ -28,6 +36,8 @@ const SHOWN: usize = 100;
 const WIDTH: f32 = 520.0;
 const LIST_H: f32 = 220.0;
 const ROW_H: f32 = 22.0;
+/// The browser keeps fonts in its own storage and takes uploads instead of paths.
+const WEB: bool = cfg!(target_arch = "wasm32");
 
 /// The Fonts window's tabs.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -217,6 +227,7 @@ fn origin_label(o: Origin) -> &'static str {
     match o {
         Origin::Own => tr("Added by you"),
         Origin::Store => tr("Downloaded"),
+        Origin::Upload => tr("Uploaded by you"),
         Origin::System => tr("System"),
         Origin::BuiltIn => tr("Built in"),
         Origin::Session => tr("This session only"),
@@ -305,10 +316,12 @@ fn details(ui: &mut egui::Ui, t: &Tokens, info: &Info, confirm: Option<&str>, ro
             ui.label(RichText::new(tr("System and built-in fonts can't be removed here.")).color(t.text_secondary).font(regular(11.0)));
         }
     } else if confirm == Some(info.family.as_str()) {
-        ui.label(
-            RichText::new(trf("Remove {family} from this computer? Text that uses it is drawn in another font.", &[("family", &info.family)]))
-                .font(regular(11.0)),
-        );
+        let text = if WEB {
+            trf("Remove {family} from this browser? Text that uses it is drawn in another font.", &[("family", &info.family)])
+        } else {
+            trf("Remove {family} from this computer? Text that uses it is drawn in another font.", &[("family", &info.family)])
+        };
+        ui.label(RichText::new(text).font(regular(11.0)));
         ui.horizontal(|ui| {
             if widgets::button(ui, tr("Remove"), true, true).clicked() {
                 action = Some(Action::Remove(info.family.clone()));
@@ -404,22 +417,22 @@ fn store_row(ui: &mut egui::Ui, t: &Tokens, f: &Found, job: Option<&Download>) -
 
 fn add_tab(ui: &mut egui::Ui, t: &Tokens, shown: &Shown) -> Option<Action> {
     let mut action = None;
-    ui.add(
-        egui::Label::new(
-            RichText::new(tr(
-                "Use font files (.ttf, .otf, .ttc, .otc) or a folder of them from this computer. They are not copied: Reißbrett remembers where they are. Check a font's license before you put it in an export: a PDF or SVG carries its glyphs.",
-            ))
-            .color(t.text_secondary)
-            .font(regular(11.0)),
+    let help = if WEB {
+        tr(
+            "Upload font files (.ttf, .otf, .woff2) from this computer. Reißbrett keeps a copy in this browser, only for you and only here, and loads it again the next time. Check a font's license before you put it in an export: a PDF or SVG carries its glyphs.",
         )
-        .wrap(),
-    );
+    } else {
+        tr(
+            "Use font files (.ttf, .otf, .ttc, .otc) or a folder of them from this computer. They are not copied: Reißbrett remembers where they are. Check a font's license before you put it in an export: a PDF or SVG carries its glyphs.",
+        )
+    };
+    ui.add(egui::Label::new(RichText::new(help).color(t.text_secondary).font(regular(11.0))).wrap());
     ui.add_space(8.0);
     ui.horizontal(|ui| {
         if widgets::button(ui, tr("Choose a font file…"), true, true).clicked() {
             action = Some(Action::PickFiles);
         }
-        if widgets::button(ui, tr("Choose a folder…"), false, true).clicked() {
+        if !WEB && widgets::button(ui, tr("Choose a folder…"), false, true).clicked() {
             action = Some(Action::PickFolder);
         }
     });
@@ -488,7 +501,10 @@ fn act(app: &mut FigApp, action: Action) {
                 Err(e) => app.show_error(e),
             }
         }
-        Action::PickFiles => app.pick_file(tr("Add a font file"), &["ttf", "otf", "ttc", "otc"], false, add),
+        Action::PickFiles => {
+            let kinds: &[&str] = if WEB { &["ttf", "otf", "woff2"] } else { &["ttf", "otf", "ttc", "otc"] };
+            app.pick_file(tr("Add a font file"), kinds, false, add);
+        }
         Action::PickFolder => app.pick_folder(tr("Add a folder of fonts"), |app, dir| add(app, json!({"path": dir.to_string_lossy()}))),
     }
 }
