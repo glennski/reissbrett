@@ -246,7 +246,7 @@ returns one level of children.
 {"id":6,"method":"node.get","params":{"id":3,"depth":2,"fields":["name","width","height"]}}
 ```
 
-### `ui.inspect {}`
+### `ui.inspect {a11y?}`
 
 UI state (`context`: the Context tab, `{selected, query, preview, pending, text, title}`: the entry open in the editor, its search, whether the preview is on, whether typing is still waiting to be committed as one undo step, and the buffered text and title): panels and tabs (`panels`: the `left` and `right` panels' widths as asked for and whether the left one is closed, `leftCollapsed`), the navigation bar (`navBar`: `autoHide`, whether it hides itself, `view.autoHideNavBar`; `out`, whether it shows over the layers panel now), the cursor the canvas shows (`cursor`: a CSS cursor name such as `default`, `crosshair`, `ew-resize`, `grab`, `copy`, `not-allowed`, `zoom-in`, or one Reißbrett draws: `rotate <degrees>`, `pen`, `pen-close`, `pen-add`, `pen-bend`, `eyedropper`, `comment`; `null` while the pointer is elsewhere or over something with a cursor of its own, a ruler guide or a gradient handle; the engine's own hint is `tool.overlay.cursor`), current tool (`tool`: its id, overlay hints and, for a selected
 ellipse, its arc handles `arcHandles`, for a selected rectangle, frame, polygon or star, its corner radius and ratio handles, for a selected text its size handle, `shapeHandles`; see [mcp.md](mcp.md#measuring-the-scale-tool-arc-handles-and-selecting)), canvas rect, dialogs, view, timings (`frameMs`,
@@ -289,7 +289,14 @@ instance, a dragged axis slider; see `text.preview` in [mcp.md](mcp.md)).
 `focus` is keyboard navigation's state: the `region` with the keyboard (`toolbar`, `layers`,
 `canvas` or `properties`), whether `keyboard` mode is on (F6 or Tab moved the focus since the last
 pointer press, so the focus ring shows) and the name of the `control` with the keyboard (what a
-screen reader announces; empty when nothing has it). `reduceMotion` is true when the preference or
+screen reader announces; empty when nothing has it). With `a11y: true` the result also has `a11y`, the
+screen-reader tree of the last frame, to read beside a `ui.screenshot`: `focus` (`{role, name}` of the control with the
+keyboard, `null` when none), `count`, `truncated` (at most 3000 nodes) and `nodes`, a list in reading order of `{role, depth,
+name?, description?, value?, number?, key?, toggled?, expanded?, selected?, popup?, level?, disabled?, bounds?: [x, y, width,
+height], focused?}` (a node that says nothing is left out). The tree is only built while something asks for it, so the first
+call switches it on for the rest of the session (as a running screen reader does) and answers `{pending: true}`; ask again
+after a frame. It is also what `focus.control` falls back to for a control that did not name itself. A window that draws
+nothing (hidden) has no tree. `reduceMotion` is true when the preference or
 the system's accessibility setting turns the interface's animations off. `uiScale` is the interface
 size: the `choice` (relative to the system's display scale, `pref.uiScale`), the `zoom` drawn
 (relative too), what that is in physical pixels per point (`drawn`) and whether the window is too

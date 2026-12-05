@@ -108,7 +108,17 @@ impl FigApp {
         let msg = e.to_string();
         // A plugin's failure text may carry CR or terminal controls: log it escaped.
         log::warn!("{id}: {}", msg.escape_debug());
-        self.show_error_from(origin, msg);
+        // A person reads a sentence, not the command id; the id stays in `last_error`, which a
+        // control call gets back.
+        let said = match e {
+            reissbrett_engine::EngineError::Disabled(_, why) => {
+                let mut chars = why.chars();
+                chars.next().map_or_else(String::new, |c| c.to_uppercase().chain(chars).collect())
+            }
+            _ => msg.clone(),
+        };
+        self.toast_from(origin, said);
+        self.ui.last_error = Some(msg);
     }
 
     /// Show an error as a toast, kept as the last error.

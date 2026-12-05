@@ -12,7 +12,10 @@
 //! - A window that only presents (`view_only`) has no tab bar and so no bell: its messages show as
 //!   toasts and are kept, but the list can't be opened there (the control channel refuses it).
 //! - From the keyboard the bell opens the list and Tab walks the messages (each Copy link names its
-//!   message); Escape closes it and returns to the bell.
+//!   message); Escape closes it and returns to the bell. The bell is a stop of the Tab order, after
+//!   the theme toggle and before the main menu (Tab on from the toolbar reaches it); the tab bar is
+//!   no F6 region, as none of its controls is, and the canvas keeps Tab for itself, so from the
+//!   canvas F6 goes to a region first.
 
 use std::collections::VecDeque;
 

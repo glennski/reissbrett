@@ -485,8 +485,8 @@ fn tools() -> Vec<Value> {
         tool(
             "inspect_ui",
             "Inspect UI",
-            "UI state: current tool, view (zoom, centre), status, panels, timings and the app's windows (`windows`: id, title, files) when attached to the app; headless reports the session status.",
-            empty(),
+            "UI state: current tool, view (zoom, centre), status, panels, timings and the app's windows (`windows`: id, title, files) when attached to the app; headless reports the session status. With `a11y: true` and an attached app it also returns `a11y`, the screen-reader tree (role, name, description, value, states and bounds of each control, and the one with the keyboard): the first call switches the tree on and answers `{pending: true}`, ask again after a frame.",
+            obj(json!({"a11y": boolean("Also return the accessibility tree of the app window (attached app only)")}), &[]),
             true,
         ),
         tool(
@@ -779,7 +779,7 @@ pub fn call_tool(b: &mut dyn Backend, name: &str, args: &Value) -> ToolResult {
         "pointer" => pointer(b, &a),
         "key" => key(b, &a),
         "type_text" => type_text(b, &a),
-        "inspect_ui" => b.call("ui.inspect", json!({})).map(|v| ToolResult::json(&v)),
+        "inspect_ui" => b.call("ui.inspect", json!({"a11y": a.get("a11y").and_then(Value::as_bool).unwrap_or(false)})).map(|v| ToolResult::json(&v)),
         "wait_for_changes" => wait_for_changes(b, &a),
         other => Err(format!("unknown tool `{other}` (tools/list has: {})", TOOL_NAMES.join(", "))),
     };

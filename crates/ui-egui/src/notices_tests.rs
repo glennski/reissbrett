@@ -238,3 +238,43 @@ fn the_toast_shows_the_origin_that_its_accessible_name_starts_with() {
         out.shapes.iter().filter_map(|s| if let egui::Shape::Text(t) = &s.shape { Some(t.galley.text().to_owned()) } else { None }).collect();
     assert!(drawn.iter().any(|t| t == "Server: Offline"), "the visible toast carries the origin too: {drawn:?}");
 }
+
+#[test]
+fn tab_walks_from_the_toolbar_through_the_bell_and_on_and_shift_tab_walks_back() {
+    let mut u = Ui::new(Session::new());
+    u.app.run("file.new", json!({}));
+    u.app.toast("Saved");
+    u.frame(vec![]);
+    u.frame(vec![]);
+    // F6 from the canvas: the properties, then the toolbar.
+    press_key(&mut u, Key::F6);
+    press_key(&mut u, Key::F6);
+    let bell = crate::notices::bell_id();
+    let tab = |u: &mut Ui, shift: bool| {
+        let modifiers = if shift { egui::Modifiers::SHIFT } else { egui::Modifiers::NONE };
+        let e = |pressed| egui::Event::Key { key: Key::Tab, physical_key: None, pressed, repeat: false, modifiers };
+        u.frame(vec![e(true), e(false)]);
+    };
+    // The tab bar has no F6 region of its own: its controls (the bell among them) are Tab stops.
+    let mut stops = 0;
+    while u.ctx.memory(|m| m.focused()) != Some(bell) {
+        assert!(stops < 80, "Tab never reached the bell");
+        tab(&mut u, false);
+        stops += 1;
+    }
+    tab(&mut u, false);
+    assert!(u.ctx.memory(|m| m.focused()).is_some_and(|f| f != bell), "Tab goes on past the bell: it is no trap");
+    tab(&mut u, true);
+    assert_eq!(u.ctx.memory(|m| m.focused()), Some(bell), "and Shift+Tab comes back to it");
+}
+
+#[test]
+fn a_command_that_is_not_available_reads_as_a_sentence_without_its_id() {
+    let mut u = Ui::new(Session::new());
+    let error = reissbrett_engine::EngineError::Disabled("edit.paste".into(), "the clipboard is empty".into());
+    u.app.failed_from(Origin::Automation, "edit.paste", &error);
+    let items = u.app.ui.notices.inspect()["items"].clone();
+    let text = items[0]["text"].as_str().unwrap_or_default();
+    assert!(text.contains("clipboard is empty") && !text.contains("edit.paste"), "{text}");
+    assert!(u.app.ui.last_error.as_deref().is_some_and(|e| e.contains("edit.paste")), "the control call keeps the id in its error");
+}

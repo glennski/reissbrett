@@ -6,7 +6,8 @@
 //! - `engine.execute {command, params}` — run any command (no dialogs open)
 //! - `engine.commands {}` — every command with its params doc
 //! - `document.inspect {depth?, allPages?}` / `node.get {id, depth?}`
-//! - `ui.inspect {}` — panel/tab/tool state, canvas rect, timings
+//! - `ui.inspect {a11y?}` — panel/tab/tool state, canvas rect, timings; `a11y: true` adds the
+//!   screen-reader tree
 //! - `ui.pointer {kind: down|move|up|click|double|hover|drag, x, y (page) | sx, sy (screen), to?, shift?, alt?, cmd?}`
 //! - `ui.key {key, shift?, cmd?, alt?}` — a shortcut as if typed on the canvas
 //! - `ui.type {text}` — type into the text being edited
@@ -1634,6 +1635,10 @@ fn handle_method(app: &mut FigApp, ctx: &Context, method: &str, p: &Value) -> Re
             // The name of the control with the keyboard (what a screen reader announces).
             if let Some(f) = v.get_mut("focus") {
                 f["control"] = json!(crate::a11y::focused_name(ctx));
+            }
+            // The screen-reader tree, beside what the screenshot shows (`{a11y: true}`).
+            if b(p, "a11y") {
+                v["a11y"] = crate::a11y::tree(ctx);
             }
             Ok(v)
         }

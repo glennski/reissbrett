@@ -270,6 +270,12 @@ struct Shared {
     ring_rect: Option<(Id, Rect, Rect)>,
     /// The focused control's name (`ui.inspect` › `focus.control`).
     name: String,
+    /// `ui.inspect {a11y}` asked for the tree: it is built at the end of every frame from now on.
+    tree_on: bool,
+    /// The tree of the last frame that built one (see [`tree`]), and the name it gives the control
+    /// with the keyboard.
+    tree: Option<serde_json::Value>,
+    tree_focus: String,
 }
 
 /// Run `f` on the running window's temporary `Shared` accessibility state.
@@ -302,7 +308,110 @@ pub fn focused_name(ctx: &Context) -> String {
     if ctx.memory(|m| m.focused()).is_none() {
         return String::new();
     }
-    shared(ctx, |s| s.name.clone())
+    // A control that did not name itself as it drew still has its name in the tree, once asked for.
+    shared(ctx, |s| if s.name.is_empty() { s.tree_focus.clone() } else { s.name.clone() })
+}
+
+/// The screen-reader tree of the last frame, for `ui.inspect {a11y: true}`: `{focus, nodes}` with
+/// each node's role, name, description, value, states and bounds, in reading order with its depth.
+/// The tree is only built while something asks for it, so the first call switches it on for the
+/// rest of the session (the same tree a running screen reader gets) and answers `{pending: true}`;
+/// the next frame has it.
+pub fn tree(ctx: &Context) -> serde_json::Value {
+    ctx.enable_accesskit();
+    ctx.request_repaint();
+    shared(ctx, |s| {
+        s.tree_on = true;
+        s.tree.clone()
+    })
+    .unwrap_or_else(|| serde_json::json!({"pending": true, "note": "the tree is switched on; ask again after the next frame"}))
+}
+
+/// The most nodes `ui.inspect {a11y}` lists.
+const TREE_MAX: usize = 3000;
+
+/// At the end of a frame, while the tree is wanted: keep what this frame's tree holds.
+fn snapshot(ctx: &Context) {
+    let focused = ctx.memory(|m| m.focused());
+    let list: Option<Vec<(Id, Option<Id>, accesskit::Node)>> = ctx.viewport(|v| {
+        let state = v.this_pass.accesskit_state.as_ref()?;
+        Some(state.created.iter().filter_map(|id| Some((*id, state.parent_map.get(id).copied(), state.nodes.get(id)?.clone()))).collect())
+    });
+    let Some(list) = list else { return };
+    let (tree, focus) = tree_json(&list, focused);
+    shared(ctx, |s| {
+        s.tree = Some(tree);
+        s.tree_focus = focus;
+    });
+}
+
+/// Whether a node says anything: a name, a value, a description or a role of its own.
+fn informative(n: &accesskit::Node) -> bool {
+    n.label().is_some() || n.value().is_some() || n.description().is_some() || !matches!(n.role(), Role::GenericContainer | Role::Unknown)
+}
+
+/// The JSON of `list` (node, its parent, creation order) and the name of the focused node. Nodes
+/// that say nothing are left out and their children move up.
+fn tree_json(list: &[(Id, Option<Id>, accesskit::Node)], focused: Option<Id>) -> (serde_json::Value, String) {
+    use serde_json::{Value, json};
+    let kept: std::collections::HashMap<Id, bool> = list.iter().map(|(id, _, n)| (*id, informative(n) || Some(*id) == focused)).collect();
+    let parents: std::collections::HashMap<Id, Id> = list.iter().filter_map(|(id, p, _)| Some((*id, (*p)?))).collect();
+    let depth = |id: Id| {
+        let (mut d, mut at) = (0, id);
+        while let Some(p) = parents.get(&at).copied().filter(|_| d < 32) {
+            d += usize::from(kept.get(&p).copied().unwrap_or(false));
+            at = p;
+        }
+        d
+    };
+    let mut focus_name = String::new();
+    let mut focus = Value::Null;
+    let mut nodes = Vec::new();
+    let mut truncated = false;
+    for (id, _, n) in list.iter().filter(|(id, ..)| kept.get(id).copied().unwrap_or(false)) {
+        if nodes.len() >= TREE_MAX {
+            truncated = true;
+            break;
+        }
+        let mut o = serde_json::Map::new();
+        o.insert("role".into(), json!(format!("{:?}", n.role())));
+        o.insert("depth".into(), json!(depth(*id)));
+        for (key, v) in [("name", n.label()), ("description", n.description()), ("value", n.value()), ("key", n.keyboard_shortcut())] {
+            if let Some(v) = v.filter(|v| !v.is_empty()) {
+                o.insert(key.into(), json!(v));
+            }
+        }
+        if let Some(v) = n.numeric_value() {
+            o.insert("number".into(), json!(v));
+        }
+        if let Some(v) = n.toggled() {
+            o.insert("toggled".into(), json!(format!("{v:?}")));
+        }
+        for (key, v) in [("expanded", n.is_expanded()), ("selected", n.is_selected())] {
+            if let Some(v) = v {
+                o.insert(key.into(), json!(v));
+            }
+        }
+        if let Some(v) = n.has_popup() {
+            o.insert("popup".into(), json!(format!("{v:?}")));
+        }
+        if let Some(v) = n.level() {
+            o.insert("level".into(), json!(v));
+        }
+        if n.is_disabled() {
+            o.insert("disabled".into(), json!(true));
+        }
+        if let Some(b) = n.bounds() {
+            o.insert("bounds".into(), json!([b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0]));
+        }
+        if Some(*id) == focused {
+            o.insert("focused".into(), json!(true));
+            focus_name = n.label().unwrap_or_default().to_owned();
+            focus = json!({"role": format!("{:?}", n.role()), "name": focus_name});
+        }
+        nodes.push(Value::Object(o));
+    }
+    (json!({"focus": focus, "count": nodes.len(), "truncated": truncated, "nodes": nodes}), focus_name)
 }
 
 /// Whether a screen reader reads the tree this frame: spelled-out values (colours, zoom) are only
@@ -601,6 +710,9 @@ pub fn end(app: &mut FigApp, ctx: &Context) {
     nav.focus_at_end = Some(ctx.memory(|m| m.focused()));
     if nav.keyboard {
         ring(ctx);
+    }
+    if shared(ctx, |s| s.tree_on) {
+        snapshot(ctx);
     }
 }
 
