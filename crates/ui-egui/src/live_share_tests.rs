@@ -385,7 +385,8 @@ fn a_file_that_is_not_shared_can_be_removed_from_the_server_after_asking() {
     let shapes = h.frames(3);
     assert_eq!(script.lock().unwrap().removed, ["f1"]);
     assert_eq!(h.app.session.live().status, Status::Off);
-    assert!(has_text(&shapes, "Share this file") && has_text(&shapes, "Removed from the server"));
+    // The toast names where the message came from (the server), as a screen reader hears it.
+    assert!(has_text(&shapes, "Share this file") && has_text(&shapes, "Server: Removed from the server"));
 }
 
 /// Sharing on the local network shows the longer code, copies it and its link, and Can view
