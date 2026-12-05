@@ -15,6 +15,8 @@ pub mod fontdb;
 pub mod fontfile;
 mod layout;
 mod onpath;
+#[cfg(feature = "test-support")]
+pub mod synthetic;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod userfonts;
 
