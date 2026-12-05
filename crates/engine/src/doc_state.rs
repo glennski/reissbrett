@@ -247,6 +247,16 @@ impl DocState {
         self.disk_change
     }
 
+    /// What the messages about the tab's file call it: the file's name without its extension (the
+    /// tab title is the document's own name, which `file.rename` and another window can change), or
+    /// the document's name while it has no file.
+    pub fn file_name(&self) -> String {
+        match self.path.as_deref().and_then(|p| std::path::Path::new(p).file_stem()).and_then(std::ffi::OsStr::to_str) {
+            Some(stem) => stem.to_string(),
+            None => self.doc.name.clone(),
+        }
+    }
+
     pub fn images_lost_saving_to(&self, path: &str) -> Option<usize> {
         self.images_left_in_file.as_ref().filter(|(file, _)| file_access::same_file(file, path)).map(|(_, count)| *count)
     }

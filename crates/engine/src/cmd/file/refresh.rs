@@ -1,7 +1,7 @@
 //! `file.refresh`: read open files again that another window or app saved since this tab read or
 //! wrote them, without losing what the tab holds that the file doesn't.
 
-use super::load::load_path;
+use super::load::{file_stem, load_path};
 use serde_json::{Value, json};
 
 use crate::params::{boolean, string};
@@ -103,7 +103,7 @@ pub(super) fn refresh(s: &mut Session, p: &Value) -> Result<Value> {
                     let mut e = entry("missing", new);
                     e["error"] = json!(format!(
                         "{} is gone from {path}: it was moved, renamed or deleted. Saving is refused until it is asked to write it there again (`overwrite`).",
-                        s.docs[i].doc.name
+                        file_stem(&path)
                     ));
                     tabs.push(e);
                 }
@@ -132,7 +132,7 @@ pub(super) fn refresh(s: &mut Session, p: &Value) -> Result<Value> {
             let mut e = entry("conflict", !noted);
             e["error"] = json!(format!(
                 "{} changed on disk, but it stays as it is here because {why}. Nothing was lost. Reload (`file.revert`) takes the file's version and drops what is open here, Save anyway (`file.save` with `overwrite`) replaces the file, Save as copy (`file.saveCopy`) keeps both.",
-                s.docs[i].doc.name
+                file_stem(&path)
             ));
             tabs.push(e);
             continue;
@@ -154,7 +154,7 @@ pub(super) fn refresh(s: &mut Session, p: &Value) -> Result<Value> {
                 s.docs[i].refresh_noted = Some(Some(now));
                 s.docs[i].disk_change = Some(DiskChange::Changed);
                 let mut t = entry("failed", !noted);
-                t["error"] = json!(format!("{} changed on disk but couldn't be read again: {e}. It is tried again.", s.docs[i].doc.name));
+                t["error"] = json!(format!("{} changed on disk but couldn't be read again: {e}. It is tried again.", file_stem(&path)));
                 tabs.push(t);
             }
         }

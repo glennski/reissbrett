@@ -237,3 +237,51 @@ fn the_banner_and_the_window_are_in_the_inspected_state_with_their_role_and_name
     u.frame(vec![]);
     assert!(u.app.inspect()["fileConflict"].is_null());
 }
+
+#[test]
+fn the_window_opened_by_the_banners_button_takes_the_keyboard_too() {
+    let dir = Folder::new("clickfocus");
+    let (mut u, _) = app_with_a_changed_file(&dir);
+    let out = u.frame_output(vec![]);
+    let resolve = find_text(&out, "Resolve…").expect("a Resolve button");
+    click(&mut u, resolve);
+    assert!(u.app.ui.file_conflict.is_some());
+    u.frames(3, Vec::new);
+    assert_eq!(crate::a11y::focused_name(&u.ctx), "Save as copy…", "the mouse opened the window, the keyboard is in it");
+    // Tab goes on to a control of the window, not to the main window behind it.
+    tab(&mut u);
+    let now = crate::a11y::focused_name(&u.ctx);
+    assert!(["Cancel", "Reload (discard my changes)", "Save anyway (overwrite)"].contains(&now.as_str()), "{now:?}");
+}
+
+#[test]
+fn the_banner_the_window_and_the_refresh_report_call_the_tab_by_its_file_name() {
+    let dir = Folder::new("names");
+    let (mut u, _) = app_with_a_changed_file(&dir);
+    // The document has a name of its own, which is what the tab shows.
+    u.run("file.rename", json!({"name": "Own name"}));
+    let out = u.frame_output(vec![]);
+    assert!(find_text(&out, "a was changed by another window or app").is_some(), "the banner names the file");
+    assert!(find_text(&out, "Own name was changed").is_none());
+    let state = u.app.inspect()["fileConflict"].clone();
+    assert_eq!(state["banner"]["tab"], "a");
+    let said = u.run("file.refresh", json!({}))["tabs"][0]["error"].as_str().unwrap_or_default().to_string();
+    assert!(said.starts_with("a changed on disk") || said.starts_with("a "), "{said:?}");
+    assert!(!said.contains("Own name"), "{said:?}");
+}
+
+#[test]
+fn the_window_for_a_file_that_is_gone_says_so_in_its_title() {
+    let dir = Folder::new("missing-title");
+    let (mut u, path) = app_with_a_changed_file(&dir);
+    let uid = u.app.session.ds().unwrap().uid;
+    crate::file_conflict::open(&mut u.app, uid);
+    u.frames(2, Vec::new);
+    assert_eq!(u.app.inspect()["fileConflict"]["dialog"]["title"], "File changed on disk");
+    std::fs::remove_file(&path).unwrap();
+    u.run("file.refresh", json!({"auto": true}));
+    u.frames(2, Vec::new);
+    let state = u.app.inspect()["fileConflict"].clone();
+    assert_eq!(state["dialog"]["change"], "missing");
+    assert_ne!(state["dialog"]["title"], "File changed on disk", "the title does not claim the file changed");
+}

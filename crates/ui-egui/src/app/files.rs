@@ -357,7 +357,7 @@ impl FigApp {
                 .into_iter()
                 .flatten()
                 .filter(|t| t["status"] == json!("refreshed"))
-                .filter_map(|t| self.session.docs.get(usize::try_from(t["index"].as_u64()?).ok()?).map(|d| d.doc.name.clone()))
+                .filter_map(|t| self.session.docs.get(usize::try_from(t["index"].as_u64()?).ok()?).map(|d| d.file_name()))
                 .collect();
             for name in refreshed {
                 self.toast(i18n::trf("{name} was updated from disk", &[("name", &name)]));

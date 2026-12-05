@@ -61,7 +61,15 @@ fn banner_of(app: &FigApp) -> Option<(u64, DiskChange, String)> {
     if ds.branch_of.is_some() || app.ui.file_conflict.is_some_and(|s| s.uid == ds.uid) {
         return None;
     }
-    Some((ds.uid, change, headline(change, &ds.doc.name)))
+    Some((ds.uid, change, headline(change, &ds.file_name())))
+}
+
+/// The window's title: what happened to the file.
+fn title(change: DiskChange) -> &'static str {
+    match change {
+        DiskChange::Changed => tr("File changed on disk"),
+        DiskChange::Missing => tr("File missing from disk"),
+    }
 }
 
 /// The buttons of the dialog: what each does, its label, why in a line, and whether it is offered.
@@ -97,19 +105,14 @@ fn options(change: DiskChange, dirty: bool) -> [(Choice, &'static str, &'static 
 /// both without a screenshot. Null while no tab has a changed file and no dialog is open.
 pub fn inspect(app: &FigApp) -> serde_json::Value {
     let banner = banner_of(app).map(|(uid, change, text)| {
-        let tab = app.session.docs.iter().find(|d| d.uid == uid).map(|d| d.doc.name.clone());
+        let tab = app.session.docs.iter().find(|d| d.uid == uid).map(|d| d.file_name());
         json!({"tab": tab, "change": change_id(change), "role": "status", "name": text, "button": tr("Resolve…")})
     });
     let dialog = app.ui.file_conflict.and_then(|shown| {
         let ds = app.session.docs.iter().find(|d| d.uid == shown.uid)?;
         let change = ds.disk_change()?;
-        let buttons: Vec<&str> = options(change, ds.is_dirty())
-            .iter()
-            .filter(|o| o.3)
-            .map(|o| o.1)
-            .chain(std::iter::once(tr("Cancel")))
-            .collect();
-        Some(json!({"tab": ds.doc.name, "change": change_id(change), "title": tr("File changed on disk"), "buttons": buttons, "keyboardInside": shown.focused}))
+        let buttons: Vec<&str> = options(change, ds.is_dirty()).iter().filter(|o| o.3).map(|o| o.1).chain(std::iter::once(tr("Cancel"))).collect();
+        Some(json!({"tab": ds.file_name(), "change": change_id(change), "title": title(change), "buttons": buttons, "keyboardInside": shown.focused}))
     });
     if banner.is_none() && dialog.is_none() {
         return serde_json::Value::Null;
@@ -157,13 +160,13 @@ pub fn show(app: &mut FigApp, ctx: &Context) {
         app.ui.file_conflict = None;
         return;
     };
-    let (file, path, dirty) = (ds.doc.name.clone(), ds.path.clone().unwrap_or_default(), ds.is_dirty());
+    let (file, path, dirty) = (ds.file_name(), ds.path.clone().unwrap_or_default(), ds.is_dirty());
     let t = Tokens::get(ctx);
     let mut open = true;
     let mut chosen = None;
     let mut cancelled = false;
     let mut safe_button = None;
-    super::window(tr("File changed on disk"), ctx).open(&mut open).show(ctx, |ui| {
+    super::window(title(change), ctx).open(&mut open).show(ctx, |ui| {
         ui.set_width(420.0);
         ui.label(RichText::new(headline(change, &file)).font(semibold(12.0)).color(t.text));
         ui.add_space(6.0);
@@ -205,11 +208,16 @@ pub fn show(app: &mut FigApp, ctx: &Context) {
         open = false;
     }
     // The keyboard starts in the dialog, on the choice that neither drops changes nor replaces the file.
+    // Asked for again each frame until it is there: the window is only measured in its first frame,
+    // and a request made then can be lost, which `keyboardInside` must not claim.
     if !shown.focused
         && let Some(resp) = safe_button.take()
     {
-        resp.request_focus();
-        shown.focused = true;
+        if resp.has_focus() {
+            shown.focused = true;
+        } else {
+            resp.request_focus();
+        }
     }
     app.ui.file_conflict = open.then_some(shown);
     if let Some(choice) = chosen {
@@ -235,7 +243,7 @@ fn resolve(app: &mut FigApp, i: usize, choice: Choice) {
     if app.session.active != i {
         app.run("doc.switch", json!({"index": i}));
     }
-    let name = app.session.docs.get(i).map(|d| d.doc.name.clone()).unwrap_or_default();
+    let name = app.session.docs.get(i).map(|d| d.file_name()).unwrap_or_default();
     match choice {
         Choice::Reload => {
             if app.run("file.revert", json!({})).is_some() {
