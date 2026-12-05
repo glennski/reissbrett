@@ -364,6 +364,11 @@ size steps, Save…) run and other keys go to the text editor. Shortcuts follow 
 runs on (`cmd` is Cmd on macOS and Ctrl elsewhere; on macOS `ctrl` is the separate Control key).
 Returns `{"command": id}` for shortcuts.
 
+`ui.key` is the canvas's key path, not the window's: with the keyboard on a control (the Font size
+slider, a field, a list row) it still runs the canvas meaning of the key, so `ArrowUp` nudges the
+selected layer (the history shows "Nudge") even while the slider has focus. To press a key on the
+focused control, as a real keyboard does, send it with `ui.input` (`{"key": "ArrowUp"}`).
+
 ### `ui.type {text}`
 
 Type into the text being edited (start editing with a double-click, `text.edit.begin {id}`, or the
@@ -377,7 +382,7 @@ popovers and fields (`ui.pointer` and `ui.key` drive the canvas tools and shortc
 `{up: [x, y], button?}`, `{touch: [x, y], phase: "start" | "move" | "end", finger?}` (a finger on
 a touch screen, 0 by default; finger 0 also moves, presses and lifts the pointer, which then goes
 away, as a touch screen does), `{key, shift?, alt?, cmd?}` (pressed and released; egui key names such as
-`ArrowLeft`, `Escape`, `A`), `{text}` (typed text), `{scroll: [dx, dy], shift?, alt?, cmd?}` (a
+`ArrowLeft`, `Escape`, `A`; `cmd` is the Command key on macOS and Control elsewhere, so `{key: "Z", cmd: true}` undoes), `{text}` (typed text), `{scroll: [dx, dy], shift?, alt?, cmd?}` (a
 mouse wheel at the pointer: the content moves by that many points, so a negative `dy` scrolls down)
 `{leave: true}` (the pointer left the window), `{hold: {alt?, shift?, cmd?}}` (keep those modifier
 keys down for the frames that follow, e.g. Alt while dragging a component from the Assets panel onto
