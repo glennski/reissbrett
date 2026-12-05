@@ -161,7 +161,13 @@ pub fn paste_replace(app: &mut FigApp) {
             if let Some(svg) = svg {
                 params["svg"] = json!(svg);
             }
-            app.run("edit.pasteReplace", params);
+            // A cut-off or broken SVG: a sentence for the user, not the engine's parameter error.
+            app.run_plain("edit.pasteReplace", params, |e| match e {
+                reissbrett_engine::EngineError::BadParams { msg, .. } if msg.starts_with("SVG import failed") => {
+                    Some(crate::i18n::tr("The copied SVG could not be read, so nothing was replaced.").to_string())
+                }
+                _ => None,
+            });
         },
     );
 }

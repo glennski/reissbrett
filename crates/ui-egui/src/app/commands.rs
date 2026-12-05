@@ -16,6 +16,20 @@ impl FigApp {
         self.run_command(id, &params).map_err(|e| self.failed(id, &e)).ok()
     }
 
+    /// [`run`](Self::run) for a command whose failure `plain` can put in a sentence for the user
+    /// (`None`: the engine's text is shown as usual). The engine's own text still goes to the log.
+    pub fn run_plain(&mut self, id: &str, params: Value, plain: impl FnOnce(&reissbrett_engine::EngineError) -> Option<String>) -> Option<Value> {
+        self.run_command(id, &params)
+            .map_err(|e| match plain(&e) {
+                Some(msg) => {
+                    log::warn!("{id}: {}", e.to_string().escape_debug());
+                    self.show_error(msg);
+                }
+                None => self.failed(id, &e),
+            })
+            .ok()
+    }
+
     fn run_command(&mut self, id: &str, params: &Value) -> reissbrett_engine::Result<Value> {
         // Typing waiting in the Context editor goes first: one undo step of its own, and a save or
         // an undo sees it.

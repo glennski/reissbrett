@@ -111,6 +111,9 @@ fn text_that_is_no_svg_pastes_our_copy_and_broken_svg_replaces_nothing() {
     app.poll_dialog(&ctx);
     assert_eq!(layers(&app), before, "a cut-off SVG replaces nothing");
     assert!(app.ui.toast.is_some(), "and the error is shown");
+    let said = app.ui.last_error.clone().unwrap_or_default();
+    assert!(!said.contains("edit.pasteReplace") && !said.contains("invalid parameters"), "in words for the user, not the command id: {said}");
+    assert!(said.contains("SVG") && said.contains("nothing was replaced"), "{said}");
     // Some other text: the copied layers replace the chosen one, as with no text at all.
     crate::menus::invoke(&mut app, "edit.pasteReplace");
     *answer.borrow_mut() = Some(Ok(Some("just some words".into())));
