@@ -1,7 +1,5 @@
 use super::import_ids::Renames;
-use super::load::{
-    ext, file_stem, import_summary, load_path, load_path_with_budget, load_with, read, rest_images, sibling_variables, variables_param,
-};
+use super::load::{ext, file_stem, import_summary, load_path_with_budget, load_with, read, rest_images, sibling_variables, variables_param};
 use super::*;
 
 /// How many files File ▸ Open recent keeps.
@@ -136,8 +134,7 @@ fn add_font_note(out: &mut Value, note: Option<(Vec<Value>, String)>) {
 pub(super) fn revert(s: &mut Session) -> Result<()> {
     let path = s.ds()?.path.clone().ok_or_else(|| EngineError::Disabled("file.revert".into(), "the file was never saved".into()))?;
     // Stamped before reading: a change made during the read makes the next save refuse.
-    let on_disk = crate::library::stat(&path).ok();
-    let (loaded, _) = load_path(&path, None)?;
+    let (loaded, on_disk) = super::refresh::load_stable(&path)?;
     let i = s.active;
     let uid = s.ds()?.uid;
     if let Some(slot) = s.docs.get_mut(i) {

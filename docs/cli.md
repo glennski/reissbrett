@@ -93,6 +93,14 @@ with the stand-in and says so in its result and on stderr: take its text sizes a
 approximate. Families the build left out of its core (Roboto, Open Sans, Lato and others) behave like
 any other missing family.
 
+Icon libraries work the same way. `reissbrett-cli run` takes `icons.libraries`, `icons.search` and
+`icons.insert`, and they use the libraries the desktop app already downloaded, offline: the Icons
+tab's Download click is the only thing that allows downloading, so `icons.download` and
+`icons.update` are refused here, and so is `icons.search` or `icons.insert` for a library this
+machine doesn't have. The refusal says so and where to turn downloads on (the Icons tab of the
+app); it is an error result, not an empty list. `icons.remove` deletes a downloaded library and
+cannot be undone.
+
 On Linux and other Unix systems except macOS, user fonts are read from
 `$XDG_DATA_HOME/fonts`, or `$HOME/.local/share/fonts` when `XDG_DATA_HOME` is unset,
 empty or relative. The legacy `$HOME/.fonts` directory is also scanned.
