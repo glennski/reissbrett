@@ -20,7 +20,7 @@ use reissbrett_doc::{Document, ImageData, ImageLoader, PublishedLibrary};
 
 use crate::{
     BRANCH_INDEX, Branch, BranchState, FiniteValue, FormatError, NativeBranchEntry, NativeBranchIndex, NativeBranchState, NativeVersionEntry,
-    NativeVersionIndex, Snapshot, Version, io_err, is_valid_version_id, library, native_image_index,
+    NativeVersionIndex, Snapshot, Version, embedded_fonts, io_err, is_valid_version_id, library, native_image_index,
 };
 
 static STREAM_STAGING: AtomicU64 = AtomicU64::new(0);
@@ -84,6 +84,17 @@ fn put_library(w: &mut craft_zip::Writer<BufWriter<File>>, lib: &PublishedLibrar
         }
         let member = format!("{}{hash}", craft_figcraft_format::library::IMAGES_PREFIX);
         put_image(w, &member, img)?;
+    }
+    Ok(())
+}
+
+/// The fonts the document embeds (`fonts/index.json` and the files); nothing when it embeds none.
+fn put_embedded_fonts(w: &mut craft_zip::Writer<BufWriter<File>>, doc: &Document) -> Result<(), FormatError> {
+    embedded_fonts::check(&doc.embedded_fonts)?;
+    let Some(index) = embedded_fonts::index_bytes(&doc.embedded_fonts)? else { return Ok(()) };
+    put_bytes(w, embedded_fonts::INDEX, JSON_COMPRESSION, &index)?;
+    for f in doc.embedded_fonts.iter() {
+        put_bytes(w, &embedded_fonts::member(&f.hash), JSON_COMPRESSION, f.bytes.as_slice())?;
     }
     Ok(())
 }
@@ -235,6 +246,7 @@ pub fn save_file_with_history(
         if let Some(lib) = &doc.published {
             put_library(&mut z, lib, &written)?;
         }
+        put_embedded_fonts(&mut z, doc)?;
         let mut buf = z.finish_into().map_err(io_err)?;
         buf.flush().map_err(io_err)?;
         let file = buf.into_inner().map_err(|e| io_err(e.into_error()))?;

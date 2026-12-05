@@ -18,6 +18,7 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 
 pub mod dtcg;
+pub(crate) mod embedded_fonts;
 pub mod fig;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod image_store;
@@ -202,6 +203,12 @@ impl From<Document> for Loaded {
 
 /// Content hash used as an image's key.
 pub fn image_hash(bytes: &[u8]) -> String {
+    content_hash(bytes)
+}
+
+/// The SHA-256 of `bytes` in lower-case hex: the key of an image and the name of an embedded font
+/// file.
+pub fn content_hash(bytes: &[u8]) -> String {
     let d = sha2::Sha256::digest(bytes);
     d.iter().map(|b| format!("{b:02x}")).collect()
 }
@@ -637,7 +644,19 @@ pub fn save_bytes_with_history(
     if let Some(lib) = &doc.published {
         library::write(&mut z, lib, &written)?;
     }
+    put_embedded_fonts(&mut z, doc)?;
     z.finish().map_err(io_err)
+}
+
+/// Add the fonts the document embeds (`fonts/index.json` and the files); nothing when it embeds none.
+fn put_embedded_fonts(z: &mut craft_figcraft_format::ArchiveWriter, doc: &Document) -> Result<(), FormatError> {
+    embedded_fonts::check(&doc.embedded_fonts)?;
+    let Some(index) = embedded_fonts::index_bytes(&doc.embedded_fonts)? else { return Ok(()) };
+    put(z, embedded_fonts::INDEX, craft_figcraft_format::Compression::Level(3), &index)?;
+    for f in doc.embedded_fonts.iter() {
+        put(z, &embedded_fonts::member(&f.hash), craft_figcraft_format::Compression::Level(3), f.bytes.as_slice())?;
+    }
+    Ok(())
 }
 
 /// Write version history `versions` (oldest first) under `dir`: `<dir>/index.json` and one
@@ -735,6 +754,7 @@ fn load_archive(z: &mut impl craft_figcraft_format::NativeArchive, budget: Image
         Ok(lib) => doc.published = lib.map(Arc::new),
         Err(e) => issues.push(format!("the published library was skipped: {e}")),
     }
+    doc.embedded_fonts = Arc::new(embedded_fonts::read(z, &mut unpacked, &mut issues));
     let mut budget = MAX_VERSION_BYTES;
     let versions = read_versions(z, "versions", &images, &mut issues, &mut budget, &mut unpacked);
     let branches = read_branches(z, &images, &mut issues, &mut unpacked);
@@ -1247,6 +1267,7 @@ fn load_archive_lazy(path: &std::path::Path, mut z: LocalZipArchive, total: u64,
         Ok(lib) => doc.published = lib.map(Arc::new),
         Err(e) => issues.push(format!("the published library was skipped: {e}")),
     }
+    doc.embedded_fonts = Arc::new(embedded_fonts::read(&mut z, &mut unpacked, &mut issues));
 
     let mut ver_budget = MAX_VERSION_BYTES;
     let mut versions = read_versions(&mut z, "versions", &placeholder_keys, &mut issues, &mut ver_budget, &mut unpacked);
@@ -1319,6 +1340,8 @@ mod branch_tests;
 mod context_tests;
 #[cfg(test)]
 mod dtcg_tests;
+#[cfg(test)]
+mod embedded_fonts_tests;
 #[cfg(test)]
 mod guides_tests;
 #[cfg(test)]
