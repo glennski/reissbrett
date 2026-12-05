@@ -45,8 +45,11 @@ pub struct Shown {
 pub struct Replacement {
     pub family: String,
     pub with: String,
-    /// The layers that used it (`font.replace` returned them), for putting it back.
+    /// The layers that used it (`font.replace` returned them).
     pub layers: Vec<NodeId>,
+    /// Every place that changed (`font.replace`'s `edits`: layers, styled ranges, text styles and
+    /// font family variables), for putting exactly these back.
+    pub edits: Value,
 }
 
 impl Shown {
@@ -359,22 +362,25 @@ fn replace(app: &mut FigApp, family: &str) {
     let (uid, Some(with)) = (shown.uid, shown.choice.get(&family.to_lowercase()).cloned()) else { return };
     let Some(result) = app.run("font.replace", json!({"family": family, "with": with})) else { return };
     let layers: Vec<NodeId> = result["layers"].as_array().into_iter().flatten().filter_map(Value::as_u64).map(NodeId).collect();
+    let edits = result["edits"].clone();
     if let Some(shown) = app.ui.missing_fonts.as_mut() {
         shown.choice.remove(&family.to_lowercase());
         shown.replaced.retain(|r| !r.family.eq_ignore_ascii_case(family));
-        shown.replaced.push(Replacement { family: family.to_string(), with, layers });
+        shown.replaced.push(Replacement { family: family.to_string(), with, layers, edits });
     }
     list(app, uid);
 }
 
-/// Use it again: the layers `family` was replaced on use it once more (`font.replace` the other way,
-/// on those layers only).
+/// Use it again: exactly the places `family` was replaced in (layers, styled ranges, text styles and
+/// font family variables) use it once more (`font.replace` the other way, with the `edits` it
+/// returned): text that named the replacement before stays as it is.
 fn restore(app: &mut FigApp, family: &str) {
     let Some(shown) = app.ui.missing_fonts.as_ref() else { return };
     let uid = shown.uid;
     let Some(r) = shown.replaced.iter().find(|r| r.family.eq_ignore_ascii_case(family)).cloned() else { return };
-    let ids: Vec<u64> = r.layers.iter().map(|i| i.0).collect();
-    app.run("font.replace", json!({"family": r.with, "with": r.family, "ids": ids}));
+    if app.run("font.replace", json!({"family": r.with, "with": r.family, "edits": r.edits})).is_none() {
+        return;
+    }
     if let Some(shown) = app.ui.missing_fonts.as_mut() {
         shown.replaced.retain(|x| !x.family.eq_ignore_ascii_case(family));
     }

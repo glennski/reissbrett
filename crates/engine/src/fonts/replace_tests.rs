@@ -130,3 +130,52 @@ fn missing_hint_names_every_family() {
     let hint = missing_hint(&[list("A"), list("B")]).unwrap();
     assert!(hint.contains("\"A\"") && hint.contains("\"B\""));
 }
+
+/// Layers, a styled range, a text style and a variable name the family, and a layer outside the
+/// replacement already uses the replacement: handing the edits back with the families swapped
+/// restores exactly what changed, and leaves the layer that used the replacement alone.
+#[test]
+fn edits_put_back_everything_a_replacement_changed_and_nothing_else() {
+    // Taking a replacement back needs the family installed again, as after a download.
+    reissbrett_text::scan_system_fonts();
+    let names = reissbrett_text::family_names();
+    let [gone, with, ..] = names.as_slice() else { return };
+    let (gone, with) = (gone.as_str(), with.to_string());
+    let mut s = Session::new();
+    let a = text(&mut s, gone);
+    let kept = text(&mut s, &with);
+    let ranged = text(&mut s, "Reissbrett Replace Other");
+    if let NodeKind::Text(t) = &mut s.doc_mut().unwrap().get_mut(ranged).unwrap().kind {
+        let style = TextStyle { font_family: gone.into(), ..t.style.clone() };
+        t.runs.push(StyleRun { start: 0, end: 3, style });
+    }
+    s.doc_mut().unwrap().styles.push(Style {
+        id: "S:1".into(),
+        name: "Heading".into(),
+        description: String::new(),
+        kind: StyleKind::Text { style: TextStyle { font_family: gone.into(), ..TextStyle::default() }, paragraph: Default::default() },
+        bound: Default::default(),
+    });
+    s.execute("variable.createCollection", &json!({"name": "Type", "modes": ["Light"]})).unwrap();
+    s.execute("variable.create", &json!({"collection": "Type", "name": "Family", "type": "string", "value": gone})).unwrap();
+    let var = s.doc().unwrap().variables.get("Family").unwrap().id.clone();
+    s.doc_mut().unwrap().get_mut(a).unwrap().bound.insert("fontFamily".into(), var);
+
+    let r = s.execute("font.replace", &json!({"family": gone, "with": with})).unwrap();
+    assert_eq!(family_of(&s, a), with);
+    let back = s.execute("font.replace", &json!({"family": with, "with": gone, "edits": r["edits"]})).unwrap();
+    assert_eq!((back["styles"].as_u64(), back["variables"].as_u64()), (Some(1), Some(1)), "{back}");
+    assert_eq!(family_of(&s, a), gone);
+    assert_eq!(family_of(&s, kept), with, "what already used the replacement stays");
+    let doc = s.doc().unwrap();
+    let NodeKind::Text(ranged_text) = &doc.get(ranged).unwrap().kind else { panic!() };
+    assert_eq!(ranged_text.runs[0].style.font_family, gone, "the styled range");
+    assert!(matches!(&doc.styles[0].kind, StyleKind::Text { style, .. } if style.font_family == gone), "the text style");
+    assert!(doc.variables.get("Family").unwrap().values.values().all(|v| matches!(v, VariableValue::String(x) if x == gone)), "the variable");
+
+    // Edits that name something else are refused; a place edited since is not touched.
+    assert!(s.execute("font.replace", &json!({"family": with, "with": gone, "edits": [{"nonsense": 1}]})).is_err());
+    assert!(s.execute("font.replace", &json!({"family": with, "with": gone, "edits": [], "ids": [a.0]})).is_err());
+    let again = s.execute("font.replace", &json!({"family": with, "with": gone, "edits": r["edits"]})).unwrap();
+    assert_eq!(again["layers"], json!([]), "nothing names the replacement at those places now");
+}

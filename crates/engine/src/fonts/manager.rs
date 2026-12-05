@@ -320,6 +320,54 @@ fn dedup_families(files: &[Added]) -> Vec<String> {
     families
 }
 
+/// The most entries [`check_tree`] looks at, and how deep it goes.
+const MAX_TREE_ENTRIES: usize = 20_000;
+const MAX_TREE_DEPTH: usize = 12;
+
+/// While the automation roots confine this thread: every folder and font file below `folder` (the
+/// font scan reads all of them, at every level, once the folder is listed) is inside them, links
+/// resolved. A link out of the roots, or a tree too big to look at, refuses the whole folder: it
+/// can't be listed without the scan reading what the roots keep out.
+fn check_tree(folder: &Path) -> Result<()> {
+    const CMD: &str = "font.add";
+    if file_access::current().is_none() {
+        return Ok(());
+    }
+    let mut seen = 0usize;
+    let mut pending = vec![(folder.to_path_buf(), 0usize)];
+    while let Some((dir, depth)) = pending.pop() {
+        if depth > MAX_TREE_DEPTH {
+            return Err(bad(
+                CMD,
+                format!(
+                    "{}: folders are nested deeper than {MAX_TREE_DEPTH} levels, too deep to check against the automation roots",
+                    folder.display()
+                ),
+            ));
+        }
+        for entry in file_access::read_dir(&dir)? {
+            seen += 1;
+            if seen > MAX_TREE_ENTRIES {
+                return Err(bad(
+                    CMD,
+                    format!("{}: more than {MAX_TREE_ENTRIES} entries to check against the automation roots: add a smaller folder", folder.display()),
+                ));
+            }
+            // A link that leads out of the roots is refused here, whatever it points at.
+            if !file_access::allowed(&entry, crate::file_access::Access::Read) {
+                return Err(bad(
+                    CMD,
+                    format!("{} is outside the automation roots: a folder is only added when everything in it is inside them", entry.display()),
+                ));
+            }
+            if file_access::is_dir(&entry) {
+                pending.push((entry, depth + 1));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Use font file `path`, or the font files of folder `path` (the folder's subfolders too, as the
 /// scan reads them; the result lists the folder's own files, at most [`MAX_ADD_FILES`]), as the
 /// user's own fonts: the file or folder is listed where it is, not copied, and the font scan reads
@@ -329,6 +377,7 @@ pub fn add(path: &str) -> Result<AddResult> {
     let from = std::path::absolute(path).map_err(|e| bad(CMD, format!("{path}: {e}")))?;
     let folder = file_access::is_dir(&from);
     let candidates: Vec<PathBuf> = if folder {
+        check_tree(&from)?;
         let mut v: Vec<PathBuf> = file_access::read_dir(&from)?.into_iter().filter(|p| font_extension(p)).collect();
         v.sort();
         v.truncate(MAX_ADD_FILES);
@@ -546,7 +595,8 @@ fn remove_cmd(s: &mut Session, p: &Value) -> Result<Value> {
     let r = remove(&req_string("font.remove", p, "family")?)?;
     // Auto-sizing text measured in the family now measures in the font it falls back to.
     let refitted = crate::fonts::refit_open(s, None, Some(&r.families));
-    Ok(json!({"removed": r.families, "files": r.files, "refitted": refitted}))
+    let note = "The files are deleted and undo does not bring them back; font.download fetches the family again (with downloads turned on).";
+    Ok(json!({"removed": r.families, "files": r.files, "refitted": refitted, "undoable": false, "note": note}))
 }
 
 /// The font manager's commands.
@@ -590,8 +640,8 @@ pub fn specs() -> Vec<CommandSpec> {
         spec!(
             "font.remove",
             "Remove font",
-            "{family}  deletes the files of a family the font store downloaded from the font cache (Reißbrett's folder in the system's cache folder; downloading it again is font.download), and text in it falls back to another font (undo doesn't bring the files back). Fonts added with font.add are the user's own: font.forget stops using them. System and built-in fonts are refused → {removed: [families], files, refitted: [ids]}",
-            true,
+            "{family}  deletes the files of a family the font store downloaded from the font cache (Reißbrett's folder in the system's cache folder; downloading it again is font.download), and text in it falls back to another font. Not undoable: the deleted files are not kept, so edit.undo can't bring them back (the result says so). Fonts added with font.add are the user's own: font.forget stops using them. System and built-in fonts are refused → {removed: [families], files, refitted: [ids], undoable: false, note}",
+            false,
             remove_cmd
         ),
     ]

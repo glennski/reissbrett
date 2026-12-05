@@ -274,7 +274,8 @@ fn replace_runs_font_replace_and_the_family_stays_listed_as_missing() {
 }
 
 #[test]
-fn a_replaced_family_that_is_installed_now_can_be_used_again_on_its_layers() {
+fn use_it_again_puts_back_the_layers_the_text_styles_and_the_variables_and_nothing_else() {
+    use reissbrett_doc::{NodeKind, Style, StyleKind, TextStyle, VariableValue};
     if !fonts_indexed() {
         eprintln!("skipped: system fonts opted out");
         return;
@@ -284,21 +285,51 @@ fn a_replaced_family_that_is_installed_now_can_be_used_again_on_its_layers() {
         eprintln!("skipped: fewer than two fonts on this machine");
         return;
     };
-    let path = saved("again", &[stand_in]);
+    // Layers: original, stand_in, original.
+    let path = saved("again", &[original, stand_in]);
     let mut u = Ui::new(Session::new());
     u.app.run("file.open", json!({"path": path}));
     std::fs::remove_file(&path).unwrap();
     let uid = u.app.session.ds().unwrap().uid;
-    let layers = u.app.session.ds().unwrap().doc.nodes().filter(|n| matches!(n.kind, reissbrett_doc::NodeKind::Text(_))).map(|n| n.id).collect();
-    // As if `original` was missing and replaced by `stand_in`, and has been downloaded since.
+    let text_style =
+        |family: &str| StyleKind::Text { style: TextStyle { font_family: family.into(), ..TextStyle::default() }, paragraph: Default::default() };
+    let doc = u.app.session.doc_mut().unwrap();
+    doc.styles.push(Style {
+        id: "S:1".into(),
+        name: "Heading".into(),
+        description: String::new(),
+        kind: text_style(original),
+        bound: Default::default(),
+    });
+    u.app.run("variable.createCollection", json!({"name": "Type", "modes": ["Light"]}));
+    u.app.run("variable.create", json!({"collection": "Type", "name": "Family", "type": "string", "value": original}));
+    let var = u.app.session.doc().unwrap().variables.get("Family").unwrap().id.clone();
+    let first = u.app.session.doc().unwrap().nodes().find(|n| matches!(n.kind, NodeKind::Text(_))).unwrap().id;
+    u.app.session.doc_mut().unwrap().get_mut(first).unwrap().bound.insert("fontFamily".into(), var);
+
+    // As the window does: `original` replaced by `stand_in`, and installed (again) since.
+    let r = u.app.run("font.replace", json!({"family": original, "with": stand_in})).unwrap();
+    let layers = r["layers"].as_array().unwrap().iter().filter_map(Value::as_u64).map(reissbrett_doc::NodeId).collect();
     let mut shown = crate::missing_fonts::Shown::new(uid, Vec::new(), false);
-    shown.replaced.push(crate::missing_fonts::Replacement { family: original.clone(), with: stand_in.clone(), layers });
+    shown.replaced.push(crate::missing_fonts::Replacement { family: original.clone(), with: stand_in.clone(), layers, edits: r["edits"].clone() });
     u.app.ui.missing_fonts = Some(shown);
     u.app.run("text.missingFonts", json!({}));
     u.frame(vec![]);
     assert_eq!(listed(&u)["families"][0]["family"], json!(original), "still listed");
 
     click_button(&mut u, &format!("Use {original} again"));
-    assert_eq!(first_text_family(&u), *original, "its layers use it again");
+    let doc = u.app.session.doc().unwrap();
+    let fonts: Vec<String> = doc
+        .nodes()
+        .filter_map(|n| match &n.kind {
+            NodeKind::Text(t) => Some(t.style.font_family.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(fonts.iter().filter(|f| *f == original).count(), 2, "its layers use it again: {fonts:?}");
+    assert_eq!(fonts.iter().filter(|f| *f == stand_in).count(), 1, "the layer that used the replacement before does still");
+    assert!(matches!(&doc.styles[0].kind, StyleKind::Text { style, .. } if style.font_family == *original), "the text style uses it again");
+    let family_var = doc.variables.get("Family").unwrap();
+    assert!(family_var.values.values().all(|v| matches!(v, VariableValue::String(s) if s == original)), "the variable names it again");
     assert_eq!(listed(&u)["replaced"], Value::Null);
 }

@@ -471,14 +471,14 @@ may be 1 MiB.
   with their `paths` for added ones), `font.search {query?, limit?}` the font store's families
   without a request, and `font.info {family}` a family's files, styles and what its licence flags
   (OS/2 `fsType`) say about embedding it in PDF and SVG exports. `font.remove {family}` deletes a
-  downloaded family's files from the font cache. `font.add {path}` uses a font file, or a folder of
+  downloaded family's files from the font cache; it is not undoable (the files are not kept, the result says `undoable: false`; `font.download` fetches the family again). `font.add {path}` uses a font file, or a folder of
   them, as the user's own fonts: they are not copied, the path is kept in a list the font scan
-  reads (read through the automation roots like any file); `font.forget {path}` takes it off the
+  reads (read through the automation roots like any file; for a folder every level below it is checked, and a link out of the roots refuses the folder); `font.forget {path}` takes it off the
   list and never deletes the user's file.
-  `font.replace {family, with, ids?}` uses the installed family `with` wherever the text names
+  `font.replace {family, with, ids?, edits?}` uses the installed family `with` wherever the text names
   `family` (layers and their styled ranges; for the whole document also its text styles and font
   family variables; with `ids` only those layers). It is undoable and returns the changed `layers`,
-  `styles`, `variables` and what the document still `missing`. A headless run (CLI, MCP) that opens or
+  `styles`, `variables`, the `edits` (every place that changed) and what the document still `missing`. Sending a result's `edits` back with the two families swapped takes the replacement back exactly (layers, styled ranges, text styles and variables), leaving text that used `with` before alone. A headless run (CLI, MCP) that opens or
   exports a file with a font this machine lacks does not stop: the text is laid out and drawn in a
   stand-in font, and the result of `file.open` and `file.export` carries `missingFonts` and a
   `fontWarning` (the same text as `reissbrett-cli` prints as `warning:` on stderr; its `run` also
