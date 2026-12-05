@@ -1,13 +1,19 @@
 //! Icon libraries without the network: an archive shaped like the real one is unpacked into this
 //! crate's own icons folder, where downloading was never turned on.
 
+use std::sync::{Arc, OnceLock};
+
 use reissbrett_color::PaintKind;
+use reissbrett_doc::NodeKind;
 use serde_json::json;
 
 use sha2::{Digest, Sha256};
 
-use super::{LIBRARIES, Library, dir, downloads_allowed, install, unpack};
+use super::{
+    LIBRARIES, Library, NETWORK_ATTEMPTS, dir, downloads_allowed, install, installed_in, marker_in, remove_in, run_job, unpack, up_to_date_in,
+};
 use crate::automation::file_access as fa;
+use crate::fonts::Download;
 use crate::{EngineError, Session};
 
 const SQUARE: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="currentColor"><path d="M0,0H256V256H0Z"/></svg>"#;
@@ -81,6 +87,39 @@ fn a_downloaded_library_is_searched_and_its_icons_placed_at_any_size_colour_and_
         .any(|p| matches!(p.kind, PaintKind::Solid { color } if color.r > 0.99 && color.g < 0.01 && color.b < 0.01));
     assert!(red, "drawn in the colour asked for");
 
+    // The icon is editable vector layers inside a frame, not a picture.
+    let vectors = doc.subtree(id).iter().filter(|i| matches!(doc.node(**i).map(|n| &n.kind), Some(NodeKind::Vector { .. }))).count();
+    assert!(vectors > 0, "an icon is vector layers");
+
+    // Offline: once downloaded, the library works under automation roots (no network there) and
+    // nothing reached for the network.
+    let quiet = dir().unwrap().join("offline-roots");
+    fa::app_owned(|| fa::create_dir_all(&quiet)).unwrap();
+    let roots = Arc::new(fa::Roots::new(&[], &[quiet.to_string_lossy().into_owned()]).unwrap());
+    let offline = fa::confined(Some(&roots), || {
+        let found = s.execute("icons.search", &json!({"library": "phosphor", "query": "house"}));
+        let placed = s.execute("icons.insert", &json!({"library": "phosphor", "name": "house"}));
+        let again = s.execute("icons.download", &json!({"library": "phosphor"}));
+        (found, placed, again)
+    });
+    assert_eq!(offline.0.unwrap()["total"], 1);
+    assert!(offline.1.is_ok(), "{:?}", offline.1);
+    assert_eq!(offline.2.unwrap()["installed"], true, "an installed library needs no download");
+    assert_eq!(NETWORK_ATTEMPTS.load(std::sync::atomic::Ordering::Relaxed), 0, "no network access");
+
+    // Dropped on a frame, the icon is a layer of it, centred where it was dropped; beside it, it stays on the page.
+    let frame = s.execute("frame.create", &json!({"x": 1000, "y": 1000, "width": 200, "height": 200})).unwrap();
+    let frame: reissbrett_doc::NodeId = serde_json::from_value(frame["id"].clone()).unwrap();
+    let inside = s.execute("icons.insert", &json!({"library": "phosphor", "name": "star", "size": 20, "x": 1050, "y": 1050})).unwrap();
+    let outside = s.execute("icons.insert", &json!({"library": "phosphor", "name": "star", "size": 20, "x": 2000, "y": 2000})).unwrap();
+    let (inside, outside): (reissbrett_doc::NodeId, reissbrett_doc::NodeId) =
+        (serde_json::from_value(inside["id"].clone()).unwrap(), serde_json::from_value(outside["id"].clone()).unwrap());
+    let doc = s.doc().unwrap();
+    assert_eq!(doc.node(inside).unwrap().parent, Some(frame), "dropped on the frame: a layer of it");
+    assert_ne!(doc.node(outside).unwrap().parent, Some(frame), "dropped beside it: on the page");
+    let b = doc.world_bounds(inside).unwrap();
+    assert!(b.contains(reissbrett_geom::Point::new(1050.0, 1050.0)), "still where it was dropped after moving into the frame");
+
     for bad in [
         json!({"library": "phosphor", "name": "../../secret"}),
         json!({"library": "phosphor", "name": "missing"}),
@@ -103,6 +142,38 @@ fn nothing_downloads_until_the_user_turns_downloading_on() {
     let listed = s.execute("icons.libraries", &json!({})).unwrap();
     assert_eq!(listed["allowed"], false);
     assert!(listed["libraries"].as_array().unwrap().iter().all(|l| l.get("state").is_none()), "no download started: {listed}");
+    assert_eq!(NETWORK_ATTEMPTS.load(std::sync::atomic::Ordering::Relaxed), 0, "no network access");
+}
+
+#[test]
+fn a_library_that_is_not_there_is_refused_with_how_to_get_it() {
+    let mut s = Session::new();
+    // Bootstrap is never installed in this crate's tests' icons folder.
+    for (cmd, p) in
+        [("icons.search", json!({"library": "bootstrap", "query": "heart"})), ("icons.insert", json!({"library": "bootstrap", "name": "heart"}))]
+    {
+        let refused = s.execute(cmd, &p).unwrap_err();
+        assert!(matches!(&refused, EngineError::Disabled(c, _) if c == cmd), "{cmd}: {refused}");
+        let said = refused.to_string();
+        assert!(said.contains("Icons tab") && said.contains("Bootstrap"), "it says who can allow it and where: {said}");
+        assert!(!said.contains("icons.allow"), "no command turns downloads on: {said}");
+    }
+    // An update of a library that isn't there is a mistake in the call, not a download.
+    let update = s.execute("icons.update", &json!({"library": "bootstrap"})).unwrap_err();
+    assert!(matches!(update, EngineError::BadParams { .. }), "{update}");
+    assert_eq!(NETWORK_ATTEMPTS.load(std::sync::atomic::Ordering::Relaxed), 0, "no network access");
+}
+
+#[test]
+fn downloading_is_refused_under_automation_roots_and_says_where_the_user_can() {
+    let mut s = Session::new();
+    let quiet = dir().unwrap().join("download-roots");
+    fa::app_owned(|| fa::create_dir_all(&quiet)).unwrap();
+    let roots = Arc::new(fa::Roots::new(&[], &[quiet.to_string_lossy().into_owned()]).unwrap());
+    let refused = fa::confined(Some(&roots), || s.execute("icons.download", &json!({"library": "bootstrap"}))).unwrap_err();
+    assert!(matches!(&refused, EngineError::Disabled(..)), "{refused}");
+    assert!(refused.to_string().contains("Icons tab"), "{refused}");
+    assert_eq!(NETWORK_ATTEMPTS.load(std::sync::atomic::Ordering::Relaxed), 0, "no network access");
 }
 
 #[test]
@@ -115,10 +186,17 @@ fn an_archive_without_icons_installs_nothing() {
 
 /// A library pinned to exactly `archive`.
 fn pinned_to(archive: &[u8]) -> Library {
+    pinned_as("pinned", archive)
+}
+
+fn pinned_as(id: &'static str, archive: &[u8]) -> Library {
     Library {
-        id: "pinned",
+        id,
         name: "Pinned",
         licence: "MIT",
+        credit: "Tests",
+        homepage: "",
+        version: "1.0.0",
         variants: &["regular"],
         url: "",
         size: archive.len() as u64,
@@ -158,4 +236,76 @@ fn the_pinned_archives_of_the_shipped_libraries_name_a_version_and_a_digest() {
         assert!(lib.sha256.bytes().all(|b| b.is_ascii_hexdigit()), "{}", lib.id);
         assert!(lib.size > 0);
     }
+}
+
+/// A pinned library whose archive is `archive()`, under an id of its own.
+fn archive() -> &'static [u8] {
+    static A: OnceLock<Vec<u8>> = OnceLock::new();
+    A.get_or_init(|| tgz(&[("package/LICENSE", "MIT"), ("package/icons/star.svg", SQUARE)]))
+}
+
+fn managed() -> &'static Library {
+    static L: OnceLock<Library> = OnceLock::new();
+    L.get_or_init(|| pinned_as("managed", archive()))
+}
+
+/// Another library, so tests that run side by side never share a download's state.
+fn removable() -> &'static Library {
+    static L: OnceLock<Library> = OnceLock::new();
+    L.get_or_init(|| pinned_as("removable", archive()))
+}
+
+fn good(_: &'static Library) -> Result<Vec<u8>, String> {
+    Ok(archive().to_vec())
+}
+
+/// One byte off, as a damaged or swapped download would be.
+fn tampered(_: &'static Library) -> Result<Vec<u8>, String> {
+    let mut bytes = archive().to_vec();
+    *bytes.last_mut().unwrap() ^= 1;
+    Ok(bytes)
+}
+
+#[test]
+fn an_update_replaces_the_copy_only_with_the_pinned_archive() {
+    let (lib, root) = (managed(), dir().unwrap().join("update-root"));
+    run_job(lib, &root, good);
+    assert_eq!(super::download_state(lib), Some(Download::Installed));
+    assert!(installed_in(&root, lib) && up_to_date_in(&root, lib), "installed from the pinned archive");
+
+    // A copy from an older pin (or a file edited since) isn't current, so an update has work to do.
+    fa::app_owned(|| fa::write(root.join("managed/INSTALLED"), b"0.9.0 00\n")).unwrap();
+    assert!(!up_to_date_in(&root, lib));
+    let stray = root.join("managed/regular/stray.svg");
+    fa::app_owned(|| fa::write(&stray, SQUARE.as_bytes())).unwrap();
+
+    // A download that isn't the pinned file changes nothing: the old copy stays, the failure shows.
+    run_job(lib, &root, tampered);
+    assert!(matches!(super::download_state(lib), Some(Download::Failed(why)) if why.contains("checksum")));
+    assert!(fa::exists(&stray) && installed_in(&root, lib), "the old copy is kept");
+    assert!(!fa::exists(root.join("managed.part")), "no half-installed folder is left");
+
+    run_job(lib, &root, good);
+    assert_eq!(super::download_state(lib), Some(Download::Installed));
+    assert!(up_to_date_in(&root, lib), "the update re-verified and installed the pinned archive");
+    assert!(!fa::exists(&stray), "the copy was replaced as a whole");
+    assert!(!fa::exists(root.join("managed.old")));
+}
+
+#[test]
+fn removing_a_library_deletes_it_and_a_second_remove_finds_nothing() {
+    let (lib, root) = (removable(), dir().unwrap().join("remove-root"));
+    run_job(lib, &root, good);
+    assert!(installed_in(&root, lib) && marker_in(&root, lib).is_some());
+    assert_eq!(remove_in(&root, lib), Ok(true));
+    assert!(!installed_in(&root, lib) && !fa::exists(root.join("removable")), "everything of it is gone");
+    assert_eq!(remove_in(&root, lib), Ok(false));
+}
+
+#[test]
+fn the_remove_command_says_it_cannot_be_undone() {
+    let mut s = Session::new();
+    let r = s.execute("icons.remove", &json!({"library": "bootstrap"})).unwrap();
+    assert_eq!((r["removed"].as_bool(), r["undoable"].as_bool()), (Some(false), Some(false)), "{r}");
+    assert!(matches!(s.execute("icons.remove", &json!({"library": "nope"})), Err(EngineError::BadParams { .. })));
 }
