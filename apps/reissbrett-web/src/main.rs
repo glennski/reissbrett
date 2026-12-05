@@ -11,9 +11,11 @@
 //! - of the preferences, the page keeps only your name across reloads (`kept.rs`);
 //! - an internal error (a panic) can't be caught, so it stops the page: the files with unsaved
 //!   changes are kept in the page's storage and open again on the next reload (`recovery.rs`);
-//! - fonts: the built-in ones, and on request (the font menu's "Use fonts installed on this
+//! - fonts: the built-in ones; on request (the font menu's "Use fonts installed on this
 //!   computer…", Chromium's Local Font Access) the computer's, each read when text uses it
-//!   (`local_fonts.rs`);
+//!   (`local_fonts.rs`); and, once the user allows it, families of the font store downloaded from
+//!   jsDelivr or GitHub, plus font files the user uploads, both kept in this browser's IndexedDB
+//!   and loaded again at the next start (`web_fonts.rs`, `docs/fonts.md`);
 //! - live sessions: it joins sessions a desktop app hosts (File ▸ Join live session…) and files on
 //!   a `reissbrett-server`, and publishes files to a server (Share ▸ Online, Share ▸ Publish to
 //!   server…), but can't host a session. A page served over `https://` reaches only `wss://`
@@ -79,6 +81,8 @@ mod recovery_tests;
 mod saved_files;
 #[cfg(target_arch = "wasm32")]
 mod web;
+#[cfg(target_arch = "wasm32")]
+mod web_fonts;
 
 #[cfg(target_arch = "wasm32")]
 fn main() {
