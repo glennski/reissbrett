@@ -120,6 +120,10 @@ fn a_refused_stale_save_keeps_the_changes_and_the_tab_says_why_until_it_is_settl
     rename_page_and_save(&mut other, "Theirs").unwrap();
     let e = rename_page_and_save(&mut mine, "Mine").unwrap_err();
     assert!(e.contains("changed on disk") && e.contains("Nothing was lost"), "{e}");
+    // The way out names the window's own buttons and the commands behind them, and those exist.
+    for command in ["file.revert", "file.save", "file.saveCopy"] {
+        assert!(e.contains(command) && crate::cmd::find_command(command).is_some(), "{command}: {e}");
+    }
     assert_eq!(mine.ds().unwrap().disk_change(), Some(DiskChange::Changed));
     assert!(mine.ds().unwrap().is_dirty());
     assert_eq!(page_name(&open(&path)), "Theirs");

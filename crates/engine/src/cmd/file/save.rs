@@ -192,7 +192,7 @@ fn refuse_overwriting_changes(ds: &mut DocState, path: &str) -> Result<()> {
         (Some(was), Ok(now)) if now != *was => {
             ds.disk_change = Some(crate::DiskChange::Changed);
             Err(EngineError::Other(format!(
-                "{} wasn't saved: the file changed on disk since it was opened or saved here (another app or reissbrett-cli wrote to it), and saving would replace those changes. Nothing was lost: your changes are still open here. Revert to saved to load the file's version and drop yours, save with `overwrite` to replace the file, or Save as / Save a copy to keep this version as well.",
+                "{} wasn't saved: the file changed on disk since it was opened or saved here (another app or reissbrett-cli wrote to it), and saving would replace those changes. Nothing was lost: your changes are still open here. Reload (`file.revert`) to load the file's version and drop yours, Save anyway (`file.save` with `overwrite`) to replace the file, or Save as copy (`file.saveCopy`) to keep this version as well.",
                 file_stem(path)
             )))
         }
@@ -201,7 +201,7 @@ fn refuse_overwriting_changes(ds: &mut DocState, path: &str) -> Result<()> {
         (Some(_), Err(_)) => {
             ds.disk_change = Some(crate::DiskChange::Missing);
             Err(EngineError::Other(format!(
-                "{} wasn't saved: the file is gone from {path} (it was moved, renamed or deleted), and saving would write it there again. Nothing was lost: your changes are still open here. Save with `overwrite` to write it there again, or Save as / Save a copy to put this version somewhere else.",
+                "{} wasn't saved: the file is gone from {path} (it was moved, renamed or deleted), and saving would write it there again. Nothing was lost: your changes are still open here. Save here again (`file.save` with `overwrite`) to write it there again, or Save as copy (`file.saveCopy`) to put this version somewhere else.",
                 file_stem(path)
             )))
         }

@@ -79,7 +79,7 @@ pub(crate) fn open(s: &mut Session, p: &Value) -> Result<Value> {
         if s.ds()?.is_dirty() {
             return Err(EngineError::Disabled(
                 "file.open".into(),
-                "the open copy has unsaved changes: save them, or Revert to saved to drop them".into(),
+                "the open copy has unsaved changes: save them, or Reload (`file.revert`) to drop them".into(),
             ));
         }
         if s.live().doc_uid.is_some() {

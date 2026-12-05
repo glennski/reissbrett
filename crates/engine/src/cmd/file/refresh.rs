@@ -131,7 +131,7 @@ pub(super) fn refresh(s: &mut Session, p: &Value) -> Result<Value> {
             s.docs[i].disk_change = Some(DiskChange::Changed);
             let mut e = entry("conflict", !noted);
             e["error"] = json!(format!(
-                "{} changed on disk, but it stays as it is here because {why}. Nothing was lost. Revert to saved takes the file's version and drops what is open here, Save with `overwrite` replaces the file, Save a copy keeps both.",
+                "{} changed on disk, but it stays as it is here because {why}. Nothing was lost. Reload (`file.revert`) takes the file's version and drops what is open here, Save anyway (`file.save` with `overwrite`) replaces the file, Save as copy (`file.saveCopy`) keeps both.",
                 s.docs[i].doc.name
             ));
             tabs.push(e);
