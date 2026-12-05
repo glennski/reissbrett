@@ -5,7 +5,7 @@ use std::sync::Arc;
 use crate::{Document, EmbeddedFont, EmbeddedFonts, MAX_EMBEDDED_FONT_BYTES, MAX_EMBEDDED_FONTS};
 
 fn font(hash: &str, families: &[&str], len: usize) -> EmbeddedFont {
-    EmbeddedFont { hash: hash.into(), families: families.iter().map(|f| f.to_string()).collect(), file: String::new(), bytes: Arc::new(vec![0; len]) }
+    EmbeddedFont { hash: hash.into(), families: families.iter().map(|f| f.to_string()).collect(), name: String::new(), bytes: Arc::new(vec![0; len]) }
 }
 
 #[test]

@@ -13,7 +13,7 @@ fn font(families: &[&str], seed: u8) -> EmbeddedFont {
     EmbeddedFont {
         hash: content_hash(&bytes),
         families: families.iter().map(|f| f.to_string()).collect(),
-        file: format!("font-{seed}.ttf"),
+        name: format!("Font {seed}"),
         bytes: Arc::new(bytes),
     }
 }

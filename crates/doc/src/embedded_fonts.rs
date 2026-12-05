@@ -25,8 +25,9 @@ pub struct EmbeddedFont {
     pub hash: String,
     /// The families the file's faces belong to, as the font spells them.
     pub families: Vec<String>,
-    /// The file's name when it was embedded (for display; may be empty).
-    pub file: String,
+    /// What to call the file in a list: the face it was embedded for, e.g. "Roboto Bold" (for
+    /// display; may be empty).
+    pub name: String,
     pub bytes: Arc<Vec<u8>>,
 }
 
@@ -38,7 +39,7 @@ impl std::fmt::Debug for EmbeddedFont {
 
 impl PartialEq for EmbeddedFont {
     fn eq(&self, other: &Self) -> bool {
-        self.hash == other.hash && self.families == other.families && self.file == other.file
+        self.hash == other.hash && self.families == other.families && self.name == other.name
     }
 }
 

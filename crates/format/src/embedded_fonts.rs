@@ -4,7 +4,7 @@
 //! The part is optional: a file that embeds nothing has neither member, so it is written as before
 //! and an older reader never sees a change. A reader that does not know the part ignores it (and a
 //! file it saves has lost the fonts). `index.json` is versioned: `{"version": 1, "fonts": [{hash,
-//! families, file?}]}`; a bare list opens too, and of a newer block the entries that are understood
+//! families, name?}]}`; a bare list opens too, and of a newer block the entries that are understood
 //! are read. A member that is damaged, too large or whose content is not its name is left out and
 //! reported; the rest of the file opens.
 
@@ -43,8 +43,8 @@ pub(crate) fn index_bytes(fonts: &EmbeddedFonts) -> Result<Option<Vec<u8>>, Form
         .iter()
         .map(|f| {
             let mut entry = json!({"hash": f.hash, "families": f.families});
-            if !f.file.is_empty() {
-                entry["file"] = json!(f.file);
+            if !f.name.is_empty() {
+                entry["name"] = json!(f.name);
             }
             entry
         })
@@ -117,14 +117,14 @@ pub(crate) fn read(z: &mut impl NativeArchive, unpacked: &mut Unpacked, issues: 
                     .collect()
             })
             .unwrap_or_default();
-        let file = entry.get("file").and_then(Value::as_str).map(|f| clip(f, MAX_NAME_CHARS)).unwrap_or_default();
-        let name = member(&hash);
+        let name = entry.get("name").and_then(Value::as_str).map(|f| clip(f, MAX_NAME_CHARS)).unwrap_or_default();
+        let member = member(&hash);
         let label = families.first().cloned().unwrap_or_else(|| hash.clone());
-        if !z.contains(&name) {
+        if !z.contains(&member) {
             issues.push(format!("the embedded font {label} is listed but not in the file"));
             continue;
         }
-        let bytes = match unpacked.read(z, &name, MAX_EMBEDDED_FONT_BYTES) {
+        let bytes = match unpacked.read(z, &member, MAX_EMBEDDED_FONT_BYTES) {
             Ok(b) => b,
             Err(e) => {
                 issues.push(format!("the embedded font {label} was left out: {}", why(e)));
@@ -135,7 +135,7 @@ pub(crate) fn read(z: &mut impl NativeArchive, unpacked: &mut Unpacked, issues: 
             issues.push(format!("the embedded font {label} was left out: its content is not what the file says"));
             continue;
         }
-        let font = EmbeddedFont { hash, families, file, bytes: Arc::new(bytes) };
+        let font = EmbeddedFont { hash, families, name, bytes: Arc::new(bytes) };
         if let Err(why) = out.insert(font) {
             issues.push(format!("the embedded font {label} was left out: {why}"));
         }
