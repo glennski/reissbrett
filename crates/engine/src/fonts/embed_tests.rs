@@ -272,3 +272,16 @@ fn restoring_a_version_keeps_the_fonts_the_file_embeds() {
     assert!(s.doc().unwrap().embedded_fonts.has_family(&family), "the fonts belong to the file, not to a version");
 }
 
+#[test]
+fn an_edit_from_a_live_session_keeps_the_fonts_the_file_embeds() {
+    let family = unique("Remote");
+    install(&family, Some(0));
+    let mut s = Session::new();
+    run(&mut s, "font.embed", json!({"family": family}));
+    let uid = s.ds().unwrap().uid;
+    // The session's document has no embedded fonts: they are not part of what it syncs.
+    let mut remote = s.doc().unwrap().clone();
+    remote.embedded_fonts = Arc::default();
+    s.apply_remote(uid, Arc::new(remote));
+    assert!(s.doc().unwrap().embedded_fonts.has_family(&family));
+}
