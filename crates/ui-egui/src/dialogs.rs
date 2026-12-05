@@ -31,6 +31,7 @@ pub use menu_input::MenuInput;
 use menu_input::menu_input_dialog;
 pub mod branch_ui;
 pub mod credits;
+pub mod file_conflict;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod fonts;
 pub mod import_report;
@@ -190,6 +191,7 @@ pub fn keys(app: &mut FigApp, ctx: &Context) {
         || u.batch_rename.take().is_some()
         || u.import_report.take().is_some()
         || u.missing_fonts.take().is_some()
+        || u.file_conflict.take().is_some()
     {
         return;
     }
@@ -222,6 +224,7 @@ pub(crate) fn open(u: &crate::UiState) -> bool {
         || u.import_report.is_some()
         || !u.fig_import_retries.is_empty()
         || u.missing_fonts.is_some()
+        || u.file_conflict.is_some()
         || u.confirm_close
         || matches!(u.close_tab, Some(crate::windows::TabClose::Ask(_)))
         || u.export_preview
@@ -450,6 +453,7 @@ pub fn show(app: &mut FigApp, ctx: &Context) {
     crate::variables_panel::show(app, ctx);
     crate::dev_compare::show(app, ctx);
     crate::branch_ui::show(app, ctx);
+    crate::file_conflict::show(app, ctx);
     if app.ui.export_preview {
         export_dialog(app, ctx);
     }
