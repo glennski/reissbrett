@@ -304,6 +304,12 @@ know what sharing does:
   the font store (Google Fonts, Noto), once per family, after you allowed downloads. The files are
   checked against pinned checksums and kept in Reißbrett's font cache folder
   ([`docs/fonts.md`](docs/fonts.md)). Without a connection the text shows in a stand-in font.
+  In the browser the page does the same after you allowed downloads: it fetches the file from
+  `cdn.jsdelivr.net` or `raw.githubusercontent.com` (the hosts the font catalog names), without
+  cookies and without a referrer, so those hosts see your IP address and the file requested. Downloaded
+  fonts and font files you upload stay in this browser's own storage (IndexedDB), per browser and
+  site, not in an account and not on any server; the choice to allow downloads is in the browser's
+  local storage. Clearing the site's data removes both.
 
 - **Icon libraries are downloaded only when you ask.** The Icons tab (desktop only) lists Phosphor
   Icons and Bootstrap Icons, both MIT. Download (or Update) is the one thing that contacts the npm

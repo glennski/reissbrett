@@ -467,7 +467,6 @@ pub use canvas::widget_bar;
 pub use dialogs::branch_ui;
 pub use dialogs::credits;
 pub use dialogs::file_conflict;
-#[cfg(not(target_arch = "wasm32"))]
 pub use dialogs::fonts;
 pub use dialogs::import_report;
 pub use dialogs::missing_fonts;
@@ -713,7 +712,6 @@ pub struct UiState {
     /// The window that settles a file changed under its tab (reload, save anyway, save a copy).
     pub file_conflict: Option<file_conflict::Shown>,
     /// The Fonts window (Text ▸ Fonts, `font.manager`).
-    #[cfg(not(target_arch = "wasm32"))]
     pub fonts: Option<fonts::Shown>,
     /// The eyedropper's Cmd/Ctrl+Shift pick, to make a colour style or variable of.
     pub sampled_color: Option<sampled_color::SampledColor>,
@@ -920,7 +918,6 @@ impl Default for UiState {
             font_checks: Vec::new(),
             missing_fonts: None,
             file_conflict: None,
-            #[cfg(not(target_arch = "wasm32"))]
             fonts: None,
             sampled_color: None,
             screenshot_requests: Vec::new(),

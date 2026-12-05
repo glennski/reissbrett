@@ -18,10 +18,12 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use craft_font_store::{Caller, Error as StoreError};
-use reissbrett_text::fontfile::{Embedding, EmbeddingRights, embedding_rights, read_faces};
+use reissbrett_text::fontfile::{EmbeddingRights, embedding_rights, read_faces};
 use serde_json::{Value, json};
 
 use super::download::{downloads_allowed, index, store, store_dir};
+pub use super::listing::{FileInfo, Found, Info, Installed, Origin, embedding_note};
+use super::listing::{found_json, info_json, installed_json, rights_json};
 use crate::cmd::CommandSpec;
 use crate::file_access::{self, app_owned};
 use crate::params::{num, req_string, string};
@@ -32,47 +34,6 @@ pub const MAX_ADD_FILES: usize = 200;
 /// The most files of one family whose licence flags are read for [`info`].
 const MAX_INFO_FILES: usize = 8;
 const FONT_EXTENSIONS: [&str; 4] = ["ttf", "otf", "ttc", "otc"];
-
-/// Where a family's faces come from, in the order a family is described by (a family with an
-/// own copy and a system one counts as own).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Origin {
-    /// Files the user added ([`add`]), where they are.
-    Own,
-    /// Files the font store downloaded into the font cache (Google Fonts, Noto).
-    Store,
-    /// The operating system's or the user's font folders.
-    System,
-    /// Embedded in the app.
-    BuiltIn,
-    /// Loaded for this session only (`text.loadFont`): there is no file to manage.
-    Session,
-    /// Only a font file an open document embeds provides it (`font.embed`): no other copy here.
-    Document,
-}
-
-impl Origin {
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Own => "own",
-            Self::Store => "store",
-            Self::System => "system",
-            Self::BuiltIn => "built-in",
-            Self::Session => "session",
-            Self::Document => "in document",
-        }
-    }
-
-    /// [`remove`] deletes the files from here.
-    pub fn removable(self) -> bool {
-        self == Self::Store
-    }
-
-    /// [`forget`] can take the files from here off the list.
-    pub fn forgettable(self) -> bool {
-        self == Self::Own
-    }
-}
 
 fn origins(files: &reissbrett_text::FamilyFiles, store: Option<&Path>) -> Vec<Origin> {
     let mut found = BTreeSet::new();
@@ -95,31 +56,6 @@ fn origins(files: &reissbrett_text::FamilyFiles, store: Option<&Path>) -> Vec<Or
         found.insert(Origin::Document);
     }
     found.into_iter().collect()
-}
-
-/// An installed family.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Installed {
-    pub family: String,
-    pub origins: Vec<Origin>,
-    /// The font store source it was downloaded from (`Google Fonts`, `Noto`), for a store font.
-    pub store_source: Option<String>,
-    /// `OFL`, `APACHE2` or `UFL`, for a store font.
-    pub license: Option<String>,
-    /// The files and folders the user added that hold the family's files ([`forget`] takes one off).
-    pub user_paths: Vec<PathBuf>,
-}
-
-impl Installed {
-    /// Whether [`remove`] deletes the family's downloaded files from the font cache.
-    pub fn removable(&self) -> bool {
-        self.origins.iter().any(|o| o.removable())
-    }
-
-    /// Whether the family has files the user added, which [`forget`] stops using.
-    pub fn forgettable(&self) -> bool {
-        !self.user_paths.is_empty()
-    }
 }
 
 /// The installed families with `query` in their name (any case), sorted by name, each with where
@@ -150,21 +86,6 @@ pub fn installed(query: &str) -> Vec<Installed> {
         .collect()
 }
 
-/// A family of the font store's index.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Found {
-    pub family: String,
-    /// `Google Fonts`, `Noto`, or a source the user added.
-    pub source: String,
-    pub categories: Vec<String>,
-    pub license: String,
-    pub files: usize,
-    /// What downloading all its files takes.
-    pub bytes: u64,
-    /// A family of this name is installed (from anywhere).
-    pub installed: bool,
-}
-
 /// The font store's families with `query` in their name (any case), sorted by name, at most
 /// `limit` of them, and how many match in all. No request: it reads the index the app has.
 pub fn search(query: &str, limit: usize) -> (usize, Vec<Found>) {
@@ -187,29 +108,6 @@ pub fn search(query: &str, limit: usize) -> (usize, Vec<Found>) {
         })
         .collect();
     (total, found)
-}
-
-/// A font file of an installed family and what its licence allows.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct FileInfo {
-    pub name: String,
-    pub rights: Option<EmbeddingRights>,
-}
-
-/// What the font manager knows about one installed family.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Info {
-    pub family: String,
-    pub origins: Vec<Origin>,
-    pub styles: Vec<String>,
-    /// The first files of the family ([`MAX_INFO_FILES`] of them), with their licence flags.
-    pub files: Vec<FileInfo>,
-    /// Whether the family has more files than [`Info::files`] lists.
-    pub more_files: bool,
-    /// The strictest embedding rights of the files and faces read; `None` when none could be read.
-    pub rights: Option<EmbeddingRights>,
-    /// `OFL`, `APACHE2` or `UFL`, for a store font.
-    pub license: Option<String>,
 }
 
 /// The licence flags of the faces of font file `bytes` that belong to `family`.
@@ -252,31 +150,6 @@ pub fn info(family: &str) -> Result<Info> {
         license: listed.and_then(|i| i.license),
         family: family.to_string(),
     })
-}
-
-/// What embedding says in words, for a person.
-pub fn embedding_note(rights: &EmbeddingRights) -> &'static str {
-    match rights.embedding {
-        Embedding::Restricted => "The font's licence flags forbid embedding it: a PDF or SVG export that carries its glyphs may break the licence.",
-        Embedding::PreviewPrint => "The font's licence allows embedding it to view and print only, not to edit with it.",
-        _ if rights.bitmap_only => "The font's licence allows embedding only bitmaps of its glyphs.",
-        _ if rights.no_subsetting => "The font's licence allows embedding the whole font only, not a subset of its glyphs.",
-        Embedding::Allowed => "The font's licence flags allow embedding it.",
-        Embedding::Unflagged => "The font has no licence flags: nothing in the file forbids embedding it.",
-    }
-}
-
-fn rights_json(rights: Option<EmbeddingRights>) -> Value {
-    match rights {
-        Some(r) => {
-            json!({"embedding": r.embedding.name(), "fsType": r.fs_type, "noSubsetting": r.no_subsetting, "bitmapOnly": r.bitmap_only, "note": embedding_note(&r)})
-        }
-        None => Value::Null,
-    }
-}
-
-fn names(origins: &[Origin]) -> Vec<&'static str> {
-    origins.iter().map(|o| o.name()).collect()
 }
 
 /// Settles where the app's own folders are before its list of the user's fonts is written
@@ -542,15 +415,7 @@ fn installed_cmd(_: &mut Session, p: &Value) -> Result<Value> {
     if let Some(from) = from.as_deref() {
         list.retain(|f| f.origins.iter().any(|o| o.name() == from));
     }
-    let families: Vec<Value> = list
-        .iter()
-        .map(|f| {
-            json!({
-                "family": f.family, "sources": names(&f.origins), "removable": f.removable(), "forgettable": f.forgettable(),
-                "paths": f.user_paths.iter().map(|p| p.to_string_lossy()).collect::<Vec<_>>(), "storeSource": f.store_source, "license": f.license,
-            })
-        })
-        .collect();
+    let families: Vec<Value> = list.iter().map(installed_json).collect();
     Ok(json!({"count": families.len(), "indexing": !reissbrett_text::installed_fonts_known(), "families": families}))
 }
 
@@ -558,22 +423,12 @@ fn search_cmd(_: &mut Session, p: &Value) -> Result<Value> {
     let query = string(p, "query").unwrap_or_default();
     let limit = num(p, "limit").map_or(50, |n| n.clamp(1.0, 500.0) as usize);
     let (total, found) = search(&query, limit);
-    let families: Vec<Value> = found
-        .iter()
-        .map(|f| {
-            json!({"family": f.family, "source": f.source, "categories": f.categories, "license": f.license, "files": f.files, "bytes": f.bytes, "installed": f.installed})
-        })
-        .collect();
+    let families: Vec<Value> = found.iter().map(found_json).collect();
     Ok(json!({"total": total, "families": families, "downloadsAllowed": downloads_allowed()}))
 }
 
 fn info_cmd(_: &mut Session, p: &Value) -> Result<Value> {
-    let i = info(&req_string("font.info", p, "family")?)?;
-    let files: Vec<Value> = i.files.iter().map(|f| json!({"file": f.name, "licence": rights_json(f.rights)})).collect();
-    Ok(json!({
-        "family": i.family, "sources": names(&i.origins), "styles": i.styles, "files": files, "moreFiles": i.more_files,
-        "embedding": rights_json(i.rights), "license": i.license,
-    }))
+    Ok(info_json(&info(&req_string("font.info", p, "family")?)?))
 }
 
 fn add_cmd(s: &mut Session, p: &Value) -> Result<Value> {

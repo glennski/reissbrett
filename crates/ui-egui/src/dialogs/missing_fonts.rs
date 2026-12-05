@@ -84,10 +84,9 @@ impl Shown {
 
 /// After the user opened a file, or imported pages into one (results with a `summary`; not a
 /// placed image or SVG, a file that was open already, or Clear recent): look for missing fonts in
-/// it once that can be told ([`show`]). Not in the browser, which has only its built-in fonts.
+/// it once that can be told ([`show`]).
 pub fn check_later(app: &mut FigApp, command: &str, result: Option<&Value>) {
-    if !cfg!(target_arch = "wasm32")
-        && matches!(command, "file.open" | "file.openRecent" | "file.import")
+    if matches!(command, "file.open" | "file.openRecent" | "file.import")
         && result.is_some_and(|r| r.get("summary").is_some())
         && let Ok(ds) = app.session.ds()
     {
@@ -371,16 +370,16 @@ pub(crate) fn consent_prompt(ui: &mut egui::Ui, t: &Tokens) -> Option<bool> {
     crate::widgets::separator(ui);
     ui.add_space(6.0);
     ui.label(RichText::new(tr("Allow downloading fonts?")).strong());
-    ui.add(
-        egui::Label::new(
-            RichText::new(tr(
-                "Free fonts come from Google Fonts and Noto, through jsDelivr and GitHub. Each file is checked against the font index before it is installed into Reißbrett's font cache folder. Nothing is downloaded until you allow it.",
-            ))
-            .color(t.text_secondary)
-            .font(regular(11.0)),
+    let what = if cfg!(target_arch = "wasm32") {
+        tr(
+            "Free fonts come from Google Fonts and Noto. Your browser fetches a font from cdn.jsdelivr.net (or raw.githubusercontent.com, GitHub) only when you download it; those sites see your internet address. Each file is checked against the font index and kept in this browser. Nothing is downloaded until you allow it.",
         )
-        .wrap(),
-    );
+    } else {
+        tr(
+            "Free fonts come from Google Fonts and Noto, through jsDelivr and GitHub. Each file is checked against the font index before it is installed into Reißbrett's font cache folder. Nothing is downloaded until you allow it.",
+        )
+    };
+    ui.add(egui::Label::new(RichText::new(what).color(t.text_secondary).font(regular(11.0))).wrap());
     ui.add_space(6.0);
     ui.horizontal(|ui| {
         if crate::widgets::button(ui, tr("Allow and download"), true, true).clicked() {

@@ -308,6 +308,16 @@ impl eframe::App for WebShell {
         if crate::local_fonts::take_loaded() {
             self.fig.run("text.refit", serde_json::json!({}));
         }
+        // Fonts the page downloads or the user uploaded: fetched and kept in the background; text
+        // fits them once they are in, and what could not be kept is said.
+        crate::web_fonts::frame(ui.ctx());
+        let fonts = reissbrett_engine::fonts::web::global();
+        if fonts.take_changed() {
+            self.fig.run("text.refit", serde_json::json!({}));
+        }
+        for note in fonts.take_notes() {
+            self.fig.toast(note);
+        }
     }
 }
 
