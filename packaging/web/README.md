@@ -141,6 +141,10 @@ then a set of prototype links.
 - **Sandboxed iframes** need at least `sandbox="allow-scripts allow-same-origin allow-popups"`
   (`allow-popups` lets Help links open in a new tab).
 - Don't send `X-Frame-Options: DENY` or a `frame-ancestors` CSP that excludes the embedding page.
+- If your host sends a `Content-Security-Policy`, its `connect-src` must allow
+  `https://cdn.jsdelivr.net` and `https://raw.githubusercontent.com`, or the Download button for
+  fonts fails (fonts are fetched only after the user allowed it; uploads need nothing). See
+  [`docs/fonts.md`](../../docs/fonts.md).
 
 ## Host mode (`?host=parent`, or the page's own document)
 

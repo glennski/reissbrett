@@ -17,6 +17,46 @@ A family a document needs and the user downloads lands in the store origin, so i
 catalog like any other installed family: `font.installed` and the Installed tab show it with its
 source and licence, and it is there the next time any document names it.
 
+## In the browser (RSB-114)
+
+The browser build has the same Fonts window, Missing fonts window and `font.*` commands as the
+desktop. What differs is where things are kept. The engine decides everything (consent, what is
+fetched, the check against the catalog's size and sha256, upload checks, what is kept) in
+`crates/engine/src/fonts/web.rs`, against two traits, `FontSource` (fetch) and `FontStorage` (keep);
+the tests run it on every target with in-memory fakes. `apps/reissbrett-web/src/web_fonts.rs` is the
+thin browser side.
+
+| What | Where |
+|---|---|
+| The choice to allow downloads | `localStorage`, key `reissbrett.fonts.download-allowed` (`1`). Off until the user turns it on, as on the desktop; the prompt names the two hosts and says they see the IP address |
+| Downloaded families and uploaded files | IndexedDB, database `reissbrett-fonts`, object store `fonts` (one record per file). Per browser and site, not per account; read back at start |
+| Network | `fetch` with `mode: cors`, `credentials: omit`, `referrerPolicy: no-referrer`, only after consent and only for a family the user asked for |
+
+- **Download.** `font.download {family}` queues the family; a file is loaded only when its size and
+  sha256 match the catalog (a family is never half installed), then stored. A failed or mismatching
+  download loads nothing and shows in `font.downloads` as failed; retry once online.
+- **Upload.** The Add tab's "Upload font files" and `font.add {name, data}` (`data` is base64, as the
+  browser's file picker hands it over) take `.ttf`, `.otf` and `.woff2` (WOFF 2 is unpacked
+  in the page). The file is judged by its content, not its name; WOFF 1, collections (`.ttc`) and
+  files over 64 MiB are refused with a message. The embedding permission (`fsType`) is reported as on the
+  desktop (`font.info`); an upload is "Uploaded by you" in the list.
+- **Remove.** `font.remove {family}` takes a downloaded or uploaded family out of the page and out of
+  IndexedDB. There is no `font.forget` in the browser: it keeps no list of folders.
+- **Quota.** A font is loaded into the page first and stored second. When the browser refuses to
+  store it (`QuotaExceededError`), the font stays usable until the page is reloaded and a message
+  says it was not kept; nothing already stored is touched. A browser that offers no IndexedDB (or
+  refuses it) gets a message too.
+- **Content security policy.** The server's page policy lists the two hosts under `connect-src`
+  (`https://cdn.jsdelivr.net`, `https://raw.githubusercontent.com`); a static host that sends its own
+  policy must allow them too ([`packaging/web/README.md`](../packaging/web/README.md)). A test checks
+  the list covers every host of the catalog's URL templates.
+- **Not in the browser.** The licence text and notice files of a family are not fetched or kept
+  (the desktop copies them next to the font); the `REISSBRETT_EMBED_FONTS` switch does not apply (the
+  web build keeps its own allow-list).
+- **Status.** Written without a compiler or a browser: the engine logic has tests; the fetch, IndexedDB
+  and quota behaviour in real browsers, and the size the font catalog adds to the WebAssembly
+  bundle (RSB-107 limit), are not measured yet.
+
 ## The core embedded in a desktop build
 
 A desktop build (the app and `reissbrett-cli`) embeds a small core of fonts, not every family of
