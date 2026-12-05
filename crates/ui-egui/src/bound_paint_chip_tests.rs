@@ -36,13 +36,14 @@ fn nodes(u: &mut Ui) -> Vec<(egui::accesskit::NodeId, egui::accesskit::Node)> {
     u.frame_output(vec![]).platform_output.accesskit_update.expect("an AccessKit update").nodes
 }
 
-/// The middle of the chip showing the variable `name`.
+/// The middle of the chip showing the variable `name`: the Fill chip's value is the whole name, a
+/// Selection colors chip's label is (it is named by the text it draws).
 fn chip(u: &mut Ui, name: &str) -> Pos2 {
     let nodes = nodes(u);
     let n = nodes
         .iter()
         .map(|(_, n)| n)
-        .find(|n| n.role() == Role::ComboBox && n.value() == Some(name))
+        .find(|n| n.role() == Role::ComboBox && (n.value() == Some(name) || n.label() == Some(name)))
         .unwrap_or_else(|| panic!("no chip showing {name:?}"));
     let b = n.bounds().expect("bounds");
     pos2(((b.x0 + b.x1) / 2.0) as f32, ((b.y0 + b.y1) / 2.0) as f32)

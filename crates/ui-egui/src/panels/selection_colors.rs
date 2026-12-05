@@ -152,7 +152,8 @@ pub fn section(app: &mut FigApp, ui: &mut Ui, doc: &Arc<Document>, ids: &[NodeId
                                 // paints only (the rows beside it keep theirs).
                                 let name = linked_name.unwrap_or_default();
                                 let open = app.ui.style_picker.is_some();
-                                crate::a11y::combo(&response, name.rsplit('/').next().unwrap_or(name), name, open);
+                                // Named by the text the chip draws (the full name), so it starts with what is seen.
+                                crate::a11y::combo(&response, name, &widgets::paint_name(&group.paint), open);
                                 if response.clicked() {
                                     crate::style_picker::open_for_colors(app, ui, &group.targets);
                                 }

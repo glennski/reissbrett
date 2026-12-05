@@ -14,12 +14,17 @@ use crate::live_tests::{flat, text_center, texts};
 /// A library file publishing the colour style "Ocean" and the colour variable "Sea" (collection
 /// "Palette"), with the private style "_Draft" left unpublished, saved in `dir`; its path.
 fn library_file(dir: &std::path::Path) -> String {
+    library_file_with_variable(dir, "Sea")
+}
+
+/// [`library_file`] with the colour variable named `variable`.
+fn library_file_with_variable(dir: &std::path::Path, variable: &str) -> String {
     let path = dir.join("kit.figcraft").to_string_lossy().into_owned();
     let mut s = Session::new();
     s.execute("style.create", &json!({"type": "paint", "name": "Ocean", "value": "#00ffff"})).unwrap();
     s.execute("style.create", &json!({"type": "paint", "name": "_Draft", "value": "#ffff00"})).unwrap();
     s.execute("variable.createCollection", &json!({"name": "Palette"})).unwrap();
-    s.execute("variable.create", &json!({"collection": "Palette", "name": "Sea", "type": "color", "value": "#008080"})).unwrap();
+    s.execute("variable.create", &json!({"collection": "Palette", "name": variable, "type": "color", "value": "#008080"})).unwrap();
     s.execute("library.publish", &json!({})).unwrap();
     s.execute("file.saveAs", &json!({"path": path})).unwrap();
     path
@@ -179,5 +184,23 @@ fn a_rows_variable_from_a_library_is_the_one_marked_in_use_by_its_local_copy() {
     let rows: Vec<_> = nodes.iter().map(|(_, n)| n).filter(|n| n.role() == Role::RadioButton && n.label() == Some("Sea")).collect();
     assert!(!rows.is_empty(), "the picker lists the variable");
     assert_eq!(rows.iter().filter(|n| n.toggled() == Some(Toggled::True)).count(), 1, "exactly one row of it is the one in use");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_variable_chip_is_named_by_the_text_it_draws() {
+    let dir = std::env::temp_dir().join(format!("reissbrett-selection-colors-chip-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = library_file_with_variable(&dir, "text/secondary");
+    let (mut u, _, _) = two_colors();
+    u.app.run("library.add", json!({"path": path}));
+    open_picker(&mut u, "0000FF");
+    let pick = text_center(&shapes(&mut u), "text/secondary");
+    click(&mut u, pick);
+    assert!(u.app.ui.last_error.is_none());
+    // The row draws the variable's whole name; the chip's accessible name starts with it.
+    assert!(shows(&mut u, "text/secondary"), "the row draws the full name");
+    assert_eq!(controls(&mut u, Role::ComboBox, "text/secondary").len(), 1, "the chip is named by the drawn text");
+    assert!(controls(&mut u, Role::ComboBox, "secondary").is_empty(), "not by the last path segment");
     let _ = std::fs::remove_dir_all(&dir);
 }
