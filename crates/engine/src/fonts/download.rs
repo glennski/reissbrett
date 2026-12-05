@@ -8,9 +8,16 @@
 //! which is not a command). The commands drive the store as its agent, as the store's rules
 //! have it: they install while the user has downloading on, are refused while it is off, and can
 //! never turn it on.
+//!
+//! A headless run has no window to click in. Whoever starts the process turns downloading on for
+//! that process alone, from outside the commands: `reissbrett-cli --allow-font-downloads` or
+//! `REISSBRETT_ALLOW_FONT_DOWNLOADS=1` in the environment of the CLI, the MCP server or the
+//! server image ([`allow_downloads_for_process`], [`ALLOW_DOWNLOADS_ENV`]). That is the store's
+//! host default: nothing is saved, and the user's own saved choice in the app still beats it.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock, PoisonError};
 
 use craft_font_store::{Caller, Cancel, FontStore, Index, Network};
@@ -78,9 +85,39 @@ pub fn downloadable(query: &str) -> Vec<String> {
     named.into_values().filter(|f| !reissbrett_text::has_family(f)).map(str::to_string).collect()
 }
 
-/// Whether the user turned downloading fonts on (the setting is kept in the font cache folder).
+/// The environment variable that turns downloading on for a process whose operator can't click in
+/// the app (the CLI, the MCP server, a container): `1`, `true`, `yes` or `on`.
+pub const ALLOW_DOWNLOADS_ENV: &str = "REISSBRETT_ALLOW_FONT_DOWNLOADS";
+
+/// The operator started this process with downloading allowed (`--allow-font-downloads`).
+static PROCESS_OPT_IN: AtomicBool = AtomicBool::new(false);
+
+/// Allow font downloads for the rest of this process: what `reissbrett-cli --allow-font-downloads`
+/// does. For the process's operator, from its command line or environment; no command calls it,
+/// so an agent can't. Nothing is saved: the app's own setting is untouched, and a choice the user
+/// saved there (off) still wins.
+pub fn allow_downloads_for_process() {
+    PROCESS_OPT_IN.store(true, Ordering::Relaxed);
+}
+
+fn env_allows(value: Option<&str>) -> bool {
+    value.is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes" | "on" | "y" | "t"))
+}
+
+/// The store `font.download` and `font.downloads` drive. An agent's, unless the operator allowed
+/// downloads for this process: then the store's host default is On (the app's setting beats it).
+fn download_store(operator_allows: bool) -> Option<FontStore> {
+    if operator_allows { store(Caller::User).map(|s| s.with_default_network(Network::On)) } else { store(Caller::Agent) }
+}
+
+fn operator_allows() -> bool {
+    PROCESS_OPT_IN.load(Ordering::Relaxed) || env_allows(std::env::var(ALLOW_DOWNLOADS_ENV).ok().as_deref())
+}
+
+/// Whether downloading fonts is on: the user turned it on in the app (the setting is kept in the
+/// font cache folder), or the process's operator allowed it ([`allow_downloads_for_process`]).
 pub fn downloads_allowed() -> bool {
-    store(Caller::Agent).is_some_and(|s| s.network() == Network::On)
+    download_store(operator_allows()).is_some_and(|s| s.network() == Network::On)
 }
 
 /// Turn downloading fonts on. Only from the user's own action in the app's interface (a click in
@@ -120,9 +157,12 @@ fn download(s: &mut Session, p: &Value) -> Result<Value> {
     }
     let index = index();
     let found = index.family(&family).ok_or_else(|| bad(CMD, format!("{family} is not in the font store's index")))?;
-    let store = store(Caller::Agent).ok_or_else(|| EngineError::Other("this system has no font store folder".into()))?;
+    let store = download_store(operator_allows()).ok_or_else(|| EngineError::Other("this system has no font store folder".into()))?;
     if store.network() != Network::On {
-        return Err(EngineError::Disabled(CMD.into(), "downloading fonts is turned off; the user turns it on in Text ▸ Missing fonts".into()));
+        return Err(EngineError::Disabled(
+            CMD.into(),
+            "downloading fonts is turned off; the user turns it on in Text ▸ Missing fonts, or whoever starts a headless run allows it with `reissbrett-cli --allow-font-downloads` or REISSBRETT_ALLOW_FONT_DOWNLOADS=1".into(),
+        ));
     }
     let total: u64 = found.files.iter().map(|f| f.size).sum();
     let source = index.source_of(found).map(|src| src.name.clone());
@@ -152,7 +192,7 @@ pub fn specs() -> Vec<CommandSpec> {
         spec!(
             "font.download",
             "Download font",
-            "{family}  downloads a missing font family from the font store (Google Fonts, Noto: pinned, checksum-verified files installed into Reißbrett's font cache, a folder in the system's cache folder) on a thread of its own; refused while the user has downloading turned off (only the user turns it on, in Text ▸ Missing fonts). Call again to see its progress; once it is installed, the call fits the open document's text to it (text.refit) → {family, state: downloading|installed, done?, total?, refitted?}",
+            "{family}  downloads a missing font family from the font store (Google Fonts, Noto: pinned, checksum-verified files installed into Reißbrett's font cache, a folder in the system's cache folder) on a thread of its own; refused while downloading is turned off (only the user turns it on, in Text ▸ Missing fonts; a headless run is started with `--allow-font-downloads` or REISSBRETT_ALLOW_FONT_DOWNLOADS=1 by whoever runs it, never by a command). Call again to see its progress; once it is installed, the call fits the open document's text to it (text.refit) → {family, state: downloading|installed, done?, total?, refitted?}",
             true,
             download
         ),

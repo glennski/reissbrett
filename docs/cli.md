@@ -87,10 +87,15 @@ drawn in a stand-in font, and `run`, `export` and `render` print a `warning:` li
 the families (`run` also puts `missingFonts` and `fontWarning` on its last result line). Start a
 script with `{"command": "font.replace", "params": {"family": "Roboto", "with": "Inter"}}` to use an
 installed family instead (undoable in the app, saved with `--out`); `reissbrett-cli info` lists the
-missing families. Downloading a font (`font.download`) needs the user's consent in the app and is
-refused here, so a run on a machine without the font (a container without a connection, say) goes on
-with the stand-in and says so in its result and on stderr: take its text sizes and exports as
-approximate. Families the build left out of its core (Roboto, Open Sans, Lato and others) behave like
+missing families. Downloading a font (`font.download`) needs consent. In the app that is a click; a run has no
+window, so whoever starts it gives the consent: `--allow-font-downloads` (any subcommand) or
+`REISSBRETT_ALLOW_FONT_DOWNLOADS=1`. Then `font.download` in a script fetches a family from the
+font store (Google Fonts, Noto; checked against the store's pinned size and sha256) into the font
+cache, and nothing is saved for the app. A script, an agent or a command can't switch it on: without
+the flag or the variable the command is refused, and a run on a machine without the font (a container
+without a connection, say) goes on with the stand-in and says so in its result and on stderr: take its
+text sizes and exports as approximate. A container image can instead be built with the families
+embedded (`REISSBRETT_EMBED_FONTS=all`, `packaging/server/README.md`). Families the build left out of its core (Roboto, Open Sans, Lato and others) behave like
 any other missing family.
 
 Icon libraries work the same way. `reissbrett-cli run` takes `icons.libraries`, `icons.search` and

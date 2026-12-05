@@ -145,3 +145,32 @@ fn a_run_goes_on_without_a_missing_font_and_says_so_until_font_replace_settles_i
     assert!(lines[1].get("missingFonts").is_none(), "{lines:?}");
     assert!(!err.contains("warning"), "{err}");
 }
+
+/// RSB-113: a headless run can't click Download, so whoever starts it allows font downloads with a
+/// flag or a variable; without either `font.downloads` reports them off. The font cache is an empty
+/// folder, so no saved choice of the person running the test decides.
+#[test]
+fn font_downloads_are_allowed_only_by_the_flag_or_the_variable_of_whoever_starts_the_run() {
+    let d = std::env::temp_dir().join(format!("reissbrett-cli-downloads-{}", std::process::id()));
+    std::fs::create_dir_all(&d).unwrap();
+    let script = d.join("downloads.json");
+    std::fs::write(&script, json!([{"command": "font.downloads"}]).to_string()).unwrap();
+    let allowed = |args: &[&str], variable: Option<&str>| {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_reissbrett-cli"));
+        cmd.arg("run").arg(&script).args(args).env("REISSBRETT_NO_SYSTEM_FONTS", "1").env_remove("REISSBRETT_ALLOW_FONT_DOWNLOADS");
+        for name in ["HOME", "USERPROFILE", "LOCALAPPDATA", "XDG_CACHE_HOME"] {
+            cmd.env(name, &d);
+        }
+        if let Some(value) = variable {
+            cmd.env("REISSBRETT_ALLOW_FONT_DOWNLOADS", value);
+        }
+        let out = cmd.output().unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        let line: Value = serde_json::from_slice(&out.stdout).unwrap();
+        line["result"]["allowed"].as_bool().unwrap()
+    };
+    assert!(!allowed(&[], None), "off unless the operator allows it");
+    assert!(!allowed(&[], Some("0")), "a variable that says no is no");
+    assert!(allowed(&["--allow-font-downloads"], None), "the flag allows it");
+    assert!(allowed(&[], Some("1")), "so does the variable, which also reaches the server image and the MCP server");
+}

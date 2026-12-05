@@ -85,7 +85,7 @@ pub enum Download {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub use download::{allow_downloads, downloadable, downloads, downloads_allowed, source};
+pub use download::{ALLOW_DOWNLOADS_ENV, allow_downloads, allow_downloads_for_process, downloadable, downloads, downloads_allowed, source};
 
 /// The browser downloads into its own storage, on request ([`web_manager`]).
 #[cfg(target_arch = "wasm32")]

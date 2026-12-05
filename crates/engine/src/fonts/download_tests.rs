@@ -101,3 +101,21 @@ fn every_family_a_core_build_left_out_can_be_downloaded() {
         assert!(matches!(&refused, EngineError::Disabled(..)), "asks for consent rather than saying it is unknown: {refused}");
     }
 }
+
+#[test]
+fn the_operators_switch_allows_downloading_without_saving_it_and_a_command_cannot_flip_it() {
+    use super::{download_store, env_allows};
+    use craft_font_store::Network;
+
+    for yes in ["1", "true", " On ", "YES"] {
+        assert!(env_allows(Some(yes)), "{yes:?}");
+    }
+    for no in [None, Some(""), Some("0"), Some("off"), Some("whatever")] {
+        assert!(!env_allows(no), "{no:?}");
+    }
+
+    assert_eq!(download_store(false).unwrap().network(), Network::Off, "an agent's store is off until the user turns it on");
+    assert_eq!(download_store(true).unwrap().network(), Network::On, "the operator's switch makes the store's host default On");
+    assert_eq!(download_store(false).unwrap().network(), Network::Off, "nothing was saved for the user's app");
+    assert!(!downloads_allowed(), "no command or test turned the process switch on");
+}

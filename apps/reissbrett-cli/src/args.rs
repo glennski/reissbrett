@@ -32,6 +32,12 @@ pub struct Cli {
     /// the first time text is laid out, as in the app
     #[arg(long, global = true, env = "REISSBRETT_NO_SYSTEM_FONTS", value_parser = env_flag)]
     pub no_system_fonts: bool,
+    /// Let `font.download` fetch a font this machine lacks (Google Fonts, Noto, checked against the
+    /// font store's pinned checksums), for a run that has a connection and nobody to click Download
+    /// in the app, such as a container (REISSBRETT_ALLOW_FONT_DOWNLOADS=1 does the same). Only this
+    /// flag or that variable allows it: a command, a script or an agent can't. Nothing is saved
+    #[arg(long, global = true, env = "REISSBRETT_ALLOW_FONT_DOWNLOADS", value_parser = env_flag)]
+    pub allow_font_downloads: bool,
     #[command(subcommand)]
     pub command: Command,
 }
@@ -486,7 +492,7 @@ fn motion_time(s: &str) -> Result<f64, ValueError> {
         .ok_or(ValueError::MotionTime)
 }
 
-/// `REISSBRETT_NO_SYSTEM_FONTS`: the usual boolean spellings; an empty value is unset (RFC-0018 rule 1.7).
+/// `REISSBRETT_NO_SYSTEM_FONTS` and `REISSBRETT_ALLOW_FONT_DOWNLOADS`: the usual boolean spellings; an empty value is unset (RFC-0018 rule 1.7).
 fn env_flag(s: &str) -> Result<bool, NotBoolean> {
     match s.trim().to_ascii_lowercase().as_str() {
         "" | "0" | "false" | "no" | "off" | "n" | "f" => Ok(false),
@@ -750,6 +756,14 @@ mod tests {
             assert!(try_parse(args).is_ok_and(|cli| cli.no_system_fonts), "{args:?}");
         }
         assert!(try_parse(&["commands"]).is_ok_and(|cli| !cli.no_system_fonts));
+    }
+
+    #[test]
+    fn the_download_flag_goes_before_or_after_the_subcommand_and_is_off_by_default() {
+        for args in [&["--allow-font-downloads", "commands"][..], &["commands", "--allow-font-downloads"]] {
+            assert!(try_parse(args).is_ok_and(|cli| cli.allow_font_downloads), "{args:?}");
+        }
+        assert!(try_parse(&["commands"]).is_ok_and(|cli| !cli.allow_font_downloads));
     }
 
     #[test]

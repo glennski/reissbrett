@@ -86,6 +86,10 @@ fn dispatch(cli: Cli, io: &mut Io) -> CliResult<i32> {
         Command::Mcp(a) => Some(mcp_plan(a, &live::launcher_allows)?),
         _ => None,
     };
+    if cli.allow_font_downloads {
+        // The operator's own switch, from the command line: no command can set it.
+        reissbrett_engine::fonts::allow_downloads_for_process();
+    }
     if !cli.no_system_fonts {
         // Text lays out with the installed fonts, like the desktop app, so headless renders and
         // auto layout sizes match what users see.

@@ -35,6 +35,14 @@ RUN cd apps/reissbrett-web && trunk build --release
 
 # --- the server and the command line ----------------------------------------------------------
 FROM rust:1-bookworm AS build
+# Which fonts the server and the CLI embed: `core` (the default: Inter, the UI languages' fonts and
+# the glyph fallbacks, docs/fonts.md) or `all` (every family: Roboto, Open Sans, Lato, Poppins ...,
+# about 25 MiB more). A container with a connection can instead fetch a missing family when it runs
+# with REISSBRETT_ALLOW_FONT_DOWNLOADS=1; one without a connection needs `all`:
+#
+#   docker build -f packaging/server/Dockerfile --build-arg REISSBRETT_EMBED_FONTS=all ...
+ARG REISSBRETT_EMBED_FONTS=core
+ENV REISSBRETT_EMBED_FONTS=$REISSBRETT_EMBED_FONTS
 WORKDIR /src
 COPY . .
 COPY --from=craft-fonts / /craft-fonts

@@ -170,7 +170,7 @@ pub fn missing_hint(missing: &[Missing]) -> Option<String> {
     }
     let names: Vec<String> = missing.iter().map(|m| format!("\"{}\"", m.family)).collect();
     Some(format!(
-        "fonts not installed here: {}. Their text is laid out and drawn in a stand-in font, so sizes and exports differ from the real fonts. Settle it with font.replace {{family, with}}, or with a connection and downloads turned on font.download {{family}}",
+        "fonts not installed here: {}. Their text is laid out and drawn in a stand-in font, so sizes and exports differ from the real fonts. Settle it with font.replace {{family, with}}, or, with a connection and downloads allowed (the user's setting in the app; for a headless run `--allow-font-downloads` or REISSBRETT_ALLOW_FONT_DOWNLOADS=1, set by whoever starts it), font.download {{family}}",
         names.join(", ")
     ))
 }

@@ -106,8 +106,13 @@ connection. They keep working as if the font existed: text is measured and expor
 font, and the result says so instead of failing: `missingFonts` and `fontWarning` in the results of
 `file.open`, `file.export` and the CLI's `run`, a `warning:` line on stderr for `export` and `render`.
 Treat sizes and exports of such a run as approximate. Settle it with `font.replace` (a script can
-start with it), or connect to a machine with the fonts. With downloads allowed by the user,
-`font.download` fetches the real font, as before.
+start with it), or let the run fetch the real font: whoever starts it allows downloads with
+`reissbrett-cli --allow-font-downloads` or `REISSBRETT_ALLOW_FONT_DOWNLOADS=1` (the variable also
+reaches the MCP server and the server image; `packaging/server/docker-compose.yml` passes it
+through), and `font.download` then works as it does in the app. This is the operator's consent for
+that process alone: nothing is saved for the app, the user's own saved choice there (off) still wins,
+and no command, script or agent can turn it on. Without a connection, build the image with
+`REISSBRETT_EMBED_FONTS=all` (`--build-arg` in `packaging/server/Dockerfile`).
 
 ### Build switch
 

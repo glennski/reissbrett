@@ -200,6 +200,8 @@ in the app. For renders that come out the same on every machine (CI), start it w
 built-in fonts. Attached, the app's own fonts apply. The browser build has no system fonts; it has the same `font.*` commands for downloads and uploads kept in the browser ([`fonts.md`](fonts.md#in-the-browser-rsb-114)). A session
 without a connection to a machine that has a font doesn't fail on it: text is laid out in the stand-in
 font and `file.open` and `file.export` return `missingFonts` and `fontWarning` (a hint, not an error).
+With a connection, start the server with `--allow-font-downloads` (or `REISSBRETT_ALLOW_FONT_DOWNLOADS=1`,
+which a container also takes) and the agent can `font.download` the family; nothing is saved for the app.
 
 ## Configure a client
 
@@ -456,8 +458,9 @@ may be 1 MiB.
   `font.download {family}` installs a family whose `source` isn't null (Google Fonts, Noto) from
   the font store, in the background: pinned, checksum-verified files into Reißbrett's font cache (a
   `reissbrett/Fonts` folder in the system's cache folder). It works only while the user has allowed
-  downloading fonts, which only the user can do, in the app's Missing fonts or Fonts window;
-  otherwise it is refused. Call it again for its progress
+  downloading fonts, which only the user can do, in the app's Missing fonts or Fonts window, or the
+  operator of a headless server, who starts it with `reissbrett-cli mcp --allow-font-downloads` or
+  `REISSBRETT_ALLOW_FONT_DOWNLOADS=1` (no command or agent can); otherwise it is refused. Call it again for its progress
   (`{state: downloading, done, total}`); once installed, the call fits the open document's text to
   the font (`{state: installed, refitted}`). `font.downloads` lists the downloads and whether
   downloading is allowed (`{allowed, downloads: [{family, state, error?}]}`), and

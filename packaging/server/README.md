@@ -38,6 +38,22 @@ docker compose -f packaging/server/docker-compose.yml exec -it reissbrett \
 password on standard input with `--password-stdin` (`-T` instead of `-it`); it is never an
 argument. A new password or a removed account ends that person's sessions.
 
+### Fonts
+
+The image embeds a core of fonts (Inter, the UI languages' fonts and the glyph fallbacks); a
+document that names another family (Roboto, Open Sans, Lato, Poppins ...) is laid out and exported
+in a stand-in font, and the result says so (`missingFonts`, `fontWarning`). Two ways to get the real
+font, both chosen by whoever runs the container, never by a command or an agent:
+
+- With a connection: start the container with `REISSBRETT_ALLOW_FONT_DOWNLOADS=1` (in `.env`, or
+  `docker run -e`). `font.download` then fetches the family from the font store (Google Fonts,
+  Noto; size and sha256 checked) into the container's font cache, and `reissbrett-cli` in the same
+  container takes `--allow-font-downloads` or the same variable. The cache is lost with the
+  container; mount a volume on its cache folder to keep it.
+- Without a connection: build the image with every family embedded,
+  `docker build --build-arg REISSBRETT_EMBED_FONTS=all ...` (`.env`: `REISSBRETT_EMBED_FONTS=all`),
+  about 25 MiB more than the core. See [`docs/fonts.md`](../../docs/fonts.md).
+
 ### TLS
 
 Put a TLS proxy in front before anyone reaches it over the internet: the sign-in sends passwords.
