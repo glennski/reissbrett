@@ -185,14 +185,23 @@ fn refuse_dropping_images(ds: &DocState, path: &str) -> Result<()> {
 }
 
 /// Saving over the tab's own file would lose what another app wrote to it since (#1330). The tab
-/// keeps its changes and remembers that its file changed ([`DocState::disk_change`]), so the window
-/// can offer to reload it, to save anyway or to save a copy; the save can be tried again.
+/// keeps its changes and remembers that its file changed or is gone ([`DocState::disk_change`]), so
+/// the window can offer to reload it, to save anyway or to save a copy; the save can be tried again.
 fn refuse_overwriting_changes(ds: &mut DocState, path: &str) -> Result<()> {
     match (&ds.on_disk, crate::library::stat(path)) {
         (Some(was), Ok(now)) if now != *was => {
             ds.disk_change = Some(crate::DiskChange::Changed);
             Err(EngineError::Other(format!(
                 "{} wasn't saved: the file changed on disk since it was opened or saved here (another app or reissbrett-cli wrote to it), and saving would replace those changes. Nothing was lost: your changes are still open here. Revert to saved to load the file's version and drop yours, save with `overwrite` to replace the file, or Save as / Save a copy to keep this version as well.",
+                file_stem(path)
+            )))
+        }
+        // Moved, renamed or deleted since: writing it again would leave two files and settle the
+        // banner without a choice, so it takes `overwrite` (the window's "Save here again").
+        (Some(_), Err(_)) => {
+            ds.disk_change = Some(crate::DiskChange::Missing);
+            Err(EngineError::Other(format!(
+                "{} wasn't saved: the file is gone from {path} (it was moved, renamed or deleted), and saving would write it there again. Nothing was lost: your changes are still open here. Save with `overwrite` to write it there again, or Save as / Save a copy to put this version somewhere else.",
                 file_stem(path)
             )))
         }

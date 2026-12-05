@@ -145,9 +145,11 @@ fn a_save_that_cannot_write_loses_nothing_and_works_when_tried_again() {
     assert!(app.execute("file.save", &json!({})).is_err());
     assert!(app.ds().unwrap().is_dirty(), "the changes are still unsaved");
     assert_eq!(app.ds().unwrap().revision, revision);
-    // It comes back: the same save goes through, and no staging file is left behind.
+    // The folder comes back without the file: that is a file gone, so the save asks first; then it
+    // goes through, and no staging file is left behind.
     std::fs::create_dir_all(&sub).unwrap();
-    app.execute("file.save", &json!({})).unwrap();
+    assert!(app.execute("file.save", &json!({})).is_err());
+    app.execute("file.save", &json!({"overwrite": true})).unwrap();
     assert_eq!(page_name(&open(&path)), "Mine");
     let left: Vec<_> = std::fs::read_dir(&sub).unwrap().flatten().map(|e| e.file_name()).collect();
     assert_eq!(left.len(), 1, "{left:?}");
@@ -172,7 +174,7 @@ fn reverting_takes_the_files_version_and_clears_the_conflict() {
 }
 
 #[test]
-fn a_file_removed_from_its_path_is_marked_missing_and_a_save_says_it_wrote_it_again() {
+fn a_file_removed_from_its_path_is_marked_missing_and_a_save_is_refused_until_asked() {
     let dir = Folder::new("missing");
     let path = dir.file("a.figcraft");
     make_file(&path);
@@ -181,7 +183,13 @@ fn a_file_removed_from_its_path_is_marked_missing_and_a_save_says_it_wrote_it_ag
     app.execute("file.refresh", &json!({})).unwrap();
     assert_eq!(app.ds().unwrap().disk_change(), Some(DiskChange::Missing));
     app.execute("page.rename", &json!({"name": "Mine"})).unwrap();
-    let saved = app.execute("file.save", &json!({})).unwrap();
+    let err = app.execute("file.save", &json!({})).unwrap_err().to_string();
+    assert!(err.contains("gone from"), "{err}");
+    assert!(!std::path::Path::new(&path).exists(), "a refused save writes nothing");
+    assert_eq!(app.ds().unwrap().disk_change(), Some(DiskChange::Missing));
+    assert!(app.ds().unwrap().is_dirty());
+    // "Save here again" asks for it: the file is written, said so, and the tab has nothing to settle.
+    let saved = app.execute("file.save", &json!({"overwrite": true})).unwrap();
     assert_eq!(saved["recreated"], json!(true));
     assert!(saved["warnings"][0].as_str().unwrap().contains("written there again"));
     assert_eq!(app.ds().unwrap().disk_change(), None);
@@ -189,6 +197,23 @@ fn a_file_removed_from_its_path_is_marked_missing_and_a_save_says_it_wrote_it_ag
     // A save of a file that is there says nothing of the kind.
     app.execute("page.rename", &json!({"name": "Mine again"})).unwrap();
     assert!(app.execute("file.save", &json!({})).unwrap().get("recreated").is_none());
+}
+
+#[test]
+fn a_save_the_window_did_not_see_the_file_go_for_is_refused_too_auto_save_included() {
+    let dir = Folder::new("missing-unseen");
+    let path = dir.file("a.figcraft");
+    make_file(&path);
+    let mut app = open(&path);
+    app.execute("page.rename", &json!({"name": "Mine"})).unwrap();
+    // No `file.refresh` ran: the save itself finds the file gone.
+    let snapshot = crate::cmd::file::FileSnapshot::of(app.ds().unwrap());
+    let bytes = snapshot.encode().unwrap();
+    std::fs::remove_file(&path).unwrap();
+    assert!(snapshot.save(&mut app, &bytes).is_err());
+    assert!(!std::path::Path::new(&path).exists(), "auto-save does not recreate a file that was moved away");
+    assert_eq!(app.ds().unwrap().disk_change(), Some(DiskChange::Missing));
+    assert!(app.ds().unwrap().is_dirty());
 }
 
 #[test]

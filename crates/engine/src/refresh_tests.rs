@@ -136,7 +136,7 @@ fn a_file_that_cannot_be_read_leaves_the_tab_alone_and_is_tried_again() {
 }
 
 #[test]
-fn a_file_removed_from_its_path_is_reported_and_saving_writes_it_again() {
+fn a_file_removed_from_its_path_is_reported_and_saving_writes_it_again_only_when_asked() {
     let dir = Folder::new("gone");
     let path = dir.file("a.figcraft");
     make_file(&path);
@@ -148,7 +148,9 @@ fn a_file_removed_from_its_path_is_reported_and_saving_writes_it_again() {
     assert_eq!(app.docs.len(), tabs, "the tab stays open");
     assert!(status(&app.execute("file.refresh", &json!({"auto": true})).unwrap()).is_empty());
     app.execute("shape.rectangle", &json!({"x": 20, "y": 0, "width": 10, "height": 10})).unwrap();
-    app.execute("file.save", &json!({})).unwrap();
+    assert!(app.execute("file.save", &json!({})).is_err());
+    assert!(!Path::new(&path).exists());
+    app.execute("file.save", &json!({"overwrite": true})).unwrap();
     assert!(Path::new(&path).exists());
 }
 

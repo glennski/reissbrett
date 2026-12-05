@@ -101,8 +101,10 @@ pub(super) fn refresh(s: &mut Session, p: &Value) -> Result<Value> {
                 s.docs[i].disk_change = Some(DiskChange::Missing);
                 if !auto || new {
                     let mut e = entry("missing", new);
-                    e["error"] =
-                        json!(format!("{} is gone from {path}: it was moved, renamed or deleted. Saving writes it there again.", s.docs[i].doc.name));
+                    e["error"] = json!(format!(
+                        "{} is gone from {path}: it was moved, renamed or deleted. Saving is refused until it is asked to write it there again (`overwrite`).",
+                        s.docs[i].doc.name
+                    ));
                     tabs.push(e);
                 }
                 continue;
