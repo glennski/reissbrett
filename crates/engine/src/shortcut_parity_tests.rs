@@ -161,6 +161,7 @@ static ROWS: &[Row] = &[
     doc(View, "Move along the toolbar and the layer rows", &["ArrowRight"], &[], Gesture("Move along the toolbar or the layer rows"), ""),
     pin(View, "view.rulers", &["Shift+R"], &[]),
     pin(View, "view.comments", &["Shift+C"], &[]),
+    pin(View, "view.motion", &["Alt+4"], &[]),
     pin(View, "view.design", &["Alt+8"], &[]),
     pin(View, "view.prototype", &["Alt+9"], &[]),
     pin(View, "view.designPrototype", &["Shift+E"], &[]),
@@ -420,7 +421,7 @@ fn counts_match_the_docs() {
     let reserved = documented.iter().filter(|r| !r.reserved.is_empty()).count();
     let pinned = ROWS.len() - documented.len();
     // docs/ui-parity.md quotes these.
-    assert_eq!((documented.len(), bound, moved, missing, reserved, pinned), (137, 136, 1, 0, 2, 60));
+    assert_eq!((documented.len(), bound, moved, missing, reserved, pinned), (137, 136, 1, 0, 2, 61));
 }
 
 #[test]

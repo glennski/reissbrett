@@ -124,6 +124,8 @@ pub static MENU: &[MenuItem] = &[
     m!("View/Panels", "Assets", "view.assets"),
     m!("View/Panels", "Design", "view.design"),
     m!("View/Panels", "Prototype", "view.prototype"),
+    // Reißbrett's own (in `OWN`): the timeline of the motion clips at the bottom of the window.
+    m!("View/Panels", "Motion timeline", "view.motion"),
     m!("View", SEP, ""),
     m!("View", "Zoom in", "view.zoomIn"),
     m!("View", "Zoom out", "view.zoomOut"),
@@ -313,7 +315,7 @@ pub fn items() -> impl Iterator<Item = &'static MenuItem> {
 
 /// Items the parity count leaves out (as it does the `collab.` ones): Reißbrett's own, and the
 /// navigation bar's auto-hide, whose place in the reference menu isn't recorded here.
-const OWN: [&str; 11] = [
+const OWN: [&str; 12] = [
     "edit.duplicateAsInstances",
     "file.exportPrototypeHtml",
     "file.newFromTemplate",
@@ -325,6 +327,7 @@ const OWN: [&str; 11] = [
     "text.directionAuto",
     "view.autoHideNavBar",
     "view.agentCursors",
+    "view.motion",
 ];
 
 /// Coverage: (implemented, total, missing ids). `extra` lists ids implemented by the UI layer.

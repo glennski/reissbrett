@@ -1858,7 +1858,13 @@ the layer's own value is used; a `time` past the clip's duration is refused);
 `motion.keyframe.move {clip, node, property, from, to}`, `motion.keyframe.delete {clip, node,
 property, time}` (the last keyframe takes its track with it), `motion.easing.set {clip, node,
 property, time, easing}`, `motion.track.add` and `motion.track.remove {clip, node, property}` edit the
-rest. Each is one undo step; setting what is already there is no edit.
+rest. `motion.keyframe.duplicate {clip, node, property, time, to}` copies a keyframe, with its value and
+easing, to another time (a keyframe there is replaced). Each is one undo step; setting what is already
+there is no edit.
+
+`view.motion {on?, clip?, time?}` shows, hides or toggles the motion timeline of the window (the clip
+and playhead time it opens on are optional). Only a window draws it: in a headless session it does nothing
+and says so, and `motion.list` and `motion.evaluate` are the way to read a clip there.
 
 `motion.list {clip?, full?}` returns the clips (with tracks and keyframes for one `clip` or with
 `full`) and `orphanedTracks`. `motion.evaluate {clip, time?}` is the **overlay**: the clip as of a time

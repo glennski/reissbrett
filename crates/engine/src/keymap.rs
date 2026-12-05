@@ -231,6 +231,7 @@ pub static KEYS: &[Binding] = &[
     k(View, "pref.uiScaleReset", &["Alt+Shift+Cmd+0"]).both(),
     k(View, "view.assets", &["Alt+2"]).label("Assets panel"),
     k(View, "libraries.open", &["Alt+3"]),
+    k(View, "view.motion", &["Alt+4"]).label("Motion timeline"),
     k(View, "view.design", &["Alt+8"]).label("Design panel"),
     k(View, "view.prototype", &["Alt+9"]).label("Prototype panel"),
     k(View, "view.designPrototype", &["Shift+E"]),
