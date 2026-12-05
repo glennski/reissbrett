@@ -1087,6 +1087,7 @@ on; `key` resolves keys the way the canvas does. Commands behind keys:
   with the file and opens it for everyone, whichever page the saver was on).
 - `component.list`: each component's `folder` (the Assets panel's folders: its page, the frames
   holding it, then its name's slash parts) and `label` (the name on its tile).
+- `view.context`: open the Context tab in the left panel (a UI request: a headless session ignores it). The entries are changed with the `context.*` commands, which the tab and the cards on the canvas call too; `ui.inspect` reports the tab as `context`.
 - `view.contextMenu` (`Shift+F10`): the selection's context menu, at its layer row when the layers
   panel has the keyboard (after F6 or a click on a row), else on the canvas below the selection; the
   menu takes the keyboard and gives it back when it closes (no-op headless).
