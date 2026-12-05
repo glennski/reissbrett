@@ -25,6 +25,8 @@ pub mod fonts;
 pub mod guard;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod icons;
+#[cfg(target_arch = "wasm32")]
+mod icons_web;
 pub mod keymap;
 pub mod measure;
 pub mod proto_run;
@@ -534,6 +536,8 @@ mod masks_behaviour_tests;
 mod measure_tests;
 #[cfg(test)]
 mod menu_gaps_tests;
+#[cfg(test)]
+mod motion_tests;
 #[cfg(test)]
 mod move_shortcut_tests;
 #[cfg(test)]

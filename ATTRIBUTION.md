@@ -51,6 +51,19 @@ egui's default fonts (compiled into the `egui`/`epaint` crates) keep their own l
 |---|---|---|---|---|
 | `epaint_default_fonts::EGUI_ICONS`, `epaint_default_fonts::EMOJI_ICON` (dependency font inputs) | John Slegers | [egui 6d518fc7](https://github.com/storytold/egui/tree/6d518fc799681571963842f95b55a6b68431b15a/crates/epaint_default_fonts/fonts), [emoji-icon-font](https://github.com/jslegers/emoji-icon-font) | MIT (Copyright (c) 2014 John Slegers; full upstream text in `NOTICE`) | egui-icons.ttf is the five-glyph subset, included by default_fonts independently of monochrome_emoji_fonts; emoji-icon-font.ttf is the full monochrome fallback. Dependency assets unmodified here; no font file copied into this repository. |
 
+## Icon libraries (downloaded on request, not in this repository)
+
+The Icons tab downloads these from the npm registry after the user clicks Download or Update. Each is
+a pinned version checked against its size and sha256; its `LICENSE` is unpacked beside its icons, and
+the tab shows the credit, the licence and the home page. Nothing of them is in this repository, in a
+build or in a release. Icons placed in a design are the user's copies; keep the library's notice if you
+redistribute them as a set.
+
+| Library | Package | Author | Licence | Home page |
+|---|---|---|---|---|
+| Phosphor Icons | [`@phosphor-icons/core`](https://www.npmjs.com/package/@phosphor-icons/core) 2.1.1 | Phosphor Icons | MIT | https://phosphoricons.com |
+| Bootstrap Icons | [`bootstrap-icons`](https://www.npmjs.com/package/bootstrap-icons) 1.13.2 | The Bootstrap Authors | MIT | https://icons.getbootstrap.com |
+
 ## Interface colours
 
 | Path | Author | Source | Licence | Use |

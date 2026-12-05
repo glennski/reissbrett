@@ -152,6 +152,7 @@ pub fn export(doc: &Document) -> Result<(Vec<u8>, Vec<String>), FormatError> {
     let (bytes, mut warnings) = exporter.write()?;
     warnings.extend(doc.context_loss_note());
     warnings.extend(doc.embedded_fonts_loss_note());
+    warnings.extend(doc.motion_loss_note());
     Ok((bytes, warnings))
 }
 

@@ -87,11 +87,20 @@ pub(super) fn export(s: &mut Session, p: &Value) -> Result<Value> {
         None => string(p, "path").map(|pp| ext(&pp)).unwrap_or_default(),
     };
     match whole_file.as_str() {
+        "fig" | "penpot" if get(p, "motionClip").is_some() || get(p, "motionTime").is_some() => {
+            return Err(bad(
+                cmd,
+                "`motionClip` and `motionTime` export one frame as an image: a .fig or Penpot file is the whole file, without motion",
+            ));
+        }
         "fig" => return export_fig(s, p),
         "penpot" => return export_penpot(s, p),
         _ => {}
     }
     let doc = s.doc()?;
+    // A still frame of a motion clip: the same export, of the document as of that time.
+    let frame = crate::cmd::motion::frame_of(cmd, doc, p)?;
+    let doc = frame.as_ref().map_or(doc, |(d, _)| d);
     let mut ids = export_targets(cmd, s, p)?;
     if ids.is_empty() {
         ids = doc.get(s.page()?)?.children.clone();
@@ -124,6 +133,11 @@ pub(super) fn export(s: &mut Session, p: &Value) -> Result<Value> {
         out["missingFonts"] = json!(families);
         out["fontWarning"] = json!(hint);
     }
+    // A still image or file does not animate: say what of the motion is left out.
+    if let Some((_, info)) = &frame {
+        out["motion"] = info.clone();
+    }
+    crate::cmd::motion::add_loss(&mut out, doc);
     Ok(out)
 }
 
@@ -157,6 +171,7 @@ fn whole_file_result(format: &str, p: &Value, bytes: &[u8], warnings: Vec<String
     if !doc.embedded_fonts.is_empty() {
         out["embeddedFontsLoss"] = crate::fonts::embed::loss(doc);
     }
+    crate::cmd::motion::add_loss(&mut out, doc);
     Ok(out)
 }
 
@@ -377,6 +392,8 @@ fn deliver<'a>(dir: Option<&str>, zip: bool, members: &mut Vec<(&'a str, Vec<u8>
 pub(super) fn export_layers(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "file.exportLayers";
     let doc = s.doc()?;
+    let frame = crate::cmd::motion::frame_of(cmd, doc, p)?;
+    let doc = frame.as_ref().map_or(doc, |(d, _)| d);
     let assets = boolean(p, "assets").unwrap_or(false);
     let mut ids = export_targets(cmd, s, p)?;
     if ids.is_empty() {
@@ -440,6 +457,10 @@ pub(super) fn export_layers(s: &mut Session, p: &Value) -> Result<Value> {
         let archive = reissbrett_format::zip_files(members.iter().map(|(n, b)| (*n, b.as_slice()))).map_err(|e| EngineError::Other(e.to_string()))?;
         r["data"] = json!(base64::engine::general_purpose::STANDARD.encode(&archive));
     }
+    if let Some((_, info)) = &frame {
+        r["motion"] = info.clone();
+    }
+    crate::cmd::motion::add_loss(&mut r, doc);
     Ok(r)
 }
 
@@ -471,13 +492,15 @@ pub(super) fn export_frames_pdf(s: &mut Session, p: &Value) -> Result<Value> {
     };
     let print = print_param("file.exportFramesPdf", p, PrintSettings::default())?;
     let (bytes, pages) = frames_pdf(doc, page, &print)?;
-    match string(p, "path") {
+    let mut out = match string(p, "path") {
         Some(path) => {
             write(&path, &bytes)?;
-            Ok(json!({"path": path, "bytes": bytes.len(), "pages": pages}))
+            json!({"path": path, "bytes": bytes.len(), "pages": pages})
         }
-        None => Ok(json!({"format": "pdf", "pages": pages, "data": base64::engine::general_purpose::STANDARD.encode(&bytes)})),
-    }
+        None => json!({"format": "pdf", "pages": pages, "data": base64::engine::general_purpose::STANDARD.encode(&bytes)}),
+    };
+    crate::cmd::motion::add_loss(&mut out, doc);
+    Ok(out)
 }
 
 #[cfg(test)]

@@ -624,6 +624,9 @@ impl<'d> Exporter<'d> {
         if let Some(note) = doc.embedded_fonts_loss_note() {
             self.warn(&note);
         }
+        if let Some(note) = doc.motion_loss_note() {
+            self.warn(&note);
+        }
         let mut blobs: Vec<(u32, Vec<u8>)> = std::mem::take(&mut self.blobs).into_iter().map(|(bytes, i)| (i, bytes)).collect();
         blobs.sort_by_key(|x| x.0);
         o(vec![

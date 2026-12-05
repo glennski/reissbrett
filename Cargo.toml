@@ -210,6 +210,12 @@ opt-level = 1
 [profile.release]
 lto = "thin"
 codegen-units = 4
+# Symbols out of every release binary on every platform (docs/size.md has the reasons and what it
+# costs): the Linux, FreeBSD and server package scripts already ran `strip`, the macOS and Windows
+# ones did not. A panic still prints its message and `file:line`; only the function names of a
+# backtrace (`RUST_BACKTRACE=1`) go. A developer who needs them builds with
+# `CARGO_PROFILE_RELEASE_STRIP=none`. opt-level is untouched.
+strip = "symbols"
 
 # The browser build only (apps/reissbrett-web/index.html: data-cargo-profile). Optimised for size:
 # packaging/web/package.sh fails a .wasm over 25 MiB (Cloudflare's per-file cap).

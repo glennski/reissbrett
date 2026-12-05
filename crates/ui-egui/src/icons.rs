@@ -247,6 +247,12 @@ icons! {
     /// one coming back into it (return it).
     PopOut,
     PopIn,
+    /// Context, in the rail only: a note, lines of text on a page with its corner folded.
+    ContextNote,
+    /// Context, free on the canvas: a card with lines of text inside a dashed canvas frame.
+    ContextCard,
+    /// Context, bound to a layer: a card joined by a line to the frame it follows.
+    ContextBound,
 }
 
 /// Points along a circular arc from angle `a0` to `a1` (radians, y down: increasing is clockwise).
