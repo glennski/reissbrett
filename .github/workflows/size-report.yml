@@ -1,0 +1,99 @@
+name: Size report
+
+# What the release binaries weigh, and which crates weigh it (RSB-108, docs/size.md). It reports; it
+# never fails on a size, because no budget is set until a measured baseline exists. Two builds run
+# side by side: `files` builds as a release is built and lists the file sizes with the fonts and
+# data tables (`cargo xtask size`); `crates` builds with symbols and asks cargo-bloat which crates
+# take the space (cargo-bloat reads symbols, which the release profile strips). Each writes its
+# report to the job summary and keeps it as an artifact.
+# On the pull request of a version (X.Y.Z -> main, docs/branching.md) and when started by hand
+# (`gh workflow run size-report.yml --ref X.Y.Z`). A push to a version branch starts nothing.
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: size-report-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  report:
+    name: ${{ matrix.mode == 'files' && 'Release file sizes' || 'Crate sizes (cargo bloat)' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [files, crates]
+    env:
+      CARGO_TERM_COLOR: always
+      CARGO_INCREMENTAL: 0
+      CRAFT_FONTS_DIR: ${{ github.workspace }}/craft-fonts
+      CRAFT_FONTS_REQUIRED: "1"
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@v2.23.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      # The same craft-fonts commit the CI gate and the Nightly pin (ci.yml craft-fonts-ref), so the
+      # embedded fonts are those of a shipped build.
+      - name: Check out craft-fonts
+        uses: storytold/craft-common-actions/actions/checkout-craft-fonts@main
+        with:
+          ref: 37827adc41fd165f9a9234ac40f94dbad353aa69
+      - uses: storytold/craft-common-actions/actions/checkout-craft-i18n@main
+      - id: rust
+        uses: storytold/craft-common-actions/actions/rust-channel@main
+        with:
+          targets: x86_64-unknown-linux-gnu
+      - uses: step-security/dtolnay-rust-toolchain@v1.0.0
+        with:
+          toolchain: ${{ steps.rust.outputs.toolchain }}
+          targets: ${{ steps.rust.outputs.targets }}
+          components: ${{ steps.rust.outputs.components }}
+      # The build packages of ci.yml.
+      - name: Install the system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libxkbcommon-dev libwayland-dev libx11-dev libxrandr-dev libxi-dev libgl1-mesa-dev libgtk-3-dev
+
+      # files: the builds of packaging/linux/package.sh (the app and the CLI) and of
+      # packaging/server/package.sh (the server), then the report of what they made.
+      - name: Build the release binaries
+        if: matrix.mode == 'files'
+        run: |
+          cargo build --release --locked -p reissbrett -p reissbrett-cli
+          cargo build --release --locked -p reissbrett-server
+      - name: Report the sizes
+        if: matrix.mode == 'files'
+        # bash, so that a failed report fails the step through the pipe (pipefail).
+        shell: bash
+        run: cargo xtask size --require --zlib | tee "$RUNNER_TEMP/size-report.md" >>"$GITHUB_STEP_SUMMARY"
+
+      # crates: cargo-bloat, pinned, in a folder of its own; `size --bloat` builds with symbols.
+      - name: Install cargo-bloat
+        if: matrix.mode == 'crates'
+        run: |
+          cargo install cargo-bloat --locked --version 0.12.1 --root "$RUNNER_TEMP/tools"
+          echo "$RUNNER_TEMP/tools/bin" >>"$GITHUB_PATH"
+      - name: Report the crate sizes
+        if: matrix.mode == 'crates'
+        # bash, so that a failed report fails the step through the pipe (pipefail).
+        shell: bash
+        run: cargo xtask size --bloat --no-files | tee "$RUNNER_TEMP/size-report.md" >>"$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the report
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: size-report-${{ matrix.mode }}
+          path: ${{ runner.temp }}/size-report.md
+          if-no-files-found: error
+          retention-days: 14
