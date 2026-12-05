@@ -88,6 +88,18 @@ pub(crate) fn window<'a>(title: &'a str, ctx: &Context) -> egui::Window<'a> {
     floating(title, ctx).anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0))
 }
 
+/// A dialog window whose top edge stays where it is, `offset` below the top of the screen and
+/// from the centre: a window centred in both directions moves up and down whenever its content
+/// changes height (a tab, a row, a prompt), and the controls a click was aimed at move away.
+pub(crate) fn top_window<'a>(title: &'a str, ctx: &Context, offset: egui::Vec2) -> egui::Window<'a> {
+    floating(title, ctx).anchor(Align2::CENTER_TOP, offset)
+}
+
+/// Where the Fonts window and the Missing fonts window sit: both below the top, a little apart, so
+/// that when both are open the title of the one behind shows.
+pub(crate) const FONTS_AT: egui::Vec2 = vec2(36.0, 96.0);
+pub(crate) const MISSING_FONTS_AT: egui::Vec2 = vec2(-36.0, 64.0);
+
 /// A window styled like the dialogs that the user can move.
 pub(crate) fn floating<'a>(title: &'a str, ctx: &Context) -> egui::Window<'a> {
     let t = Tokens::get(ctx);
@@ -131,7 +143,7 @@ pub(crate) fn tab_strip<T: Copy + PartialEq>(ui: &mut egui::Ui, t: &Tokens, tabs
             let active = *current == tab;
             let galley = ui.painter().layout_no_wrap(label.into(), semibold(11.0), if active { t.text } else { t.text_secondary });
             let (r, resp) = ui.allocate_exact_size(vec2(galley.size().x + 16.0, 24.0), Sense::click());
-            resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, active, label));
+            crate::a11y::tab(&resp, label, active);
             if active || resp.hovered() {
                 ui.painter().rect_filled(r, CornerRadius::same(5), t.hover);
             }
@@ -185,6 +197,11 @@ pub fn keys(app: &mut FigApp, ctx: &Context) {
     if !open(&app.ui) || !ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
         return;
     }
+    // The Fonts and Missing fonts windows may both be open: Escape closes the one in front.
+    if app.ui.fonts.is_some() && app.ui.missing_fonts.is_some() && fonts_in_front(ctx) {
+        app.ui.fonts = None;
+        return;
+    }
     let u = &mut app.ui;
     if u.menu_input.take().is_some()
         || u.color_profile.take().is_some()
@@ -209,6 +226,14 @@ pub fn keys(app: &mut FigApp, ctx: &Context) {
             return;
         }
     }
+}
+
+/// Whether the Fonts window is drawn over the Missing fonts window (the last one shown or
+/// raised is on top).
+fn fonts_in_front(ctx: &Context) -> bool {
+    let (fonts, missing) = (fonts::window_id(), missing_fonts::window_id());
+    let order: Vec<egui::Id> = ctx.memory(|m| m.layer_ids().map(|l| l.id).filter(|id| *id == fonts || *id == missing).collect());
+    order.last() == Some(&fonts)
 }
 
 /// Whether one of the dialogs Escape closes ([`keys`]) is open.

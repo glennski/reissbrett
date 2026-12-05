@@ -373,3 +373,75 @@ fn a_family_the_file_carries_is_listed_as_in_document_and_not_as_missing() {
     assert!(texts.iter().any(|t| t == "In document") && texts.iter().any(|t| t == family), "{texts:?}");
     assert!(!texts.iter().any(|t| t == "Download"), "no download is offered: {texts:?}");
 }
+
+#[test]
+fn the_missing_fonts_window_takes_the_keyboard_and_keeps_its_top_edge_when_it_grows() {
+    if !fonts_indexed() {
+        return eprintln!("skipped: system fonts opted out");
+    }
+    let path = saved("keyboard", &["Reissbrett Missing Keyboard"]);
+    let mut u = Ui::new(Session::new());
+    u.ctx.enable_accesskit();
+    u.app.run_user("file.open", json!({"path": path}));
+    std::fs::remove_file(&path).unwrap();
+    for _ in 0..3 {
+        u.frame(vec![]);
+    }
+    let id = u.ctx.memory(|m| m.focused()).expect("the keyboard is somewhere");
+    let layer = u.ctx.viewport(|v| v.prev_pass.widgets.get(id).map(|w| w.layer_id)).unwrap();
+    assert_eq!(layer.id, crate::dialogs::missing_fonts::window_id(), "the keyboard is in the window");
+    assert!(crate::a11y::focused_name(&u.ctx).starts_with("Replace with"), "{}", crate::a11y::focused_name(&u.ctx));
+
+    let rect = |u: &Ui| u.ctx.memory(|m| m.area_rect(crate::dialogs::missing_fonts::window_id())).expect("the window is open");
+    let before = rect(&u);
+    u.app.ui.missing_fonts.as_mut().unwrap().consent = Some("Reissbrett Missing Keyboard".into());
+    for _ in 0..3 {
+        u.frame(vec![]);
+    }
+    let after = rect(&u);
+    assert!(after.height() > before.height() + 1.0, "the consent prompt makes it taller");
+    assert!((after.min.y - before.min.y).abs() < 0.5, "the controls stay where they were: {before:?} then {after:?}");
+    // The download consent says who sees the user's internet address (as the browser's text does).
+    let texts = crate::import_report_tests::shown_texts(u.frame_output(vec![]).shapes);
+    assert!(texts.iter().any(|t| t.contains("internet address") && t.contains("jsDelivr")), "{texts:?}");
+}
+
+#[test]
+fn a_replaced_family_keeps_its_row() {
+    if !fonts_indexed() {
+        return eprintln!("skipped: system fonts opted out");
+    }
+    let Some(with) = reissbrett_text::family_names().into_iter().next() else { return eprintln!("skipped: no fonts on this machine") };
+    let path = saved("order", &["Reissbrett Missing Order A", "Reissbrett Missing Order B", "Reissbrett Missing Order C"]);
+    let mut u = Ui::new(Session::new());
+    u.app.run_user("file.open", json!({"path": path}));
+    std::fs::remove_file(&path).unwrap();
+    u.frame(vec![]);
+    let names =
+        |u: &Ui| -> Vec<String> { listed(u)["families"].as_array().unwrap().iter().map(|f| f["family"].as_str().unwrap().to_string()).collect() };
+    let before = names(&u);
+    assert_eq!(before.len(), 3, "{before:?}");
+    u.app.ui.missing_fonts.as_mut().unwrap().choice.insert(before[0].to_lowercase(), with);
+    click_button(&mut u, "Replace");
+    assert_eq!(names(&u), before, "the replaced family stays where it was");
+}
+
+#[test]
+fn text_added_while_the_window_is_open_shows_in_its_list() {
+    if !fonts_indexed() {
+        return eprintln!("skipped: system fonts opted out");
+    }
+    let path = saved("live", &["Reissbrett Missing Live"]);
+    let mut u = Ui::new(Session::new());
+    u.app.run_user("file.open", json!({"path": path}));
+    std::fs::remove_file(&path).unwrap();
+    u.frame(vec![]);
+    assert_eq!(listed(&u)["families"][0]["layers"], 2);
+    u.app.run("text.create", json!({"text": "More", "props": {"fontFamily": "Reissbrett Missing Live"}}));
+    u.app.run("text.create", json!({"text": "Other", "props": {"fontFamily": "Reissbrett Missing Live Two"}}));
+    u.frame(vec![]);
+    let families = listed(&u)["families"].clone();
+    let layers = |name: &str| families.as_array().unwrap().iter().find(|f| f["family"] == name).map(|f| f["layers"].clone());
+    assert_eq!(layers("Reissbrett Missing Live"), Some(json!(3)), "{families}");
+    assert_eq!(layers("Reissbrett Missing Live Two"), Some(json!(1)), "{families}");
+}

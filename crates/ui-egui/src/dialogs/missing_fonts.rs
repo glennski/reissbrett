@@ -24,6 +24,7 @@ use reissbrett_engine::fonts::{Download, Missing, allow_downloads, downloads, do
 use serde_json::{Value, json};
 
 use crate::FigApp;
+use crate::dialogs::{MISSING_FONTS_AT, top_window};
 use crate::i18n::{tr, trf, trn};
 use crate::theme::{Tokens, regular};
 
@@ -43,6 +44,15 @@ pub struct Shown {
     pub replaced: Vec<Replacement>,
     /// The replacement chosen in each family's dropdown (by lower-case family), not yet applied.
     pub choice: BTreeMap<String, String>,
+    /// The document's revision the list was read at: the list is read again when it moves on, so
+    /// text added or changed while the window is open shows.
+    pub revision: u64,
+    /// The families in the order the window first listed them (lower case): a family keeps its
+    /// row when it is replaced or restored.
+    pub order: Vec<String>,
+    /// The window was just opened or asked for again: it comes to the front and the keyboard
+    /// moves to its first control.
+    pub focus: bool,
 }
 
 /// A family this window replaced.
@@ -59,7 +69,18 @@ pub struct Replacement {
 
 impl Shown {
     pub fn new(uid: u64, families: Vec<Missing>, indexing: bool) -> Self {
-        Self { uid, families, in_document: Vec::new(), indexing, consent: None, replaced: Vec::new(), choice: BTreeMap::new() }
+        Self {
+            uid,
+            families,
+            in_document: Vec::new(),
+            indexing,
+            consent: None,
+            replaced: Vec::new(),
+            choice: BTreeMap::new(),
+            revision: 0,
+            order: Vec::new(),
+            focus: true,
+        }
     }
 
     pub fn inspect(&self) -> Value {
@@ -99,15 +120,24 @@ fn list(app: &mut FigApp, uid: u64) -> Option<Vec<Missing>> {
     let ds = app.session.docs.iter().find(|d| d.uid == uid)?;
     let mut families = missing(&ds.doc);
     let in_document = embed::provided_by_document(&ds.doc);
+    let revision = ds.revision;
     let before = app.ui.missing_fonts.take().filter(|m| m.uid == uid);
-    let (consent, replaced, choice) = before.map(|m| (m.consent, m.replaced, m.choice)).unwrap_or_default();
+    let focus = before.as_ref().is_none_or(|m| m.focus);
+    let (consent, replaced, choice, mut order) = before.map(|m| (m.consent, m.replaced, m.choice, m.order)).unwrap_or_default();
     // A family this window replaced is missing still, though no text names it now.
     for r in &replaced {
         if !families.iter().any(|m| m.family.eq_ignore_ascii_case(&r.family)) {
             families.push(Missing { family: r.family.clone(), layers: r.layers.len(), source: source(&r.family) });
         }
     }
-    app.ui.missing_fonts = Some(Shown { consent, replaced, choice, in_document, ..Shown::new(uid, families.clone(), false) });
+    // Rows keep their place: a family listed before stays where it was, new ones follow.
+    for m in &families {
+        if !order.contains(&m.family.to_lowercase()) {
+            order.push(m.family.to_lowercase());
+        }
+    }
+    families.sort_by_key(|m| order.iter().position(|f| *f == m.family.to_lowercase()));
+    app.ui.missing_fonts = Some(Shown { consent, replaced, choice, in_document, revision, order, focus, ..Shown::new(uid, families.clone(), false) });
     Some(families)
 }
 
@@ -116,23 +146,53 @@ pub fn request(app: &mut FigApp) {
     let Ok(uid) = app.session.ds().map(|d| d.uid) else { return };
     if reissbrett_text::installed_fonts_known() {
         list(app, uid);
+        // Asked for again while it is open: it comes to the front.
+        if let Some(shown) = app.ui.missing_fonts.as_mut() {
+            shown.focus = true;
+        }
     } else {
         app.ui.missing_fonts = Some(Shown::new(uid, Vec::new(), true));
     }
 }
 
+/// The Missing fonts window's id (which layer it is drawn in).
+pub(crate) fn window_id() -> egui::Id {
+    egui::Id::unique("missing_fonts_window")
+}
+
 pub fn show(app: &mut FigApp, ctx: &egui::Context) {
     finish_downloads(app, ctx);
     list_when_known(app);
+    refresh_when_changed(app);
     let Some(shown) = &app.ui.missing_fonts else { return };
     let t = Tokens::get(ctx);
     let mut open = true;
     let mut clicks = Clicks::default();
-    crate::dialogs::window(tr("Missing fonts"), ctx).open(&mut open).show(ctx, |ui| clicks = body(ui, &t, shown));
+    let focus = shown.focus;
+    if focus {
+        ctx.move_to_top(egui::LayerId::new(egui::Order::Middle, window_id()));
+    }
+    top_window(tr("Missing fonts"), ctx, MISSING_FONTS_AT).id(window_id()).open(&mut open).show(ctx, |ui| clicks = body(ui, &t, shown, focus));
     let close = !open || clicks.close;
+    if focus
+        && clicks.focused
+        && let Some(shown) = app.ui.missing_fonts.as_mut()
+    {
+        shown.focus = false;
+    }
     act(app, clicks);
     if close {
         app.ui.missing_fonts = None;
+    }
+}
+
+/// Reads the list again when the file changed since: text layers, styled ranges or styles added,
+/// changed or removed while the window is open show in it.
+fn refresh_when_changed(app: &mut FigApp) {
+    let Some(shown) = app.ui.missing_fonts.as_ref().filter(|m| !m.indexing) else { return };
+    let uid = shown.uid;
+    if app.session.docs.iter().any(|d| d.uid == uid && d.revision != shown.revision) {
+        list(app, uid);
     }
 }
 
@@ -171,9 +231,11 @@ struct Clicks {
     /// The answer to the consent prompt.
     consent: Option<bool>,
     close: bool,
+    /// The keyboard was moved to the window's first control this frame.
+    focused: bool,
 }
 
-fn body(ui: &mut egui::Ui, t: &Tokens, shown: &Shown) -> Clicks {
+fn body(ui: &mut egui::Ui, t: &Tokens, shown: &Shown, mut focus: bool) -> Clicks {
     let mut clicks = Clicks::default();
     ui.set_width(440.0);
     if shown.indexing {
@@ -200,7 +262,7 @@ fn body(ui: &mut egui::Ui, t: &Tokens, shown: &Shown) -> Clicks {
                 let job = jobs.iter().find(|(f, _)| f.eq_ignore_ascii_case(&m.family)).map(|(_, d)| d);
                 let replaced = shown.replaced.iter().find(|r| r.family.eq_ignore_ascii_case(&m.family));
                 let choice = shown.choice.get(&m.family.to_lowercase()).map(String::as_str);
-                let c = row(ui, t, m, job, replaced, choice);
+                let c = row(ui, t, m, job, replaced, choice, &mut focus);
                 if c.download {
                     clicks.download = Some(m.family.clone());
                 }
@@ -221,7 +283,12 @@ fn body(ui: &mut egui::Ui, t: &Tokens, shown: &Shown) -> Clicks {
         clicks.consent = consent_prompt(ui, t);
     }
     ui.add_space(12.0);
-    clicks.close = crate::widgets::button(ui, tr("Close"), true, true).clicked();
+    let close = crate::widgets::button(ui, tr("Close"), true, true);
+    if std::mem::take(&mut focus) {
+        close.request_focus();
+    }
+    clicks.close = close.clicked();
+    clicks.focused = shown.focus && !focus;
     clicks
 }
 
@@ -310,7 +377,15 @@ struct RowClicks {
 /// where it comes from and its Download button (its progress while it downloads, and why it
 /// failed). Below, the dropdown of installed families to replace it with and the Replace button, or
 /// what it was replaced with (and, once it is installed, Use it again).
-fn row(ui: &mut egui::Ui, t: &Tokens, m: &Missing, job: Option<&Download>, replaced: Option<&Replacement>, choice: Option<&str>) -> RowClicks {
+fn row(
+    ui: &mut egui::Ui,
+    t: &Tokens,
+    m: &Missing,
+    job: Option<&Download>,
+    replaced: Option<&Replacement>,
+    choice: Option<&str>,
+    focus: &mut bool,
+) -> RowClicks {
     let mut clicks = RowClicks::default();
     let back = replaced.is_some() && reissbrett_text::has_family(&m.family);
     ui.horizontal(|ui| {
@@ -322,7 +397,9 @@ fn row(ui: &mut egui::Ui, t: &Tokens, m: &Missing, job: Option<&Download>, repla
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if back {
-                clicks.restore = crate::widgets::button(ui, &trf("Use {family} again", &[("family", &m.family)]), false, true).clicked();
+                let again = crate::widgets::button(ui, &trf("Use {family} again", &[("family", &m.family)]), false, true);
+                take_focus(focus, &again);
+                clicks.restore = again.clicked();
                 return;
             }
             match job {
@@ -331,8 +408,16 @@ fn row(ui: &mut egui::Ui, t: &Tokens, m: &Missing, job: Option<&Download>, repla
                     ui.label(RichText::new(trf("Downloading… {percent}%", &[("percent", &percent)])).color(t.text_secondary));
                 }
                 Some(Download::Installed) => {}
-                Some(Download::Failed(_)) => clicks.download = crate::widgets::button(ui, tr("Try again"), false, true).clicked(),
-                None => clicks.download = crate::widgets::button(ui, tr("Download"), false, true).clicked(),
+                Some(Download::Failed(_)) => {
+                    let again = crate::widgets::button(ui, tr("Try again"), false, true);
+                    take_focus(focus, &again);
+                    clicks.download = again.clicked();
+                }
+                None => {
+                    let download = crate::widgets::button(ui, tr("Download"), false, true);
+                    take_focus(focus, &download);
+                    clicks.download = download.clicked();
+                }
             }
             if let Some(source) = &m.source {
                 ui.label(RichText::new(source).color(t.text_tertiary).font(regular(11.0)));
@@ -351,6 +436,7 @@ fn row(ui: &mut egui::Ui, t: &Tokens, m: &Missing, job: Option<&Download>, repla
             ui.label(RichText::new(tr("Replace with")).color(t.text_secondary).font(regular(11.0)));
             let shown = choice.unwrap_or_else(|| tr("Choose a font"));
             let resp = crate::widgets::dropdown(ui, shown, 190.0, None);
+            take_focus(focus, &resp);
             crate::a11y::combo(&resp, &trf("Replace with (for {family})", &[("family", &m.family)]), shown, crate::a11y::menu_open(&resp));
             // Only an installed family replaces: the picker also lists the store's, which download instead.
             let pick = crate::typography::font_picker(ui, &resp, choice, 260.0, |_| false);
@@ -361,6 +447,13 @@ fn row(ui: &mut egui::Ui, t: &Tokens, m: &Missing, job: Option<&Download>, repla
         }
     });
     clicks
+}
+
+/// The first control the window draws takes the keyboard when it was asked for (and the ask is done).
+fn take_focus(focus: &mut bool, resp: &egui::Response) {
+    if std::mem::take(focus) {
+        resp.request_focus();
+    }
 }
 
 /// Asks the user to turn downloading fonts on (the setting every Craft app shares): `Some(true)`
@@ -380,6 +473,17 @@ pub(crate) fn consent_prompt(ui: &mut egui::Ui, t: &Tokens) -> Option<bool> {
         )
     };
     ui.add(egui::Label::new(RichText::new(what).color(t.text_secondary).font(regular(11.0))).wrap());
+    if !cfg!(target_arch = "wasm32") {
+        // The privacy note the browser's text says in its own words: whoever serves a file sees who asks.
+        ui.add(
+            egui::Label::new(
+                RichText::new(tr("jsDelivr and GitHub see your internet address when you download a font."))
+                    .color(t.text_secondary)
+                    .font(regular(11.0)),
+            )
+            .wrap(),
+        );
+    }
     ui.add_space(6.0);
     ui.horizontal(|ui| {
         if crate::widgets::button(ui, tr("Allow and download"), true, true).clicked() {

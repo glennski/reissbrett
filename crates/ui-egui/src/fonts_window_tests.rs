@@ -93,3 +93,120 @@ fn embed_in_document_is_offered_with_its_size_and_not_for_a_font_whose_licence_f
     let shown = crate::import_report_tests::shown_texts(u.frame_output(vec![]).shapes);
     assert!(shown.iter().any(|t| t.starts_with("Not embedded.")), "{shown:?}");
 }
+
+fn nodes_of(out: egui::FullOutput) -> Vec<egui::accesskit::Node> {
+    out.platform_output.accesskit_update.expect("an AccessKit update").nodes.into_iter().map(|(_, n)| n).collect()
+}
+
+/// The layer the control with the keyboard is drawn in (none: nothing has the keyboard).
+fn focused_layer(u: &Ui) -> Option<egui::LayerId> {
+    let id = u.ctx.memory(|m| m.focused())?;
+    u.ctx.viewport(|v| v.prev_pass.widgets.get(id).map(|w| w.layer_id))
+}
+
+fn escape() -> Vec<egui::Event> {
+    vec![egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE }]
+}
+
+#[test]
+fn opening_the_fonts_window_puts_the_keyboard_in_it_and_its_tabs_are_named_tabs() {
+    use egui::accesskit::Role;
+    let mut u = Ui::new(Session::new());
+    u.ctx.enable_accesskit();
+    u.app.run_user("font.manager", json!({"tab": "installed"}));
+    let mut nodes = Vec::new();
+    for _ in 0..3 {
+        nodes = nodes_of(u.frame_output(vec![]));
+    }
+    let layer = focused_layer(&u).expect("the keyboard is somewhere");
+    assert_eq!(layer.id, crate::dialogs::fonts::window_id(), "the keyboard is in the Fonts window, not behind it");
+    assert_eq!(crate::a11y::focused_name(&u.ctx), "Search installed fonts");
+    let tab = |label: &str| nodes.iter().find(|n| n.role() == Role::Tab && n.label() == Some(label)).unwrap_or_else(|| panic!("no tab {label}"));
+    assert_eq!(tab("Installed").is_selected(), Some(true));
+    assert_eq!(tab("Font store").is_selected(), Some(false));
+
+    // Asked for again from another place (a menu), it takes the keyboard back.
+    u.ctx.memory_mut(|m| m.surrender_focus(m.focused().unwrap()));
+    u.frame(vec![]);
+    assert_eq!(focused_layer(&u), None);
+    u.app.run_user("font.manager", json!({"tab": "store"}));
+    for _ in 0..3 {
+        u.frame(vec![]);
+    }
+    assert_eq!(focused_layer(&u).map(|l| l.id), Some(crate::dialogs::fonts::window_id()));
+    assert_eq!(crate::a11y::focused_name(&u.ctx), "Search the font store");
+}
+
+#[test]
+fn an_installed_family_row_has_a_name_that_starts_with_what_it_shows_and_says_whether_it_is_selected() {
+    use egui::accesskit::Role;
+    let family = "Reissbrett Window Row Name";
+    session_font(family, Some(0));
+    reissbrett_text::scan_system_fonts();
+    if !reissbrett_text::installed_fonts_known() {
+        return eprintln!("skipped: system fonts opted out");
+    }
+    let mut u = Ui::new(Session::new());
+    u.ctx.enable_accesskit();
+    u.app.run_user("font.manager", json!({"tab": "installed"}));
+    u.frame(vec![]);
+    u.app.ui.fonts.as_mut().unwrap().query = family.into();
+    let mut nodes = Vec::new();
+    for _ in 0..3 {
+        nodes = nodes_of(u.frame_output(vec![]));
+    }
+    let row = |nodes: &[egui::accesskit::Node]| {
+        nodes
+            .iter()
+            .find(|n| n.role() == Role::ListBoxOption && n.label().is_some_and(|l| l.starts_with(family)))
+            .unwrap_or_else(|| panic!("the row of {family} has no accessible name"))
+            .is_selected()
+    };
+    assert_eq!(row(&nodes), Some(false));
+    crate::dialogs::fonts::select(&mut u.app, family);
+    u.frame(vec![]);
+    assert_eq!(row(&nodes_of(u.frame_output(vec![]))), Some(true));
+}
+
+#[test]
+fn the_fonts_window_keeps_its_top_edge_when_its_content_changes_height() {
+    let mut u = Ui::new(Session::new());
+    let mut rects = Vec::new();
+    for tab in ["installed", "store", "add", "installed"] {
+        u.app.run_user("font.manager", json!({"tab": tab}));
+        for _ in 0..3 {
+            u.frame(vec![]);
+        }
+        rects.push(u.ctx.memory(|m| m.area_rect(crate::dialogs::fonts::window_id())).expect("the window is open"));
+    }
+    assert!(rects.iter().any(|r| (r.height() - rects[0].height()).abs() > 1.0), "the tabs differ in height: {rects:?}");
+    assert!(rects.iter().all(|r| (r.min.y - rects[0].min.y).abs() < 0.5), "a tab switch moves the window: {rects:?}");
+}
+
+#[test]
+fn escape_closes_the_window_in_front_when_fonts_and_missing_fonts_are_both_open() {
+    let mut u = Ui::new(Session::new());
+    u.app.run("text.missingFonts", json!({}));
+    u.app.run_user("font.manager", json!({"tab": "installed"}));
+    for _ in 0..3 {
+        u.frame(vec![]);
+    }
+    let both = |u: &Ui| (u.app.ui.fonts.is_some(), u.app.ui.missing_fonts.is_some());
+    assert_eq!(both(&u), (true, true));
+    // Where each window sits differs, so neither hides the other's title.
+    let at = |u: &Ui, id| u.ctx.memory(|m| m.area_rect(id)).expect("shown").min;
+    let (f, m) = (at(&u, crate::dialogs::fonts::window_id()), at(&u, crate::dialogs::missing_fonts::window_id()));
+    assert!(f != m, "the windows are placed apart");
+    // The Fonts window was asked for last: it is in front, and Escape closes it first.
+    u.frame(escape());
+    assert_eq!(both(&u), (false, true));
+    u.app.run_user("font.manager", json!({"tab": "installed"}));
+    u.frame(vec![]);
+    // Asking for Missing fonts again brings it to the front.
+    u.app.run("text.missingFonts", json!({}));
+    for _ in 0..3 {
+        u.frame(vec![]);
+    }
+    u.frame(escape());
+    assert_eq!(both(&u), (true, false));
+}

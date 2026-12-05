@@ -32,7 +32,7 @@ use reissbrett_text::fontfile::{Embedding, EmbeddingRights};
 use serde_json::{Value, json};
 
 use crate::FigApp;
-use crate::dialogs::{tab_strip, window};
+use crate::dialogs::{FONTS_AT, tab_strip, top_window};
 use crate::i18n::{tr, trf, trn};
 use crate::theme::{Tokens, regular, semibold};
 use crate::{a11y, widgets};
@@ -105,11 +105,14 @@ pub struct Shown {
     /// The lists are read again in the next frame.
     stale: bool,
     store_stale: bool,
+    /// The window was just opened or asked for again: it comes to the front and the keyboard moves
+    /// to its first control (rule 21: a dialog opened from a menu must not leave the keyboard behind).
+    focus: bool,
 }
 
 impl Shown {
     pub fn new(tab: Tab) -> Self {
-        Self { tab, stale: true, store_stale: true, ..Self::default() }
+        Self { tab, stale: true, store_stale: true, focus: true, ..Self::default() }
     }
 
     pub fn inspect(&self) -> Value {
@@ -140,7 +143,10 @@ fn matches(family: &str, query: &str) -> bool {
 pub fn request(app: &mut FigApp, tab: &str) {
     let tab = Tab::parse(tab);
     match app.ui.fonts.as_mut() {
-        Some(shown) => shown.tab = tab,
+        Some(shown) => {
+            shown.tab = tab;
+            shown.focus = true;
+        }
         None => app.ui.fonts = Some(Shown::new(tab)),
     }
 }
@@ -164,14 +170,22 @@ enum Action {
     PickFolder,
 }
 
+/// The Fonts window's id (which layer it is drawn in).
+pub(crate) fn window_id() -> Id {
+    Id::unique("fonts_window")
+}
+
 pub fn show(app: &mut FigApp, ctx: &egui::Context) {
     let Some(mut shown) = app.ui.fonts.take() else { return };
+    if shown.focus {
+        ctx.move_to_top(egui::LayerId::new(egui::Order::Middle, window_id()));
+    }
     refresh(&mut shown, ctx);
     let t = Tokens::get(ctx);
     let mut open = true;
     let mut action = None;
     let embedding = EmbedView::of(app, shown.selected.as_deref());
-    window(tr("Fonts"), ctx).id(Id::unique("fonts_window")).open(&mut open).show(ctx, |ui| action = body(ui, &t, &mut shown, &embedding));
+    top_window(tr("Fonts"), ctx, FONTS_AT).id(window_id()).open(&mut open).show(ctx, |ui| action = body(ui, &t, &mut shown, &embedding));
     let close = !open || matches!(action, Some(Action::Close));
     if !close {
         app.ui.fonts = Some(shown);
@@ -213,14 +227,15 @@ fn refresh(shown: &mut Shown, ctx: &egui::Context) {
 
 fn body(ui: &mut egui::Ui, t: &Tokens, shown: &mut Shown, embedding: &EmbedView) -> Option<Action> {
     ui.set_width(WIDTH);
+    let mut focus = std::mem::take(&mut shown.focus);
     let mut tab = shown.tab;
     tab_strip(ui, t, &Tab::ALL, Tab::label, &mut tab);
     shown.tab = tab;
     ui.add_space(10.0);
     let mut action = match tab {
-        Tab::Installed => installed_tab(ui, t, shown, embedding),
-        Tab::Store => store_tab(ui, t, shown),
-        Tab::Add => add_tab(ui, t, shown),
+        Tab::Installed => installed_tab(ui, t, shown, embedding, &mut focus),
+        Tab::Store => store_tab(ui, t, shown, &mut focus),
+        Tab::Add => add_tab(ui, t, shown, &mut focus),
     };
     if shown.consent.is_some()
         && let Some(allow) = crate::dialogs::missing_fonts::consent_prompt(ui, t)
@@ -234,9 +249,13 @@ fn body(ui: &mut egui::Ui, t: &Tokens, shown: &mut Shown, embedding: &EmbedView)
     action
 }
 
-/// A search field named for screen readers; whether its text changed.
-fn search_field(ui: &mut egui::Ui, id: &str, text: &mut String, name: &str) -> bool {
+/// A search field named for screen readers; whether its text changed. It takes the keyboard when
+/// `focus` is asked for (and clears it).
+fn search_field(ui: &mut egui::Ui, id: &str, text: &mut String, name: &str, focus: &mut bool) -> bool {
     let resp = widgets::text_input(ui, Id::unique(id), text, WIDTH, tr("Search"));
+    if std::mem::take(focus) {
+        resp.request_focus();
+    }
     a11y::text(&resp, name, text);
     resp.changed()
 }
@@ -257,9 +276,9 @@ fn origins_text(origins: &[Origin]) -> String {
     origins.iter().map(|o| origin_label(*o)).collect::<Vec<_>>().join(", ")
 }
 
-fn installed_tab(ui: &mut egui::Ui, t: &Tokens, shown: &mut Shown, embedding: &EmbedView) -> Option<Action> {
+fn installed_tab(ui: &mut egui::Ui, t: &Tokens, shown: &mut Shown, embedding: &EmbedView, focus: &mut bool) -> Option<Action> {
     let mut action = None;
-    search_field(ui, "fonts_installed_search", &mut shown.query, tr("Search installed fonts"));
+    search_field(ui, "fonts_installed_search", &mut shown.query, tr("Search installed fonts"), focus);
     ui.add_space(6.0);
     if shown.stale {
         ui.label(tr("Checking the fonts installed on this computer…"));
@@ -277,7 +296,9 @@ fn installed_tab(ui: &mut egui::Ui, t: &Tokens, shown: &mut Shown, embedding: &E
             for f in rows.iter().skip(range.start).take(range.len()) {
                 let on = shown.selected.as_deref() == Some(f.family.as_str());
                 let text = format!("{}  ·  {}", f.family, origins_text(&f.origins));
-                if ui.selectable_label(on, text).clicked() {
+                let resp = ui.selectable_label(on, &text);
+                a11y::list_item(&resp, &text, on);
+                if resp.clicked() {
                     action = Some(Action::Select(f.family.clone()));
                 }
             }
@@ -469,9 +490,9 @@ fn embedding_text(r: &EmbeddingRights) -> (&'static str, bool) {
     }
 }
 
-fn store_tab(ui: &mut egui::Ui, t: &Tokens, shown: &mut Shown) -> Option<Action> {
+fn store_tab(ui: &mut egui::Ui, t: &Tokens, shown: &mut Shown, focus: &mut bool) -> Option<Action> {
     let mut action = None;
-    if search_field(ui, "fonts_store_search", &mut shown.store_query, tr("Search the font store")) {
+    if search_field(ui, "fonts_store_search", &mut shown.store_query, tr("Search the font store"), focus) {
         shown.store_stale = true;
     }
     ui.add_space(4.0);
@@ -535,7 +556,7 @@ fn store_row(ui: &mut egui::Ui, t: &Tokens, f: &Found, job: Option<&Download>) -
     clicked
 }
 
-fn add_tab(ui: &mut egui::Ui, t: &Tokens, shown: &Shown) -> Option<Action> {
+fn add_tab(ui: &mut egui::Ui, t: &Tokens, shown: &Shown, focus: &mut bool) -> Option<Action> {
     let mut action = None;
     let help = if WEB {
         tr(
@@ -549,7 +570,11 @@ fn add_tab(ui: &mut egui::Ui, t: &Tokens, shown: &Shown) -> Option<Action> {
     ui.add(egui::Label::new(RichText::new(help).color(t.text_secondary).font(regular(11.0))).wrap());
     ui.add_space(8.0);
     ui.horizontal(|ui| {
-        if widgets::button(ui, tr("Choose a font file…"), true, true).clicked() {
+        let pick = widgets::button(ui, tr("Choose a font file…"), true, true);
+        if std::mem::take(focus) {
+            pick.request_focus();
+        }
+        if pick.clicked() {
             action = Some(Action::PickFiles);
         }
         if !WEB && widgets::button(ui, tr("Choose a folder…"), false, true).clicked() {
