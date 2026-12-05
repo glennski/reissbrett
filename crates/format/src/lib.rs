@@ -120,6 +120,16 @@ impl Version {
         }
     }
 
+    /// This version without the context entries of its snapshot (what a compatibility copy keeps);
+    /// itself, unread, when it has none.
+    pub fn without_context(&self) -> Result<Version, FormatError> {
+        let doc = self.document()?;
+        if doc.context.is_empty() {
+            return Ok(self.clone());
+        }
+        Ok(Version { snapshot: Snapshot::Doc(Arc::new(doc.without_context())), ..self.clone() })
+    }
+
     /// The images the snapshot uses, by hash.
     pub fn images(&self) -> &BTreeMap<String, ImageData> {
         match &self.snapshot {
@@ -157,6 +167,19 @@ pub struct Branch {
     pub head: Arc<Document>,
     /// The branch's own version history, oldest first.
     pub versions: Vec<Version>,
+}
+
+impl Branch {
+    /// This branch without the context entries of its documents and versions.
+    pub fn without_context(&self) -> Result<Branch, FormatError> {
+        let strip = |d: &Arc<Document>| if d.context.is_empty() { d.clone() } else { Arc::new(d.without_context()) };
+        Ok(Branch {
+            base: strip(&self.base),
+            head: strip(&self.head),
+            versions: self.versions.iter().map(Version::without_context).collect::<Result<_, _>>()?,
+            ..self.clone()
+        })
+    }
 }
 
 /// A file as read: the document, the repairs made (and versions skipped), and its version
@@ -1291,6 +1314,8 @@ pub fn load_file(path: &std::path::Path) -> Result<(Document, Vec<String>), Form
 
 #[cfg(test)]
 mod branch_tests;
+#[cfg(test)]
+mod context_tests;
 #[cfg(test)]
 mod dtcg_tests;
 #[cfg(test)]

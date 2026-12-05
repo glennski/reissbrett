@@ -14,6 +14,7 @@ mod board_mindmap;
 mod board_route;
 pub mod colors;
 pub mod comments;
+pub mod context;
 pub mod design_review;
 pub mod facilitation;
 pub mod geometry;
@@ -38,6 +39,7 @@ pub use board_mindmap::{MIND_GAP_X, MIND_GAP_Y, MIND_MAX_DEPTH, MIND_MAX_NODES, 
 pub use board_route::{END_GAP, MAX_RUNS, RouteEnd, attach_points, attached_sides, path_handles, reshaped, route_along, route_around, route_points};
 pub use colors::*;
 pub use comments::*;
+pub use context::*;
 pub use design_review::{DesignPreset, DesignReview, GRID_MAX, GRID_MIN, MAX_BRAND_COLORS, MAX_DISABLED, MAX_RADII};
 pub use facilitation::*;
 pub use handoff::*;
@@ -259,6 +261,9 @@ pub struct Document {
     /// Comment threads on any page.
     #[serde(default)]
     pub comments: Vec<Comment>,
+    /// Markdown context entries (see [`context`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty", serialize_with = "context::write_entries", deserialize_with = "context::read_entries")]
+    pub context: Vec<ContextEntry>,
     /// Enabled libraries and the components and styles copied from them.
     #[serde(default, skip_serializing_if = "Libraries::is_unused")]
     pub libraries: Arc<Libraries>,
@@ -326,6 +331,7 @@ impl Document {
             current_page: None,
             document_colors: Vec::new(),
             comments: Vec::new(),
+            context: Vec::new(),
             libraries: Arc::default(),
             published: None,
             color_profile: ColorProfile::Srgb,
@@ -1240,6 +1246,9 @@ impl Document {
         for id in self.nodes.keys().filter(|k| !reachable.contains(*k)) {
             note(&mut issues, || format!("{id} is not under a page (cycle or detached)"));
         }
+        for issue in self.context_issues() {
+            note(&mut issues, || issue);
+        }
         issues
     }
 
@@ -1319,6 +1328,7 @@ impl Document {
             self.current_page = self.pages.first().copied();
         }
         self.link_layer_text_styles();
+        self.repair_context();
     }
 
     /// Text layers linked to a text style whose chars carry no link (files from before per-char
