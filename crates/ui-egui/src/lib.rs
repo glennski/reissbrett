@@ -277,6 +277,8 @@ mod mirror_tests;
 #[cfg(test)]
 mod missing_fonts_tests;
 #[cfg(test)]
+mod motion_ui_tests;
+#[cfg(test)]
 mod naming_tests;
 #[cfg(test)]
 mod nav_bar_tests;
