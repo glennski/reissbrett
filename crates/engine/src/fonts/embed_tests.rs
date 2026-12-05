@@ -237,3 +237,27 @@ fn saving_reports_the_embedded_fonts_only_while_the_document_has_some() {
     let r = run(&mut t, "file.saveAs", json!({"path": again.path()}));
     assert!(r.get("embeddedFonts").is_none(), "{r}");
 }
+
+#[test]
+fn every_file_of_a_family_the_machine_lacks_is_used_not_only_the_first() {
+    // Two files that both list `family` (a static family's Regular and Bold). The second file's
+    // faces carry a family name of their own here, so that loading it can be told apart.
+    let family = unique("Static");
+    let second = unique("StaticBold");
+    let entry = |bytes: Vec<u8>| EmbeddedFont {
+        hash: reissbrett_format::content_hash(&bytes),
+        families: vec![family.clone()],
+        name: family.clone(),
+        bytes: Arc::new(bytes),
+    };
+    let mut list = EmbeddedFonts::default();
+    list.insert(entry(synthetic_font(&family, Some(0)))).unwrap();
+    list.insert(entry(synthetic_font(&second, Some(0)))).unwrap();
+    let mut doc = Document::new("static");
+    doc.embedded_fonts = Arc::new(list);
+    assert!(!reissbrett_text::has_family(&family) && !reissbrett_text::has_family(&second));
+    activate(&doc);
+    assert!(reissbrett_text::has_family(&family));
+    assert!(reissbrett_text::has_family(&second), "the family's other file is loaded too");
+}
+

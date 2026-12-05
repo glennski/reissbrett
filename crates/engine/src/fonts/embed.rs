@@ -244,10 +244,11 @@ pub fn unembed(doc: &mut Document, families: &[String]) -> (Vec<(String, u64)>, 
 /// the families are not missing. A file whose families are all here is left alone: an installed
 /// font is never replaced by an embedded one. Called when a document is opened.
 pub fn activate(doc: &Document) {
-    for f in doc.embedded_fonts.iter() {
-        if f.families.iter().any(|fam| !reissbrett_text::has_family(fam)) {
-            reissbrett_text::load_document_font_bytes(f.bytes.as_ref().clone());
-        }
+    // Decided before anything is loaded: loading one file of a family makes the family known, and
+    // its other files (Bold, Italic, ...) would then look unneeded.
+    let wanted: Vec<_> = doc.embedded_fonts.iter().filter(|f| f.families.iter().any(|fam| !reissbrett_text::has_family(fam))).collect();
+    for f in wanted {
+        reissbrett_text::load_document_font_bytes(f.bytes.as_ref().clone());
     }
 }
 
