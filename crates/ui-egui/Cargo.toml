@@ -44,6 +44,8 @@ brotli = { workspace = true }
 toml = "1"
 
 [dev-dependencies]
+# `.xd` archives built in code (`xd::fixtures`).
+reissbrett-format = { workspace = true, features = ["test-support"] }
 brotli = { workspace = true }
 wat = { workspace = true }
 # Keep the test font features explicit; production uses the same bundled fallback faces.
