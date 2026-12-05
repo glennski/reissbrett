@@ -293,7 +293,16 @@ screen reader announces; empty when nothing has it). `reduceMotion` is true when
 the system's accessibility setting turns the interface's animations off. `uiScale` is the interface
 size: the `choice` (relative to the system's display scale, `pref.uiScale`), the `zoom` drawn
 (relative too), what that is in physical pixels per point (`drawn`) and whether the window is too
-small for the choice (`limited`, so `zoom` is smaller). `live` is the live
+small for the choice (`limited`, so `zoom` is smaller). `fileConflict` is `null` while no tab has a
+file that changed under it and no window is open, else `{banner, dialog}`. `banner` (`null` when the
+active tab has none) is the notice over the canvas when the tab's file was changed by another window
+or app, or moved, renamed or deleted: its `tab` (the file's name), the `change` (`changed` or
+`missing`), its `role` (`status`: read out when it appears), the `name` a screen reader reads and the
+`button` that opens the window. `dialog` (`null` while it is closed) is that window: the `tab`, the
+`change`, its `title`, its `buttons` in Tab order (Reload, Save anyway or Save here again, Save as
+copy, Cancel; each runs `file.revert`, `file.save` with `overwrite` or `file.saveCopy`) and
+`keyboardInside`, whether the keyboard was moved into it when it opened. The window's buttons are
+named in `focus.control` while they have the keyboard. `live` is the live
 session of the window's active file as the window shows it (sessions are per file: another tab
 shows its own, or `status: "off"`): `session` (its id, null when the file isn't in one),
 `sessions` (how many the app has running), `status`, `role`, the number of `peers`, who you `follow`, the
