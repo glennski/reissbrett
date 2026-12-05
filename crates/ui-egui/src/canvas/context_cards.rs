@@ -109,16 +109,11 @@ pub fn show(app: &mut FigApp, ctx: &egui::Context) {
     for c in &list {
         let dragged = drag.filter(|d| d.id == c.id && d.moved);
         let at = dragged.map_or_else(|| app.to_screen(c.x, c.y), |d| d.at);
-        // Far outside the canvas: not drawn.
-        if at.x > canvas.max.x || at.y > canvas.max.y || at.x + CARD_W < canvas.min.x || at.y + BODY_MAX_H + HEADER_H + 40.0 < canvas.min.y {
+        // Far outside the canvas: not drawn. One that is drawn is held inside the canvas (below):
+        // a card is a layer above the panels, so one straddling the edge would cover them.
+        let away = at.x > canvas.max.x || at.y > canvas.max.y || at.x + CARD_W < canvas.min.x || at.y + BODY_MAX_H + HEADER_H + 40.0 < canvas.min.y;
+        if away && dragged.is_none() {
             continue;
-        }
-        if let Some((_, layer)) = &c.layer {
-            // From the header's nearest point to the layer's nearest point.
-            let from = Rect::from_min_size(at, vec2(CARD_W, HEADER_H)).clamp(layer.center());
-            let to = layer.clamp(from);
-            links.line_segment([from, to], Stroke::new(1.0, accent));
-            links.circle_filled(to, 2.5, accent);
         }
         let outline = match flash {
             Some((id, since)) if id == c.id && now - since < FLASH_SECS => Some((accent, 3.0)),
@@ -128,8 +123,15 @@ pub fn show(app: &mut FigApp, ctx: &egui::Context) {
         let out = egui::Area::new(Id::unique(("context_card", c.id)))
             .order(egui::Order::Middle)
             .fixed_pos(at)
-            .constrain(false)
+            .constrain_to(canvas)
             .show(ctx, |ui| card(ui, &t, c, at, &mut drag, outline));
+        if let Some((_, layer)) = &c.layer {
+            // From the header's nearest point to the layer's nearest point.
+            let from = Rect::from_min_size(out.response.rect.min, vec2(CARD_W, HEADER_H)).clamp(layer.center());
+            let to = layer.clamp(from);
+            links.line_segment([from, to], Stroke::new(1.0, accent));
+            links.circle_filled(to, 2.5, accent);
+        }
         if let Some(a) = out.inner {
             asked = Some(a);
         }

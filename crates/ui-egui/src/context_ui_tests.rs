@@ -126,3 +126,39 @@ fn save_a_copy_asks_first_only_when_the_file_has_context() {
     u.app.save_copy_dialog();
     assert!(u.app.ui.context.copy.is_some(), "with entries the dialog says what a copy leaves out first");
 }
+
+#[test]
+fn typing_waiting_in_the_editor_lands_before_the_next_command() {
+    let (mut u, [rail, ..], _) = ui_with_entries();
+    crate::context_panel::open_editor(&mut u.app, rail);
+    for _ in 0..3 {
+        u.frame(vec![]);
+    }
+    u.frame(vec![Event::Text(" and quiet".into())]);
+    assert_eq!(u.app.session.doc().unwrap().context_entry(rail).unwrap().markdown, "# Calm", "still waiting in the editor");
+    // Any other command (a save, an undo) goes through the app and sees the typing first.
+    u.app.run("view.zoomIn", json!({}));
+    assert!(u.app.session.doc().unwrap().context_entry(rail).unwrap().markdown.contains(" and quiet"));
+    assert_eq!(u.app.inspect()["context"]["pending"], json!(false));
+}
+
+#[test]
+fn a_card_at_the_canvas_edge_stays_inside_the_canvas() {
+    let mut s = Session::new();
+    ex(&mut s, "context.add", json!({"title": "Edge", "markdown": "x", "x": 0, "y": 0}));
+    let mut u = Ui::new(s);
+    u.ctx.enable_accesskit();
+    u.frame(vec![]);
+    let canvas = u.app.canvas.rect;
+    // Pan so that the card's corner sits 100 points inside the right edge, so that its 232 point width would cross it of the canvas.
+    let p = u.app.to_page(egui::pos2(canvas.max.x - 100.0, canvas.min.y + 60.0));
+    let id = u.app.session.doc().unwrap().context[0].id;
+    ex(&mut u.app.session, "context.move", json!({"id": id, "x": p.x, "y": p.y}));
+    u.frame(vec![]);
+    u.frame(vec![]);
+    assert!(node(&mut u, "Edge").is_some(), "the card is drawn");
+    let tree = u.frame_output(vec![]).platform_output.accesskit_update.unwrap().nodes;
+    let n = tree.into_iter().map(|(_, n)| n).find(|n| n.label() == Some("Edge")).unwrap();
+    let b = n.bounds().unwrap();
+    assert!(b.x1 as f32 <= canvas.max.x + 1.0, "the card ends inside the canvas: {b:?} in {canvas:?}");
+}
