@@ -161,28 +161,28 @@ fn offer_downloads(app: &mut FigApp, ui: &mut Ui, installed: &[&Library]) {
         for lib in missing {
             let state = icons::download_state(lib);
             let label = trf("{name} ({licence})", &[("name", &lib.name), ("licence", &lib.licence)]);
-            ui.horizontal(|ui| {
-                widgets::label(ui, &label, t.text);
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| match &state {
-                    Some(Download::Running { done, total }) => {
-                        progress(ui, *done, *total);
-                    }
-                    _ => {
-                        let again = matches!(state, Some(Download::Failed(_)));
-                        let r = widgets::button(ui, if again { tr("Try again") } else { tr("Download") }, false, true);
-                        let name =
-                            if again { trf("Try again: {name}", &[("name", &lib.name)]) } else { trf("Download {name}", &[("name", &lib.name)]) };
-                        a11y::named_button(&r, &name);
-                        if r.clicked() {
-                            match icons::allow_downloads() {
-                                Ok(()) => {
-                                    app.run("icons.download", json!({"library": lib.id}));
-                                }
-                                Err(e) => app.session.message = Some(e),
+            // The name and licence take their own line (and wrap); the button sits below, so a
+            // narrow panel never clips the label or pushes it under the button.
+            ui.add(egui::Label::new(egui::RichText::new(&label).font(regular(11.0)).color(t.text)).wrap());
+            ui.horizontal(|ui| match &state {
+                Some(Download::Running { done, total }) => {
+                    progress(ui, *done, *total);
+                }
+                _ => {
+                    let again = matches!(state, Some(Download::Failed(_)));
+                    let verb = if again { tr("Try again") } else { tr("Download") };
+                    let r = widgets::button(ui, verb, false, true);
+                    // The name starts with the label on the button, in the same language.
+                    a11y::named_button(&r, &action_name(verb, lib.name));
+                    if r.clicked() {
+                        match icons::allow_downloads() {
+                            Ok(()) => {
+                                app.run("icons.download", json!({"library": lib.id}));
                             }
+                            Err(e) => app.session.message = Some(e),
                         }
                     }
-                });
+                }
             });
             widgets::label(ui, &credit_line(lib), t.text_secondary);
             if let Some(Download::Failed(error)) = &state {
@@ -193,6 +193,12 @@ fn offer_downloads(app: &mut FigApp, ui: &mut Ui, installed: &[&Library]) {
         widgets::label(ui, tr("Each library downloads once from the npm registry and stays on this computer."), t.text_secondary);
     });
     widgets::separator(ui);
+}
+
+/// The accessibility name of a button labelled `verb` that acts on library `name`: the visible
+/// label first, so it starts with what the button shows in the interface's language.
+fn action_name(verb: &str, name: &str) -> String {
+    format!("{verb} {name}")
 }
 
 /// The percentage of a running download, read out as it changes.
@@ -219,6 +225,10 @@ fn manage(app: &mut FigApp, ui: &mut Ui, installed: &[&'static Library], c: &mut
         return;
     }
     egui::Frame::NONE.inner_margin(egui::Margin::symmetric(PAD as i8, 4)).show(ui, |ui| {
+        // Update is the person's own click, so it allows downloads for all libraries like Download
+        // does; say so here, where it can be read before the click (a tooltip is not enough).
+        let consent = tr("Update downloads a library again from the npm registry. Clicking Update also allows downloading icon libraries on this computer.");
+        ui.add(egui::Label::new(egui::RichText::new(consent).font(regular(11.0)).color(t.text_secondary)).wrap());
         for &lib in installed {
             let state = icons::download_state(lib);
             let running = matches!(state, Some(Download::Running { .. }));
@@ -230,7 +240,7 @@ fn manage(app: &mut FigApp, ui: &mut Ui, installed: &[&'static Library], c: &mut
                         return;
                     }
                     let remove = widgets::button(ui, tr("Remove"), false, true);
-                    a11y::named_button(&remove, &trf("Remove {name}", &[("name", &lib.name)]));
+                    a11y::named_button(&remove, &action_name(tr("Remove"), lib.name));
                     if remove.clicked() {
                         c.confirm_remove = Some(lib.id);
                     }
@@ -239,7 +249,7 @@ fn manage(app: &mut FigApp, ui: &mut Ui, installed: &[&'static Library], c: &mut
                         a11y::label(&resp, tr("Up to date"));
                     } else {
                         let update = widgets::button(ui, tr("Update"), false, true);
-                        a11y::named_button(&update, &trf("Update {name}", &[("name", &lib.name)]));
+                        a11y::named_button(&update, &action_name(tr("Update"), lib.name));
                         let mb = lib.bytes().div_ceil(1 << 20);
                         let update = update.on_hover_text(trf(
                             "Downloads {mb} MB from the npm registry again and checks it before the copy on this computer is replaced.",
@@ -275,7 +285,7 @@ fn manage(app: &mut FigApp, ui: &mut Ui, installed: &[&'static Library], c: &mut
                 );
                 ui.horizontal(|ui| {
                     let yes = widgets::button(ui, tr("Remove"), true, true);
-                    a11y::named_button(&yes, &trf("Remove {name}", &[("name", &lib.name)]));
+                    a11y::named_button(&yes, &action_name(tr("Remove"), lib.name));
                     if yes.clicked() {
                         c.confirm_remove = None;
                         if app.run("icons.remove", json!({"library": lib.id})).is_some() {
@@ -323,6 +333,7 @@ fn controls(ui: &mut Ui, installed: &[&'static Library], lib: &Library, c: &mut 
     ui.horizontal(|ui| {
         ui.add_space(PAD);
         let r = widgets::dropdown(ui, lib.name, library_w, None);
+        a11y::combo(&r, tr("Library"), lib.name, a11y::menu_open(&r));
         crate::right::menu_popup(&r).show(|ui| {
             for l in installed {
                 if crate::right::menu_item(ui, l.name, "") {
@@ -332,6 +343,7 @@ fn controls(ui: &mut Ui, installed: &[&'static Library], lib: &Library, c: &mut 
             }
         });
         let r = widgets::dropdown(ui, variant_label(&c.variant), variant_w, None);
+        a11y::combo(&r, tr("Style"), variant_label(&c.variant), a11y::menu_open(&r));
         crate::right::menu_popup(&r).show(|ui| {
             for v in lib.variants {
                 if crate::right::menu_item(ui, variant_label(v), "") {
@@ -344,6 +356,7 @@ fn controls(ui: &mut Ui, installed: &[&'static Library], lib: &Library, c: &mut 
     let (row, _) = ui.allocate_exact_size(vec2(w, 36.0), Sense::hover());
     let field = Rect::from_min_max(pos2(row.min.x + 12.0, row.min.y + 6.0), pos2(row.max.x - 12.0, row.max.y - 2.0));
     let r = widgets::search_box(ui, field, Id::unique("icons_search"), &mut c.query, tr("Search icons"));
+    a11y::text(&r, tr("Search icons"), &c.query);
     if r.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
         c.query.clear();
     }
@@ -598,6 +611,44 @@ mod tests {
         assert_eq!(after(Key::ArrowRight, 29, 30, false), None, "nothing after the last");
         assert_eq!(after(Key::ArrowDown, 29, 30, false), None, "down from the last row stays");
         assert!(after(Key::ArrowDown, 27, 30, false) == Some(29), "down from a short last row lands on the last tile");
+    }
+
+    /// The tab with Phosphor downloaded (an empty variant folder is enough) and Bootstrap not:
+    /// the nodes of its accessibility tree.
+    fn tab_nodes() -> Vec<(egui::accesskit::Role, String, Option<egui::Rect>)> {
+        let dir = std::env::temp_dir().join(format!("reissbrett-icons-panel-tests-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("phosphor").join("regular")).unwrap();
+        icons::use_dir(dir);
+        let mut u = crate::layers_drag_tests::Ui::new(reissbrett_engine::Session::new());
+        u.ctx.enable_accesskit();
+        u.app.ui.left_tab = crate::LeftTab::Icons;
+        u.frame(vec![]);
+        let tree = u.frame_output(vec![]).platform_output.accesskit_update.unwrap().nodes;
+        tree.into_iter()
+            .map(|(_, n)| {
+                let at = n.bounds().map(|b| Rect::from_min_max(pos2(b.x0 as f32, b.y0 as f32), pos2(b.x1 as f32, b.y1 as f32)));
+                (n.role(), n.label().unwrap_or_default().to_string(), at)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_controls_of_the_tab_have_names_and_the_download_row_keeps_its_label_clear_of_the_button() {
+        use egui::accesskit::Role;
+        let nodes = tab_nodes();
+        let named = |role: Role, name: &str| nodes.iter().any(|(r, n, _)| *r == role && n == name);
+        assert!(named(Role::ComboBox, tr("Library")), "the library dropdown has a name");
+        assert!(named(Role::ComboBox, tr("Style")), "the variant dropdown has a name");
+        assert!(named(Role::TextInput, tr("Search icons")), "the search field has a name");
+        // The name of a button starts with its visible label.
+        let download = nodes.iter().find(|(r, n, _)| *r == Role::Button && n.starts_with(tr("Download"))).expect("a Download button");
+        assert!(download.1.contains(icons::LIBRARIES[1].name), "{}", download.1);
+        // The label of the row above the button doesn't share its line: the button is below it.
+        let label =
+            nodes.iter().find(|(r, n, _)| *r != Role::Button && n.contains(icons::LIBRARIES[1].name) && n.contains(icons::LIBRARIES[1].licence));
+        if let (Some((_, _, Some(label))), (_, _, Some(button))) = (label, download) {
+            assert!(label.max.y <= button.min.y, "{label:?} above {button:?}");
+        }
     }
 
     #[test]
