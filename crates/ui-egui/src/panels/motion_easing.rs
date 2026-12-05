@@ -147,7 +147,7 @@ fn commit(app: &mut FigApp, target: &Target, e: Easing) {
 pub fn show(app: &mut FigApp, ui: &mut Ui, area: Rect, target: &Target, current: Easing) {
     let t = Tokens::get(ui.ctx());
     let ctx = ui.ctx().clone();
-    let base = egui::Id::new(("motion_easing", target.node, target.property.as_str(), target.time));
+    let base = egui::Id::unique(("motion_easing", target.node, target.property.as_str(), target.time));
     let shown = app.ui.motion.easing.draft.unwrap_or(current);
     let title = trf("Easing of {name}", &[("name", &target.name)]);
     let title = widgets::elide_font(ui, &title, area.width() - 16.0, semibold(11.0));

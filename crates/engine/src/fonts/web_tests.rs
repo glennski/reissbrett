@@ -4,8 +4,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
-use std::sync::Arc;
-use std::task::{Context, Poll, Wake, Waker};
+use std::task::{Context, Poll, Waker};
 
 use craft_font_store::{Index, sha256_hex};
 use serde_json::json;
@@ -15,12 +14,7 @@ use crate::text_behaviour_tests::synthetic_mono_font;
 
 /// Runs a future whose fakes never wait.
 fn block_on<F: Future>(f: F) -> F::Output {
-    struct Noop;
-    impl Wake for Noop {
-        fn wake(self: Arc<Self>) {}
-    }
-    let waker = Waker::from(Arc::new(Noop));
-    let mut cx = Context::from_waker(&waker);
+    let mut cx = Context::from_waker(Waker::noop());
     let mut f = std::pin::pin!(f);
     for _ in 0..1000 {
         if let Poll::Ready(v) = f.as_mut().poll(&mut cx) {

@@ -31,7 +31,7 @@ pub(super) fn show(app: &mut FigApp, ui: &mut Ui) {
     let id = *id;
     let Some(size) = ds.doc.node(id).and_then(|n| if let NodeKind::Text(t) = &n.kind { Some(t.style.font_size) } else { None }) else { return };
     let rect = Rect::from_center_size(app.to_screen(handle[0], handle[1]), vec2(SIDE, SIDE));
-    let resp = ui.interact(rect, Id::new("text_size_handle"), Sense::focusable_noninteractive());
+    let resp = ui.interact(rect, Id::unique("text_size_handle"), Sense::focusable_noninteractive());
     a11y::slider(&resp, tr("Font size"), Some(size), 1.0, 5000.0);
     ui.ctx().accesskit_node_builder(resp.id, |n| {
         n.add_action(Action::Increment);

@@ -319,7 +319,7 @@ fn parsed(ui: &Ui, src: &str) -> std::sync::Arc<Vec<Block>> {
     let mut h = std::collections::hash_map::DefaultHasher::new();
     src.hash(&mut h);
     let key = h.finish();
-    let id = ui.id().with("markdown-cache");
+    let id = ui.scope_id().with("markdown-cache");
     if let Some((k, blocks)) = ui.data(|d| d.get_temp::<(u64, std::sync::Arc<Vec<Block>>)>(id))
         && k == key
     {

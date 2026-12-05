@@ -66,7 +66,7 @@ pub fn banner(app: &mut FigApp, ctx: &Context, canvas: Rect) {
     // Below the banner of a shown version or a focus view, which float in the same place.
     let canvas = if ds.preview.is_some() || ds.focus.is_some() { canvas.with_min_y(canvas.min.y + 52.0) } else { canvas };
     let t = Tokens::get(ctx);
-    let resolve = widgets::canvas_banner(ctx, Id::new("file_changed_banner"), canvas, |ui| {
+    let resolve = widgets::canvas_banner(ctx, Id::unique("file_changed_banner"), canvas, |ui| {
         let said = ui.label(RichText::new(&text).font(semibold(11.0)).color(t.text));
         // Read out when it appears, wherever the keyboard is.
         a11y::live_status(&said, &text);

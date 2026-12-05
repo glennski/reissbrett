@@ -535,7 +535,7 @@ fn header_row(app: &mut FigApp, ui: &mut Ui, header: Rect, doc: &Document, clip:
             return;
         };
         // The clip: its name (editable) and the menu of clips.
-        let id = Id::new("motion_clip_name");
+        let id = Id::unique("motion_clip_name");
         if let Some(name) = widgets::text_field_named(ui, id.with(clip.id), &clip.name, 130.0, tr("Clip name")) {
             app.run("motion.clip.rename", json!({"clip": clip.id, "name": name}));
         }
@@ -691,7 +691,7 @@ fn ruler_widget(app: &mut FigApp, ui: &mut Ui, ruler: Rect, axis: Rect, clip: &M
         ui.painter().text(pos2(x + 3.0, ruler.min.y + 3.0), Align2::LEFT_TOP, label, regular(10.0), t.text_secondary);
         at += step;
     }
-    let id = Id::new("motion_playhead");
+    let id = Id::unique("motion_playhead");
     let resp = ui.interact(ruler, id, Sense::click_and_drag());
     a11y::slider(&resp, tr("Playhead"), Some(app.ui.motion.time), 0.0, dur);
     let value = fmt_time(app.ui.motion.time);
@@ -788,7 +788,7 @@ fn rows_area(app: &mut FigApp, ui: &mut Ui, rect: Rect, axis: Rect, clip: &Motio
                 // The name, and the button that takes the track away.
                 let remove_r = Rect::from_min_size(pos2(r.min.x + LABEL_W - 28.0, r.min.y), vec2(24.0, ROW_H));
                 let name_r = Rect::from_min_max(r.min, pos2(remove_r.min.x, r.max.y));
-                let name_id = Id::new(("motion_track", row.node, row.property.as_str()));
+                let name_id = Id::unique(("motion_track", row.node, row.property.as_str()));
                 let name = ui.interact(name_r, name_id, Sense::click());
                 a11y::toggle(&name, &row.label, active);
                 if name.clicked() {
@@ -827,7 +827,7 @@ fn rows_area(app: &mut FigApp, ui: &mut Ui, rect: Rect, axis: Rect, clip: &Motio
                     let x = time_to_x(axis, dur, f64::from(time));
                     let c = pos2(x, r.center().y);
                     let hit = Rect::from_center_size(c, vec2(24.0, ROW_H));
-                    let id = Id::new(("motion_key", row.node, row.property.as_str(), time));
+                    let id = Id::unique(("motion_key", row.node, row.property.as_str(), time));
                     let resp = ui.interact(hit, id, Sense::click_and_drag());
                     let selected = app.ui.motion.selected.as_ref() == Some(&kr);
                     let key_name = trf(
@@ -992,7 +992,7 @@ fn footer(ui: &mut Ui, foot: Rect, doc: &Document, preview: bool) {
     let shown = widgets::elide(ui, &text, foot.width() - 24.0);
     let at = pos2(foot.min.x + 12.0, foot.center().y);
     let rect = ui.painter().text(at, Align2::LEFT_CENTER, &shown, regular(10.0), t.text_secondary);
-    let resp = ui.interact(rect.union(foot.shrink2(vec2(0.0, 2.0))), Id::new("motion_footer"), Sense::hover());
+    let resp = ui.interact(rect.union(foot.shrink2(vec2(0.0, 2.0))), Id::unique("motion_footer"), Sense::hover());
     a11y::status(&resp, &text, "");
     if shown != text {
         resp.on_hover_text(text);
