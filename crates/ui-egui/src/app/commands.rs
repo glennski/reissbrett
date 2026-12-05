@@ -17,6 +17,9 @@ impl FigApp {
     }
 
     fn run_command(&mut self, id: &str, params: &Value) -> reissbrett_engine::Result<Value> {
+        // Typing waiting in the Context editor goes first: one undo step of its own, and a save or
+        // an undo sees it.
+        crate::context_panel::flush(self);
         let layers_generation = self.session.clipboard.layers_generation;
         let r = self.session.execute(id, params);
         self.clear_comment_draft_after_tool_set(id, r.is_ok());

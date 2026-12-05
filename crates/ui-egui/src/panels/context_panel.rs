@@ -215,8 +215,28 @@ fn commit(app: &mut FigApp, buf: &mut Buffer) {
     }
 }
 
+/// Show what another hand changed (undo, an agent, a peer) while nothing typed is waiting.
+fn refresh(buf: &mut Buffer, entry: &ContextEntry) {
+    if buf.dirty {
+        return;
+    }
+    // The document keeps a trimmed title: a trailing space just typed is not "another hand".
+    if buf.title.trim() != entry.title.as_deref().unwrap_or("") {
+        buf.title = entry.title.clone().unwrap_or_default();
+    }
+    if buf.text != entry.markdown {
+        buf.text = entry.markdown.clone();
+    }
+}
+
 /// Send pending typing now (before another command, a switch of entry, or leaving the file).
+///
+/// [`FigApp::run`] and the control channel's `engine.execute` call it first, so a save, an undo or a
+/// script's command sees the typing. Typing that belongs to another file than the front one stays.
 pub fn flush(app: &mut FigApp) {
+    if app.ui.context.selected.is_none_or(|(u, _)| u != current_uid(app)) {
+        return;
+    }
     if let Some(mut buf) = app.ui.context.buf.take() {
         commit(app, &mut buf);
         app.ui.context.buf = Some(buf);
@@ -566,12 +586,7 @@ fn editor(app: &mut FigApp, ui: &mut Ui, ctx: &egui::Context, t: &Tokens, row: &
         _ => Buffer { id, title: entry.title.clone().unwrap_or_default(), text: entry.markdown.clone(), dirty: false, last_edit: now },
     };
     // What another hand changed (undo, an agent, a peer) shows, while nothing typed is waiting.
-    if !buf.dirty {
-        buf.title = entry.title.clone().unwrap_or_default();
-        if buf.text != entry.markdown {
-            buf.text = entry.markdown.clone();
-        }
-    }
+    refresh(&mut buf, &entry);
     let te_id = text_id(id);
     let mut jump = None;
     let mut status: Option<String> = None;
@@ -843,6 +858,19 @@ mod tests {
         assert_eq!(names[1], "Tone");
         assert!(names[0] != names[2], "untitled entries are told apart: {names:?}");
         assert!(names[0].contains('1') && names[2].contains('3'), "by place in the list: {names:?}");
+    }
+
+    #[test]
+    fn a_trailing_space_just_typed_in_the_title_survives_the_commit_but_another_hand_wins() {
+        let mut s = Session::new();
+        s.execute("context.add", &json!({"title": "Design"})).unwrap();
+        let entry = s.doc().unwrap().context[0].clone();
+        let mut buf = Buffer { id: entry.id, title: "Design ".into(), text: entry.markdown.clone(), dirty: false, last_edit: 0.0 };
+        refresh(&mut buf, &entry);
+        assert_eq!(buf.title, "Design ", "the field keeps the space the document trimmed");
+        buf.title = "Old".into();
+        refresh(&mut buf, &entry);
+        assert_eq!(buf.title, "Design", "a title changed elsewhere shows");
     }
 
     #[test]

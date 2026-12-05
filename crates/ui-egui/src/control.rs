@@ -1579,6 +1579,8 @@ fn handle_method(app: &mut FigApp, ctx: &Context, method: &str, p: &Value) -> Re
             let params = p.get("params").cloned().unwrap_or(json!({}));
             let layers_generation = app.session.clipboard.layers_generation;
             let agent = p.get("agent").and_then(Value::as_str);
+            // Typing waiting in the Context editor lands before this command, not over it.
+            crate::context_panel::flush(app);
             let selection_before = app.session.document_selection_revision();
             let r = in_document(app, p, |s| s.execute_as(agent, cmd, &params).map_err(|e| e.to_string()));
             // Like clicking a tab, explicitly selecting a file moves the presenter out of the foreground.
