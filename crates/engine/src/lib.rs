@@ -537,6 +537,8 @@ mod move_shortcut_tests;
 #[cfg(test)]
 mod moved_by_tests;
 #[cfg(test)]
+mod motion_tests;
+#[cfg(test)]
 mod multi_select_depth_tests;
 #[cfg(test)]
 mod nested_override_tests;
