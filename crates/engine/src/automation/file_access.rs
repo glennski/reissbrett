@@ -643,6 +643,73 @@ fn write_atomic(_: &Path, _: &[u8]) -> std::io::Result<()> {
     Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "no file system in the browser"))
 }
 
+/// How long a save waits for another save of the same file to finish before it gives up (the
+/// other one holds [`SaveLock`] only while it compares the file with what it read and writes it).
+#[cfg(unix)]
+const SAVE_LOCK_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// The advisory lock that serialises saves of one file between windows and processes (RSB-118):
+/// whoever holds it compares the file with what it last read and writes it, and nobody else does
+/// either in between. Released when dropped. Advisory: an app that doesn't take it is not kept
+/// out, and the stamp check against the file still catches what it wrote earlier.
+#[derive(Debug)]
+pub struct SaveLock {
+    file: Option<std::fs::File>,
+}
+
+impl SaveLock {
+    /// Whether a lock is actually held: not on a file that isn't there yet, a file system that
+    /// has no locks, or a platform where saves are not locked (the stamp check still runs).
+    pub fn held(&self) -> bool {
+        self.file.is_some()
+    }
+}
+
+/// Take the [`SaveLock`] of the file at `path` before the save compares and writes it. The lock is
+/// on the file's present contents (the open file), so a writer that replaced the file meanwhile is
+/// found by the comparison it holds the lock for. A path that doesn't exist yet has nothing to
+/// protect. Waits a few seconds for another save to finish, then says another window or app is
+/// saving: nothing was written and the save can be tried again.
+///
+/// Locked on Unix only: on Windows a lock is mandatory, it would block other windows' reads of
+/// the file and the rename that replaces it, so saves there rely on the stamp check and the atomic
+/// rename.
+pub fn lock_for_save(path: impl AsRef<Path>) -> Result<SaveLock> {
+    let path = path.as_ref();
+    // The write is what is asked for: a path outside the write roots stops here.
+    allow(path, Access::Write)?;
+    lock_open_file(path)
+}
+
+#[cfg(unix)]
+fn lock_open_file(path: &Path) -> Result<SaveLock> {
+    use std::fs::TryLockError;
+    let Ok(file) = open(path) else { return Ok(SaveLock { file: None }) };
+    if !file.metadata().is_ok_and(|m| m.is_file()) {
+        return Ok(SaveLock { file: None });
+    }
+    let started = std::time::Instant::now();
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Ok(SaveLock { file: Some(file) }),
+            Err(TryLockError::WouldBlock) if started.elapsed() < SAVE_LOCK_WAIT => std::thread::sleep(std::time::Duration::from_millis(20)),
+            Err(TryLockError::WouldBlock) => {
+                return Err(EngineError::Other(format!(
+                    "{}: another window or app is saving this file right now. Nothing was written; try saving again in a moment.",
+                    path.display()
+                )));
+            }
+            // A file system without locks (some network shares): the stamp check still guards the save.
+            Err(TryLockError::Error(_)) => return Ok(SaveLock { file: None }),
+        }
+    }
+}
+
+#[cfg(not(unix))]
+fn lock_open_file(_: &Path) -> Result<SaveLock> {
+    Ok(SaveLock { file: None })
+}
+
 /// Create folder `path` and the folders above it that are missing.
 pub fn create_dir_all(path: impl AsRef<Path>) -> Result<()> {
     let path = path.as_ref();
