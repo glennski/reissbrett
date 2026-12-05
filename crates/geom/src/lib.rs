@@ -622,6 +622,6 @@ pub fn transform_rect_bbox(xf: Affine, rect: Rect) -> Rect {
 }
 
 #[cfg(test)]
-mod tests;
-#[cfg(test)]
 mod ease_tests;
+#[cfg(test)]
+mod tests;
