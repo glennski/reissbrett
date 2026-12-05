@@ -78,6 +78,9 @@ pub fn installed(query: &str) -> Vec<Installed> {
             if files.session && kept.is_empty() {
                 origins.insert(Origin::Session);
             }
+            if files.document {
+                origins.insert(Origin::Document);
+            }
             if origins.is_empty() {
                 origins.insert(Origin::System);
             }
