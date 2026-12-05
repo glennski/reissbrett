@@ -91,7 +91,9 @@ build reads (uncompressed, as embedded):
 | Left out of a core build | 29 | 26,625,796 | 25.4 |
 | Embedded with `all` (before) | 55 | 47,264,152 | 45.1 |
 
-The sizes of the release binaries are in [`size.md`](size.md) when they were measured.
+The sizes of the release binaries were not measured: release builds are switched off while 0.20.0 is
+developed, so the table is the embedded font bytes, not a binary size. Measure `reissbrett-cli` built
+with `REISSBRETT_EMBED_FONTS=all` and with the default, side by side, when release builds are allowed.
 The core is bigger than "Inter and a wordmark" because of BIZ UDPGothic (8.9 MiB), the Japanese UI
 font; dropping it would leave the Japanese UI on the system's fonts, which a machine without CJK fonts
 (a container) lacks. That is the main candidate if the core must shrink further.
