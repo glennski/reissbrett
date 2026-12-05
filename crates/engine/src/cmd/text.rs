@@ -1,5 +1,7 @@
 //! Text menu and text editing commands.
 
+use std::sync::Arc;
+
 use reissbrett_doc::{
     LetterSpacing, LineHeight, ListStyle, NodeId, NodeKind, TextAlignH, TextAutoResize, TextCase, TextData, TextDecoration, TextDirection, TextPath,
     TextStyle, VariableId,
@@ -54,7 +56,7 @@ fn size_step(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "text.sizeStep";
     let delta = if get(p, "delta").is_some() { req_num(CMD, p, "delta")? } else { 1.0 };
     let ids = req_targets(CMD, s, p)?;
-    let doc = s.doc_mut()?;
+    let doc = s.doc()?;
     let mut warnings = Vec::new();
     let mut texts = Vec::new();
     for i in ids {
@@ -71,6 +73,10 @@ fn size_step(s: &mut Session, p: &Value) -> Result<Value> {
     if texts.is_empty() {
         return Err(crate::EngineError::Disabled(CMD.into(), warnings.join("; ")));
     }
+    // Resize a copy and write it back only when a size changed: taking the document mutably first
+    // would copy it, and a step at a limit (or by 0) would push an empty undo step.
+    let mut work = s.ds()?.doc.clone();
+    let doc = Arc::make_mut(&mut work);
     let mut changed = 0;
     for i in texts {
         let before = doc.get(i).ok().and_then(|n| if let NodeKind::Text(t) = &n.kind { Some(t.style.font_size) } else { None });
@@ -80,6 +86,11 @@ fn size_step(s: &mut Session, p: &Value) -> Result<Value> {
             changed += 1;
         }
     }
+    if changed == 0 {
+        let why = if warnings.is_empty() { String::new() } else { format!(" ({})", warnings.join("; ")) };
+        return Err(crate::EngineError::Disabled(CMD.into(), format!("no font size would change: at its limit, or the step rounds to nothing{why}")));
+    }
+    s.ds_mut()?.doc = work;
     let mut out = json!({"ok": true, "changed": changed});
     if !warnings.is_empty() {
         out["warnings"] = json!(warnings);

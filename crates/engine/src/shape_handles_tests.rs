@@ -367,3 +367,19 @@ fn text_size_step_stays_inside_the_limits_and_skips_locked_text() {
     let e = s.execute("text.sizeStep", &json!({"ids": [b]})).unwrap_err();
     assert!(matches!(e, crate::EngineError::Disabled(..)), "nothing to change is refused, not reported as done: {e:?}");
 }
+
+#[test]
+fn text_size_step_that_changes_nothing_is_refused_and_leaves_no_undo_step() {
+    let mut s = Session::new();
+    let a = create(&mut s, "text.create", json!({"text": "One", "x": 0, "y": 0, "props": {"fontSize": 5000}}));
+    s.set_selection(vec![a]);
+    let depth = s.undo_depth();
+    for delta in [json!(1), json!(0), json!(0.4)] {
+        let e = s.execute("text.sizeStep", &json!({"delta": delta})).unwrap_err();
+        assert!(matches!(e, crate::EngineError::Disabled(..)), "a step that changes no size is refused, not reported as done: {e:?}");
+    }
+    assert_eq!(s.undo_depth(), depth, "and it records no undo step");
+    assert_eq!(font_size(&s, a), 5000.0);
+    s.execute("text.sizeStep", &json!({"delta": -1})).unwrap();
+    assert_eq!(s.undo_depth().0, depth.0 + 1, "a step that does change the size is one undo step");
+}
