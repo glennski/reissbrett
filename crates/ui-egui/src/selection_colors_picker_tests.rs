@@ -159,3 +159,25 @@ fn a_linked_rows_picker_switches_its_style() {
     assert_eq!(doc.node(a).unwrap().styles.fill.as_deref(), doc.style("Accent").map(|s| s.id.as_str()));
     assert!(u.app.ui.last_error.is_none());
 }
+
+#[test]
+fn a_rows_variable_from_a_library_is_the_one_marked_in_use_by_its_local_copy() {
+    use egui::accesskit::Toggled;
+    let dir = std::env::temp_dir().join(format!("reissbrett-selection-colors-copy-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = library_file(&dir);
+    let (mut u, _, _) = two_colors();
+    u.app.run("library.add", json!({"path": path}));
+    open_picker(&mut u, "0000FF");
+    let sea = text_center(&shapes(&mut u), "Sea");
+    click(&mut u, sea);
+    // The row now shows the local copy "Sea"; its chip opens the picker with that variable in use.
+    let chip = controls(&mut u, Role::ComboBox, "Sea").into_iter().next().expect("the row's variable chip");
+    click(&mut u, chip);
+    assert!(u.app.ui.style_picker.is_some(), "the chip opens the picker");
+    let nodes = u.frame_output(vec![]).platform_output.accesskit_update.expect("an AccessKit update").nodes;
+    let rows: Vec<_> = nodes.iter().map(|(_, n)| n).filter(|n| n.role() == Role::RadioButton && n.label() == Some("Sea")).collect();
+    assert!(!rows.is_empty(), "the picker lists the variable");
+    assert_eq!(rows.iter().filter(|n| n.toggled() == Some(Toggled::True)).count(), 1, "exactly one row of it is the one in use");
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -382,9 +382,13 @@ impl Services for WebServices {
     /// A page served over plain HTTP, or an older browser, can't read the clipboard, and a read the
     /// browser (or the user) refuses fails: both are failed reads, never an empty clipboard.
     fn clipboard_read_text(&mut self) -> TextFuture {
-        let clipboard = web_sys::window().map(|w| w.navigator().clipboard()).filter(|c| js_sys::Reflect::has(c, &"readText".into()).unwrap_or(false));
-        let Some(clipboard) = clipboard else { return Box::pin(std::future::ready(Err(()))) };
-        let read = clipboard.read_text();
+        // Reached by name, so the build needs none of web-sys's unstable clipboard bindings.
+        let read = web_sys::window().and_then(|w| {
+            let clipboard = js_sys::Reflect::get(&w.navigator(), &"clipboard".into()).ok().filter(|c| !c.is_undefined() && !c.is_null())?;
+            let read_text = js_sys::Reflect::get(&clipboard, &"readText".into()).ok()?.dyn_into::<js_sys::Function>().ok()?;
+            read_text.call0(&clipboard).ok()?.dyn_into::<js_sys::Promise>().ok()
+        });
+        let Some(read) = read else { return Box::pin(std::future::ready(Err(()))) };
         Box::pin(async move { wasm_bindgen_futures::JsFuture::from(read).await.map(|t| t.as_string()).map_err(|_| ()) })
     }
     fn open_url(&mut self, url: &str) {
