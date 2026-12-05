@@ -63,6 +63,18 @@ pub struct FileSnapshot {
 }
 
 impl FileSnapshot {
+    /// The snapshot of a compatibility copy: no context entries in the document, its versions or
+    /// its branches (they are what another app that doesn't know them would drop).
+    fn without_context(mut self) -> Result<Self> {
+        let other = |e: reissbrett_format::FormatError| EngineError::Other(e.to_string());
+        if !self.doc.context.is_empty() {
+            self.doc = Arc::new(self.doc.without_context());
+        }
+        self.versions = self.versions.iter().map(|v| v.without_context()).collect::<std::result::Result<_, _>>().map_err(other)?;
+        self.branches = self.branches.iter().map(|b| b.without_context()).collect::<std::result::Result<_, _>>().map_err(other)?;
+        Ok(self)
+    }
+
     pub fn of(ds: &DocState) -> Self {
         Self {
             uid: ds.uid,
@@ -341,7 +353,10 @@ pub(super) fn save_copy(s: &mut Session, p: &Value) -> Result<Value> {
     let i = crate::branches::file_tab(s);
     let ds = s.docs.get_mut(i).ok_or(EngineError::NoDocument)?;
     refuse_dropping_images(ds, &path)?;
+    let compat = crate::params::boolean(p, "compat").unwrap_or(false);
+    let loss = crate::cmd::context::loss(&ds.doc);
     let snapshot = FileSnapshot::of(ds);
+    let snapshot = if compat { snapshot.without_context()? } else { snapshot };
     #[cfg(not(target_arch = "wasm32"))]
     let bytes_len = {
         let (doc_to_save, thumb) = snapshot.prepared(Some(&path));
@@ -357,5 +372,15 @@ pub(super) fn save_copy(s: &mut Session, p: &Value) -> Result<Value> {
         write(&path, &bytes)?;
         bytes.len()
     };
-    Ok(json!({"path": path, "bytes": bytes_len, "copy": true}))
+    let mut out = json!({"path": path, "bytes": bytes_len, "copy": true});
+    if compat {
+        // The copy has no context entries: say which ones it leaves out, like a `.fig` export does.
+        out["compat"] = json!(true);
+        out["contextLoss"] = json!(loss);
+        if !loss.is_empty() {
+            out["warnings"] =
+                json!([format!("{} context entries were left out of the compatibility copy (the file you have open keeps them)", loss.len())]);
+        }
+    }
+    Ok(out)
 }

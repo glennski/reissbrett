@@ -6,6 +6,7 @@ use std::io::Read;
 use std::mem::size_of;
 use std::sync::Arc;
 
+use reissbrett_doc::MAX_CONTEXT_ENTRIES;
 use reissbrett_doc::color::Paint;
 use reissbrett_doc::proto::Interaction;
 use reissbrett_doc::{
@@ -17,7 +18,7 @@ use serde::de::{self, DeserializeSeed, MapAccess, SeqAccess, Visitor};
 use super::fields::{FieldDelta, apply_field_delta};
 use super::{DEFAULT_MAX_MATERIALIZED_BYTES, HEADER_LEN, WireMeta, WireRecord, parse_header};
 use crate::Error;
-use crate::docprops::{clamp_design_review_config, validate_image_base64};
+use crate::docprops::{check_context, clamp_design_review_config, validate_image_base64};
 use crate::frac;
 use crate::replica::{Positions, Replica};
 
@@ -136,6 +137,10 @@ pub(super) fn est_meta_bytes(meta: &WireMeta) -> usize {
         let replies = c.replies.iter().fold(0usize, |r, m| r.saturating_add(m.author.len()).saturating_add(m.text.len()).saturating_add(64));
         a.saturating_add(c.first.author.len()).saturating_add(c.first.text.len()).saturating_add(replies).saturating_add(128)
     });
+    let context = meta
+        .context
+        .iter()
+        .fold(0usize, |a, e| a.saturating_add(e.markdown.len()).saturating_add(e.title.as_ref().map_or(0, String::len)).saturating_add(96));
     let styles = meta.styles.iter().fold(0usize, |a, s| a.saturating_add(s.id.len()).saturating_add(s.name.len()).saturating_add(128));
     let dev_snaps = meta.dev_snapshots.values().fold(0usize, |a, s| s.nodes.iter().fold(a, |b, n| b.saturating_add(est_node_bytes(n))));
     let vars = meta.variables.collections.len().saturating_mul(128).saturating_add(meta.variables.variables.len().saturating_mul(128));
@@ -150,6 +155,7 @@ pub(super) fn est_meta_bytes(meta: &WireMeta) -> usize {
         .len()
         .saturating_add(images)
         .saturating_add(comments)
+        .saturating_add(context)
         .saturating_add(styles)
         .saturating_add(dev_snaps)
         .saturating_add(vars)
@@ -402,6 +408,11 @@ fn apply_meta(doc: &mut Document, mut meta: WireMeta) {
     doc.current_page = meta.current_page;
     doc.document_colors = meta.document_colors;
     doc.comments = meta.comments;
+    // Entries beyond the limits `context.add` keeps, or past what an entry may hold, are left out, as
+    // an invalid image is: a hostile snapshot can't make every client hold them.
+    meta.context.truncate(MAX_CONTEXT_ENTRIES);
+    meta.context.retain(|e| check_context(e).is_ok());
+    doc.context = meta.context;
     doc.libraries = Arc::new(meta.libraries);
     doc.color_profile = meta.color_profile;
     doc.image_presets = meta.image_presets;

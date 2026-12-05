@@ -3,6 +3,7 @@
 pub mod arrange;
 pub mod comment;
 pub mod component;
+pub mod context;
 pub mod create;
 pub mod edit;
 pub mod facilitate;
@@ -99,6 +100,7 @@ fn registry() -> &'static Registry {
         list.extend(proto::specs());
         list.extend(proto_actions::specs());
         list.extend(comment::specs());
+        list.extend(context::specs());
         list.extend(crate::vectoredit::specs());
         list.extend(crate::shapebuilder::specs());
         list.extend(crate::codegen::specs());
