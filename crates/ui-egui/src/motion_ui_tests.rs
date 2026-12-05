@@ -232,3 +232,31 @@ fn the_timeline_follows_the_file_it_is_shown_for() {
     assert!(u.app.ui.motion.preview_doc(&base).is_none());
     assert!(!u.app.ui.motion.playing);
 }
+
+/// The labels of the AccessKit tree a screen reader would get now.
+fn labels(u: &mut Ui) -> Vec<String> {
+    u.ctx.enable_accesskit();
+    u.frame(vec![]);
+    let nodes = u.frame_output(vec![]).platform_output.accesskit_update.expect("an AccessKit update").nodes;
+    nodes.into_iter().filter_map(|(_, n)| n.label().map(str::to_string)).collect()
+}
+
+#[test]
+fn the_guidance_of_an_empty_timeline_is_in_the_accessibility_tree() {
+    let mut s = Session::new();
+    s.execute("shape.rectangle", &json!({"x": 0, "y": 0, "width": 40, "height": 30})).unwrap();
+    let mut u = Ui::new(s);
+    open(&mut u, json!({"on": true}));
+    assert!(labels(&mut u).iter().any(|l| l.contains("no motion clip yet")), "the painted guidance is read out");
+    let c = u.app.session.execute("motion.clip.create", &json!({"name": "Empty", "duration": 800})).unwrap()["id"].as_u64().unwrap();
+    open(&mut u, json!({"on": true, "clip": c}));
+    assert!(labels(&mut u).iter().any(|l| l.contains("no keyframes yet")), "the empty clip's guidance is read out");
+}
+
+#[test]
+fn what_the_exports_leave_out_is_in_the_timeline_without_a_hover() {
+    let (mut u, _, c) = setup();
+    open(&mut u, json!({"on": true, "clip": c}));
+    let note = labels(&mut u).into_iter().find(|l| l.contains("do not animate")).expect("the footer names what exports leave out");
+    assert!(note.contains("motion clip"), "with the engine's note in full: {note}");
+}

@@ -67,6 +67,10 @@ pub fn section(app: &mut FigApp, ui: &mut Ui, doc: &Document, sel: &[NodeId]) ->
         ui.painter().text(at, Align2::LEFT_CENTER, widgets::elide(ui, &text, room), regular(11.0), t.text_secondary);
         // The keyframe button: a diamond, filled where there is a keyframe at the playhead.
         let button = Rect::from_min_size(pos2(rect.max.x - PAD_RIGHT - 24.0, rect.center().y - 12.0), vec2(24.0, 24.0));
+        // The painted name and value read as one line to a screen reader (the diamond has its own node).
+        let line = Rect::from_min_max(rect.min, pos2(button.min.x, rect.max.y));
+        let line_resp = ui.interact(line, ui.scope_id().with(("motion_value", prop.path())), Sense::hover());
+        a11y::label(&line_resp, &trf("{property}: {value}", &[("property", &name), ("value", &text)]));
         let resp = ui.interact(button, ui.scope_id().with(("motion_key", prop.path())), Sense::click());
         let label = trf("{property}: {action}", &[("property", &name), ("action", &action.label())]);
         a11y::toggle(&resp, &label, has_key);

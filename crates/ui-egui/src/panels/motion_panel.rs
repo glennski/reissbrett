@@ -506,7 +506,7 @@ fn body(app: &mut FigApp, ui: &mut Ui) {
     let rows = rows_of(&doc, &clip);
     let dur = f64::from(clip.duration);
     let selected = app.ui.motion.selected.clone();
-    let foot = Rect::from_min_max(pos2(full.min.x, full.max.y - FOOT_H), full.max);
+    let foot = Rect::from_min_max(pos2(full.min.x, full.max.y - foot_height(ui, full.width(), &doc)), full.max);
     let right = if selected.is_some() { full.max.x - EASING_W } else { full.max.x };
     let ruler = Rect::from_min_max(pos2(full.min.x + LABEL_W, header.max.y), pos2(right, header.max.y + RULER_H));
     let axis = Rect::from_min_max(pos2(ruler.min.x + 16.0, ruler.min.y), pos2((right - 16.0).max(ruler.min.x + 96.0), ruler.max.y));
@@ -685,6 +685,9 @@ fn empty_state(app: &mut FigApp, ui: &mut Ui, area: Rect, no_clip: bool) {
     let galley = ui.painter().layout(text.to_string(), regular(11.0), t.text_secondary, (area.width() - 32.0).max(80.0));
     let at = pos2(area.min.x + 16.0, area.min.y + 16.0);
     let h = galley.size().y;
+    // A screen reader reads the guidance too: the painted text has a node of its own.
+    let resp = ui.interact(Rect::from_min_size(at, galley.size()), Id::unique("motion_empty_state"), Sense::hover());
+    a11y::label(&resp, text);
     ui.painter().galley(at, galley, t.text_secondary);
     if no_clip {
         let r = Rect::from_min_size(at + vec2(0.0, h + 10.0), vec2(120.0, 24.0));
@@ -995,26 +998,45 @@ fn key_keys(app: &mut FigApp, ctx: &Context, clip: &MotionClip, rows: &[Row], ro
     go
 }
 
-/// The line at the foot: what the preview shows, and what the exports leave out.
+/// The note for the files that cannot animate (SVG, PDF, images, .fig, ...), when the file has a clip.
+fn loss_line(doc: &Document) -> Option<String> {
+    let note = engine::loss(doc)?["note"].as_str()?.to_string();
+    Some(format!("{} {note}", tr("Exports other than a still frame do not animate:")))
+}
+
+/// How high the foot is: one line, and the note on lines of its own below (it wraps; it is never
+/// cut off, so the keyboard needs no hover to read it).
+fn foot_height(ui: &Ui, width: f32, doc: &Document) -> f32 {
+    let Some(note) = loss_line(doc) else { return FOOT_H };
+    let t = Tokens::get(ui.ctx());
+    let galley = ui.painter().layout(note, regular(10.0), t.text_secondary, (width - 24.0).max(80.0));
+    FOOT_H + galley.size().y + 4.0
+}
+
+/// The foot: what the preview shows, and under it what the exports leave out.
 fn footer(ui: &mut Ui, foot: Rect, doc: &Document, preview: bool) {
     let t = Tokens::get(ui.ctx());
     ui.painter().hline(foot.x_range(), foot.min.y, Stroke::new(1.0, t.border));
-    let mut text = if preview {
-        tr("The canvas shows the motion at the playhead. The layers keep their own values.").to_string()
+    let text = if preview {
+        tr("The canvas shows the motion at the playhead. The layers keep their own values.")
     } else {
-        tr("The canvas shows the layers' own values. Turn on Preview to see the motion.").to_string()
+        tr("The canvas shows the layers' own values. Turn on Preview to see the motion.")
     };
-    // The note the engine gives for the files that cannot animate (SVG, PDF, images, .fig, ...).
-    if let Some(note) = engine::loss(doc).and_then(|l| l["note"].as_str().map(str::to_string)) {
-        text = format!("{text}  {} {note}", tr("Exports other than a still frame do not animate:"));
-    }
-    let shown = widgets::elide(ui, &text, foot.width() - 24.0);
-    let at = pos2(foot.min.x + 12.0, foot.center().y);
-    let rect = ui.painter().text(at, Align2::LEFT_CENTER, &shown, regular(10.0), t.text_secondary);
-    let resp = ui.interact(rect.union(foot.shrink2(vec2(0.0, 2.0))), Id::unique("motion_footer"), Sense::hover());
-    a11y::status(&resp, &text, "");
+    let shown = widgets::elide(ui, text, foot.width() - 24.0);
+    let line = Rect::from_min_size(foot.min, vec2(foot.width(), FOOT_H));
+    let rect = ui.painter().text(pos2(line.min.x + 12.0, line.center().y), Align2::LEFT_CENTER, &shown, regular(10.0), t.text_secondary);
+    let resp = ui.interact(rect.union(line.shrink2(vec2(0.0, 2.0))), Id::unique("motion_footer"), Sense::hover());
+    a11y::status(&resp, text, "");
     if shown != text {
         resp.on_hover_text(text);
+    }
+    if let Some(note) = loss_line(doc) {
+        let galley = ui.painter().layout(note.clone(), regular(10.0), t.text_secondary, (foot.width() - 24.0).max(80.0));
+        let at = pos2(foot.min.x + 12.0, line.max.y);
+        let rect = Rect::from_min_size(at, galley.size());
+        ui.painter().galley(at, galley, t.text_secondary);
+        let resp = ui.interact(rect, Id::unique("motion_footer_loss"), Sense::hover());
+        a11y::status(&resp, &note, "");
     }
 }
 

@@ -151,7 +151,10 @@ pub fn show(app: &mut FigApp, ui: &mut Ui, area: Rect, target: &Target, current:
     let shown = app.ui.motion.easing.draft.unwrap_or(current);
     let title = trf("Easing of {name}", &[("name", &target.name)]);
     let title = widgets::elide_font(ui, &title, area.width() - 16.0, semibold(11.0));
-    ui.painter().text(pos2(area.min.x + 8.0, area.min.y + 3.0), Align2::LEFT_TOP, title, semibold(11.0), t.text);
+    let title_rect = ui.painter().text(pos2(area.min.x + 8.0, area.min.y + 3.0), Align2::LEFT_TOP, &title, semibold(11.0), t.text);
+    // The painted title and curve name have nodes of their own, so a screen reader reads them.
+    let title_resp = ui.interact(title_rect, base.with("title"), Sense::hover());
+    a11y::label(&title_resp, &title);
     // The kind of easing.
     let picker = Rect::from_min_size(area.min + vec2(8.0, 22.0), vec2(area.width() - 16.0, 24.0));
     let mut picked = None;
@@ -273,7 +276,10 @@ pub fn show(app: &mut FigApp, ui: &mut Ui, area: Rect, target: &Target, current:
         }
     });
     // What the curve is, for reading.
-    ui.painter().text(pos2(area.min.x + 8.0, plot.max.y + 4.0), Align2::LEFT_TOP, shown.sanitized().name(), regular(10.0), t.text_secondary);
+    let curve = shown.sanitized().name();
+    let curve_rect = ui.painter().text(pos2(area.min.x + 8.0, plot.max.y + 4.0), Align2::LEFT_TOP, &curve, regular(10.0), t.text_secondary);
+    let curve_resp = ui.interact(curve_rect, base.with("curve"), Sense::hover());
+    a11y::label(&curve_resp, &trf("Curve: {name}", &[("name", &curve)]));
 }
 
 #[cfg(test)]
