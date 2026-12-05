@@ -192,7 +192,7 @@ fn another_document_naming_a_family_only_an_open_file_embeds_still_finds_it_miss
     }
     let other: &Document = other;
     // Nothing installed provides it and this document embeds nothing.
-    assert!(missing(other).iter().any(|m| m.family == family), "{:?}", missing(other));
+    assert!(crate::fonts::missing(other).iter().any(|m| m.family == family), "{:?}", crate::fonts::missing(other));
 }
 
 #[test]

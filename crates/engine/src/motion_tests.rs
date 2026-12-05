@@ -116,13 +116,17 @@ fn evaluation_never_overwrites_the_layers_own_values() {
     assert_eq!(*s.doc().unwrap(), before, "evaluating changes nothing in the document");
     // The document as of a time has the values applied, and the original keeps its own.
     let at = crate::cmd::motion::document_at(s.doc().unwrap(), c, 500.0).unwrap();
-    let (n, base) = (at.node(r).unwrap(), s.doc().unwrap().node(r).unwrap());
-    assert!(n.width > base.width && n.width < 300.0, "{}", n.width);
-    assert_ne!(n.fills, base.fills);
+    let n = at.node(r).unwrap();
+    let (base_width, base_fills) = {
+        let base = s.doc().unwrap().node(r).unwrap();
+        (base.width, base.fills.clone())
+    };
+    assert!(n.width > base_width && n.width < 300.0, "{}", n.width);
+    assert_ne!(n.fills, base_fills);
     assert_eq!(x_of(&mut s, r), 10.0);
     // At the start the overlay is the base; at the end it is the last keyframe.
     let start = crate::cmd::motion::document_at(s.doc().unwrap(), c, 0.0).unwrap();
-    assert_eq!(start.node(r).unwrap().width, base.width);
+    assert_eq!(start.node(r).unwrap().width, base_width);
     let end = crate::cmd::motion::document_at(s.doc().unwrap(), c, 1000.0).unwrap();
     assert_eq!(end.node(r).unwrap().width, 300.0);
     assert!(crate::cmd::motion::document_at(s.doc().unwrap(), 4242, 0.0).is_err());
