@@ -48,6 +48,8 @@ sha2 = { workspace = true }
 
 [dev-dependencies]
 zip = { workspace = true }
+# `.xd` archives built in code (`xd::fixtures`).
+reissbrett-format = { workspace = true, features = ["test-support"] }
 craft-heif = { workspace = true, features = ["test-support"] }
 wat = { workspace = true }
 image = { workspace = true }
