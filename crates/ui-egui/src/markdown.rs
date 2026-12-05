@@ -524,7 +524,7 @@ pub fn heading(text: &str, from: usize, to: usize, level: u8) -> Edit {
 pub fn heading_level(text: &str, at: usize) -> u8 {
     let chars = chars_of(text);
     let (a, _) = clamp(&chars, at, at);
-    selected_lines(&chars, a, a).first().and_then(|(s, e)| heading_of(string_of(&chars[*s..*e]).trim_start())).map_or(0, |(l, _)| l)
+    selected_lines(&chars, a, a).first().and_then(|(s, e)| heading_of(string_of(&chars[*s..*e]).trim_start()).map(|(l, _)| l)).unwrap_or(0)
 }
 
 /// Make the selected lines a bulleted or numbered list, or plain lines again when they all are one.
