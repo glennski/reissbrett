@@ -11,9 +11,11 @@ pub use kurbo::{Affine, BezPath, Point, Rect, Shape, Size, Vec2};
 use kurbo::ParamCurve;
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
+pub mod ease;
 pub mod measure;
 mod simplify;
 mod transform;
+pub use ease::{Easing, MAX_EASING_STEPS};
 pub use simplify::simplify_path;
 pub use transform::*;
 
@@ -619,5 +621,7 @@ pub fn transform_rect_bbox(xf: Affine, rect: Rect) -> Rect {
     points_bounds(pts.into_iter().map(|p| xf * p)).unwrap_or(Rect::ZERO)
 }
 
+#[cfg(test)]
+mod ease_tests;
 #[cfg(test)]
 mod tests;

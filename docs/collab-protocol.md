@@ -156,6 +156,13 @@ As built:
   inserts fall back to id order. Existing documents get keys in their current order on first sync.
   A diff gives new keys only to the children that need them (the longest run of old keys that is
   still increasing keeps its keys) and re-spaces a parent whose keys would grow past 48 characters.
+- **Motion clips** (RSB-120): a clip is one entry of a keyed list (`DocProp::Motions`, its order
+  `DocProp::MotionOrder`, entries `Entry::Motion(id)`), so two people editing different clips merge
+  and two editing the same clip keep the later whole clip. They are sent only to clients whose
+  `client_version` announces `motion`; a client that doesn't gets every batch, catch-up delta and
+  snapshot without them, like `design-review`. At most 64 clips of 512 tracks and 1000 keyframes
+  each: a peer's clip past them or with an invalid easing is refused. A clip's id comes from its
+  creator's id space.
 - **Document-level objects covered now**: the file name, the current page, document colours, the
   colour profile, image presets, annotation categories, the design review settings
   (`DocProp::DesignReview`, sent only to clients whose `client_version` announces

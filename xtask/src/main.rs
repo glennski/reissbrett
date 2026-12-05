@@ -16,12 +16,15 @@
 //! - `plugins` format-check, lint, test and build the plugin SDK and example plugins (`plugins/`, a
 //!   workspace of its own) for wasm32: `<target>/plugins/dist/<example>/` holds each manifest and
 //!   module, ready for Plugins ▸ Development ▸ Import plugin from manifest…
+//! - `size`    sizes of existing release files, the fonts and data the binaries embed (builds nothing;
+//!   `--bloat` also runs cargo bloat, `docs/size.md`)
 //! - `bench`   release-build timings at 1k/10k/50k layers (`bench 1000,10000` for other sizes) and
 //!   with a synthetic design system used by 2,000 instances
 
 mod docs_check;
 mod icon;
 mod layers;
+mod size;
 
 use std::process::{Command, ExitCode, Stdio};
 
@@ -56,9 +59,10 @@ fn main() -> ExitCode {
         "wasm" => wasm(),
         "plugins" => plugins(),
         "bench" => bench(args.get(1).map_or("1000,10000,50000", String::as_str)),
+        "size" => size::run(&root(), args.get(1..).unwrap_or_default()),
         _ => {
             eprintln!(
-                "tasks: ci, lint, verify, test, i18n-report, layers, assets, docs, parity, version [set X.Y.Z], icon, wasm, plugins, bench [SIZES]"
+                "tasks: ci, lint, verify, test, i18n-report, layers, assets, docs, parity, version [set X.Y.Z], icon, wasm, plugins, bench [SIZES], size [OPTIONS]"
             );
             task == "help"
         }

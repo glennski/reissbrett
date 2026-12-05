@@ -155,9 +155,19 @@ pub fn scale_text(doc: &mut Document, id: NodeId, start: Point, p: Point, zoom: 
     if (world * Point::new(a.x, b.y) - world * a).hypot() * zoom < crate::tools::DRAG_SLOP_PX {
         return Ok(());
     }
+    let size = t.style.font_size * (n.height + dy) / n.height;
+    set_text_size(doc, id, size)
+}
+
+/// Give text `id` the base font size `size`, the way the size handle does: the whole layer scales
+/// about its top-left corner (line height, letter spacing and runs keep their share), the size lands
+/// on a whole pixel as far as every run stays within 1 to 5000, and a request that cannot be met
+/// (no finite size, runs too far apart in size) leaves the text alone.
+pub fn set_text_size(doc: &mut Document, id: NodeId, size: f64) -> crate::Result<()> {
+    let Some(n) = doc.node(id) else { return Ok(()) };
+    let NodeKind::Text(t) = &n.kind else { return Ok(()) };
     let sizes = || std::iter::once(&t.style).chain(t.runs.iter().map(|r| &r.style)).map(|s| s.font_size);
     let (lo, hi, base) = (sizes().fold(f64::INFINITY, f64::min), sizes().fold(0.0, f64::max), t.style.font_size);
-    let size = base * (n.height + dy) / n.height;
     // The whole sizes the base can take with every run inside 1 to 5000 (none when runs are too far
     // apart in size to fit together).
     let (min, max) = ((base / lo).ceil(), (base * 5000.0 / hi).floor());

@@ -715,8 +715,11 @@ fn command_reason(cmd: &str) -> Option<String> {
     if cmd.starts_with("font.download") {
         return Some("downloads a font".into());
     }
-    if cmd == "icons.download" {
+    if cmd == "icons.download" || cmd == "icons.update" {
         return Some("downloads an icon library".into());
+    }
+    if cmd == "icons.remove" {
+        return Some("deletes a downloaded icon library from this computer".into());
     }
     if cmd.starts_with("variable.import") || cmd.starts_with("variable.export") || cmd.starts_with("codeConnect.") {
         return Some("reads or writes a file".into());
@@ -791,6 +794,16 @@ mod tests {
             assert!(approval("run_command", &json!({"command": cmd})).is_none(), "{cmd}");
         }
         assert!(approval("design_system", &json!({"spec": {}})).is_none());
+    }
+
+    #[test]
+    fn the_icon_commands_that_download_or_delete_ask_and_the_ones_that_place_do_not() {
+        for cmd in ["icons.download", "icons.update", "icons.remove"] {
+            assert!(approval("run_command", &json!({"command": cmd})).is_some(), "{cmd}");
+        }
+        for cmd in ["icons.libraries", "icons.search", "icons.insert"] {
+            assert!(approval("run_command", &json!({"command": cmd})).is_none(), "{cmd}");
+        }
     }
 
     #[test]

@@ -22,6 +22,7 @@ pub mod handoff;
 pub mod ids;
 mod image_data;
 pub mod library;
+pub mod motion;
 pub mod node;
 pub mod props;
 pub mod proto;
@@ -45,6 +46,7 @@ pub use facilitation::*;
 pub use handoff::*;
 pub use image_data::{ImageData, ImageLoader};
 pub use library::*;
+pub use motion::*;
 pub use node::*;
 pub use props::*;
 pub use reissbrett_color as color;
@@ -264,6 +266,9 @@ pub struct Document {
     /// Markdown context entries (see [`context`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty", serialize_with = "context::write_entries", deserialize_with = "context::read_entries")]
     pub context: Vec<ContextEntry>,
+    /// Motion clips: keyframed animation of layer properties (see [`motion`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty", serialize_with = "motion::write_clips", deserialize_with = "motion::read_clips")]
+    pub motion: Vec<MotionClip>,
     /// Enabled libraries and the components and styles copied from them.
     #[serde(default, skip_serializing_if = "Libraries::is_unused")]
     pub libraries: Arc<Libraries>,
@@ -332,6 +337,7 @@ impl Document {
             document_colors: Vec::new(),
             comments: Vec::new(),
             context: Vec::new(),
+            motion: Vec::new(),
             libraries: Arc::default(),
             published: None,
             color_profile: ColorProfile::Srgb,
@@ -1249,6 +1255,9 @@ impl Document {
         for issue in self.context_issues() {
             note(&mut issues, || issue);
         }
+        for issue in self.motion_issues() {
+            note(&mut issues, || issue);
+        }
         issues
     }
 
@@ -1329,6 +1338,7 @@ impl Document {
         }
         self.link_layer_text_styles();
         self.repair_context();
+        self.repair_motion();
     }
 
     /// Text layers linked to a text style whose chars carry no link (files from before per-char
@@ -1438,6 +1448,8 @@ mod handoff_tests;
 mod ids_tests;
 #[cfg(test)]
 mod image_data_tests;
+#[cfg(test)]
+mod motion_tests;
 #[cfg(test)]
 mod print_tests;
 #[cfg(test)]

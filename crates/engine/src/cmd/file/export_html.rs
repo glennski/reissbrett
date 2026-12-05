@@ -194,7 +194,8 @@ pub(super) fn export_prototype_html(s: &mut Session, p: &Value) -> Result<Value>
         None => s.page()?,
     };
     let (html, frames, left_out) = prototype_html(doc, page)?;
-    let warnings: Vec<String> = left_out.iter().map(|w| format!("left out: {w}")).collect();
+    let mut warnings: Vec<String> = left_out.iter().map(|w| format!("left out: {w}")).collect();
+    warnings.extend(doc.motion_loss_note());
     match string(p, "path") {
         Some(path) => {
             write(&path, html.as_bytes())?;

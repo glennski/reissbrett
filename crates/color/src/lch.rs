@@ -94,6 +94,26 @@ fn oklab_from_color(c: Color) -> V3 {
     mul(&LMS_TO_OKLAB, [lms[0].cbrt(), lms[1].cbrt(), lms[2].cbrt()])
 }
 
+impl Color {
+    /// The colour a fraction `t` of the way from `self` to `other`, mixed in OKLab (perceptually even:
+    /// red to green passes through a clean mid tone, not the muddy one sRGB mixing gives), with the
+    /// alpha mixed linearly. `t = 0` is `self` and `t = 1` is `other` exactly; a `t` outside `0..=1`
+    /// (an eased overshoot) goes past them and is clipped to the gamut.
+    pub fn lerp_oklab(self, other: Color, t: f32) -> Color {
+        if !t.is_finite() || t == 0.0 {
+            return self;
+        }
+        if t == 1.0 {
+            return other;
+        }
+        let k = f64::from(t);
+        let (a, b) = (oklab_cones([self.r, self.g, self.b]), oklab_cones([other.r, other.g, other.b]));
+        let mixed = [0, 1, 2].map(|i| a[i] * (1.0 - k) + b[i] * k);
+        let [r, g, bl] = srgb_from_oklab_cones(mixed);
+        Color::new(r, g, bl, self.a + (other.a - self.a) * t)
+    }
+}
+
 /// An sRGB colour's (0–1 channels) cone responses in the OKLab model, cube-rooted: the space
 /// OKLab's Lab matrix starts from, in which grey has three equal responses.
 pub fn oklab_cones(rgb: [f32; 3]) -> [f64; 3] {
