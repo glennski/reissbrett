@@ -90,8 +90,8 @@ It prints Markdown and builds nothing:
   `cargo-bloat` is installed (otherwise it fails and says how to install it into `.bin/cargo`:
   `cargo install cargo-bloat --locked --root .bin/cargo`). cargo-bloat needs the symbols the release
   profile strips, so the command sets `CARGO_PROFILE_RELEASE_STRIP=none` for its build (unless you set
-  it). The code is the same; the file is bigger. It builds, as `cargo bloat` always does, and Cargo
-  will not reuse a stripped release build for it.
+  it). The code is the same; the file is bigger. It builds, as `cargo bloat` always does, and a
+  release build made with the stripping profile is probably not reused for it (unchecked).
 
 The CI side is the workflow `size-report.yml` (below).
 
@@ -116,8 +116,8 @@ build's setting) over the faces of `crates/text/core-fonts.txt`:
 | the other Noto Sans (Symbols, Devanagari, Georgian, Thai, Hebrew) | 1,167,160 | 651,020 | 516,140 |
 | **Core** | **20,638,356** | **11,548,524** | **9,089,832 (8.7 MiB, 44%)** |
 
-Against the binaries of the ticket less the 25.4 MiB the core already took out, that is about 7% of
-`reissbrett` and 11% of `reissbrett-cli`, and the same off the Docker image's CLI. (An estimate: the
+Against the binaries of the ticket less the 25.4 MiB the core already took out, that is about 8% of
+`reissbrett` and 12% of `reissbrett-cli`, and the same off the Docker image's CLI. (An estimate: the
 binaries after the core reduction were not built. `cargo xtask size --zlib` prints this table for
 the build you have.)
 
