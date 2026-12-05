@@ -402,6 +402,9 @@ impl FigApp {
             (preedit.doc.clone(), None)
         } else if let Some((doc, generation)) = self.session.highlighter_preview_doc() {
             (doc, Some(generation))
+        } else if let Some(doc) = self.motion_preview_doc(&ds.doc) {
+            // The motion preview: a copy of the document as of the playhead; the file keeps its own values.
+            (doc, None)
         } else {
             (ds.doc.clone(), None)
         }

@@ -409,6 +409,8 @@ impl FigApp {
                     right::right_panel(self, ui)
                 });
         }
+        // The motion timeline at the bottom, under the canvas; ends playback and the preview when it can't show.
+        crate::motion_panel::show(self, ui, !hidden && !minimized && mobile.is_none());
         egui::CentralPanel::default().frame(egui::Frame::NONE.fill(t.canvas)).show(ui, |ui| {
             let worker = self.worker.take();
             let mut worker = worker.unwrap_or_else(|| render_worker::Worker::new(ctx.clone()));

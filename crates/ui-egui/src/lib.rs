@@ -484,6 +484,8 @@ pub use panels::layers;
 pub use panels::layout_panel;
 pub use panels::list_drag;
 pub use panels::mind_outline;
+pub use panels::motion_easing;
+pub use panels::motion_panel;
 pub use panels::proto_editor;
 pub use panels::proto_panel;
 pub use panels::right;
@@ -618,6 +620,8 @@ pub struct UiState {
     /// [`FigApp::logic`] for the main window.
     pub ui_scale: ui_scale::Plan,
     pub shortcuts_panel: bool,
+    /// The motion timeline at the bottom of the window (RSB-120).
+    pub motion: motion_panel::MotionUi,
     /// The Keyboard shortcuts panel's tab and search text.
     pub shortcuts_tab: reissbrett_engine::keymap::Group,
     pub shortcuts_query: String,
@@ -866,6 +870,7 @@ impl Default for UiState {
             rename_file: false,
             ui_scale: ui_scale::plan(1.0, None, None),
             shortcuts_panel: false,
+            motion: motion_panel::MotionUi::default(),
             shortcuts_tab: reissbrett_engine::keymap::Group::Essential,
             shortcuts_query: String::new(),
             shortcut_rebind: None,
