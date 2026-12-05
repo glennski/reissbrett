@@ -255,6 +255,9 @@ pub fn scroll_focus(nav: &mut Nav, ui: &Ui) {
 #[derive(Clone, Default)]
 struct Shared {
     canvas: Option<Id>,
+    /// A control that belongs to the canvas (the text size handle's slider) and drawn this frame:
+    /// with the keyboard on it the canvas shortcuts (undo, Escape, Delete) stay on.
+    canvas_companion: Option<Id>,
     /// The root `Ui::scope_id` of the frame. A resizable panel's real `__resize` widget is
     /// `root_scope.with(<panel salt>).with("__resize")`; Reißbrett's panels are fixed, so its own
     /// `panel_edge` and `pages_edge` IDs are the ones to exclude today.
@@ -280,11 +283,18 @@ pub fn canvas_id(ctx: &Context) -> Option<Id> {
     shared(ctx, |s| s.canvas)
 }
 
+/// `resp` is a control that belongs to the canvas (it draws and steps something on it, as the text
+/// size handle's slider does): call it each frame it is drawn. While it has the keyboard the
+/// canvas shortcuts stay on, so a step made from it can be undone from it.
+pub fn canvas_companion(resp: &Response) {
+    shared(&resp.ctx, |s| s.canvas_companion = Some(resp.id));
+}
+
 /// Whether a widget other than the canvas has the keyboard (a field, a focused button): the
-/// canvas shortcuts stay off then.
+/// canvas shortcuts stay off then. The canvas and its companions (see [`canvas_companion`]) don't count.
 pub fn field_focused(ctx: &Context) -> bool {
-    let canvas = shared(ctx, |s| s.canvas);
-    ctx.memory(|m| m.focused()).is_some_and(|f| Some(f) != canvas)
+    let (canvas, companion) = shared(ctx, |s| (s.canvas, s.canvas_companion));
+    ctx.memory(|m| m.focused()).is_some_and(|f| Some(f) != canvas && Some(f) != companion)
 }
 
 /// The name of the control with the keyboard (empty when unnamed or nothing has it).
@@ -321,6 +331,7 @@ pub fn begin(app: &mut FigApp, ctx: &Context, root_scope: Id) {
         s.keyboard = keyboard;
         s.ring = None;
         s.ring_rect = None;
+        s.canvas_companion = None;
         // Written again by the focused control as it draws.
         s.name.clear();
     });

@@ -91,3 +91,18 @@ fn no_slider_for_a_locked_text_or_several_texts() {
     u.frame(vec![]);
     assert!(slider(&mut u).is_none(), "nor a multi-selection");
 }
+
+#[test]
+fn the_canvas_shortcuts_stay_on_while_the_handle_has_the_keyboard() {
+    let (mut u, id) = scene();
+    let (node, _) = slider(&mut u).unwrap();
+    u.frame(vec![action(Action::Focus, node)]);
+    u.frame(vec![key(Key::ArrowUp, Modifiers::NONE)]);
+    u.frame(vec![key(Key::ArrowUp, Modifiers::NONE)]);
+    assert_eq!(font_size(&u, id), 42.0);
+    assert!(u.ctx.memory(|m| m.focused()).is_some(), "the slider has the keyboard");
+    assert!(!crate::a11y::field_focused(&u.ctx), "and the canvas shortcuts are not switched off");
+    // Undo from the control that made the step.
+    u.frame(vec![key(Key::Z, Modifiers::COMMAND)]);
+    assert_eq!(font_size(&u, id), 41.0, "Cmd/Ctrl+Z undoes the last step from the slider");
+}

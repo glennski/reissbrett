@@ -33,6 +33,8 @@ pub(super) fn show(app: &mut FigApp, ui: &mut Ui) {
     let rect = Rect::from_center_size(app.to_screen(handle[0], handle[1]), vec2(SIDE, SIDE));
     let resp = ui.interact(rect, Id::unique("text_size_handle"), Sense::focusable_noninteractive());
     a11y::slider(&resp, tr("Font size"), Some(size), 1.0, 5000.0);
+    // The canvas shortcuts (undo, Escape, Delete) keep working with the keyboard on it.
+    a11y::canvas_companion(&resp);
     ui.ctx().accesskit_node_builder(resp.id, |n| {
         n.add_action(Action::Increment);
         n.add_action(Action::Decrement);
