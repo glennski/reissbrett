@@ -122,8 +122,9 @@ Every subcommand that reads a file also takes the public REST API file JSON (the
 `GET /v1/files/:key` or of its nodes endpoint, written to a `.json` file): it is imported on the fly.
 Image fills come from `images/<imageRef>.png` (or `.jpg`, …) next to the JSON when present, else a
 missing-image placeholder (light grey with darker diagonal stripes). `.fig` files are read the same way (best effort, images from the file itself), and
-so are `.sketch` files saved by Sketch 48 or newer;
-`info` lists what wasn't imported as `note:` lines.
+so are `.sketch` files saved by Sketch 48 or newer and `.xd` files (Adobe XD, best effort);
+`info` lists what wasn't imported as `note:` lines. Every command that reads an `.xd` or `.penpot` file (`render`, `export`, `convert`, `run --in`)
+prints them on stderr too.
 
 ```text
 $ reissbrett-cli info app.figcraft
@@ -233,7 +234,7 @@ reissbrett-cli export app.figcraft -o handoff.fig
 ### `convert <in> <out> [--in-place] [--strict]`
 
 By extension. Inputs: `.figcraft`, `.json` (Reißbrett or REST API file JSON), `.fig` (best effort), `.sketch` (Sketch 48 or newer, best effort),
-`.penpot` (Penpot 2.x archive, best effort), `.svg` (an editable frame: groups,
+`.xd` (Adobe XD, best effort), `.penpot` (Penpot 2.x archive, best effort), `.svg` (an editable frame: groups,
 shapes, text, gradients, masks and effects; `info` lists what it left out as `note:` lines), `.png/.jpg/.webp/.gif/.tif/.bmp`
 (an image layer), camera raw files (`.rw2`, `.cr2`, `.cr3`, `.nef`, `.arw`, `.raf`, `.orf`, `.dng` and the other
 containers craft-raw reads: an image layer of the picture developed with the camera's as-shot white balance and a
