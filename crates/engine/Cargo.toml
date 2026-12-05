@@ -47,6 +47,8 @@ tar = { workspace = true }
 sha2 = { workspace = true }
 
 [dev-dependencies]
+# Synthetic fonts for the embedded-font tests (`synthetic::font`).
+reissbrett-text = { workspace = true, features = ["test-support"] }
 zip = { workspace = true }
 # `.xd` archives built in code (`xd::fixtures`).
 reissbrett-format = { workspace = true, features = ["test-support"] }

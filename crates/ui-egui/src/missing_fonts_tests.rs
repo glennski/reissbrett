@@ -333,3 +333,43 @@ fn use_it_again_puts_back_the_layers_the_text_styles_and_the_variables_and_nothi
     assert!(family_var.values.values().all(|v| matches!(v, VariableValue::String(s) if s == original)), "the variable names it again");
     assert_eq!(listed(&u)["replaced"], Value::Null);
 }
+
+#[test]
+fn a_family_the_file_carries_is_listed_as_in_document_and_not_as_missing() {
+    if !fonts_indexed() {
+        eprintln!("skipped: system fonts opted out");
+        return;
+    }
+    // The family is only in the file: the font is never installed in this process.
+    let family = "Reissbrett Missing UI Carried";
+    let bytes = reissbrett_text::synthetic::font(family, Some(0));
+    let mut maker = Session::new();
+    maker.execute("text.create", &json!({"text": "Hamburgefonstiv", "x": 0, "y": 0, "props": {"fontFamily": family}})).unwrap();
+    let mut fonts = reissbrett_doc::EmbeddedFonts::default();
+    fonts
+        .insert(reissbrett_doc::EmbeddedFont {
+            hash: reissbrett_format::content_hash(&bytes),
+            families: vec![family.to_string()],
+            name: family.to_string(),
+            bytes: std::sync::Arc::new(bytes),
+        })
+        .unwrap();
+    maker.doc_mut().unwrap().embedded_fonts = std::sync::Arc::new(fonts);
+    let path = std::env::temp_dir().join(format!("reissbrett-missing-fonts-carried-{}.figcraft", std::process::id()));
+    let path = path.to_string_lossy().into_owned();
+    maker.execute("file.saveAs", &json!({"path": path})).unwrap();
+
+    let mut u = Ui::new(Session::new());
+    u.app.run_user("file.open", json!({"path": path}));
+    std::fs::remove_file(&path).unwrap();
+    u.frame(vec![]);
+    assert_eq!(listed(&u), Value::Null, "nothing is missing, so the window does not open by itself");
+    u.app.run_user("text.missingFonts", json!({}));
+    u.frame(vec![]);
+    let shown = listed(&u);
+    assert_eq!(shown["families"], json!([]), "{shown}");
+    assert_eq!(shown["inDocument"], json!([family]), "{shown}");
+    let texts = crate::import_report_tests::shown_texts(u.frame_output(vec![]).shapes);
+    assert!(texts.iter().any(|t| t == "In document") && texts.iter().any(|t| t == family), "{texts:?}");
+    assert!(!texts.iter().any(|t| t == "Download"), "no download is offered: {texts:?}");
+}

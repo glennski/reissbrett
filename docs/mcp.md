@@ -489,6 +489,18 @@ may be 1 MiB.
   `[{"command": "font.replace", "params": {"family": "Roboto", "with": "Inter"}}, …]`, run as
   `reissbrett-cli run script.json --in file.figcraft --out file.figcraft --in-place`. With a
   connection and downloads allowed (see `font.download`) the real font can be fetched instead.
+  `font.embed {families | family}` optionally saves the font files of installed families in the
+  document, so a machine without them still draws its text (never the default; the file grows by
+  their size, the result says by how much: `addedBytes`, `totalBytes`). A font whose OS/2 `fsType`
+  forbids embedding (or allows it only to view and print, or as bitmaps), and one built into the app, is
+  refused with the reason in `refused`; when none could be embedded the call fails with the reasons.
+  `font.unembed {families | family}` takes them out again; `font.embedded {family?}` lists what the document
+  carries (`families` with `source`: `in document` when the machine has no other copy) and, with `family`, a
+  `candidate` (`allowed`, size, licence flags, or why not). Both are undoable. `file.save` writes the fonts
+  only while the document has any and reports `embeddedFonts`; `file.export` to `.fig` or Penpot and a `.fig`
+  `file.saveCopy` leave them out and report `embeddedFontsLoss` and a warning. On opening, an embedded
+  font stands in for a missing family (no download, no consent): `text.missingFonts` lists those under
+  `inDocument`, and they are not in `missingFonts` of `file.open`.
   OpenType features: `features {"liga": false, "tnum": true}`.
   Decorations: `textDecorationStyle` (`solid`, `dotted`, `wavy`), `textDecorationThickness` and
   `textDecorationOffset` (`auto`, px, or `"10%"` of the font size; the offset runs from the baseline

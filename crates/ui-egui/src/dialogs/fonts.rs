@@ -8,10 +8,16 @@
 //!
 //! Downloading is the user's decision, in this window as in Missing fonts: the first Download asks
 //! to turn it on (the setting every Craft app shares), and nothing is requested before that.
+//!
+//! The Installed tab also offers **Embed in document** for the selected family (RSB-113): it is
+//! optional and never on by itself, runs `font.embed` or `font.unembed`, says how much larger the
+//! file gets, and is not offered (with the reason) for a font whose licence flags forbid embedding
+//! it or that is built into the app.
 
 use std::collections::BTreeSet;
 
 use egui::{Id, RichText};
+use reissbrett_engine::fonts::embed::{self, Refusal};
 use reissbrett_engine::fonts::manager::{self, Found, Info, Installed, Origin};
 use reissbrett_engine::fonts::{Download, allow_downloads, downloads, downloads_allowed};
 use reissbrett_text::fontfile::{Embedding, EmbeddingRights};
@@ -76,6 +82,8 @@ pub struct Shown {
     /// The family whose details the Installed tab shows.
     selected: Option<String>,
     info: Option<Info>,
+    /// What embedding the selected family offers (bytes it adds), or why it is not offered.
+    offer: Option<Result<u64, String>>,
     /// The family waiting for the user to confirm its removal.
     confirm_remove: Option<String>,
     /// The family whose Download asks the user to turn downloading on.
@@ -103,6 +111,10 @@ impl Shown {
             "store": self.found.iter().map(|f| json!({"family": f.family, "source": f.source, "installed": f.installed})).collect::<Vec<_>>(),
             "storeTotal": self.total,
             "selected": self.selected,
+            "embedOffer": self.offer.as_ref().map(|o| match o {
+                Ok(bytes) => json!({"bytes": bytes}),
+                Err(why) => json!({"refused": why}),
+            }),
             "confirmRemove": self.confirm_remove,
             "consent": self.consent,
             "added": self.added.iter().map(|(t, warn)| json!({"text": t, "warning": warn})).collect::<Vec<_>>(),
@@ -133,6 +145,10 @@ enum Action {
     /// Stop using the font files and folders the user added (the paths `font.add` was given).
     Forget(Vec<String>),
     Download(String),
+    /// Embed the family's font files in the open document (`font.embed`).
+    Embed(String),
+    /// Take them out again (`font.unembed`).
+    Unembed(String),
     Consent(bool),
     PickFiles,
     PickFolder,
@@ -144,7 +160,8 @@ pub fn show(app: &mut FigApp, ctx: &egui::Context) {
     let t = Tokens::get(ctx);
     let mut open = true;
     let mut action = None;
-    window(tr("Fonts"), ctx).id(Id::unique("fonts_window")).open(&mut open).show(ctx, |ui| action = body(ui, &t, &mut shown));
+    let embedding = EmbedView::of(app, shown.selected.as_deref());
+    window(tr("Fonts"), ctx).id(Id::unique("fonts_window")).open(&mut open).show(ctx, |ui| action = body(ui, &t, &mut shown, &embedding));
     let close = !open || matches!(action, Some(Action::Close));
     if !close {
         app.ui.fonts = Some(shown);
@@ -172,6 +189,7 @@ fn refresh(shown: &mut Shown, ctx: &egui::Context) {
     if shown.stale && reissbrett_text::installed_fonts_known() {
         shown.all = manager::installed("");
         shown.info = shown.selected.as_deref().and_then(|f| manager::info(f).ok());
+        shown.offer = shown.info.as_ref().map(offer);
         if shown.info.is_none() {
             shown.selected = None;
         }
@@ -183,14 +201,14 @@ fn refresh(shown: &mut Shown, ctx: &egui::Context) {
     }
 }
 
-fn body(ui: &mut egui::Ui, t: &Tokens, shown: &mut Shown) -> Option<Action> {
+fn body(ui: &mut egui::Ui, t: &Tokens, shown: &mut Shown, embedding: &EmbedView) -> Option<Action> {
     ui.set_width(WIDTH);
     let mut tab = shown.tab;
     tab_strip(ui, t, &Tab::ALL, Tab::label, &mut tab);
     shown.tab = tab;
     ui.add_space(10.0);
     let mut action = match tab {
-        Tab::Installed => installed_tab(ui, t, shown),
+        Tab::Installed => installed_tab(ui, t, shown, embedding),
         Tab::Store => store_tab(ui, t, shown),
         Tab::Add => add_tab(ui, t, shown),
     };
@@ -220,6 +238,7 @@ fn origin_label(o: Origin) -> &'static str {
         Origin::System => tr("System"),
         Origin::BuiltIn => tr("Built in"),
         Origin::Session => tr("This session only"),
+        Origin::Document => tr("In document"),
     }
 }
 
@@ -227,7 +246,7 @@ fn origins_text(origins: &[Origin]) -> String {
     origins.iter().map(|o| origin_label(*o)).collect::<Vec<_>>().join(", ")
 }
 
-fn installed_tab(ui: &mut egui::Ui, t: &Tokens, shown: &mut Shown) -> Option<Action> {
+fn installed_tab(ui: &mut egui::Ui, t: &Tokens, shown: &mut Shown, embedding: &EmbedView) -> Option<Action> {
     let mut action = None;
     search_field(ui, "fonts_installed_search", &mut shown.query, tr("Search installed fonts"));
     ui.add_space(6.0);
@@ -258,7 +277,7 @@ fn installed_tab(ui: &mut egui::Ui, t: &Tokens, shown: &mut Shown) -> Option<Act
         widgets::separator(ui);
         ui.add_space(6.0);
         let row = shown.all.iter().find(|f| f.family == info.family);
-        if let Some(a) = details(ui, t, info, shown.confirm_remove.as_deref(), row) {
+        if let Some(a) = details(ui, t, info, shown.confirm_remove.as_deref(), row, embedding, shown.offer.as_ref()) {
             action = Some(a);
         }
     }
@@ -267,7 +286,15 @@ fn installed_tab(ui: &mut egui::Ui, t: &Tokens, shown: &mut Shown) -> Option<Act
 
 /// What the font manager knows about the selected family, Remove for a downloaded one and Stop using
 /// for one the user added.
-fn details(ui: &mut egui::Ui, t: &Tokens, info: &Info, confirm: Option<&str>, row: Option<&Installed>) -> Option<Action> {
+fn details(
+    ui: &mut egui::Ui,
+    t: &Tokens,
+    info: &Info,
+    confirm: Option<&str>,
+    row: Option<&Installed>,
+    view: &EmbedView,
+    offer: Option<&Result<u64, String>>,
+) -> Option<Action> {
     let mut action = None;
     ui.label(RichText::new(&info.family).font(semibold(12.0)));
     let styles = trn("{n} styles", info.styles.len(), &[]);
@@ -285,6 +312,9 @@ fn details(ui: &mut egui::Ui, t: &Tokens, info: &Info, confirm: Option<&str>, ro
         let names: Vec<&str> = info.files.iter().map(|f| f.name.as_str()).collect();
         let more = if info.more_files { "…" } else { "" };
         ui.add(egui::Label::new(RichText::new(format!("{}{more}", names.join(", "))).color(t.text_tertiary).font(regular(11.0))).wrap());
+    }
+    if let Some(a) = embed_section(ui, t, &info.family, view, offer) {
+        action = Some(a);
     }
     ui.add_space(6.0);
     let removable = row.is_some_and(Installed::removable);
@@ -319,6 +349,96 @@ fn details(ui: &mut egui::Ui, t: &Tokens, info: &Info, confirm: Option<&str>, ro
         });
     } else if widgets::button(ui, tr("Remove…"), false, true).clicked() {
         action = Some(Action::ConfirmRemove(info.family.clone()));
+    }
+    action
+}
+
+/// What the Installed tab shows about embedding the selected family in the open document.
+#[derive(Clone, Debug, Default)]
+struct EmbedView {
+    /// A document is open to embed in.
+    doc: bool,
+    /// The bytes of the selected family's files in the document (`None`: not embedded).
+    embedded: Option<u64>,
+    /// The files and bytes of all the fonts the document embeds.
+    files: usize,
+    total: u64,
+}
+
+impl EmbedView {
+    fn of(app: &FigApp, family: Option<&str>) -> Self {
+        let Ok(doc) = app.session.doc() else { return Self::default() };
+        let fonts = &doc.embedded_fonts;
+        let embedded = family.filter(|f| fonts.has_family(f)).map(|f| fonts.for_family(f).map(|x| x.bytes.len() as u64).sum());
+        Self { doc: true, embedded, files: fonts.len(), total: fonts.total_bytes() }
+    }
+}
+
+/// A size for a person, in the user's language.
+fn size_text(bytes: u64) -> String {
+    let kb = bytes.div_ceil(1 << 10);
+    if kb < 1024 { trf("{kb} KB", &[("kb", &kb)]) } else { trf("{mb} MB", &[("mb", &bytes.div_ceil(1 << 20))]) }
+}
+
+/// What embedding the family offers: the bytes it adds, or why it is not offered. The licence
+/// flags are the font's own (`fsType`): a font that forbids embedding is not offered.
+fn offer(info: &Info) -> Result<u64, String> {
+    match embed::plan(&info.family) {
+        Ok(plan) => Ok(plan.bytes()),
+        Err(Refusal::BuiltIn) => Err(tr("This font is built into Reißbrett and every copy has it: there is nothing to embed.").to_string()),
+        Err(Refusal::NotInstalled) => Err(tr("This family isn't installed here, so there is no font file to embed.").to_string()),
+        Err(Refusal::Limit(why)) => Err(trf("Embedding this font would pass a limit of the document: {why}", &[("why", &why)])),
+        Err(Refusal::Licence(_)) => Err(match info.rights.as_ref().map(|r| (r.embedding, r.bitmap_only)) {
+            Some((Embedding::Restricted, _)) => tr("The licence forbids embedding this font in a document, so it is not offered.").to_string(),
+            Some((Embedding::PreviewPrint, _)) => {
+                tr("The licence allows embedding this font to view and print only, and a design file is opened to be edited, so it is not offered.")
+                    .to_string()
+            }
+            _ => {
+                tr("The licence allows embedding only bitmaps of this font's glyphs, which a document cannot use, so it is not offered.").to_string()
+            }
+        }),
+    }
+}
+
+/// Embed in document (RSB-113): a checkbox for the selected family, never on by itself, and a line
+/// that says what embedding does to the file. A family that cannot be embedded gets the reason
+/// instead of the checkbox. Not shown without an open document.
+fn embed_section(ui: &mut egui::Ui, t: &Tokens, family: &str, view: &EmbedView, offer: Option<&Result<u64, String>>) -> Option<Action> {
+    if !view.doc {
+        return None;
+    }
+    let mut action = None;
+    ui.add_space(6.0);
+    let line = match (view.embedded, offer) {
+        (Some(_), _) | (None, Some(Ok(_))) => {
+            if widgets::checkbox(ui, view.embedded.is_some(), tr("Embed in document")) {
+                action = Some(if view.embedded.is_some() { Action::Unembed(family.to_string()) } else { Action::Embed(family.to_string()) });
+            }
+            match (view.embedded, offer) {
+                (Some(bytes), _) => trf("Embedded: {size} of font files travel with this file.", &[("size", &size_text(bytes))]),
+                (None, Some(Ok(bytes))) => trf(
+                    "Not embedded. Embedding adds about {size} to the file, so it can be opened where this font is not installed.",
+                    &[("size", &size_text(*bytes))],
+                ),
+                _ => String::new(),
+            }
+        }
+        (None, Some(Err(why))) => why.clone(),
+        (None, None) => String::new(),
+    };
+    if !line.is_empty() {
+        let warn = matches!(offer, Some(Err(_))) && view.embedded.is_none();
+        let resp = ui.add(egui::Label::new(RichText::new(&line).color(if warn { t.danger } else { t.text_secondary }).font(regular(11.0))).wrap());
+        // A change made from the keyboard or away from it is read out.
+        a11y::live_status(&resp, &line);
+    }
+    if view.files > 0 {
+        ui.label(
+            RichText::new(trn("This document embeds {n} font files ({size}).", view.files, &[("size", &size_text(view.total))]))
+                .color(t.text_secondary)
+                .font(regular(11.0)),
+        );
     }
     action
 }
@@ -439,13 +559,7 @@ fn add_tab(ui: &mut egui::Ui, t: &Tokens, shown: &Shown) -> Option<Action> {
 fn act(app: &mut FigApp, action: Action) {
     match action {
         Action::Close => {}
-        Action::Select(family) => {
-            if let Some(s) = app.ui.fonts.as_mut() {
-                s.confirm_remove = None;
-                s.info = manager::info(&family).ok();
-                s.selected = s.info.as_ref().map(|i| i.family.clone());
-            }
-        }
+        Action::Select(family) => select(app, &family),
         Action::ConfirmRemove(family) => set(app, |s| s.confirm_remove = Some(family)),
         Action::CancelRemove => set(app, |s| s.confirm_remove = None),
         Action::Remove(family) => {
@@ -453,6 +567,17 @@ fn act(app: &mut FigApp, action: Action) {
             if app.run("font.remove", json!({"family": family})).is_some() {
                 app.toast(trf("Removed {family}", &[("family", &family)]));
                 set(app, |s| s.stale = true);
+            }
+        }
+        Action::Embed(family) => {
+            if let Some(r) = app.run("font.embed", json!({"family": family})) {
+                let size = size_text(r["addedBytes"].as_u64().unwrap_or(0));
+                app.toast(trf("Embedded {family} in this document ({size} added)", &[("family", &family), ("size", &size)]));
+            }
+        }
+        Action::Unembed(family) => {
+            if app.run("font.unembed", json!({"family": family})).is_some() {
+                app.toast(trf("Stopped embedding {family}", &[("family", &family)]));
             }
         }
         Action::Forget(paths) => {
@@ -490,6 +615,16 @@ fn act(app: &mut FigApp, action: Action) {
         }
         Action::PickFiles => app.pick_file(tr("Add a font file"), &["ttf", "otf", "ttc", "otc"], false, add),
         Action::PickFolder => app.pick_folder(tr("Add a folder of fonts"), |app, dir| add(app, json!({"path": dir.to_string_lossy()}))),
+    }
+}
+
+/// Show the details of `family` in the Installed tab (what a click on its row does).
+pub(crate) fn select(app: &mut FigApp, family: &str) {
+    if let Some(s) = app.ui.fonts.as_mut() {
+        s.confirm_remove = None;
+        s.info = manager::info(family).ok();
+        s.offer = s.info.as_ref().map(offer);
+        s.selected = s.info.as_ref().map(|i| i.family.clone());
     }
 }
 

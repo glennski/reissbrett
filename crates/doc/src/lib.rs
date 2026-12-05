@@ -16,6 +16,7 @@ pub mod colors;
 pub mod comments;
 pub mod context;
 pub mod design_review;
+pub mod embedded_fonts;
 pub mod facilitation;
 pub mod geometry;
 pub mod handoff;
@@ -42,6 +43,9 @@ pub use colors::*;
 pub use comments::*;
 pub use context::*;
 pub use design_review::{DesignPreset, DesignReview, GRID_MAX, GRID_MIN, MAX_BRAND_COLORS, MAX_DISABLED, MAX_RADII};
+pub use embedded_fonts::{
+    EMBEDDED_FONTS_VERSION, EmbeddedFont, EmbeddedFonts, MAX_EMBEDDED_FONT_BYTES, MAX_EMBEDDED_FONTS, MAX_EMBEDDED_FONTS_TOTAL,
+};
 pub use facilitation::*;
 pub use handoff::*;
 pub use image_data::{ImageData, ImageLoader};
@@ -275,6 +279,10 @@ pub struct Document {
     /// This file's published library; serialized separately by the format crate.
     #[serde(skip)]
     pub published: Option<Arc<PublishedLibrary>>,
+    /// Font files embedded in this file (optional, never the default); serialized separately by the
+    /// format crate, beside `document.json`.
+    #[serde(skip)]
+    pub embedded_fonts: Arc<EmbeddedFonts>,
     /// The colour space colour values are in (sRGB unless the file says otherwise).
     #[serde(default, skip_serializing_if = "ColorProfile::is_srgb")]
     pub color_profile: ColorProfile,
@@ -340,6 +348,7 @@ impl Document {
             motion: Vec::new(),
             libraries: Arc::default(),
             published: None,
+            embedded_fonts: Arc::default(),
             color_profile: ColorProfile::Srgb,
             image_presets: Vec::new(),
             design_review: DesignReview::default(),
@@ -1440,6 +1449,8 @@ mod colors_tests;
 mod diff_tests;
 #[cfg(test)]
 mod effects_tests;
+#[cfg(test)]
+mod embedded_fonts_tests;
 #[cfg(test)]
 mod guides_tests;
 #[cfg(test)]

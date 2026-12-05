@@ -156,7 +156,9 @@ fn export_penpot(s: &mut Session, p: &Value) -> Result<Value> {
 }
 
 /// The result of a whole-file export: where it went, its `warnings` and `contextLoss` (the context
-/// entries the format has no place for, as `context.loss` lists them).
+/// entries the format has no place for, as `context.loss` lists them). A document that embeds fonts
+/// also gets `embeddedFontsLoss`: the format cannot carry them, so they were skipped (the warnings
+/// say so too).
 fn whole_file_result(format: &str, p: &Value, bytes: &[u8], warnings: Vec<String>, doc: &Document) -> Result<Value> {
     let loss = crate::cmd::context::loss(doc);
     let mut out = match string(p, "path") {
@@ -166,6 +168,9 @@ fn whole_file_result(format: &str, p: &Value, bytes: &[u8], warnings: Vec<String
         }
         None => json!({"format": format, "data": base64::engine::general_purpose::STANDARD.encode(bytes), "warnings": warnings, "contextLoss": loss}),
     };
+    if !doc.embedded_fonts.is_empty() {
+        out["embeddedFontsLoss"] = crate::fonts::embed::loss(doc);
+    }
     crate::cmd::motion::add_loss(&mut out, doc);
     Ok(out)
 }
