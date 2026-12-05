@@ -181,9 +181,10 @@ pub struct Outcome {
     pub refused: Vec<(String, Refusal)>,
 }
 
-/// Embed the font files of `families` in `doc`. Each family is all or nothing: a family any of
-/// whose files is refused leaves the document's list as it was.
-pub fn embed(doc: &mut Document, families: &[String]) -> Outcome {
+/// Embed the font files of `families` in `fonts`, a document's embedded fonts. Each family is all
+/// or nothing: a family any of whose files is refused leaves the list as it was. Takes the list, not
+/// the document, so a call that adds nothing does not copy the document and push an undo step.
+pub fn embed(fonts: &mut Arc<EmbeddedFonts>, families: &[String]) -> Outcome {
     let mut out = Outcome::default();
     let mut seen = BTreeSet::new();
     for family in families.iter().map(|f| f.trim()).filter(|f| !f.is_empty()) {
@@ -197,7 +198,7 @@ pub fn embed(doc: &mut Document, families: &[String]) -> Outcome {
                 continue;
             }
         };
-        let mut next: EmbeddedFonts = (*doc.embedded_fonts).clone();
+        let mut next: EmbeddedFonts = (**fonts).clone();
         let mut added = (0usize, 0u64);
         let mut failed = None;
         for file in &plan.files {
@@ -215,7 +216,7 @@ pub fn embed(doc: &mut Document, families: &[String]) -> Outcome {
             Some(why) => out.refused.push((plan.family, Refusal::Limit(why))),
             None if added.0 == 0 => out.already.push(plan.family),
             None => {
-                doc.embedded_fonts = Arc::new(next);
+                *fonts = Arc::new(next);
                 out.embedded.push(Done { family: plan.family, files: added.0, bytes: added.1 });
             }
         }
@@ -307,7 +308,11 @@ fn families_param(cmd: &str, p: &Value) -> Result<Vec<String>> {
 fn font_embed(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "font.embed";
     let families = families_param(CMD, p)?;
-    let out = embed(s.doc_mut()?, &families);
+    let mut fonts = s.doc()?.embedded_fonts.clone();
+    let out = embed(&mut fonts, &families);
+    if !out.embedded.is_empty() {
+        s.doc_mut()?.embedded_fonts = fonts;
+    }
     let refused: Vec<Value> = out.refused.iter().map(|(f, r)| json!({"family": f, "reason": r.why(f)})).collect();
     if out.embedded.is_empty() && out.already.is_empty() {
         // Nothing was embedded: that is not a success, so it is an error that says why for each.
