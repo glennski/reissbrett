@@ -1060,6 +1060,20 @@ pub fn elide_middle_font(ui: &Ui, s: &str, max_w: f32, font: egui::FontId) -> St
     })
 }
 
+/// `text` in `font` on up to two lines inside `rect` (left aligned, centred vertically), shortened in
+/// the middle only when two lines cannot hold it: a variable's name beside a swatch has little width,
+/// and a second line doubles it. Returns the text drawn.
+pub fn paint_two_lines_elided(ui: &Ui, text: &str, rect: Rect, font: egui::FontId, color: Color32) -> String {
+    // A row break wastes up to a glyph; keep that much back so the elided text never needs a third row.
+    let shown = elide_middle_font(ui, text, (rect.width() * 2.0 - 12.0).max(1.0), font.clone());
+    let mut job = egui::text::LayoutJob::simple(shown.clone(), font, color, rect.width().max(1.0));
+    job.wrap.max_rows = 2;
+    job.wrap.break_anywhere = true;
+    let galley = ui.fonts_mut(|f| f.layout_job(job));
+    ui.painter().galley(pos2(rect.min.x, rect.center().y - galley.size().y / 2.0), galley, color);
+    shown
+}
+
 /// `s` if it fits `max_w` in `font`, else the longest `shortened(chars, n)` (keeping `n` of its
 /// characters, 0 < n < all) that fits, else "…". Keeping more characters never makes it narrower,
 /// so the longest is found by halving: a name of thousands of characters (#1650) lays out about a

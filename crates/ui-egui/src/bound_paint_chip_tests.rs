@@ -201,3 +201,69 @@ fn a_selection_colors_chip_opens_the_picker_and_changes_only_its_own_rows_paints
     assert_eq!(doc.node(ids[0]).unwrap().bound, red.bound, "the other row keeps what it had");
     assert_eq!(doc.node(ids[0]).unwrap().fills, red.fills);
 }
+
+/// The texts a frame painted, one galley each.
+fn painted(shapes: &[egui::epaint::ClippedShape]) -> Vec<(String, usize)> {
+    fn walk(s: &egui::epaint::Shape, out: &mut Vec<(String, usize)>) {
+        match s {
+            egui::epaint::Shape::Vec(v) => v.iter().for_each(|s| walk(s, out)),
+            egui::epaint::Shape::Text(t) => out.push((t.galley.text().to_owned(), t.galley.rows.len())),
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    shapes.iter().for_each(|c| walk(&c.shape, &mut out));
+    out
+}
+
+/// A name no chip or picker row holds, even on the wide test screen.
+fn long_name() -> String {
+    format!("brand/primary-200-{}the-end", "with-a-much-longer-name-than-a-row-has-room-for-".repeat(5))
+}
+
+/// The two-fill rectangle of [`bound_rect`] with its top fill moved onto the variable [`long_name`].
+fn long_name_rect() -> Ui {
+    let (mut u, r) = bound_rect(2);
+    let v = u.app.run("variable.create", json!({"collection": "Theme", "name": long_name(), "type": "color", "value": "#ff0000"})).unwrap();
+    u.app.run("variable.bind", json!({"ids": [r], "field": "fills/1/color", "variable": v["id"]}));
+    u.frame(vec![]);
+    u
+}
+
+#[test]
+fn a_long_variable_name_in_the_chip_takes_two_lines_and_keeps_both_ends() {
+    let mut u = long_name_rect();
+    let shown = painted(&u.frame_output(vec![]).shapes);
+    let chip = shown
+        .iter()
+        .find(|(t, _)| t.starts_with("primar") && t.contains('…'))
+        .unwrap_or_else(|| panic!("the chip's name is shortened with an ellipsis: {shown:?}"));
+    assert!(chip.0.ends_with("end"), "the end of the name stays: {}", chip.0);
+    assert!(chip.1 > 1, "the name uses a second line before it is cut: {}", chip.0);
+}
+
+#[test]
+fn a_long_variable_name_in_the_picker_is_shortened_in_the_middle_and_shown_whole_on_hover() {
+    let mut u = long_name_rect();
+    let long = long_name();
+    let p = chip(&mut u, &long);
+    click(&mut u, p);
+    assert!(crate::variable_ui::picker_open(&u.ctx));
+    let shown = painted(&u.frame_output(vec![]).shapes);
+    let row = shown.iter().find(|(t, _)| t.starts_with("brand/") && t.contains('…')).expect("the picker row's name is shortened with an ellipsis");
+    assert!(row.0.ends_with("end"), "both ends stay: {}", row.0);
+    // The row is the radio button of the whole name; hovering it names the variable in full.
+    let at = nodes(&mut u)
+        .iter()
+        .map(|(_, n)| n)
+        .find(|n| n.role() == Role::RadioButton && n.label() == Some(long.as_str()))
+        .and_then(|n| n.bounds())
+        .map(|b| pos2(((b.x0 + b.x1) / 2.0) as f32, ((b.y0 + b.y1) / 2.0) as f32))
+        .expect("the long name's row");
+    u.frame(vec![Event::PointerMoved(at)]);
+    let mut hovered = Vec::new();
+    for _ in 0..90 {
+        hovered = painted(&u.frame_output(vec![]).shapes);
+    }
+    assert!(hovered.iter().any(|(t, _)| *t == long), "the tooltip carries the whole name");
+}

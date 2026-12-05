@@ -115,11 +115,16 @@ pub fn section(app: &mut FigApp, ui: &mut Ui, doc: &Arc<Document>, ids: &[NodeId
                             |child, rect| {
                                 if linked_name.is_some() || group.paint.solid_color().is_none() {
                                     let name = linked_name.map(str::to_owned).unwrap_or_else(|| widgets::paint_name(&group.paint));
-                                    // A name longer than the field keeps both ends around an ellipsis (a cut
-                                    // glyph hid which variable it was); the tooltip and the accessibility
-                                    // name carry the whole name.
-                                    let shown = widgets::elide_middle_font(child, &name, rect.width(), crate::theme::regular(11.0));
-                                    child.painter().text(rect.left_center(), egui::Align2::LEFT_CENTER, shown, crate::theme::regular(11.0), t.text);
+                                    // A name longer than the field takes a second line, then keeps both ends
+                                    // around an ellipsis; the tooltip and the accessibility name carry the whole name.
+                                    // A variable shows the part after its last `/` (the group is in the tooltip), like the
+                                    // Fill row's chip does; a style keeps its whole name.
+                                    let short = if group.style.is_none() && group.variable.is_some() {
+                                        name.rsplit('/').next().filter(|last| !last.is_empty()).unwrap_or(&name).to_string()
+                                    } else {
+                                        name.clone()
+                                    };
+                                    widgets::paint_two_lines_elided(child, &short, rect, crate::theme::regular(11.0), t.text);
                                     name_response = Some(child.interact(rect, child.scope_id().with("paint_name"), egui::Sense::click()).tip(name));
                                 } else if let Some(color) = group.paint.solid_color()
                                     && let Some(hex) = widgets::text_field_inline(
@@ -351,19 +356,20 @@ mod tests {
         assert!(!texts.iter().any(|(text, _)| text == accent["id"].as_str().unwrap()));
     }
 
-    /// A linked variable's name longer than the field is shortened in the middle, not cut off
-    /// mid-glyph: both ends stay, the whole name is the control's accessibility name.
+    /// A linked variable's name longer than the field shows the part after its last `/`, on two lines
+    /// and shortened in the middle only past that: both ends stay, the whole name is the control's
+    /// accessibility name.
     #[test]
     fn a_long_variable_name_is_shortened_in_the_middle_and_named_in_full() {
         let (mut p, a, _) = Panel::new();
-        let name = "brand/primary-surface-background-100";
+        let name = "brand/primary-surface-background-with-a-much-longer-name-100";
         p.app.run("variable.createCollection", json!({"name":"Theme"}));
         let v = p.app.run("variable.create", json!({"collection":"Theme","name":name,"type":"color","value":"#ff0000"})).unwrap();
         p.app.run("variable.bind", json!({"id":a,"field":"fill","variable":v["id"]}));
         p.ctx.enable_accesskit();
         let texts = p.frame(vec![]);
         let shown =
-            texts.iter().map(|(s, _)| s).find(|s| s.starts_with("brand/") && s.contains('…')).expect("the name is shortened with an ellipsis");
+            texts.iter().map(|(s, _)| s).find(|s| s.starts_with("primary-") && s.contains('…')).expect("the name is shortened with an ellipsis");
         assert!(shown.ends_with("100"), "the end of the name stays: {shown}");
         assert!(shown.chars().count() < name.chars().count());
         let nodes = p.output(vec![]).platform_output.accesskit_update.unwrap().nodes;

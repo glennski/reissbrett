@@ -231,12 +231,17 @@ pub fn variable_row(ui: &mut Ui, vars: &Variables, v: &Variable, width: f32, cur
     } else {
         r.max.x - 6.0
     };
-    let name_r = Rect::from_min_max(pos2(r.min.x + 26.0, r.min.y), pos2(end, r.max.y));
+    let mut name_r = Rect::from_min_max(pos2(r.min.x + 26.0, r.min.y), pos2(end, r.max.y));
     if let Some(val) = value.filter(|v| !matches!(v, VariableValue::Color(_))) {
-        ui.painter().text(pos2(end, r.center().y), Align2::RIGHT_CENTER, val.display(), regular(11.0), t.menu_dim);
+        let galley = ui.painter().layout_no_wrap(val.display(), regular(11.0), t.menu_dim);
+        // The name ends before the value, so the two never overprint.
+        name_r.max.x = (end - galley.size().x - 8.0).max(name_r.min.x);
+        ui.painter().galley(pos2(end - galley.size().x, r.center().y - galley.size().y / 2.0), galley, t.menu_dim);
     }
-    ui.painter().with_clip_rect(name_r).text(name_r.left_center(), Align2::LEFT_CENTER, &v.name, regular(11.0), t.menu_text);
-    resp.clicked()
+    // A name longer than its room keeps both ends around an ellipsis and shows whole on hover.
+    let shown = widgets::elide_middle_font(ui, &v.name, name_r.width(), regular(11.0));
+    ui.painter().text(name_r.left_center(), Align2::LEFT_CENTER, &shown, regular(11.0), t.menu_text);
+    if shown != v.name { resp.on_hover_text(&v.name).clicked() } else { resp.clicked() }
 }
 
 /// A group's caption: the collection's name, after its library's name for library variables.
@@ -434,8 +439,7 @@ pub fn paint_chip(app: &mut FigApp, ui: &mut Ui, ids: &[NodeId], key: &str, name
     ui.painter().rect_filled(chip, CornerRadius::same(4), t.hover);
     let edge = if cresp.hovered() { t.icon_secondary } else { t.border };
     ui.painter().rect_stroke(chip, CornerRadius::same(4), Stroke::new(1.0, edge), egui::StrokeKind::Inside);
-    let shown = widgets::elide_middle_font(ui, &short, chip.width() - 10.0, regular(11.0));
-    ui.painter().text(pos2(chip.min.x + 5.0, r.center().y), Align2::LEFT_CENTER, shown, regular(11.0), t.text);
+    widgets::paint_two_lines_elided(ui, &short, chip.shrink2(vec2(4.0, 0.0)), regular(11.0), t.text);
     let dr = Rect::from_center_size(pos2(text_r.max.x - 9.0, r.center().y), vec2(18.0, 18.0));
     let dresp = ui.interact(dr, id.with("detach"), Sense::click()).tip(tr("Detach variable"));
     icons::paint(ui.painter(), dr.shrink(3.0), Icon::Detach, t.icon_secondary);
