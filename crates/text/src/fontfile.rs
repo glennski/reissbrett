@@ -93,3 +93,64 @@ pub fn embedding_rights(bytes: &[u8], index: u32) -> Option<EmbeddingRights> {
     };
     Some(EmbeddingRights { fs_type: Some(fs), embedding, no_subsetting: fs & 0x0100 != 0, bitmap_only: fs & 0x0200 != 0 })
 }
+
+/// How a font file is packed, told by its first four bytes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Packing {
+    /// TrueType, OpenType or a collection of them (.ttf, .otf, .ttc, .otc), as the font database reads it.
+    Sfnt,
+    /// WOFF2 (.woff2): brotli-compressed tables.
+    Woff2,
+    /// WOFF 1 (.woff): zlib-compressed tables.
+    Woff,
+}
+
+/// Why a font file could not be unpacked ([`unpack`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UnpackError {
+    /// Neither a font file nor a packed one.
+    NotAFont,
+    /// WOFF 1: not read here; the same font is a .ttf, .otf or .woff2 file.
+    Woff1,
+    /// WOFF2 that does not decode.
+    Damaged,
+}
+
+impl UnpackError {
+    /// What to tell the person, in English.
+    pub fn why(self) -> &'static str {
+        match self {
+            Self::NotAFont => "not a font file",
+            Self::Woff1 => "WOFF 1 files are not read; use the font's .ttf, .otf or .woff2 file",
+            Self::Damaged => "the WOFF2 file is damaged and could not be read",
+        }
+    }
+}
+
+/// How `bytes` is packed; `None` when it begins like no font file.
+pub fn packing(bytes: &[u8]) -> Option<Packing> {
+    match bytes.get(..4)? {
+        b"wOF2" => Some(Packing::Woff2),
+        b"wOFF" => Some(Packing::Woff),
+        [0, 1, 0, 0] | b"OTTO" | b"true" | b"ttcf" => Some(Packing::Sfnt),
+        _ => None,
+    }
+}
+
+/// The font file the font database reads, from what the user gave: a TrueType or OpenType file as
+/// it is, a WOFF2 file unpacked. The result is not checked to hold faces; the font database does
+/// that when it loads it.
+pub fn unpack(bytes: &[u8]) -> Result<Vec<u8>, UnpackError> {
+    match packing(bytes) {
+        Some(Packing::Sfnt) => Ok(bytes.to_vec()),
+        Some(Packing::Woff2) => {
+            let sfnt = wuff::decompress_woff2(bytes).map_err(|_| UnpackError::Damaged)?;
+            if sfnt.len() as u64 > crate::fontdb::MAX_FONT_FILE {
+                return Err(UnpackError::Damaged);
+            }
+            Ok(sfnt)
+        }
+        Some(Packing::Woff) => Err(UnpackError::Woff1),
+        None => Err(UnpackError::NotAFont),
+    }
+}

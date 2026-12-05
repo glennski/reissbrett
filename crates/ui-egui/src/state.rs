@@ -15,6 +15,8 @@ pub enum LeftTab {
     Agent,
     /// The downloaded icon libraries (desktop builds).
     Icons,
+    /// The file's Markdown context entries: the list and the editor they share.
+    Context,
 }
 
 /// The window's title bar.

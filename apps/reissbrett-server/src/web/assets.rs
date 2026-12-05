@@ -15,9 +15,12 @@ const MAX_FILE: u64 = 128 << 20;
 
 /// What the client needs: it loads its wasm and glue from this origin, its loader is an inline
 /// script, it draws on a canvas and keeps fonts and images in blobs, and it talks to this server
-/// over WebSocket.
+/// over WebSocket. `connect-src` also names the two hosts the font index's files come from
+/// (`reissbrett_engine::fonts::web::FONT_HOSTS`): the page fetches a font from them only after the
+/// user allowed downloading fonts, and nothing else of theirs is allowed.
 const CSP: &str = "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; \
-                   img-src 'self' data: blob:; font-src 'self' data: blob:; connect-src 'self' ws: wss: data: blob:; worker-src 'self' blob:; \
+                   img-src 'self' data: blob:; font-src 'self' data: blob:; \
+                   connect-src 'self' ws: wss: data: blob: https://cdn.jsdelivr.net https://raw.githubusercontent.com; worker-src 'self' blob:; \
                    object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
 
 pub fn handle(cx: &Ctx, req: &Req) -> Option<HttpResponse> {

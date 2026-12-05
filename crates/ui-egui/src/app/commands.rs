@@ -159,7 +159,6 @@ impl FigApp {
                     self.ui.account.requested(r.data.get("url").and_then(Value::as_str).unwrap_or_default());
                 }
                 "dialog.missingFonts" => missing_fonts::request(self),
-                #[cfg(not(target_arch = "wasm32"))]
                 "dialog.fonts" => dialogs::fonts::request(self, r.data.get("tab").and_then(Value::as_str).unwrap_or_default()),
                 "dialog.createFromColor" => crate::sampled_color::request(self, &r.data),
                 "panel.shortcuts" => self.ui.shortcuts_panel = !self.ui.shortcuts_panel,
@@ -201,6 +200,11 @@ impl FigApp {
                 }
                 "focus.region" => self.ui.nav.step(r.data.get("step").and_then(Value::as_i64).unwrap_or(1).clamp(-4, 4) as i32),
                 "panel.layers" => self.ui.left_tab = LeftTab::File,
+                "panel.context" => {
+                    self.ui.left_tab = LeftTab::Context;
+                    self.ui.open_left_panel();
+                    self.ui.versions = Default::default();
+                }
                 "panel.assets" => {
                     self.ui.left_tab = LeftTab::Assets;
                     self.ui.open_left_panel();

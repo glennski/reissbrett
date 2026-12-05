@@ -197,7 +197,7 @@ allowed, see [`fonts.md`](fonts.md)) plus the installed system fonts, indexed on
 never touches text never pays for it). So text sizes, auto layout and exports match what users see
 in the app. For renders that come out the same on every machine (CI), start it with
 `reissbrett-cli mcp --no-system-fonts` or set `REISSBRETT_NO_SYSTEM_FONTS=1`: text then uses only the
-built-in fonts. Attached, the app's own fonts apply. The browser build has no system fonts. A session
+built-in fonts. Attached, the app's own fonts apply. The browser build has no system fonts; it has the same `font.*` commands for downloads and uploads kept in the browser ([`fonts.md`](fonts.md#in-the-browser-rsb-114)). A session
 without a connection to a machine that has a font doesn't fail on it: text is laid out in the stand-in
 font and `file.open` and `file.export` return `missingFonts` and `fontWarning` (a hint, not an error).
 
@@ -489,6 +489,18 @@ may be 1 MiB.
   `[{"command": "font.replace", "params": {"family": "Roboto", "with": "Inter"}}, …]`, run as
   `reissbrett-cli run script.json --in file.figcraft --out file.figcraft --in-place`. With a
   connection and downloads allowed (see `font.download`) the real font can be fetched instead.
+  `font.embed {families | family}` optionally saves the font files of installed families in the
+  document, so a machine without them still draws its text (never the default; the file grows by
+  their size, the result says by how much: `addedBytes`, `totalBytes`). A font whose OS/2 `fsType`
+  forbids embedding (or allows it only to view and print, or as bitmaps), and one built into the app, is
+  refused with the reason in `refused`; when none could be embedded the call fails with the reasons.
+  `font.unembed {families | family}` takes them out again; `font.embedded {family?}` lists what the document
+  carries (`families` with `source`: `in document` when the machine has no other copy) and, with `family`, a
+  `candidate` (`allowed`, size, licence flags, or why not). Both are undoable. `file.save` writes the fonts
+  only while the document has any and reports `embeddedFonts`; `file.export` to `.fig` or Penpot and a `.fig`
+  `file.saveCopy` leave them out and report `embeddedFontsLoss` and a warning. On opening, an embedded
+  font stands in for a missing family (no download, no consent): `text.missingFonts` lists those under
+  `inDocument`, and they are not in `missingFonts` of `file.open`.
   OpenType features: `features {"liga": false, "tnum": true}`.
   Decorations: `textDecorationStyle` (`solid`, `dotted`, `wavy`), `textDecorationThickness` and
   `textDecorationOffset` (`auto`, px, or `"10%"` of the font size; the offset runs from the baseline
@@ -1100,6 +1112,7 @@ on; `key` resolves keys the way the canvas does. Commands behind keys:
   with the file and opens it for everyone, whichever page the saver was on).
 - `component.list`: each component's `folder` (the Assets panel's folders: its page, the frames
   holding it, then its name's slash parts) and `label` (the name on its tile).
+- `view.context`: open the Context tab in the left panel (a UI request: a headless session ignores it). The entries are changed with the `context.*` commands, which the tab and the cards on the canvas call too; `ui.inspect` reports the tab as `context`.
 - `view.contextMenu` (`Shift+F10`): the selection's context menu, at its layer row when the layers
   panel has the keyboard (after F6 or a click on a row), else on the canvas below the selection; the
   menu takes the keyboard and gives it back when it closes (no-op headless).

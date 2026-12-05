@@ -12,10 +12,51 @@ document that names a font this machine lacks (RSB-113, RSB-112, RSB-108).
 | own | Files the user added (`font.add`), where they are | `font.forget` takes them off the list, never deletes |
 | store | Families downloaded from the font store (Google Fonts, Noto) into `reissbrett/Fonts` in the OS cache folder | `font.remove` deletes the files |
 | session | Loaded for this session only (`text.loadFont`) | listed |
+| in document | A font file an open document embeds, and no other copy is installed (Embedded fonts, below) | listed as "In document" |
 
 A family a document needs and the user downloads lands in the store origin, so it is in the local font
 catalog like any other installed family: `font.installed` and the Installed tab show it with its
 source and licence, and it is there the next time any document names it.
+
+## In the browser (RSB-114)
+
+The browser build has the same Fonts window, Missing fonts window and `font.*` commands as the
+desktop. What differs is where things are kept. The engine decides everything (consent, what is
+fetched, the check against the catalog's size and sha256, upload checks, what is kept) in
+`crates/engine/src/fonts/web.rs`, against two traits, `FontSource` (fetch) and `FontStorage` (keep);
+the tests run it on every target with in-memory fakes. `apps/reissbrett-web/src/web_fonts.rs` is the
+thin browser side.
+
+| What | Where |
+|---|---|
+| The choice to allow downloads | `localStorage`, key `reissbrett.fonts.download-allowed` (`1`). Off until the user turns it on, as on the desktop; the prompt names the two hosts and says they see the IP address |
+| Downloaded families and uploaded files | IndexedDB, database `reissbrett-fonts`, object store `fonts` (one record per file). Per browser and site, not per account; read back at start |
+| Network | `fetch` with `mode: cors`, `credentials: omit`, `referrerPolicy: no-referrer`, only after consent and only for a family the user asked for |
+
+- **Download.** `font.download {family}` queues the family; a file is loaded only when its size and
+  sha256 match the catalog (a family is never half installed), then stored. A failed or mismatching
+  download loads nothing and shows in `font.downloads` as failed; retry once online.
+- **Upload.** The Add tab's "Upload font files" and `font.add {name, data}` (`data` is base64, as the
+  browser's file picker hands it over) take `.ttf`, `.otf` and `.woff2` (WOFF 2 is unpacked
+  in the page). The file is judged by its content, not its name; WOFF 1, collections (`.ttc`) and
+  files over 64 MiB are refused with a message. The embedding permission (`fsType`) is reported as on the
+  desktop (`font.info`); an upload is "Uploaded by you" in the list.
+- **Remove.** `font.remove {family}` takes a downloaded or uploaded family out of the page and out of
+  IndexedDB. There is no `font.forget` in the browser: it keeps no list of folders.
+- **Quota.** A font is loaded into the page first and stored second. When the browser refuses to
+  store it (`QuotaExceededError`), the font stays usable until the page is reloaded and a message
+  says it was not kept; nothing already stored is touched. A browser that offers no IndexedDB (or
+  refuses it) gets a message too.
+- **Content security policy.** The server's page policy lists the two hosts under `connect-src`
+  (`https://cdn.jsdelivr.net`, `https://raw.githubusercontent.com`); a static host that sends its own
+  policy must allow them too ([`packaging/web/README.md`](../packaging/web/README.md)). A test checks
+  the list covers every host of the catalog's URL templates.
+- **Not in the browser.** The licence text and notice files of a family are not fetched or kept
+  (the desktop copies them next to the font); the `REISSBRETT_EMBED_FONTS` switch does not apply (the
+  web build keeps its own allow-list).
+- **Status.** Written without a compiler or a browser: the engine logic has tests; the fetch, IndexedDB
+  and quota behaviour in real browsers, and the size the font catalog adds to the WebAssembly
+  bundle (RSB-107 limit), are not measured yet.
 
 ## The core embedded in a desktop build
 
@@ -99,3 +140,30 @@ packing the core would save (8.7 MiB) and why the native build does not pack it 
 The core is bigger than "Inter and a wordmark" because of BIZ UDPGothic (8.9 MiB), the Japanese UI
 font; dropping it would leave the Japanese UI on the system's fonts, which a machine without CJK fonts
 (a container) lacks. That is the main candidate if the core must shrink further.
+
+## Embedding fonts in a document (optional)
+
+Embedding a font file in the document is **optional and never the default**: a convenience for passing a
+file on, mainly with a custom font, like "Document Fonts" in a layout app. The file format part is in
+[`file-format-parity.md`](file-format-parity.md#embedded-fonts).
+
+- **Embed:** Fonts window, Installed tab, select a family, check *Embed in document* (or `font.embed
+  {families}`, also through the CLI's `run` and MCP). The window says how much larger the file gets and
+  the result carries `addedBytes`. *Embed in document* is a checkbox with its state in the accessibility
+  tree; the line below it is a live region, and a toast says what was done. Unchecking (or
+  `font.unembed`) takes the files out again. Both are undoable.
+- **Licence:** the licence question is the user's, with one limit the font sets: a font whose OS/2
+  `fsType` forbids embedding, allows it only to view and print (a design file is opened to be
+  edited) or only as bitmaps is **not offered**, and the window and the command say why. A font built
+  into the app is not offered either (every copy has it).
+- **Saving:** `file.save` writes the fonts only while the document has any (`embeddedFonts` in its result). A
+  `.fig` or Penpot export cannot carry them: they are left out, with a warning and `embeddedFontsLoss`.
+- **Opening:** the embedded fonts are a source for the families the machine lacks. They are used from memory:
+  no download, no consent (the document's own data), and an installed font is never replaced by an embedded
+  one. The Fonts window lists such a family with the source *In document*, and the Missing fonts window
+  lists it under *Provided by this document* (it needs no Download). A headless run (`reissbrett-cli`, MCP)
+  carries no stand-in warning for it.
+- **Limits:** 64 files, 64 MiB per file and 128 MiB per document. Live sessions do not sync the files
+  between peers (a peer without the font sees it as missing); that is later work.
+- A family stays loaded in the running program after its document closes (like a font loaded with
+  `text.loadFont`), but it still counts as missing for any document that does not embed it itself.

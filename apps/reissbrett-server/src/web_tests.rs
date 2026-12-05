@@ -339,7 +339,15 @@ fn the_web_client_is_served_to_signed_in_people_only_and_only_from_its_directory
     assert_eq!((index.status, index.text().as_str()), (200, "<html>the editor</html>"));
     assert!(index.header("content-type").unwrap().starts_with("text/html"));
     assert_eq!(index.header("cache-control"), Some("no-cache"));
-    assert!(index.header("content-security-policy").unwrap().contains("'wasm-unsafe-eval'"));
+    let csp = index.header("content-security-policy").unwrap();
+    assert!(csp.contains("'wasm-unsafe-eval'"));
+    // The browser build downloads fonts from the hosts of the font index, once the user allowed it
+    // (RSB-114): `connect-src` names those hosts, and no others.
+    let connect = csp.split(';').map(str::trim).find(|d| d.starts_with("connect-src")).unwrap();
+    for host in reissbrett_engine::fonts::web::FONT_HOSTS {
+        assert!(connect.split(' ').any(|source| source == host), "connect-src lacks {host}: {connect}");
+    }
+    assert!(!connect.contains('*') && !connect.contains("http:"), "a wildcard would let the page reach any host: {connect}");
     assert_eq!(b.get("/index.html").text(), index.text());
     for (path, kind) in [
         ("/reissbrett-web-0123456789abcdef_bg.wasm", "application/wasm"),

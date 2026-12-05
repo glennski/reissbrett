@@ -12,12 +12,15 @@
 //! remembers what it replaced, so the family stays listed as missing (and downloadable) until the
 //! window closes, and once it is installed *Use it again* puts it back on the layers it replaced.
 //! The window can simply be closed: the family stays missing and nothing changes.
+//!
+//! A family the file carries itself (embedded fonts, RSB-113) is not missing: it is listed apart as
+//! *Provided by this document*, with the source "In document". It needs no download and no consent.
 
 use std::collections::BTreeMap;
 
 use egui::RichText;
 use reissbrett_doc::NodeId;
-use reissbrett_engine::fonts::{Download, Missing, allow_downloads, downloads, downloads_allowed, missing, source};
+use reissbrett_engine::fonts::{Download, Missing, allow_downloads, downloads, downloads_allowed, embed, missing, source};
 use serde_json::{Value, json};
 
 use crate::FigApp;
@@ -29,6 +32,8 @@ pub struct Shown {
     /// The document it lists: the window goes when that document closes.
     pub uid: u64,
     pub families: Vec<Missing>,
+    /// Families only the document's own embedded fonts provide here (source "in document").
+    pub in_document: Vec<String>,
     /// Asked for before the installed fonts were indexed: the list comes once they are.
     pub indexing: bool,
     /// The family whose Download asks the user to turn downloading fonts on.
@@ -54,7 +59,7 @@ pub struct Replacement {
 
 impl Shown {
     pub fn new(uid: u64, families: Vec<Missing>, indexing: bool) -> Self {
-        Self { uid, families, indexing, consent: None, replaced: Vec::new(), choice: BTreeMap::new() }
+        Self { uid, families, in_document: Vec::new(), indexing, consent: None, replaced: Vec::new(), choice: BTreeMap::new() }
     }
 
     pub fn inspect(&self) -> Value {
@@ -70,16 +75,18 @@ impl Shown {
         if !self.choice.is_empty() {
             v["choice"] = json!(self.choice);
         }
+        if !self.in_document.is_empty() {
+            v["inDocument"] = json!(self.in_document);
+        }
         v
     }
 }
 
 /// After the user opened a file, or imported pages into one (results with a `summary`; not a
 /// placed image or SVG, a file that was open already, or Clear recent): look for missing fonts in
-/// it once that can be told ([`show`]). Not in the browser, which has only its built-in fonts.
+/// it once that can be told ([`show`]).
 pub fn check_later(app: &mut FigApp, command: &str, result: Option<&Value>) {
-    if !cfg!(target_arch = "wasm32")
-        && matches!(command, "file.open" | "file.openRecent" | "file.import")
+    if matches!(command, "file.open" | "file.openRecent" | "file.import")
         && result.is_some_and(|r| r.get("summary").is_some())
         && let Ok(ds) = app.session.ds()
     {
@@ -91,6 +98,7 @@ pub fn check_later(app: &mut FigApp, command: &str, result: Option<&Value>) {
 fn list(app: &mut FigApp, uid: u64) -> Option<Vec<Missing>> {
     let ds = app.session.docs.iter().find(|d| d.uid == uid)?;
     let mut families = missing(&ds.doc);
+    let in_document = embed::provided_by_document(&ds.doc);
     let before = app.ui.missing_fonts.take().filter(|m| m.uid == uid);
     let (consent, replaced, choice) = before.map(|m| (m.consent, m.replaced, m.choice)).unwrap_or_default();
     // A family this window replaced is missing still, though no text names it now.
@@ -99,7 +107,7 @@ fn list(app: &mut FigApp, uid: u64) -> Option<Vec<Missing>> {
             families.push(Missing { family: r.family.clone(), layers: r.layers.len(), source: source(&r.family) });
         }
     }
-    app.ui.missing_fonts = Some(Shown { consent, replaced, choice, ..Shown::new(uid, families.clone(), false) });
+    app.ui.missing_fonts = Some(Shown { consent, replaced, choice, in_document, ..Shown::new(uid, families.clone(), false) });
     Some(families)
 }
 
@@ -171,7 +179,12 @@ fn body(ui: &mut egui::Ui, t: &Tokens, shown: &Shown) -> Clicks {
     if shown.indexing {
         ui.label(tr("Checking the fonts installed on this computer…"));
     } else if shown.families.is_empty() {
-        ui.label(tr("All the fonts this file uses are installed"));
+        // The document's own embedded fonts are not installed here, so "installed" would not be true.
+        ui.label(if shown.in_document.is_empty() {
+            tr("All the fonts this file uses are installed")
+        } else {
+            tr("No font this file uses is missing")
+        });
     } else {
         ui.label(
             RichText::new(tr(
@@ -203,12 +216,37 @@ fn body(ui: &mut egui::Ui, t: &Tokens, shown: &Shown) -> Clicks {
             }
         });
     }
+    in_document_list(ui, t, &shown.in_document);
     if shown.consent.is_some() {
         clicks.consent = consent_prompt(ui, t);
     }
     ui.add_space(12.0);
     clicks.close = crate::widgets::button(ui, tr("Close"), true, true).clicked();
     clicks
+}
+
+/// The families the document carries itself: not missing, so no Download and no consent, and the
+/// source says where they come from.
+fn in_document_list(ui: &mut egui::Ui, t: &Tokens, families: &[String]) {
+    if families.is_empty() {
+        return;
+    }
+    ui.add_space(10.0);
+    ui.label(RichText::new(tr("Provided by this document")).strong());
+    ui.add(
+        egui::Label::new(
+            RichText::new(tr("These fonts are not installed on this computer. The document carries them, so its text uses them."))
+                .color(t.text_secondary)
+                .font(regular(11.0)),
+        )
+        .wrap(),
+    );
+    for family in families {
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(family).strong());
+            ui.label(RichText::new(tr("In document")).color(t.text_tertiary).font(regular(11.0)));
+        });
+    }
 }
 
 /// The user picked `family` from a font menu: one the font store has that isn't installed
@@ -332,16 +370,16 @@ pub(crate) fn consent_prompt(ui: &mut egui::Ui, t: &Tokens) -> Option<bool> {
     crate::widgets::separator(ui);
     ui.add_space(6.0);
     ui.label(RichText::new(tr("Allow downloading fonts?")).strong());
-    ui.add(
-        egui::Label::new(
-            RichText::new(tr(
-                "Free fonts come from Google Fonts and Noto, through jsDelivr and GitHub. Each file is checked against the font index before it is installed into Reißbrett's font cache folder. Nothing is downloaded until you allow it.",
-            ))
-            .color(t.text_secondary)
-            .font(regular(11.0)),
+    let what = if cfg!(target_arch = "wasm32") {
+        tr(
+            "Free fonts come from Google Fonts and Noto. Your browser fetches a font from cdn.jsdelivr.net (or raw.githubusercontent.com, GitHub) only when you download it; those sites see your internet address. Each file is checked against the font index and kept in this browser. Nothing is downloaded until you allow it.",
         )
-        .wrap(),
-    );
+    } else {
+        tr(
+            "Free fonts come from Google Fonts and Noto, through jsDelivr and GitHub. Each file is checked against the font index before it is installed into Reißbrett's font cache folder. Nothing is downloaded until you allow it.",
+        )
+    };
+    ui.add(egui::Label::new(RichText::new(what).color(t.text_secondary).font(regular(11.0))).wrap());
     ui.add_space(6.0);
     ui.horizontal(|ui| {
         if crate::widgets::button(ui, tr("Allow and download"), true, true).clicked() {

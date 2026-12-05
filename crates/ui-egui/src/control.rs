@@ -1231,6 +1231,7 @@ fn ui_set_view(app: &mut FigApp, ctx: &Context, p: &Value) -> Result<(), String>
         app.ui.left_tab = match t {
             "assets" => crate::LeftTab::Assets,
             "plugins" => crate::LeftTab::Plugins,
+            "context" => crate::LeftTab::Context,
             #[cfg(not(target_arch = "wasm32"))]
             "agent" => crate::LeftTab::Agent,
             #[cfg(not(target_arch = "wasm32"))]

@@ -16,6 +16,7 @@ use crate::theme::{Tokens, regular, semibold};
 
 mod batch_rename;
 mod color_profile;
+mod context_copy;
 mod export;
 mod menu_input;
 
@@ -25,6 +26,7 @@ use batch_rename::batch_rename_dialog;
 pub(crate) use batch_rename::batch_rename_params;
 pub(crate) use batch_rename::open_batch_rename;
 use color_profile::color_profile_dialog;
+use context_copy::copy_dialog;
 use export::export_dialog;
 pub(crate) use export::{fig_exported, file_saved};
 pub use menu_input::MenuInput;
@@ -32,7 +34,6 @@ use menu_input::menu_input_dialog;
 pub mod branch_ui;
 pub mod credits;
 pub mod file_conflict;
-#[cfg(not(target_arch = "wasm32"))]
 pub mod fonts;
 pub mod import_report;
 pub mod missing_fonts;
@@ -191,11 +192,11 @@ pub fn keys(app: &mut FigApp, ctx: &Context) {
         || u.batch_rename.take().is_some()
         || u.import_report.take().is_some()
         || u.missing_fonts.take().is_some()
+        || u.context.copy.take().is_some()
         || u.file_conflict.take().is_some()
     {
         return;
     }
-    #[cfg(not(target_arch = "wasm32"))]
     if u.fonts.take().is_some() {
         return;
     }
@@ -212,11 +213,7 @@ pub fn keys(app: &mut FigApp, ctx: &Context) {
 
 /// Whether one of the dialogs Escape closes ([`keys`]) is open.
 pub(crate) fn open(u: &crate::UiState) -> bool {
-    #[cfg(not(target_arch = "wasm32"))]
-    let fonts = u.fonts.is_some();
-    #[cfg(target_arch = "wasm32")]
-    let fonts = false;
-    fonts
+    u.fonts.is_some()
         || u.color_profile.is_some()
         || u.menu_input.is_some()
         || u.find.is_some()
@@ -224,6 +221,7 @@ pub(crate) fn open(u: &crate::UiState) -> bool {
         || u.import_report.is_some()
         || !u.fig_import_retries.is_empty()
         || u.missing_fonts.is_some()
+        || u.context.copy.is_some()
         || u.file_conflict.is_some()
         || u.confirm_close
         || matches!(u.close_tab, Some(crate::windows::TabClose::Ask(_)))
@@ -242,7 +240,6 @@ pub fn show(app: &mut FigApp, ctx: &Context) {
     crate::pending_open::pending_opens(app, ctx);
     crate::import_report::show(app, ctx);
     crate::missing_fonts::show(app, ctx);
-    #[cfg(not(target_arch = "wasm32"))]
     crate::dialogs::fonts::show(app, ctx);
     crate::sampled_color::show(app, ctx);
     let t = Tokens::get(ctx);
@@ -457,6 +454,7 @@ pub fn show(app: &mut FigApp, ctx: &Context) {
     if app.ui.export_preview {
         export_dialog(app, ctx);
     }
+    copy_dialog(app, ctx);
     color_profile_dialog(app, ctx);
     crate::plugins_ui::show(app, ctx);
     crate::live::join_dialog(app, ctx);

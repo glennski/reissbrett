@@ -621,6 +621,9 @@ impl<'d> Exporter<'d> {
         if let Some(note) = doc.context_loss_note() {
             self.warn(&note);
         }
+        if let Some(note) = doc.embedded_fonts_loss_note() {
+            self.warn(&note);
+        }
         if let Some(note) = doc.motion_loss_note() {
             self.warn(&note);
         }

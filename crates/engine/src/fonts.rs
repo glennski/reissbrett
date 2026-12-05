@@ -19,7 +19,7 @@ pub struct Missing {
     pub family: String,
     /// Text layers that use it (0: only a text style or a variable names it).
     pub layers: usize,
-    /// The font store source it can be downloaded from (`Google Fonts`, `Noto`; desktop only).
+    /// The font store source it can be downloaded from (`Google Fonts`, `Noto`).
     pub source: Option<String>,
 }
 
@@ -64,7 +64,11 @@ pub fn missing(doc: &Document) -> Vec<Missing> {
         }
     }
     used.into_values()
-        .filter(|(family, _)| !reissbrett_text::has_family(family))
+        // The document's own embedded fonts are not missing (they are used from memory, see
+        // `embed::activate`); a family only another document's embedded font provides still is.
+        .filter(|(family, _)| {
+            !doc.embedded_fonts.has_family(family) && (!reissbrett_text::has_family(family) || embed::provided_by_other_document(doc, family))
+        })
         .map(|(family, layers)| Missing { source: source(&family), family, layers })
         .collect()
 }
@@ -83,27 +87,9 @@ pub enum Download {
 #[cfg(not(target_arch = "wasm32"))]
 pub use download::{allow_downloads, downloadable, downloads, downloads_allowed, source};
 
-/// The browser keeps its built-in fonts: nothing is downloaded there.
+/// The browser downloads into its own storage, on request ([`web_manager`]).
 #[cfg(target_arch = "wasm32")]
-mod no_download {
-    pub fn source(_: &str) -> Option<String> {
-        None
-    }
-    pub fn downloadable(_: &str) -> Vec<String> {
-        Vec::new()
-    }
-    pub fn downloads() -> Vec<(String, super::Download)> {
-        Vec::new()
-    }
-    pub fn downloads_allowed() -> bool {
-        false
-    }
-    pub fn allow_downloads() -> std::result::Result<(), String> {
-        Err("fonts aren't downloaded in the browser".into())
-    }
-}
-#[cfg(target_arch = "wasm32")]
-pub use no_download::{allow_downloads, downloadable, downloads, downloads_allowed, source};
+pub use web_manager::{allow_downloads, downloadable, downloads, downloads_allowed, source};
 
 /// Every string value of variable `id` in any mode, following aliases (each variable once).
 fn string_values(vars: &Variables, id: &str) -> Vec<String> {
@@ -174,12 +160,8 @@ fn refit_text(s: &mut Session, p: &Value) -> Result<Value> {
     Ok(json!({"refitted": refit_open(s, under.as_deref(), None)}))
 }
 
-/// `font.manager`: the Fonts window. The browser has only its built-in fonts, so there is nothing
-/// to manage there, and it says so.
+/// `font.manager`: the Fonts window.
 fn font_manager(s: &mut Session, p: &Value) -> Result<Value> {
-    if cfg!(target_arch = "wasm32") {
-        return Err(crate::EngineError::Other("the browser has only its built-in fonts: there are no fonts to manage here".into()));
-    }
     let tab = crate::params::string(p, "tab").unwrap_or_else(|| "installed".into());
     if !["installed", "store", "add"].contains(&tab.as_str()) {
         return Err(crate::bad("font.manager", "`tab` is installed, store or add"));
@@ -190,8 +172,10 @@ fn font_manager(s: &mut Session, p: &Value) -> Result<Value> {
 
 fn missing_fonts(s: &mut Session, _: &Value) -> Result<Value> {
     let families: Vec<Value> = missing(s.doc()?).into_iter().map(|m| json!({"family": m.family, "layers": m.layers, "source": m.source})).collect();
+    // What the document's embedded fonts provide is not missing: it is listed apart, as "in document".
+    let in_document = embed::provided_by_document(s.doc()?);
     s.request_ui("dialog.missingFonts", json!({}));
-    Ok(json!({"families": families}))
+    Ok(json!({"families": families, "inDocument": in_document}))
 }
 
 /// The font commands: `text.missingFonts`, `text.refit`, and on the desktop [`download`]'s.
@@ -201,7 +185,7 @@ pub fn specs() -> Vec<CommandSpec> {
         spec!(
             "text.missingFonts",
             "Missing fonts",
-            "{}  fonts the open document names that aren't installed (text layers, styled ranges, text styles, font family variables); the app shows them → {families: [{family, layers, source (the font store source font.download gets it from, or null)}]}",
+            "{}  fonts the open document names that aren't installed (text layers, styled ranges, text styles, font family variables); the app shows them → {families: [{family, layers, source (the font store source font.download gets it from, or null)}], inDocument: [family] (the document's embedded fonts provide these: not missing, `font.embedded` says more)}",
             false,
             missing_fonts
         ),
@@ -215,22 +199,32 @@ pub fn specs() -> Vec<CommandSpec> {
         spec!(
             "font.manager",
             "Fonts",
-            "{tab? (installed|store|add)}  opens the Fonts window (desktop): the installed families and where they come from, the font store to search and download from, and adding the user's own font files. The same is done by font.installed, font.search, font.info, font.download, font.add and font.remove",
+            "{tab? (installed|store|add)}  opens the Fonts window: the installed families and where they come from, the font store to search and download from, and adding the user's own font files (on the desktop where they are, in the browser by uploading them). The same is done by font.installed, font.search, font.info, font.download, font.add and font.remove",
             false,
             font_manager
         ),
     ];
     list.extend(replace::specs());
+    list.extend(embed::specs());
     #[cfg(not(target_arch = "wasm32"))]
     {
         list.extend(download::specs());
         list.extend(manager::specs());
     }
+    #[cfg(target_arch = "wasm32")]
+    list.extend(web_manager::specs());
     list
 }
 
+pub mod embed;
+pub mod listing;
 pub mod replace;
+pub use embed::activate as activate_embedded;
 pub use replace::{missing_hint, missing_note};
+// The browser's font logic builds on every target so it is tested natively; only the browser
+// registers its commands and uses it.
+pub mod web;
+pub mod web_manager;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub mod download;

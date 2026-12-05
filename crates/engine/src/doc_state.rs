@@ -173,6 +173,8 @@ impl DocState {
         components::mark_layer_modes(&mut doc);
         // Initial import settlement belongs to the saved baseline, not the user's first edit.
         let page = doc.current_page.filter(|p| doc.pages.contains(p)).or_else(|| doc.first_page()).unwrap_or(NodeId(0));
+        // The fonts the file embeds stand in for the families this machine lacks.
+        crate::fonts::activate_embedded(&doc);
         let doc = Arc::new(doc);
         let mut st = Self {
             checkpoint: None,
