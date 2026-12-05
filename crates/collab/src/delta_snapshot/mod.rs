@@ -133,6 +133,9 @@ struct WireMeta {
     vote_history: Vec<VoteRecord>,
     #[serde(default)]
     images: Vec<WireImage>,
+    /// The file's context entries (absent when there are none).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    context: Vec<reissbrett_doc::ContextEntry>,
 }
 
 /// Serialization envelope written in canonical order (`meta`, `vectors`, `records`).

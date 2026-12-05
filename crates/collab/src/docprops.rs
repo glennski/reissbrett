@@ -5,7 +5,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use base64::Engine as _;
-use reissbrett_doc::{Collection, Comment, DevSnapshot, Document, ImageData, Style, Variable};
+use reissbrett_doc::{
+    Collection, Comment, ContextEntry, DevSnapshot, Document, ImageData, MAX_CONTEXT_ENTRIES, MAX_CONTEXT_MARKDOWN, MAX_CONTEXT_TITLE, Style,
+    Variable,
+};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
@@ -27,6 +30,13 @@ impl Keyed for Style {
 }
 
 impl Keyed for Comment {
+    type Key = u64;
+    fn key(&self) -> u64 {
+        self.id
+    }
+}
+
+impl Keyed for ContextEntry {
     type Key = u64;
     fn key(&self) -> u64 {
         self.id
@@ -65,6 +75,7 @@ struct List<T: Keyed> {
 pub(crate) struct Index {
     styles: Option<KeyIndex<String>>,
     comments: Option<KeyIndex<u64>>,
+    context: Option<KeyIndex<u64>>,
     collections: Option<KeyIndex<String>>,
     variables: Option<KeyIndex<String>>,
 }
@@ -111,6 +122,14 @@ const COMMENTS: List<Comment> = List {
     get: |d| &d.comments,
     get_mut: |d| &mut d.comments,
     index: |i| &mut i.comments,
+};
+const CONTEXT: List<ContextEntry> = List {
+    whole: DocProp::Contexts,
+    order: DocProp::ContextOrder,
+    entry: Entry::Context,
+    get: |d| &d.context,
+    get_mut: |d| &mut d.context,
+    index: |i| &mut i.context,
 };
 const COLLECTIONS: List<Collection> = List {
     whole: DocProp::Collections,
@@ -328,6 +347,18 @@ fn validate_image_base64_within(key: &str, width: u32, height: u32, encoded: &st
     validate_image_raw_within(key, width, height, bytes, max_bytes)
 }
 
+/// A context entry a collaborator sends stays inside the limits `context.add` and `context.edit`
+/// keep, so a peer can't make every client hold megabytes of text per entry.
+pub(crate) fn check_context(e: &ContextEntry) -> Result<(), Error> {
+    if e.markdown.len() > MAX_CONTEXT_MARKDOWN {
+        return Err(Error::Invalid(format!("context: {} bytes of text pass the {MAX_CONTEXT_MARKDOWN} an entry may hold", e.markdown.len())));
+    }
+    if e.title.as_ref().is_some_and(|t| t.chars().count() > MAX_CONTEXT_TITLE) {
+        return Err(Error::Invalid(format!("context: a title passes the {MAX_CONTEXT_TITLE} characters an entry may have")));
+    }
+    Ok(())
+}
+
 /// Clamp oversized review settings in place (matches [`clamp_snapshot_design_review`]).
 pub(crate) fn clamp_design_review_config(config: &mut reissbrett_doc::DesignReview) -> bool {
     if config.over_limits().is_empty() {
@@ -418,6 +449,7 @@ pub(crate) fn diff(a: &Document, b: &Document, out: &mut Vec<Change>) -> Result<
     diff_scalars(a, b, out)?;
     STYLES.diff(a, b, out)?;
     COMMENTS.diff(a, b, out)?;
+    CONTEXT.diff(a, b, out)?;
     COLLECTIONS.diff(a, b, out)?;
     VARIABLES.diff(a, b, out)?;
     diff_map(&a.dev_snapshots, &b.dev_snapshots, |x, y| Arc::ptr_eq(x, y) || x == y, |k| Entry::DevSnapshot(*k), Json::of, out)?;
@@ -436,7 +468,7 @@ pub(crate) fn apply(doc: &mut Document, change: &Change) -> Result<bool, Error> 
 /// lists, and the file opens with what fits — the preset, grid and the rest of each list exactly
 /// as saved. An ordinary edit is refused instead (`apply_indexed`), and a peer that can't read the
 /// settings at all gets them left out of what the server sends
-/// (`Change::without_design_review`).
+/// (`Change::without_unread`).
 pub(crate) fn clamp_snapshot_design_review(changes: &mut Vec<Change>) -> bool {
     let mut clamped_any = false;
     for c in changes {
@@ -476,6 +508,15 @@ pub(crate) fn apply_indexed(doc: &mut Document, change: &Change, index: &mut Ind
                 DocProp::StyleOrder => STYLES.reorder(doc, value, index),
                 DocProp::Comments => COMMENTS.set_whole(doc, value, index),
                 DocProp::CommentOrder => COMMENTS.reorder(doc, value, index),
+                DocProp::Contexts => {
+                    let entries: Vec<ContextEntry> = value.read("context entries")?;
+                    if entries.len() > MAX_CONTEXT_ENTRIES {
+                        return Err(Error::Invalid(format!("context: {} entries pass the {MAX_CONTEXT_ENTRIES} a document keeps", entries.len())));
+                    }
+                    entries.iter().try_for_each(check_context)?;
+                    CONTEXT.set_whole(doc, value, index)
+                }
+                DocProp::ContextOrder => CONTEXT.reorder(doc, value, index),
                 DocProp::Collections => COLLECTIONS.set_whole(doc, value, index),
                 DocProp::CollectionOrder => COLLECTIONS.reorder(doc, value, index),
                 DocProp::Variables => VARIABLES.set_whole(doc, value, index),
@@ -486,6 +527,15 @@ pub(crate) fn apply_indexed(doc: &mut Document, change: &Change, index: &mut Ind
         Change::Put { entry, value } => match entry {
             Entry::Style(k) => STYLES.put(doc, k.clone(), value, index)?,
             Entry::Comment(k) => COMMENTS.put(doc, *k, value, index)?,
+            Entry::Context(k) => {
+                let e: ContextEntry = value.read("context entry")?;
+                check_context(&e)?;
+                // A new entry beyond the limit is refused; replacing one is always fine.
+                if doc.context.len() >= MAX_CONTEXT_ENTRIES && !doc.context.iter().any(|c| c.id == *k) {
+                    return Err(Error::Invalid(format!("context: a document keeps at most {MAX_CONTEXT_ENTRIES} entries")));
+                }
+                CONTEXT.put(doc, *k, value, index)?
+            }
             Entry::Collection(k) => COLLECTIONS.put(doc, k.clone(), value, index)?,
             Entry::Variable(k) => VARIABLES.put(doc, k.clone(), value, index)?,
             Entry::DevSnapshot(k) => {
@@ -503,6 +553,7 @@ pub(crate) fn apply_indexed(doc: &mut Document, change: &Change, index: &mut Ind
         Change::Remove { entry } => match entry {
             Entry::Style(k) => STYLES.remove(doc, k, index),
             Entry::Comment(k) => COMMENTS.remove(doc, k, index),
+            Entry::Context(k) => CONTEXT.remove(doc, k, index),
             Entry::Collection(k) => COLLECTIONS.remove(doc, k, index),
             Entry::Variable(k) => VARIABLES.remove(doc, k, index),
             Entry::DevSnapshot(k) => {
@@ -542,6 +593,8 @@ pub(crate) fn get(doc: &Document, prop: DocProp) -> Result<Json, Error> {
         DocProp::StyleOrder => order(&doc.styles),
         DocProp::Comments => Json::of(&doc.comments),
         DocProp::CommentOrder => order(&doc.comments),
+        DocProp::Contexts => Json::of(&doc.context),
+        DocProp::ContextOrder => order(&doc.context),
         DocProp::Collections => Json::of(&doc.variables.collections),
         DocProp::CollectionOrder => order(&doc.variables.collections),
         DocProp::Variables => Json::of(&doc.variables.variables),
@@ -555,6 +608,7 @@ pub(crate) fn entry_value(doc: &Document, entry: &Entry) -> Result<Option<Json>,
     let value = match entry {
         Entry::Style(k) => doc.styles.iter().find(|s| s.id == *k).map(Json::of),
         Entry::Comment(k) => doc.comments.iter().find(|c| c.id == *k).map(Json::of),
+        Entry::Context(k) => doc.context.iter().find(|c| c.id == *k).map(Json::of),
         Entry::Collection(k) => doc.variables.collections.iter().find(|c| c.id == *k).map(Json::of),
         Entry::Variable(k) => doc.variables.variables.iter().find(|v| v.id == *k).map(Json::of),
         Entry::DevSnapshot(k) => doc.dev_snapshots.get(k).map(|s| Json::of(s.as_ref())),
@@ -569,6 +623,7 @@ pub(crate) fn has(doc: &Document, entry: &Entry) -> bool {
     match entry {
         Entry::Style(k) => doc.styles.iter().any(|s| s.id == *k),
         Entry::Comment(k) => doc.comments.iter().any(|c| c.id == *k),
+        Entry::Context(k) => doc.context.iter().any(|c| c.id == *k),
         Entry::Collection(k) => doc.variables.collections.iter().any(|c| c.id == *k),
         Entry::Variable(k) => doc.variables.variables.iter().any(|v| v.id == *k),
         Entry::DevSnapshot(k) => doc.dev_snapshots.contains_key(k),
@@ -585,6 +640,7 @@ pub(crate) fn entries(doc: &Document, family: Family) -> Vec<Entry> {
     match family {
         Family::Styles => keys(&STYLES, doc),
         Family::Comments => keys(&COMMENTS, doc),
+        Family::Contexts => keys(&CONTEXT, doc),
         Family::Collections => keys(&COLLECTIONS, doc),
         Family::Variables => keys(&VARIABLES, doc),
     }
@@ -601,6 +657,7 @@ pub(crate) fn current(doc: &Document, change: &Change) -> Result<Option<Change>,
                 Some(Err(l)) => match l {
                     Family::Styles => DocProp::Styles,
                     Family::Comments => DocProp::Comments,
+                    Family::Contexts => DocProp::Contexts,
                     Family::Collections => DocProp::Collections,
                     Family::Variables => DocProp::Variables,
                 },

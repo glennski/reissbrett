@@ -99,6 +99,7 @@ impl fmt::Display for Key {
             Key::Entry(e) => match e {
                 Entry::Style(k) => write!(f, "style/{k}"),
                 Entry::Comment(k) => write!(f, "comment/{k}"),
+                Entry::Context(k) => write!(f, "context/{k}"),
                 Entry::Collection(k) => write!(f, "collection/{k}"),
                 Entry::Variable(k) => write!(f, "variable/{k}"),
                 Entry::DevSnapshot(k) => write!(f, "devSnapshot/{k}"),

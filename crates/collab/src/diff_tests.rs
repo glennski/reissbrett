@@ -4,7 +4,10 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use reissbrett_color::{Color, Paint};
-use reissbrett_doc::{Comment, DesignPreset, DevSnapshot, Document, ImageData, MAX_DISABLED, Message, Node, NodeId, NodeKind, Style, StyleKind};
+use reissbrett_doc::{
+    Comment, ContextEntry, ContextPlacement, DesignPreset, DevSnapshot, Document, ImageData, MAX_DISABLED, Message, Node, NodeId, NodeKind, Style,
+    StyleKind,
+};
 
 use crate::change::{Change, DocProp, Entry, Json, Prop};
 use crate::replica::{Mode, Replica};
@@ -86,6 +89,43 @@ fn an_edit_past_the_review_limits_is_refused_but_a_snapshot_clamps() {
     assert_eq!(cfg.disabled, vec!["radius.off-scale".to_string()], "the disabled rules survive");
     assert_eq!(cfg.radii, (0..32).map(|i| i as f64).collect::<Vec<_>>(), "the radii keep their first 32");
     assert_eq!(cfg.brand, vec![Color::from_rgb8_const(1, 2, 3); 32], "the brand colours keep their first 32");
+}
+
+#[test]
+fn context_entries_round_trip_reach_a_snapshot_and_stay_out_of_what_an_old_peer_reads() {
+    let (a, page, frame, _) = setup();
+    let mut b = a.document().clone();
+    let entry = |id: u64, placement| ContextEntry { id, title: Some(format!("Note {id}")), markdown: format!("# Text {id}"), placement };
+    b.context = vec![
+        entry(1, ContextPlacement::Rail),
+        entry(2, ContextPlacement::Canvas { page, x: 5.0, y: 6.0 }),
+        entry(3, ContextPlacement::Layer { target: frame, x: 1.0, y: 2.0 }),
+    ];
+    let changes = round_trip(&a, &b);
+    assert!(changes.iter().any(Change::is_context));
+    // Editing one entry and reordering sends those entries only.
+    let mut c = b.clone();
+    c.context[0].markdown = "changed".into();
+    c.context.reverse();
+    let step = round_trip(&Replica::from_snapshot(diff(&Replica::new(Document::without_pages("")), &b).unwrap().changes).unwrap(), &c);
+    assert!(step.len() < 6, "{step:?}");
+    // A snapshot carries them; a peer that doesn't announce context reads everything else.
+    let snapshot = diff(&Replica::new(Document::without_pages("")), &b).unwrap().changes;
+    assert_eq!(Replica::from_snapshot(snapshot.clone()).unwrap().document().context, b.context);
+    let old = Change::without_unread(snapshot.clone(), true, false);
+    assert!(old.iter().all(|c| !c.is_context()) && old.len() < snapshot.len());
+    assert_eq!(Replica::from_snapshot(old).unwrap().document().context.len(), 0);
+    assert!(message::reads_context(&message::client_version()) && !message::reads_context("0.19.0 signals hosting comments packed"));
+}
+
+#[test]
+fn a_peer_cannot_hand_over_an_oversized_context_entry() {
+    let (a, _, _, _) = setup();
+    let big = ContextEntry { id: 9, title: None, markdown: "x".repeat(reissbrett_doc::MAX_CONTEXT_MARKDOWN + 1), placement: ContextPlacement::Rail };
+    let change = Change::Put { entry: Entry::Context(9), value: Json::of(&big).unwrap() };
+    let mut r = a.clone();
+    assert!(r.apply(std::slice::from_ref(&change), Mode::Strict).is_err());
+    assert!(r.document().context.is_empty());
 }
 
 #[test]
