@@ -71,10 +71,11 @@ fn save_copy_pick(app: &mut FigApp, kind: CopyKind) {
         let Some(r) = app.run("file.saveCopy", params) else { return };
         let path = r["path"].as_str().unwrap_or_default().to_string();
         let left_out = r["contextLoss"].as_array().map_or(0, Vec::len);
-        app.toast(match left_out {
+        let message = match left_out {
             0 => crate::i18n::trf("Saved a copy to {path}", &[("path", &path)]),
             n => crate::i18n::trn("Saved a copy to {path}; {n} context entries were left out", n, &[("path", &path)]),
-        });
+        };
+        app.toast(crate::export_panel::with_motion_note(message, &r));
         if markdown {
             context_panel::write_markdown_beside(app, &path);
         }

@@ -24,10 +24,11 @@ fn result_file_name(result: &Value) -> String {
 pub(crate) fn fig_exported(app: &mut FigApp, result: &Value) {
     let file = result_file_name(result);
     let left_out = result["warnings"].as_array().map_or(0, Vec::len);
-    app.toast(match left_out {
+    let message = match left_out {
         0 => trf("Exported {name}", &[("name", &file)]),
         n => trn("Exported {name}; {n} kinds of content were left out", n, &[("name", &file)]),
-    });
+    };
+    app.toast(crate::export_panel::with_motion_note(message, result));
 }
 
 /// Save the whole file as `.fig`; the toast says how much was left out.

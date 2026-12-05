@@ -145,7 +145,7 @@ impl FigApp {
         self.pick_save(i18n::tr("Save a copy"), &format!("{name}.figcraft"), &["figcraft", "fig"], |app, p| {
             if let Some(r) = app.run("file.saveCopy", json!({"path": p.to_string_lossy()})) {
                 let path = r["path"].as_str().unwrap_or_default().to_string();
-                app.toast(i18n::trf("Saved a copy to {path}", &[("path", &path)]));
+                app.toast(crate::export_panel::with_motion_note(i18n::trf("Saved a copy to {path}", &[("path", &path)]), &r));
             }
         });
     }

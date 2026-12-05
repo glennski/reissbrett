@@ -497,7 +497,7 @@ fn exported_toast(app: &mut FigApp, r: &Value, layout: bool) {
     let left_out = if layout { r["skipped"].as_u64().unwrap_or(0) as usize } else { 0 };
     let renamed = r["renamed"].as_array().map_or(0, Vec::len);
     let changed = files.iter().any(|f| f["warnings"].as_array().is_some_and(|w| !w.is_empty()));
-    app.toast(if left_out > 0 {
+    let message = if left_out > 0 {
         trn("{n} layers were left out: too many files for one export", left_out, &[])
     } else if changed {
         trn("Exported {n} files; some content was changed or left out", files.len(), &[])
@@ -505,7 +505,17 @@ fn exported_toast(app: &mut FigApp, r: &Value, layout: bool) {
         trn("{n} layers share an asset name with another layer: their files were numbered", renamed, &[])
     } else {
         trn("Exported {n} files", files.len(), &[])
-    });
+    };
+    app.toast(with_motion_note(message, r));
+}
+
+/// `message` with what the export leaves out of the file's motion clips, when its result `r` says
+/// (`motionLoss`): a still image, SVG, PDF or `.fig` holds the layers at rest.
+pub(crate) fn with_motion_note(message: String, r: &Value) -> String {
+    match r["motionLoss"]["note"].as_str() {
+        Some(note) => trf("{message}. {note}", &[("message", &message), ("note", &note)]),
+        None => message,
+    }
 }
 
 /// Export `ids` together as one file with `setting`, through a save dialog suggesting `file`.
@@ -517,7 +527,7 @@ pub(crate) fn save_one(app: &mut FigApp, ids: &[NodeId], setting: &ExportSetting
         if let Some(r) = app.run("file.export", params)
             && app.download(file, &r)
         {
-            app.toast(trf("Exported {name}", &[("name", &file)]));
+            app.toast(with_motion_note(trf("Exported {name}", &[("name", &file)]), &r));
         }
         return;
     }
@@ -526,10 +536,11 @@ pub(crate) fn save_one(app: &mut FigApp, ids: &[NodeId], setting: &ExportSetting
         if let Some(r) = app.run("file.export", params) {
             let name = p.file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_default();
             // Android Vector Drawables say what they changed or left out.
-            app.toast(match r["warnings"].as_array().map_or(0, Vec::len) {
+            let message = match r["warnings"].as_array().map_or(0, Vec::len) {
                 0 => trf("Exported {name}", &[("name", &name)]),
                 n => trn("Exported {name}; {n} kinds of content were changed or left out", n, &[("name", &name)]),
-            });
+            };
+            app.toast(with_motion_note(message, &r));
         }
     });
 }
