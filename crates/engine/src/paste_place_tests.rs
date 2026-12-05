@@ -93,3 +93,59 @@ fn text_that_is_no_svg_replaces_nothing() {
     assert!(err.is_err());
     assert!(s.doc().unwrap().node(old).is_some(), "the layer is still there");
 }
+
+fn rect_at(s: &mut Session, x: f64) -> NodeId {
+    id(&s.execute("shape.rectangle", &json!({"x": x, "y": 200, "width": 40, "height": 40})).unwrap())
+}
+
+fn page_children(s: &Session) -> Vec<NodeId> {
+    s.doc().unwrap().node(s.page().unwrap()).unwrap().children.clone()
+}
+
+#[test]
+fn svg_replaces_each_chosen_layer_in_its_place_and_no_other() {
+    let mut s = Session::new();
+    let (a, b, c) = (rect_at(&mut s, 0.0), rect_at(&mut s, 300.0), rect_at(&mut s, 600.0));
+    let r = s.execute("edit.pasteReplace", &json!({"ids": [a, c], "svg": SVG})).unwrap();
+    let new: Vec<NodeId> = r["ids"].as_array().unwrap().iter().filter_map(id_of).collect();
+    assert_eq!(new.len(), 2, "one drawing for each chosen layer");
+    assert_eq!(page_children(&s), vec![new[0], b, new[1]], "each takes the place in the stack of the layer it replaced; the one not chosen stays");
+    assert_eq!(s.selection(), new, "the new layers are selected");
+}
+
+#[test]
+fn markup_that_cannot_be_read_replaces_nothing() {
+    let mut s = Session::new();
+    let (a, b) = (rect_at(&mut s, 0.0), rect_at(&mut s, 300.0));
+    s.set_selection(vec![a]);
+    let before = page_children(&s);
+    // Starts like an SVG, so the app would offer it, but it is cut off.
+    let cut = r##"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><path d="M0 0H24V24Z" fill="#f00""##;
+    assert!(s.execute("edit.pasteReplace", &json!({"ids": [a, b], "svg": cut})).is_err());
+    assert_eq!(page_children(&s), before, "no layer was replaced, not even the first");
+    assert_eq!(s.selection(), vec![a], "and the selection is as it was");
+}
+
+#[test]
+fn a_chosen_layer_that_is_gone_replaces_nothing() {
+    let mut s = Session::new();
+    let (a, b) = (rect_at(&mut s, 0.0), rect_at(&mut s, 300.0));
+    s.execute("edit.delete", &json!({"ids": [b]})).unwrap();
+    let before = page_children(&s);
+    assert!(s.execute("edit.pasteReplace", &json!({"ids": [a, b], "svg": SVG})).is_err(), "a layer deleted while the clipboard was read");
+    assert_eq!(page_children(&s), before, "the other chosen layer is left alone");
+}
+
+#[test]
+fn a_copy_from_a_nested_frame_keeps_its_place_in_its_own_frame() {
+    let mut s = Session::new();
+    let outer = frame(&mut s, 0.0, 400.0);
+    let inner = id(&s.execute("frame.create", &json!({"x": 50, "y": 50, "width": 200, "height": 200, "parent": outer})).unwrap());
+    let icon = id(&s.execute("shape.rectangle", &json!({"x": 20, "y": 30, "width": 30, "height": 30, "parent": inner})).unwrap());
+    s.execute("edit.copy", &json!({"ids": [icon]})).unwrap();
+    let target = frame(&mut s, 1000.0, 200.0);
+    s.set_selection(vec![target]);
+    let at = pasted_box(&mut s);
+    let fb = s.doc().unwrap().world_bounds(target).unwrap();
+    assert_eq!((at.x0 - fb.x0, at.y0 - fb.y0), (20.0, 30.0), "the offset in the frame it sat in, not in the outer one");
+}

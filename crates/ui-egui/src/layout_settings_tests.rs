@@ -44,7 +44,7 @@ fn press(u: &mut Ui, key: Key) {
 
 fn open(u: &mut Ui) {
     let nodes = tree(u);
-    let dots = nodes.iter().find(|n| label(n) == NAME && n.bounds().is_some()).expect("the gap row's settings button");
+    let dots = nodes.iter().find(|n| n.role() == Role::Button && label(n) == NAME && n.bounds().is_some()).expect("the gap row's settings button");
     click(u, centre(dots));
     // The popover lays itself out on its first frame and shows on the next.
     u.frame(vec![]);
@@ -86,7 +86,7 @@ fn the_button_toggles_the_popover_and_its_rows_edit_the_frame() {
     assert!(!layout(&u, a).reverse_z, "undo reverts the edit");
     // The button again toggles it shut.
     let nodes = tree(&mut u);
-    let dots = nodes.iter().find(|n| label(n) == NAME && n.bounds().is_some()).expect("the button");
+    let dots = nodes.iter().find(|n| n.role() == Role::Button && label(n) == NAME && n.bounds().is_some()).expect("the button");
     click(&mut u, centre(dots));
     u.frame(vec![]);
     assert!(u.app.ui.layout_settings.is_none(), "the button toggles it shut");
@@ -161,4 +161,33 @@ fn an_instance_keeps_the_baselines_settable_but_not_strokes_and_stacking() {
     let nodes = tree(&mut u);
     let strokes = nodes.iter().find(|n| n.role() == Role::ComboBox && label(n) == "Strokes").expect("strokes row");
     assert!(strokes.is_disabled(), "strokes come from the main component");
+}
+
+#[test]
+fn another_tab_or_dev_mode_closes_it_and_edits_nothing() {
+    let (mut u, a, _) = two_frames();
+    for tab in [crate::RightTab::Inspect, crate::RightTab::Prototype] {
+        u.app.ui.right_tab = crate::RightTab::Design;
+        u.frame(vec![]);
+        open(&mut u);
+        assert!(u.app.ui.layout_settings.is_some());
+        u.app.ui.right_tab = tab;
+        u.frame(vec![]);
+        u.frame(vec![]);
+        assert!(u.app.ui.layout_settings.is_none(), "the panel left, so does the popover");
+        assert!(layout(&u, a).strokes_included && !layout(&u, a).reverse_z, "and nothing was edited");
+    }
+}
+
+#[test]
+fn the_keyboard_goes_into_the_popover_and_back_to_its_button() {
+    let (mut u, ..) = two_frames();
+    open(&mut u);
+    u.frame(vec![]);
+    assert_eq!(crate::a11y::focused_name(&u.ctx), "Strokes", "the first control has the keyboard");
+    let nodes = tree(&mut u);
+    assert!(nodes.iter().any(|n| n.role() == Role::Dialog && label(n) == NAME), "the popover is a named dialog for a screen reader");
+    press(&mut u, Key::Escape);
+    assert!(u.app.ui.layout_settings.is_none());
+    assert_eq!(crate::a11y::focused_name(&u.ctx), NAME, "Escape gives the keyboard back to the button that opened it");
 }

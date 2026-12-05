@@ -103,7 +103,7 @@ pub fn specs() -> Vec<CommandSpec> {
         spec!(
             "file.save",
             "Save",
-            "{path?, overwrite? (replace what another app wrote to the file since it was opened or saved: without it that save is refused, also when `path` names the open file; a path that another open tab holds is always refused)} (programmatic saves need a path the first time); a .fig path writes an experimental export copy of the shown document with `warnings`, keeping the native path, unsaved changes and version preview",
+            "{path?, overwrite? (replace what another app wrote to the file since it was opened or saved: without it that save is refused, also when `path` names the open file; a path that another open tab holds is always refused). The comparison and the write happen under one advisory file lock and the file is replaced atomically, so two windows saving at once can't both win and a crash never leaves a torn file; a save refused as stale or because another save holds the lock leaves the tab's changes untouched and can be tried again. A file gone from its path is written there again and the result says `recreated: true`} (programmatic saves need a path the first time); a .fig path writes an experimental export copy of the shown document with `warnings`, keeping the native path, unsaved changes and version preview",
             false,
             save
         ),
@@ -242,7 +242,7 @@ pub fn specs() -> Vec<CommandSpec> {
         spec!(
             "file.refresh",
             "Refresh from disk",
-            "{all? (every open file), path? (the open file at that path), auto? (the app's own polling: reports only what changed since last told), default: the active file}  read the file again into its tab when another window or app saved it since this tab read or wrote it. The tab keeps its place, view and the selection that still exists; a tab with unsaved changes, a shown version, a live session or an open branch keeps what it has and is reported as `conflict` (Save with `overwrite`, or Revert to saved, settles it); a file that can't be read or is gone is reported as `failed` or `missing` and the tab is left alone, and the next call tries again. Returns {refreshed, tabs: [{index, path, status: refreshed|unchanged|conflict|failed|missing|busy, new, error?}]}",
+            "{all? (every open file), path? (the open file at that path), auto? (the app's own polling: reports only what changed since last told), default: the active file}  read the file again into its tab when another window or app saved it since this tab read or wrote it. The tab keeps its place, view and the selection that still exists; a tab with unsaved changes, a shown version, a live session or an open branch keeps what it has and is reported as `conflict` (Save with `overwrite`, or Revert to saved, settles it); a file that can't be read (after three tries) or is gone (moved, renamed or deleted) is reported as `failed` or `missing` and the tab is left alone, and the next call tries again. A file kept on a server (an account file or a draft for one) is reported as `server` and a file with none on this computer as `unsaved` or `untracked`, with a `note`: server files are not compared (the server merges every window's edits; there is no revision check). Returns {refreshed, tabs: [{index, path, status: refreshed|unchanged|conflict|failed|missing|busy|server|unsaved|untracked, new, error?, note?}]}",
             false,
             refresh::refresh
         ),

@@ -110,8 +110,7 @@ pub fn rail(app: &mut FigApp, ui: &mut Ui) -> bool {
     // The Agent sits with the file tabs on the desktop: it takes the whole panel while it is open.
     #[cfg(not(target_arch = "wasm32"))]
     items.insert(2, (Icon::Comment, tr("Agent"), Some(LeftTab::Agent)));
-    // Icon libraries are downloaded, so the browser build has none.
-    #[cfg(not(target_arch = "wasm32"))]
+    // The browser build has the tab too, and says there that icon libraries need the desktop app.
     items.insert(2, (Icon::Star, tr("Icons"), Some(LeftTab::Icons)));
     if crate::dialogs::plugins_ui::any_docked(app) {
         items.push((Icon::Actions, tr("Plugins"), Some(LeftTab::Plugins)));
@@ -233,9 +232,13 @@ pub fn left_panel(app: &mut FigApp, ui: &mut Ui) {
         }
         #[cfg(not(target_arch = "wasm32"))]
         LeftTab::Icons => crate::icons_panel::show(app, ui),
-        // Never chosen in the browser build, which has no icon libraries.
+        // Icon libraries are downloaded to a folder, which a page doesn't have.
         #[cfg(target_arch = "wasm32")]
-        LeftTab::Icons => {}
+        LeftTab::Icons => {
+            let t = Tokens::get(ui.ctx());
+            let note = tr("Icon libraries aren't available in the browser. They are downloaded to a folder on your computer; use the desktop app.");
+            crate::widgets::note(ui, note, t.text_secondary);
+        }
         LeftTab::Assets => crate::assets_panel::show(app, ui),
         LeftTab::Plugins => crate::dialogs::plugins_ui::docked(app, ui),
     }

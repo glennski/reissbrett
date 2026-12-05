@@ -147,7 +147,18 @@ pub fn section(app: &mut FigApp, ui: &mut Ui, doc: &Arc<Document>, ids: &[NodeId
                         );
                         toggle(app, group.targets.clone(), Some(&swatch));
                         if let Some(response) = name_response {
-                            toggle(app, group.targets.clone(), Some(&response));
+                            if group.variable.is_some() && group.style.is_none() {
+                                // A colour variable's chip opens the picker that changes it, for this row's
+                                // paints only (the rows beside it keep theirs).
+                                let name = linked_name.unwrap_or_default();
+                                let open = app.ui.style_picker.is_some();
+                                crate::a11y::combo(&response, name.rsplit('/').next().unwrap_or(name), name, open);
+                                if response.clicked() {
+                                    crate::style_picker::open_for_colors(app, ui, &group.targets);
+                                }
+                            } else {
+                                toggle(app, group.targets.clone(), Some(&response));
+                            }
                         }
                         if let Some(edit) = opacity {
                             let (value, scrub, done) = match edit {

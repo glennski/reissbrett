@@ -109,6 +109,9 @@ impl FigApp {
         if native_path {
             if self.run("file.save", json!({})).is_some() {
                 self.toast(i18n::tr("Saved"));
+            } else {
+                // Refused because the file changed under the tab: the window offers the ways out.
+                crate::file_conflict::after_refused_save(self);
             }
         } else if let Some(name) = self.services.host_file().filter(|n| is_document_file(n)) {
             // A host-opened document is saved as the file the host gave: the host updates that file.
