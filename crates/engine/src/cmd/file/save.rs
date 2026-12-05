@@ -296,10 +296,15 @@ fn save_to(s: &mut Session, path: Option<String>, overwrite: bool) -> Result<Val
     ds.doc = snapshot.doc;
     ds.path = Some(path.clone());
     ds.note_on_disk();
+    let embedded = crate::fonts::embed::saved_note(&ds.doc.embedded_fonts);
     drop(lock);
     mark_saved(s, &json!({}))?;
     remember(s, &path);
     let mut out = json!({"path": path, "bytes": bytes_len});
+    // Embedded fonts are written only while the document has any: say so when they were.
+    if let Some(note) = embedded {
+        out["embeddedFonts"] = note;
+    }
     if recreated {
         out["recreated"] = json!(true);
         out["warnings"] = json!([format!("{path} was gone (moved, renamed or deleted), so it was written there again")]);
@@ -377,6 +382,7 @@ pub(super) fn save_copy(s: &mut Session, p: &Value) -> Result<Value> {
     let loss = crate::cmd::context::loss(&ds.doc);
     let snapshot = FileSnapshot::of(ds);
     let snapshot = if compat { snapshot.without_context()? } else { snapshot };
+    let snapshot_fonts = snapshot.doc.embedded_fonts.clone();
     #[cfg(not(target_arch = "wasm32"))]
     let bytes_len = {
         let (doc_to_save, thumb) = snapshot.prepared(Some(&path));
@@ -393,6 +399,9 @@ pub(super) fn save_copy(s: &mut Session, p: &Value) -> Result<Value> {
         bytes.len()
     };
     let mut out = json!({"path": path, "bytes": bytes_len, "copy": true});
+    if let Some(note) = crate::fonts::embed::saved_note(&snapshot_fonts) {
+        out["embeddedFonts"] = note;
+    }
     if compat {
         // The copy has no context entries: say which ones it leaves out, like a `.fig` export does.
         out["compat"] = json!(true);
