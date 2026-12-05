@@ -38,6 +38,7 @@ pub mod board_bar;
 pub mod board_connect;
 pub mod board_facilitate;
 pub mod comments;
+pub mod context_cards;
 pub mod cursors;
 pub mod frame_labels;
 pub mod frame_stats;
@@ -615,8 +616,10 @@ pub fn show(app: &mut FigApp, ui: &mut Ui, worker: &mut Worker) {
     let banners = rect.with_min_y(rect.min.y + crate::live::connection_banner(app, &ctx, rect));
     crate::live::spotlight_banner(app, &ctx, banners);
     crate::comments::popovers(app, &ctx);
+    crate::context_cards::show(app, &ctx);
     crate::versions::preview_banner(app, &ctx, banners);
     crate::branch_ui::banner(app, &ctx, banners);
+    crate::file_conflict::banner(app, &ctx, banners);
     crate::dev_mode::focus_bar(app, &ctx, banners);
     // The cursor: the tool's, unless something on the canvas with its own has the pointer.
     app.canvas.cursor = None;

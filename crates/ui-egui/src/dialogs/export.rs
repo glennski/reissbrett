@@ -45,6 +45,10 @@ fn save_fig(app: &mut FigApp, name: &str) {
     app.pick_save(tr("Export"), &filename, &["fig"], |app, p| {
         if let Some(r) = app.run("file.export", json!({"format": "fig", "path": p.to_string_lossy()})) {
             fig_exported(app, &r);
+            // The optional separate Markdown export: each context text as a .md file beside it.
+            if app.ui.context.markdown_copy && r["contextLoss"].as_array().is_some_and(|a| !a.is_empty()) {
+                crate::context_panel::write_markdown_beside(app, &p.to_string_lossy());
+            }
         }
     });
 }
@@ -166,6 +170,9 @@ pub(super) fn export_dialog(app: &mut FigApp, ctx: &Context) {
             choice = Some(ExportChoice::Fig);
         }
         caption(ui, tr("Other apps may not open every .fig file exported here."));
+        // A .fig file has no place for the file's context entries: which ones are left out.
+        let downloads = app.services.downloads();
+        crate::context_panel::loss_notice(ui, &t, &doc, (!downloads).then_some(&mut app.ui.context.markdown_copy));
     });
     let close = choice.is_some() || !open;
     match choice {

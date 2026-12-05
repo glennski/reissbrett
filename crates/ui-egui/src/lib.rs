@@ -138,6 +138,8 @@ mod context_menu_locked_tests;
 #[cfg(test)]
 mod context_menu_tests;
 #[cfg(test)]
+mod context_ui_tests;
+#[cfg(test)]
 mod corner_individual_tests;
 #[cfg(test)]
 mod create_multiple_menu_tests;
@@ -175,6 +177,8 @@ mod field_ellipsis_tests;
 mod field_tests;
 #[cfg(test)]
 mod field_wheel_tests;
+#[cfg(test)]
+mod file_conflict_tests;
 #[cfg(test)]
 mod font_menu_regrow_tests;
 #[cfg(test)]
@@ -258,6 +262,8 @@ mod live_text_tests;
 mod local_fonts_tests;
 #[cfg(test)]
 mod make_slot_naming_tests;
+#[cfg(test)]
+mod markdown_tests;
 #[cfg(test)]
 mod measure_nudge_tests;
 #[cfg(test)]
@@ -446,6 +452,7 @@ pub use canvas::board_bar;
 pub use canvas::board_connect;
 pub use canvas::board_facilitate;
 pub use canvas::comments;
+pub use canvas::context_cards;
 pub use canvas::cursors;
 pub use canvas::frame_labels;
 pub use canvas::frame_stats;
@@ -459,6 +466,7 @@ use canvas::selection_spacing;
 pub use canvas::widget_bar;
 pub use dialogs::branch_ui;
 pub use dialogs::credits;
+pub use dialogs::file_conflict;
 pub use dialogs::fonts;
 pub use dialogs::import_report;
 pub use dialogs::missing_fonts;
@@ -470,6 +478,7 @@ pub use home::home_recents;
 pub use home::online;
 pub use panels::assets_panel;
 pub use panels::component_panel;
+pub use panels::context_panel;
 pub use panels::dev_compare;
 pub use panels::dev_mode;
 pub use panels::export_panel;
@@ -513,6 +522,7 @@ pub use control::{ControlReply, ControlRequest, RequestGate, RequestState};
 
 mod app;
 mod clock;
+mod markdown;
 mod open;
 mod selection_cache;
 mod services;
@@ -699,6 +709,8 @@ pub struct UiState {
     /// Files the user opened whose fonts are yet to be checked (by document uid).
     pub font_checks: Vec<u64>,
     pub missing_fonts: Option<missing_fonts::Shown>,
+    /// The window that settles a file changed under its tab (reload, save anyway, save a copy).
+    pub file_conflict: Option<file_conflict::Shown>,
     /// The Fonts window (Text ▸ Fonts, `font.manager`).
     pub fonts: Option<fonts::Shown>,
     /// The eyedropper's Cmd/Ctrl+Shift pick, to make a colour style or variable of.
@@ -751,6 +763,8 @@ pub struct UiState {
     /// on the right, the Design panel on the left, popovers beside it on its right.
     pub mirrored: bool,
     pub comments: comments::CommentUi,
+    /// The Context tab: the entry being edited, its search, and the card being dragged.
+    pub context: context_panel::ContextUi,
     pub versions: versions::VersionUi,
     /// The branch review dialog, while open.
     pub branch_review: Option<branch_ui::ReviewView>,
@@ -903,6 +917,7 @@ impl Default for UiState {
             fig_import_retries: Default::default(),
             font_checks: Vec::new(),
             missing_fonts: None,
+            file_conflict: None,
             fonts: None,
             sampled_color: None,
             screenshot_requests: Vec::new(),
@@ -932,6 +947,7 @@ impl Default for UiState {
             narrow: false,
             mirrored: false,
             comments: comments::CommentUi::default(),
+            context: context_panel::ContextUi::default(),
             versions: versions::VersionUi::default(),
             branch_review: None,
             dev: dev_mode::DevUi::default(),

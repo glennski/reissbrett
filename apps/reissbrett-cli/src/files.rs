@@ -308,6 +308,37 @@ pub struct Target {
     pub strict: bool,
     /// An app project's folder layout (`file.exportLayers {layout}`): flat, flutter, ios or android.
     pub layout: Option<String>,
+    /// A still frame of a motion clip (`--motion-time`, `--motion-clip`).
+    pub motion_time: Option<f64>,
+    pub motion_clip: Option<String>,
+}
+
+/// The document as of `--motion-time` of the clip `--motion-clip` (else the file's only clip), for an
+/// export or render of a still frame; `None` when no frame was asked for, with a note when the file
+/// has motion that the output leaves out. `whole_file` is `.fig` or `.penpot`, which hold no motion
+/// and so no frame of it either.
+fn motion_frame(doc: &Document, clip: Option<&str>, time: Option<f64>, whole_file: bool, io: &mut Io) -> CliResult<Option<Document>> {
+    if clip.is_none() && time.is_none() {
+        // `.fig` and `.penpot` name the loss with their own warnings.
+        if !whole_file && let Some(note) = doc.motion_loss_note() {
+            errln!(io, "note: {note}");
+        }
+        return Ok(None);
+    }
+    if whole_file {
+        return Err(CliError::Usage("--motion-time and --motion-clip need an image, SVG, PDF or XML output: .fig and .penpot hold no motion".into()));
+    }
+    let mut p = json!({});
+    if let Some(c) = clip {
+        p["motionClip"] = json!(c);
+    }
+    if let Some(t) = time {
+        p["motionTime"] = json!(t);
+    }
+    let framed = reissbrett_engine::cmd::motion::frame_of("export", doc, &p).map_err(|e| CliError::Failed(e.to_string()))?;
+    let Some((at, info)) = framed else { return Ok(None) };
+    errln!(io, "note: still frame of motion clip {} at {} ms; the output has no animation", info["name"].as_str().unwrap_or("?"), info["time"]);
+    Ok(Some(at))
 }
 
 /// What a folder export writes: `target`, else the page's top-level frames, else its top-level layers.
@@ -327,6 +358,12 @@ pub fn export(file: &str, out: &str, t: &Target, io: &mut Io) -> CliResult<i32> 
 
 /// [`export`] of a document that is already loaded (a file of the account, open live).
 pub fn export_doc(doc: &Document, out: &str, t: &Target, io: &mut Io) -> CliResult<i32> {
+    let whole = match t.format.as_deref() {
+        Some(f) => f.eq_ignore_ascii_case("fig") || f.eq_ignore_ascii_case("penpot"),
+        None => matches!(ext(out).as_str(), "fig" | "penpot"),
+    };
+    let framed = motion_frame(doc, t.motion_clip.as_deref(), t.motion_time, whole, io)?;
+    let doc = framed.as_ref().unwrap_or(doc);
     warn_missing_fonts(doc, io);
     let layout = t.layout.as_deref().filter(|l| *l != "flat");
     // A layout writes a folder: an image, `.fig` or `.penpot` name would write something else.
@@ -491,13 +528,16 @@ pub fn convert(input: &str, out: &str, strict: bool, io: &mut Io) -> CliResult<i
     Ok(0)
 }
 
-pub fn render(file: &str, out: &str, scale: f64, page: Option<&str>, io: &mut Io) -> CliResult<i32> {
+pub fn render(file: &str, out: &str, scale: f64, page: Option<&str>, motion: (Option<&str>, Option<f64>), io: &mut Io) -> CliResult<i32> {
     let doc = load(file, io)?;
-    render_doc(&doc, out, scale, page, io)
+    render_doc(&doc, out, scale, page, motion, io)
 }
 
-/// [`render`] of a document that is already loaded (a file of the account, open live).
-pub fn render_doc(doc: &Document, out: &str, scale: f64, page: Option<&str>, io: &mut Io) -> CliResult<i32> {
+/// [`render`] of a document that is already loaded (a file of the account, open live). `motion` is
+/// the clip and the time of a still frame.
+pub fn render_doc(doc: &Document, out: &str, scale: f64, page: Option<&str>, motion: (Option<&str>, Option<f64>), io: &mut Io) -> CliResult<i32> {
+    let framed = motion_frame(doc, motion.0, motion.1, false, io)?;
+    let doc = framed.as_ref().unwrap_or(doc);
     warn_missing_fonts(doc, io);
     let page = page_named(doc, page)?;
     let e = ext(out);
@@ -780,6 +820,31 @@ mod tests {
         }
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2);
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// A still frame is the file as of a time, the file at rest is left alone with a note that the
+    /// motion is not in the output, and `.fig` and `.penpot` refuse a frame they can't hold.
+    #[test]
+    fn a_still_frame_shows_the_motion_at_its_time_and_a_plain_export_says_it_left_it_out() {
+        use reissbrett_doc::{MotionClip, MotionProp, MotionTrack, MotionValue};
+        let mut doc = Document::new("motion");
+        let page = doc.first_page().unwrap();
+        let r = doc.create(page, reissbrett_doc::NodeKind::Rectangle, "Box", 0.0, 0.0, 10.0, 10.0).unwrap();
+        let mut track = MotionTrack::new(r, MotionProp::Width);
+        track.set_key(0, MotionValue::Number(10.0), None);
+        track.set_key(1000, MotionValue::Number(100.0), None);
+        let mut clip = MotionClip::new(doc.next_motion_id(), "Slide", 1000);
+        clip.tracks.push(track);
+        doc.motion.push(clip);
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let at = motion_frame(&doc, Some("Slide"), Some(1000.0), false, &mut Io { out: &mut out, err: &mut err }).unwrap().unwrap();
+        assert!(at.node(r).unwrap().width > doc.node(r).unwrap().width, "the frame is ahead of the layers at rest");
+        assert!(String::from_utf8_lossy(&err).contains("still frame"), "{}", String::from_utf8_lossy(&err));
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        assert!(motion_frame(&doc, None, None, false, &mut Io { out: &mut out, err: &mut err }).unwrap().is_none());
+        assert!(String::from_utf8_lossy(&err).contains("motion clip"), "a plain export says the motion is left out");
+        assert!(matches!(motion_frame(&doc, None, Some(0.0), true, io!()), Err(CliError::Usage(_))));
+        assert!(matches!(motion_frame(&doc, Some("Nope"), None, false, io!()), Err(CliError::Failed(_))));
     }
 
     fn temp_dir(tag: &str) -> std::path::PathBuf {

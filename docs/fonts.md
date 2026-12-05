@@ -12,6 +12,7 @@ document that names a font this machine lacks (RSB-113, RSB-112, RSB-108).
 | own | Files the user added (`font.add`), where they are | `font.forget` takes them off the list, never deletes |
 | store | Families downloaded from the font store (Google Fonts, Noto) into `reissbrett/Fonts` in the OS cache folder | `font.remove` deletes the files |
 | session | Loaded for this session only (`text.loadFont`) | listed |
+| in document | A font file an open document embeds, and no other copy is installed (Embedded fonts, below) | listed as "In document" |
 
 A family a document needs and the user downloads lands in the store origin, so it is in the local font
 catalog like any other installed family: `font.installed` and the Installed tab show it with its
@@ -134,6 +135,35 @@ build reads (uncompressed, as embedded):
 The sizes of the release binaries were not measured: release builds are switched off while 0.20.0 is
 developed, so the table is the embedded font bytes, not a binary size. Measure `reissbrett-cli` built
 with `REISSBRETT_EMBED_FONTS=all` and with the default, side by side, when release builds are allowed.
+`cargo xtask size` prints this table and the sizes of the release files; [size.md](size.md) has what
+packing the core would save (8.7 MiB) and why the native build does not pack it yet.
 The core is bigger than "Inter and a wordmark" because of BIZ UDPGothic (8.9 MiB), the Japanese UI
 font; dropping it would leave the Japanese UI on the system's fonts, which a machine without CJK fonts
 (a container) lacks. That is the main candidate if the core must shrink further.
+
+## Embedding fonts in a document (optional)
+
+Embedding a font file in the document is **optional and never the default**: a convenience for passing a
+file on, mainly with a custom font, like "Document Fonts" in a layout app. The file format part is in
+[`file-format-parity.md`](file-format-parity.md#embedded-fonts).
+
+- **Embed:** Fonts window, Installed tab, select a family, check *Embed in document* (or `font.embed
+  {families}`, also through the CLI's `run` and MCP). The window says how much larger the file gets and
+  the result carries `addedBytes`. *Embed in document* is a checkbox with its state in the accessibility
+  tree; the line below it is a live region, and a toast says what was done. Unchecking (or
+  `font.unembed`) takes the files out again. Both are undoable.
+- **Licence:** the licence question is the user's, with one limit the font sets: a font whose OS/2
+  `fsType` forbids embedding, allows it only to view and print (a design file is opened to be
+  edited) or only as bitmaps is **not offered**, and the window and the command say why. A font built
+  into the app is not offered either (every copy has it).
+- **Saving:** `file.save` writes the fonts only while the document has any (`embeddedFonts` in its result). A
+  `.fig` or Penpot export cannot carry them: they are left out, with a warning and `embeddedFontsLoss`.
+- **Opening:** the embedded fonts are a source for the families the machine lacks. They are used from memory:
+  no download, no consent (the document's own data), and an installed font is never replaced by an embedded
+  one. The Fonts window lists such a family with the source *In document*, and the Missing fonts window
+  lists it under *Provided by this document* (it needs no Download). A headless run (`reissbrett-cli`, MCP)
+  carries no stand-in warning for it.
+- **Limits:** 64 files, 64 MiB per file and 128 MiB per document. Live sessions do not sync the files
+  between peers (a peer without the font sees it as missing); that is later work.
+- A family stays loaded in the running program after its document closes (like a font loaded with
+  `text.loadFont`), but it still counts as missing for any document that does not embed it itself.

@@ -6,8 +6,8 @@ use std::sync::Arc;
 
 use base64::Engine as _;
 use reissbrett_doc::{
-    Collection, Comment, ContextEntry, DevSnapshot, Document, ImageData, MAX_CONTEXT_ENTRIES, MAX_CONTEXT_MARKDOWN, MAX_CONTEXT_TITLE, Style,
-    Variable,
+    Collection, Comment, ContextEntry, DevSnapshot, Document, ImageData, MAX_CONTEXT_ENTRIES, MAX_CONTEXT_MARKDOWN, MAX_CONTEXT_TITLE,
+    MAX_MOTION_CLIPS, MotionClip, Style, Variable,
 };
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -37,6 +37,13 @@ impl Keyed for Comment {
 }
 
 impl Keyed for ContextEntry {
+    type Key = u64;
+    fn key(&self) -> u64 {
+        self.id
+    }
+}
+
+impl Keyed for MotionClip {
     type Key = u64;
     fn key(&self) -> u64 {
         self.id
@@ -76,6 +83,7 @@ pub(crate) struct Index {
     styles: Option<KeyIndex<String>>,
     comments: Option<KeyIndex<u64>>,
     context: Option<KeyIndex<u64>>,
+    motion: Option<KeyIndex<u64>>,
     collections: Option<KeyIndex<String>>,
     variables: Option<KeyIndex<String>>,
 }
@@ -130,6 +138,14 @@ const CONTEXT: List<ContextEntry> = List {
     get: |d| &d.context,
     get_mut: |d| &mut d.context,
     index: |i| &mut i.context,
+};
+const MOTION: List<MotionClip> = List {
+    whole: DocProp::Motions,
+    order: DocProp::MotionOrder,
+    entry: Entry::Motion,
+    get: |d| &d.motion,
+    get_mut: |d| &mut d.motion,
+    index: |i| &mut i.motion,
 };
 const COLLECTIONS: List<Collection> = List {
     whole: DocProp::Collections,
@@ -359,6 +375,25 @@ pub(crate) fn check_context(e: &ContextEntry) -> Result<(), Error> {
     Ok(())
 }
 
+/// A motion clip a collaborator sends stays inside the limits the `motion.*` commands keep (and
+/// `Document::repair` restores), so a peer can't make every client hold a million keyframes.
+pub(crate) fn check_motion(c: &MotionClip) -> Result<(), Error> {
+    use reissbrett_doc::{MAX_MOTION_KEYFRAMES, MAX_MOTION_MS, MAX_MOTION_NAME, MAX_MOTION_TRACKS};
+    if c.duration == 0 || c.duration > MAX_MOTION_MS {
+        return Err(Error::Invalid(format!("motion: a clip lasts 1 to {MAX_MOTION_MS} ms, not {}", c.duration)));
+    }
+    if c.name.chars().count() > MAX_MOTION_NAME {
+        return Err(Error::Invalid(format!("motion: a clip name passes the {MAX_MOTION_NAME} characters it may have")));
+    }
+    if c.tracks.len() > MAX_MOTION_TRACKS {
+        return Err(Error::Invalid(format!("motion: {} tracks pass the {MAX_MOTION_TRACKS} a clip keeps", c.tracks.len())));
+    }
+    if let Some(t) = c.tracks.iter().find(|t| t.keyframes.len() > MAX_MOTION_KEYFRAMES) {
+        return Err(Error::Invalid(format!("motion: {} keyframes pass the {MAX_MOTION_KEYFRAMES} a track keeps", t.keyframes.len())));
+    }
+    Ok(())
+}
+
 /// Clamp oversized review settings in place (matches [`clamp_snapshot_design_review`]).
 pub(crate) fn clamp_design_review_config(config: &mut reissbrett_doc::DesignReview) -> bool {
     if config.over_limits().is_empty() {
@@ -450,6 +485,7 @@ pub(crate) fn diff(a: &Document, b: &Document, out: &mut Vec<Change>) -> Result<
     STYLES.diff(a, b, out)?;
     COMMENTS.diff(a, b, out)?;
     CONTEXT.diff(a, b, out)?;
+    MOTION.diff(a, b, out)?;
     COLLECTIONS.diff(a, b, out)?;
     VARIABLES.diff(a, b, out)?;
     diff_map(&a.dev_snapshots, &b.dev_snapshots, |x, y| Arc::ptr_eq(x, y) || x == y, |k| Entry::DevSnapshot(*k), Json::of, out)?;
@@ -517,6 +553,15 @@ pub(crate) fn apply_indexed(doc: &mut Document, change: &Change, index: &mut Ind
                     CONTEXT.set_whole(doc, value, index)
                 }
                 DocProp::ContextOrder => CONTEXT.reorder(doc, value, index),
+                DocProp::Motions => {
+                    let clips: Vec<MotionClip> = value.read("motion clips")?;
+                    if clips.len() > MAX_MOTION_CLIPS {
+                        return Err(Error::Invalid(format!("motion: {} clips pass the {MAX_MOTION_CLIPS} a document keeps", clips.len())));
+                    }
+                    clips.iter().try_for_each(check_motion)?;
+                    MOTION.set_whole(doc, value, index)
+                }
+                DocProp::MotionOrder => MOTION.reorder(doc, value, index),
                 DocProp::Collections => COLLECTIONS.set_whole(doc, value, index),
                 DocProp::CollectionOrder => COLLECTIONS.reorder(doc, value, index),
                 DocProp::Variables => VARIABLES.set_whole(doc, value, index),
@@ -536,6 +581,15 @@ pub(crate) fn apply_indexed(doc: &mut Document, change: &Change, index: &mut Ind
                 }
                 CONTEXT.put(doc, *k, value, index)?
             }
+            Entry::Motion(k) => {
+                let c: MotionClip = value.read("motion clip")?;
+                check_motion(&c)?;
+                // A new clip beyond the limit is refused; replacing one is always fine.
+                if doc.motion.len() >= MAX_MOTION_CLIPS && !doc.motion.iter().any(|m| m.id == *k) {
+                    return Err(Error::Invalid(format!("motion: a document keeps at most {MAX_MOTION_CLIPS} clips")));
+                }
+                MOTION.put(doc, *k, value, index)?
+            }
             Entry::Collection(k) => COLLECTIONS.put(doc, k.clone(), value, index)?,
             Entry::Variable(k) => VARIABLES.put(doc, k.clone(), value, index)?,
             Entry::DevSnapshot(k) => {
@@ -554,6 +608,7 @@ pub(crate) fn apply_indexed(doc: &mut Document, change: &Change, index: &mut Ind
             Entry::Style(k) => STYLES.remove(doc, k, index),
             Entry::Comment(k) => COMMENTS.remove(doc, k, index),
             Entry::Context(k) => CONTEXT.remove(doc, k, index),
+            Entry::Motion(k) => MOTION.remove(doc, k, index),
             Entry::Collection(k) => COLLECTIONS.remove(doc, k, index),
             Entry::Variable(k) => VARIABLES.remove(doc, k, index),
             Entry::DevSnapshot(k) => {
@@ -595,6 +650,8 @@ pub(crate) fn get(doc: &Document, prop: DocProp) -> Result<Json, Error> {
         DocProp::CommentOrder => order(&doc.comments),
         DocProp::Contexts => Json::of(&doc.context),
         DocProp::ContextOrder => order(&doc.context),
+        DocProp::Motions => Json::of(&doc.motion),
+        DocProp::MotionOrder => order(&doc.motion),
         DocProp::Collections => Json::of(&doc.variables.collections),
         DocProp::CollectionOrder => order(&doc.variables.collections),
         DocProp::Variables => Json::of(&doc.variables.variables),
@@ -609,6 +666,7 @@ pub(crate) fn entry_value(doc: &Document, entry: &Entry) -> Result<Option<Json>,
         Entry::Style(k) => doc.styles.iter().find(|s| s.id == *k).map(Json::of),
         Entry::Comment(k) => doc.comments.iter().find(|c| c.id == *k).map(Json::of),
         Entry::Context(k) => doc.context.iter().find(|c| c.id == *k).map(Json::of),
+        Entry::Motion(k) => doc.motion.iter().find(|c| c.id == *k).map(Json::of),
         Entry::Collection(k) => doc.variables.collections.iter().find(|c| c.id == *k).map(Json::of),
         Entry::Variable(k) => doc.variables.variables.iter().find(|v| v.id == *k).map(Json::of),
         Entry::DevSnapshot(k) => doc.dev_snapshots.get(k).map(|s| Json::of(s.as_ref())),
@@ -624,6 +682,7 @@ pub(crate) fn has(doc: &Document, entry: &Entry) -> bool {
         Entry::Style(k) => doc.styles.iter().any(|s| s.id == *k),
         Entry::Comment(k) => doc.comments.iter().any(|c| c.id == *k),
         Entry::Context(k) => doc.context.iter().any(|c| c.id == *k),
+        Entry::Motion(k) => doc.motion.iter().any(|c| c.id == *k),
         Entry::Collection(k) => doc.variables.collections.iter().any(|c| c.id == *k),
         Entry::Variable(k) => doc.variables.variables.iter().any(|v| v.id == *k),
         Entry::DevSnapshot(k) => doc.dev_snapshots.contains_key(k),
@@ -641,6 +700,7 @@ pub(crate) fn entries(doc: &Document, family: Family) -> Vec<Entry> {
         Family::Styles => keys(&STYLES, doc),
         Family::Comments => keys(&COMMENTS, doc),
         Family::Contexts => keys(&CONTEXT, doc),
+        Family::Motions => keys(&MOTION, doc),
         Family::Collections => keys(&COLLECTIONS, doc),
         Family::Variables => keys(&VARIABLES, doc),
     }
@@ -658,6 +718,7 @@ pub(crate) fn current(doc: &Document, change: &Change) -> Result<Option<Change>,
                     Family::Styles => DocProp::Styles,
                     Family::Comments => DocProp::Comments,
                     Family::Contexts => DocProp::Contexts,
+                    Family::Motions => DocProp::Motions,
                     Family::Collections => DocProp::Collections,
                     Family::Variables => DocProp::Variables,
                 },

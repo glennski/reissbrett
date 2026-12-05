@@ -119,6 +119,8 @@ pub fn invoke(app: &mut FigApp, id: &str) {
             app.save_copy_dialog();
         }
         "file.open" => app.open_dialog(),
+        // A new entry opens in the Context tab with the keyboard in its text.
+        "context.add" => crate::context_panel::add(app, None),
         // From the keyboard, a menu or the Actions palette, typing goes on in what was made.
         "board.nextSticky" | "board.mindMapAdd" | "board.mindMap" | "board.codeBlock" => {
             app.run(id, json!({"edit": true}));

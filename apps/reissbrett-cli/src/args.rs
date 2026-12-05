@@ -169,6 +169,8 @@ pub struct ExportArgs {
     #[arg(long, value_name = "flat|flutter|ios|android", value_parser = layout, conflicts_with_all = ["format", "scale", "strict"])]
     pub layout: Option<String>,
     #[command(flatten)]
+    pub motion: MotionArg,
+    #[command(flatten)]
     pub roots: RootArgs,
 }
 
@@ -186,6 +188,19 @@ pub struct ScaleArg {
     // allow_negative_numbers makes `--scale -3` an out-of-range value rather than an unexpected argument.
     #[arg(long, value_name = "N", value_parser = scale, default_value = "1", allow_negative_numbers = true)]
     pub scale: f64,
+}
+
+/// `--motion-time` and `--motion-clip`, shared by `export` and `render`: a still frame of a motion
+/// clip. Without them an export holds the layers at rest and notes that the motion is left out.
+#[derive(Args)]
+pub struct MotionArg {
+    /// A still frame: the document as of this many milliseconds into the motion clip (a looping clip
+    /// wraps, a clip holds its last values past its end). Not for fig or penpot, which hold no motion
+    #[arg(long, value_name = "MS", value_parser = motion_time, allow_negative_numbers = true)]
+    pub motion_time: Option<f64>,
+    /// The motion clip, by id or name (default: the file's only clip, so with several clips it is required)
+    #[arg(long, value_name = "ID|NAME")]
+    pub motion_clip: Option<String>,
 }
 
 /// Convert by extension (.figcraft, .json, .svg, .png, .jpg, .webp, .pdf, .fig, .penpot)
@@ -225,6 +240,8 @@ pub struct RenderArgs {
     /// The page to render (default the first non-divider page)
     #[arg(long, value_name = "NAME")]
     pub page: Option<String>,
+    #[command(flatten)]
+    pub motion: MotionArg,
     #[command(flatten)]
     pub roots: RootArgs,
 }
@@ -453,10 +470,20 @@ enum ValueError {
     WholeNumber,
     #[error("expected a port number or host:port")]
     Attach,
+    #[error("expected milliseconds, from 0 to 3600000")]
+    MotionTime,
 }
 
 fn scale(s: &str) -> Result<f64, ValueError> {
     s.strip_suffix('x').unwrap_or(s).parse::<f64>().ok().filter(|v| v.is_finite() && *v > 0.0 && *v <= 64.0).ok_or(ValueError::Scale)
+}
+
+fn motion_time(s: &str) -> Result<f64, ValueError> {
+    s.trim()
+        .parse::<f64>()
+        .ok()
+        .filter(|v| v.is_finite() && *v >= 0.0 && *v <= f64::from(reissbrett_doc::MAX_MOTION_MS))
+        .ok_or(ValueError::MotionTime)
 }
 
 /// `REISSBRETT_NO_SYSTEM_FONTS`: the usual boolean spellings; an empty value is unset (RFC-0018 rule 1.7).
@@ -621,6 +648,20 @@ mod tests {
         assert_eq!((a.vd_compat, a.layout.as_deref()), (reissbrett_doc::VdCompat::default(), None));
         let Command::Export(a) = ok(&["export", "app.figcraft", "-o", "assets/", "--layout", "iOS"]) else { panic!("export") };
         assert_eq!(a.layout.as_deref(), Some("ios"));
+        assert_eq!((a.motion.motion_time, a.motion.motion_clip.as_deref()), (None, None));
+    }
+
+    #[test]
+    fn a_still_frame_takes_a_time_and_a_clip_and_refuses_a_time_no_clip_can_have() {
+        let Command::Export(a) = ok(&["export", "a.figcraft", "-o", "f.png", "--motion-time", "250.5", "--motion-clip", "Intro"]) else {
+            panic!("export")
+        };
+        assert_eq!((a.motion.motion_time, a.motion.motion_clip.as_deref()), (Some(250.5), Some("Intro")));
+        let Command::Render(a) = ok(&["render", "a.figcraft", "-o", "f.png", "--motion-time=0"]) else { panic!("render") };
+        assert_eq!((a.motion.motion_time, a.motion.motion_clip), (Some(0.0), None));
+        for bad in ["-5", "abc", "NaN", "inf", "99999999"] {
+            assert!(try_parse(&["render", "a.figcraft", "-o", "f.png", "--motion-time", bad]).is_err(), "{bad}");
+        }
     }
 
     #[test]

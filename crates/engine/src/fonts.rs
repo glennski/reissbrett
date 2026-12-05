@@ -64,7 +64,11 @@ pub fn missing(doc: &Document) -> Vec<Missing> {
         }
     }
     used.into_values()
-        .filter(|(family, _)| !reissbrett_text::has_family(family))
+        // The document's own embedded fonts are not missing (they are used from memory, see
+        // `embed::activate`); a family only another document's embedded font provides still is.
+        .filter(|(family, _)| {
+            !doc.embedded_fonts.has_family(family) && (!reissbrett_text::has_family(family) || embed::provided_by_other_document(doc, family))
+        })
         .map(|(family, layers)| Missing { source: source(&family), family, layers })
         .collect()
 }
@@ -168,8 +172,10 @@ fn font_manager(s: &mut Session, p: &Value) -> Result<Value> {
 
 fn missing_fonts(s: &mut Session, _: &Value) -> Result<Value> {
     let families: Vec<Value> = missing(s.doc()?).into_iter().map(|m| json!({"family": m.family, "layers": m.layers, "source": m.source})).collect();
+    // What the document's embedded fonts provide is not missing: it is listed apart, as "in document".
+    let in_document = embed::provided_by_document(s.doc()?);
     s.request_ui("dialog.missingFonts", json!({}));
-    Ok(json!({"families": families}))
+    Ok(json!({"families": families, "inDocument": in_document}))
 }
 
 /// The font commands: `text.missingFonts`, `text.refit`, and on the desktop [`download`]'s.
@@ -179,7 +185,7 @@ pub fn specs() -> Vec<CommandSpec> {
         spec!(
             "text.missingFonts",
             "Missing fonts",
-            "{}  fonts the open document names that aren't installed (text layers, styled ranges, text styles, font family variables); the app shows them → {families: [{family, layers, source (the font store source font.download gets it from, or null)}]}",
+            "{}  fonts the open document names that aren't installed (text layers, styled ranges, text styles, font family variables); the app shows them → {families: [{family, layers, source (the font store source font.download gets it from, or null)}], inDocument: [family] (the document's embedded fonts provide these: not missing, `font.embedded` says more)}",
             false,
             missing_fonts
         ),
@@ -199,6 +205,7 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
     ];
     list.extend(replace::specs());
+    list.extend(embed::specs());
     #[cfg(not(target_arch = "wasm32"))]
     {
         list.extend(download::specs());
@@ -209,8 +216,10 @@ pub fn specs() -> Vec<CommandSpec> {
     list
 }
 
+pub mod embed;
 pub mod listing;
 pub mod replace;
+pub use embed::activate as activate_embedded;
 pub use replace::{missing_hint, missing_note};
 // The browser's font logic builds on every target so it is tested natively; only the browser
 // registers its commands and uses it.

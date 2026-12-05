@@ -8,6 +8,11 @@ description = "Reissbrett text: font database (embedded craft-fonts + system fon
 [lints]
 workspace = true
 
+[features]
+# For other crates' tests: `synthetic::font` writes a small TrueType font with the family name and
+# licence flags (OS/2 fsType) a test asks for.
+test-support = []
+
 [build-dependencies]
 flate2 = { workspace = true }
 

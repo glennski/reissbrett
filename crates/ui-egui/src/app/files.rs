@@ -109,6 +109,9 @@ impl FigApp {
         if native_path {
             if self.run("file.save", json!({})).is_some() {
                 self.toast(i18n::tr("Saved"));
+            } else {
+                // Refused because the file changed under the tab: the window offers the ways out.
+                crate::file_conflict::after_refused_save(self);
             }
         } else if let Some(name) = self.services.host_file().filter(|n| is_document_file(n)) {
             // A host-opened document is saved as the file the host gave: the host updates that file.
@@ -133,6 +136,10 @@ impl FigApp {
     pub fn save_copy_dialog(&mut self) {
         if self.services.downloads() {
             return self.save_as_dialog();
+        }
+        // A file with context entries asks which kind of copy first: what a copy leaves out is shown.
+        if self.save_copy_with_context() {
+            return;
         }
         let Ok(name) = self.session.doc().map(|d| d.name.clone()) else { return };
         self.pick_save(i18n::tr("Save a copy"), &format!("{name}.figcraft"), &["figcraft", "fig"], |app, p| {

@@ -16,12 +16,14 @@ pub mod colors;
 pub mod comments;
 pub mod context;
 pub mod design_review;
+pub mod embedded_fonts;
 pub mod facilitation;
 pub mod geometry;
 pub mod handoff;
 pub mod ids;
 mod image_data;
 pub mod library;
+pub mod motion;
 pub mod node;
 pub mod props;
 pub mod proto;
@@ -41,10 +43,14 @@ pub use colors::*;
 pub use comments::*;
 pub use context::*;
 pub use design_review::{DesignPreset, DesignReview, GRID_MAX, GRID_MIN, MAX_BRAND_COLORS, MAX_DISABLED, MAX_RADII};
+pub use embedded_fonts::{
+    EMBEDDED_FONTS_VERSION, EmbeddedFont, EmbeddedFonts, MAX_EMBEDDED_FONT_BYTES, MAX_EMBEDDED_FONTS, MAX_EMBEDDED_FONTS_TOTAL,
+};
 pub use facilitation::*;
 pub use handoff::*;
 pub use image_data::{ImageData, ImageLoader};
 pub use library::*;
+pub use motion::*;
 pub use node::*;
 pub use props::*;
 pub use reissbrett_color as color;
@@ -264,12 +270,19 @@ pub struct Document {
     /// Markdown context entries (see [`context`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty", serialize_with = "context::write_entries", deserialize_with = "context::read_entries")]
     pub context: Vec<ContextEntry>,
+    /// Motion clips: keyframed animation of layer properties (see [`motion`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty", serialize_with = "motion::write_clips", deserialize_with = "motion::read_clips")]
+    pub motion: Vec<MotionClip>,
     /// Enabled libraries and the components and styles copied from them.
     #[serde(default, skip_serializing_if = "Libraries::is_unused")]
     pub libraries: Arc<Libraries>,
     /// This file's published library; serialized separately by the format crate.
     #[serde(skip)]
     pub published: Option<Arc<PublishedLibrary>>,
+    /// Font files embedded in this file (optional, never the default); serialized separately by the
+    /// format crate, beside `document.json`.
+    #[serde(skip)]
+    pub embedded_fonts: Arc<EmbeddedFonts>,
     /// The colour space colour values are in (sRGB unless the file says otherwise).
     #[serde(default, skip_serializing_if = "ColorProfile::is_srgb")]
     pub color_profile: ColorProfile,
@@ -332,8 +345,10 @@ impl Document {
             document_colors: Vec::new(),
             comments: Vec::new(),
             context: Vec::new(),
+            motion: Vec::new(),
             libraries: Arc::default(),
             published: None,
+            embedded_fonts: Arc::default(),
             color_profile: ColorProfile::Srgb,
             image_presets: Vec::new(),
             design_review: DesignReview::default(),
@@ -1249,6 +1264,9 @@ impl Document {
         for issue in self.context_issues() {
             note(&mut issues, || issue);
         }
+        for issue in self.motion_issues() {
+            note(&mut issues, || issue);
+        }
         issues
     }
 
@@ -1329,6 +1347,7 @@ impl Document {
         }
         self.link_layer_text_styles();
         self.repair_context();
+        self.repair_motion();
     }
 
     /// Text layers linked to a text style whose chars carry no link (files from before per-char
@@ -1431,6 +1450,8 @@ mod diff_tests;
 #[cfg(test)]
 mod effects_tests;
 #[cfg(test)]
+mod embedded_fonts_tests;
+#[cfg(test)]
 mod guides_tests;
 #[cfg(test)]
 mod handoff_tests;
@@ -1438,6 +1459,8 @@ mod handoff_tests;
 mod ids_tests;
 #[cfg(test)]
 mod image_data_tests;
+#[cfg(test)]
+mod motion_tests;
 #[cfg(test)]
 mod print_tests;
 #[cfg(test)]

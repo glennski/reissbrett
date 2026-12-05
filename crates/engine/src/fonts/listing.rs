@@ -26,6 +26,8 @@ pub enum Origin {
     BuiltIn,
     /// Loaded for this session only (`text.loadFont`): there is no file to manage.
     Session,
+    /// Only a font file an open document embeds provides it (`font.embed`): no other copy here.
+    Document,
 }
 
 impl Origin {
@@ -37,6 +39,7 @@ impl Origin {
             Self::System => "system",
             Self::BuiltIn => "built-in",
             Self::Session => "session",
+            Self::Document => "in document",
         }
     }
 

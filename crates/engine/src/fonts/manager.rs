@@ -52,6 +52,9 @@ fn origins(files: &reissbrett_text::FamilyFiles, store: Option<&Path>) -> Vec<Or
     if files.session {
         found.insert(Origin::Session);
     }
+    if files.document {
+        found.insert(Origin::Document);
+    }
     found.into_iter().collect()
 }
 
@@ -463,7 +466,7 @@ pub fn specs() -> Vec<CommandSpec> {
         spec!(
             "font.installed",
             "Installed fonts",
-            "{query? (in the name), source? (own|store|system|built-in|session)}  the installed font families and where each comes from; `removable` ones were downloaded by the font store (font.remove), `forgettable` ones were added with font.add (font.forget, with their `paths`) → {count, indexing (the system's fonts are still being indexed), families: [{family, sources, removable, forgettable, paths, storeSource?, license?}]}",
+            "{query? (in the name), source? (own|store|system|built-in|session|in document)}  the installed font families and where each comes from; `removable` ones were downloaded by the font store (font.remove), `forgettable` ones were added with font.add (font.forget, with their `paths`) → {count, indexing (the system's fonts are still being indexed), families: [{family, sources, removable, forgettable, paths, storeSource?, license?}]}",
             false,
             installed_cmd
         ),

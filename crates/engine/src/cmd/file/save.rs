@@ -75,6 +75,18 @@ impl FileSnapshot {
         Ok(self)
     }
 
+    /// The snapshot of a compatibility copy without motion clips, in the document, its versions and
+    /// its branches.
+    fn without_motion(mut self) -> Result<Self> {
+        let other = |e: reissbrett_format::FormatError| EngineError::Other(e.to_string());
+        if !self.doc.motion.is_empty() {
+            self.doc = Arc::new(self.doc.without_motion());
+        }
+        self.versions = self.versions.iter().map(|v| v.without_motion()).collect::<std::result::Result<_, _>>().map_err(other)?;
+        self.branches = self.branches.iter().map(|b| b.without_motion()).collect::<std::result::Result<_, _>>().map_err(other)?;
+        Ok(self)
+    }
+
     pub fn of(ds: &DocState) -> Self {
         Self {
             uid: ds.uid,
@@ -123,9 +135,13 @@ impl FileSnapshot {
         };
         let path = self.path.as_deref().ok_or(EngineError::NoDocument)?;
         refuse_dropping_images(ds, path)?;
+        // Held from the comparison with the file to the stamp taken after the write: another
+        // window's save can't slip in between and be replaced without notice.
+        let lock = crate::file_access::lock_for_save(path)?;
         refuse_overwriting_changes(ds, path)?;
         write(path, bytes)?;
         ds.note_on_disk();
+        drop(lock);
         Ok(self.saved_as_of(s))
     }
 
@@ -168,13 +184,18 @@ fn refuse_dropping_images(ds: &DocState, path: &str) -> Result<()> {
     }
 }
 
-/// Saving over the tab's own file would lose what another app wrote to it since (#1330).
-fn refuse_overwriting_changes(ds: &DocState, path: &str) -> Result<()> {
+/// Saving over the tab's own file would lose what another app wrote to it since (#1330). The tab
+/// keeps its changes and remembers that its file changed ([`DocState::disk_change`]), so the window
+/// can offer to reload it, to save anyway or to save a copy; the save can be tried again.
+fn refuse_overwriting_changes(ds: &mut DocState, path: &str) -> Result<()> {
     match (&ds.on_disk, crate::library::stat(path)) {
-        (Some(was), Ok(now)) if now != *was => Err(EngineError::Other(format!(
-            "{} wasn't saved: the file changed on disk since it was opened or saved here (another app or reissbrett-cli wrote to it), and saving would replace those changes. Revert to saved to load them, or Save as to keep this version as well.",
-            file_stem(path)
-        ))),
+        (Some(was), Ok(now)) if now != *was => {
+            ds.disk_change = Some(crate::DiskChange::Changed);
+            Err(EngineError::Other(format!(
+                "{} wasn't saved: the file changed on disk since it was opened or saved here (another app or reissbrett-cli wrote to it), and saving would replace those changes. Nothing was lost: your changes are still open here. Revert to saved to load the file's version and drop yours, save with `overwrite` to replace the file, or Save as / Save a copy to keep this version as well.",
+                file_stem(path)
+            )))
+        }
         _ => Ok(()),
     }
 }
@@ -244,8 +265,11 @@ fn save_to(s: &mut Session, path: Option<String>, overwrite: bool) -> Result<Val
     }
     let ds = s.docs.get_mut(i).ok_or(EngineError::NoDocument)?;
     // A download (no path) writes over no file.
+    let mut lock = None;
     if let Some(path) = path.as_deref() {
         refuse_dropping_images(ds, path)?;
+        // Held until the file is stamped after the write (see `FileSnapshot::save`).
+        lock = Some(crate::file_access::lock_for_save(path)?);
         // Every path that names the tab's own file is checked, however it is spelled (`file.save`
         // with a `path`, Save as to the same file), not only a plain Save.
         if !overwrite && ds.path.as_deref().is_some_and(|own| crate::file_access::same_file(own, path)) {
@@ -264,6 +288,8 @@ fn save_to(s: &mut Session, path: Option<String>, overwrite: bool) -> Result<Val
         let name = format!("{}.figcraft", ds.doc.name);
         return Ok(json!({"name": name, "bytes": bytes.len(), "data": base64::engine::general_purpose::STANDARD.encode(&bytes)}));
     };
+    // The tab's own file is gone from its path (moved, renamed, deleted): the save puts it there again.
+    let recreated = ds.path.as_deref() == Some(path.as_str()) && ds.on_disk.is_some() && crate::library::stat(&path).is_err();
     #[cfg(not(target_arch = "wasm32"))]
     let bytes_len = {
         let (doc_to_save, thumb) = snapshot.prepared(Some(&path));
@@ -282,9 +308,20 @@ fn save_to(s: &mut Session, path: Option<String>, overwrite: bool) -> Result<Val
     ds.doc = snapshot.doc;
     ds.path = Some(path.clone());
     ds.note_on_disk();
+    let embedded = crate::fonts::embed::saved_note(&ds.doc.embedded_fonts);
+    drop(lock);
     mark_saved(s, &json!({}))?;
     remember(s, &path);
-    Ok(json!({"path": path, "bytes": bytes_len}))
+    let mut out = json!({"path": path, "bytes": bytes_len});
+    // Embedded fonts are written only while the document has any: say so when they were.
+    if let Some(note) = embedded {
+        out["embeddedFonts"] = note;
+    }
+    if recreated {
+        out["recreated"] = json!(true);
+        out["warnings"] = json!([format!("{path} was gone (moved, renamed or deleted), so it was written there again")]);
+    }
+    Ok(out)
 }
 
 /// The file of the active tab (with its branch tabs) now matches what was written or delivered.
@@ -355,8 +392,10 @@ pub(super) fn save_copy(s: &mut Session, p: &Value) -> Result<Value> {
     refuse_dropping_images(ds, &path)?;
     let compat = crate::params::boolean(p, "compat").unwrap_or(false);
     let loss = crate::cmd::context::loss(&ds.doc);
+    let motion_loss = crate::cmd::motion::loss(&ds.doc);
     let snapshot = FileSnapshot::of(ds);
-    let snapshot = if compat { snapshot.without_context()? } else { snapshot };
+    let snapshot = if compat { snapshot.without_context()?.without_motion()? } else { snapshot };
+    let snapshot_fonts = snapshot.doc.embedded_fonts.clone();
     #[cfg(not(target_arch = "wasm32"))]
     let bytes_len = {
         let (doc_to_save, thumb) = snapshot.prepared(Some(&path));
@@ -373,13 +412,23 @@ pub(super) fn save_copy(s: &mut Session, p: &Value) -> Result<Value> {
         bytes.len()
     };
     let mut out = json!({"path": path, "bytes": bytes_len, "copy": true});
+    if let Some(note) = crate::fonts::embed::saved_note(&snapshot_fonts) {
+        out["embeddedFonts"] = note;
+    }
     if compat {
         // The copy has no context entries: say which ones it leaves out, like a `.fig` export does.
         out["compat"] = json!(true);
         out["contextLoss"] = json!(loss);
+        let mut warnings = Vec::new();
         if !loss.is_empty() {
-            out["warnings"] =
-                json!([format!("{} context entries were left out of the compatibility copy (the file you have open keeps them)", loss.len())]);
+            warnings.push(format!("{} context entries were left out of the compatibility copy (the file you have open keeps them)", loss.len()));
+        }
+        if let Some(m) = &motion_loss {
+            warnings.push(format!("{} motion clips were left out of the compatibility copy (the file you have open keeps them)", m["count"]));
+            out["motionLoss"] = m.clone();
+        }
+        if !warnings.is_empty() {
+            out["warnings"] = json!(warnings);
         }
     }
     Ok(out)
