@@ -124,7 +124,7 @@ mod session;
 mod view_state;
 
 pub use derived::{changed_nodes, normalize};
-pub use doc_state::{DocState, History, HistoryEntry, Interaction, PREVIEW_READ_ONLY, Preedit, TextEdit, VersionPreview};
+pub use doc_state::{DiskChange, DocState, History, HistoryEntry, Interaction, PREVIEW_READ_ONLY, Preedit, TextEdit, VersionPreview};
 pub use error::{EngineError, Result, bad};
 pub use file_views::{FileView, MAX_FILE_VIEWS, PageView};
 pub use prefs::{Clipboard, DefaultProps, MAX_RECENT_ACTIONS, Prefs, UI_SCALE_MAX, UI_SCALE_MIN, UI_SCALE_SIZES, UiRequest, clamp_ui_scale};
@@ -412,6 +412,8 @@ mod fig_font_names_tests;
 mod fig_import_tests;
 #[cfg(test)]
 mod fig_optical_size_tests;
+#[cfg(test)]
+mod file_conflict_tests;
 #[cfg(test)]
 mod fill_none_tests;
 #[cfg(test)]
