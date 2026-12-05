@@ -134,6 +134,10 @@ impl FigApp {
         if self.services.downloads() {
             return self.save_as_dialog();
         }
+        // A file with context entries asks which kind of copy first: what a copy leaves out is shown.
+        if self.save_copy_with_context() {
+            return;
+        }
         let Ok(name) = self.session.doc().map(|d| d.name.clone()) else { return };
         self.pick_save(i18n::tr("Save a copy"), &format!("{name}.figcraft"), &["figcraft", "fig"], |app, p| {
             if let Some(r) = app.run("file.saveCopy", json!({"path": p.to_string_lossy()})) {
