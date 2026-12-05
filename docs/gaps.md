@@ -235,6 +235,12 @@ No alpha blockers: the alpha gate in [`roadmap.md`](roadmap.md#alpha-gate) passe
   Layers; Paste over and Paste properties from the keyboard; then (#753) Selection colors for mixed
   selections and smart-selection spacing fields, canvas handles and reorder rings. Each was checked in the app (on
   Windows; the submenus by their author), none side by side with Figma, none on macOS.
+- **Written, not yet run or looked at (2026-12-05, RSB-125, RSB-126, RSB-127):** the text size
+  handle is a "Font size" slider for the keyboard and screen readers (arrows step 1, Shift 10;
+  `text.sizeStep`); a Selection colors row's variable chip opens the picker for that row; the
+  auto layout settings popover is a named dialog. Their tests (`text_size_handle_tests`,
+  `bound_paint_chip_tests`, `layout_settings_tests`, `shape_handles_tests`) were written without a
+  compiler and have not run; none of the three was checked on screen.
 - **Evidence:** ROADMAP item 7 ("Left: tool by tool, panel by panel against the incumbent").
 - **Impact:** Figma users notice the feel within minutes; it decides whether they stay.
 - **Estimate:** 40–60 h. Detail in [`ui-parity.md`](ui-parity.md).
@@ -736,6 +742,7 @@ No alpha blockers: the alpha gate in [`roadmap.md`](roadmap.md#alpha-gate) passe
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-05 | minor | Gap 4, RSB-125/126/127: the text size handle has a keyboard and screen reader control and `text.sizeStep`; a Selection colors variable chip opens its row's picker; the layout settings popover is a named dialog. Written without a compiler: tests and the on-screen check are still to run. Numbers unchanged |
 | 2026-12-05 | minor | RSB-115, first part (no gap of its own): Markdown context entries of a file, in the rail, free on a page or bound to a layer. Engine commands `context.add/edit/remove/place/bind/unbind/toRail/move/show/get/list/loss/export` (each change one undo step), stored in `document.json` (decision in [`file-format-parity.md`](file-format-parity.md#context-entries)), synced in live sessions, MCP resources `figcraft://context…`, `.fig`/Penpot warnings and a `.figcraft` compatibility copy that reports what it drops. Still to do: the rail tab, canvas cards and editor (sibling package), a catalog menu entry, real FigCraft compact files, a direct `.jam` export and Dev Mode annotations. |
 | 2026-12-05 | minor | Gap 7 and RSB-108: a desktop build embeds a core of fonts, 19.7 MiB instead of 45.1 MiB (`REISSBRETT_EMBED_FONTS=core\|all`, [fonts](fonts.md); release binary sizes not measured yet); the other families download on demand. Numbers unchanged |
 | 2026-12-01 | minor | Gap 2: one list of files for the desktop app connected to a server account ([`unified-files.md`](unified-files.md)): the home screen shows the account's files only (synced, syncing, offline, changes waiting, not uploaded yet), `account.files.*` work natively, a file opens with a fresh access token at every connection, every open file has a local copy (the file as the server confirmed it, as it is here, and the client the app was; written atomically in the settings folder, evicted after 90 days, over 200 files or 4 GiB, never with unsent changes), opens from it without the server and merges when the server is back (the three-way merge of Try again), files made without the server are drafts uploaded later, File ▸ Open becomes Import, Disconnect keeps the copies and removing them is a separate confirmed step that never drops unsent work silently. The server takes a document snapshot at `POST /api/v1/files`. Tests: `unified_files_tests` (the real server), `unified_tests` (engine), `unified_files_ui_tests` (window and accessibility), `replicas/tests.rs`. The same property edited on two devices apart: one edit is overwritten or set aside, documented. Hours unchanged |
