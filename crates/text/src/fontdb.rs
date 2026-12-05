@@ -1156,7 +1156,9 @@ impl FontDb {
         let mut faces: Vec<&Arc<Face>> = idx.iter().filter_map(|i| self.faces.get(*i)).collect();
         // The face that ranks first comes first ([`Face::precedence`]): of faces as near, the
         // first wins, and a style by name, its own or a named instance's, beats a nearer weight.
-        faces.sort_by_key(|f| std::cmp::Reverse(f.precedence()));
+        // A face from a document's embedded font ranks after an equal one of an installed font,
+        // whichever was added first.
+        faces.sort_by_key(|f| (std::cmp::Reverse(f.precedence()), self.document_faces.contains(&f.id)));
         let want = norm_style(style);
         if let Some(f) =
             faces.iter().filter(|f| has_style(f, style)).min_by_key(|f| (std::cmp::Reverse(f.precedence()), norm_style(&f.style) != want))
