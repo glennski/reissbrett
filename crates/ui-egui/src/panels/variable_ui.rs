@@ -434,13 +434,8 @@ pub fn paint_chip(app: &mut FigApp, ui: &mut Ui, ids: &[NodeId], key: &str, name
     ui.painter().rect_filled(chip, CornerRadius::same(4), t.hover);
     let edge = if cresp.hovered() { t.icon_secondary } else { t.border };
     ui.painter().rect_stroke(chip, CornerRadius::same(4), Stroke::new(1.0, edge), egui::StrokeKind::Inside);
-    ui.painter().with_clip_rect(chip.shrink2(vec2(5.0, 0.0))).text(
-        pos2(chip.min.x + 5.0, r.center().y),
-        Align2::LEFT_CENTER,
-        short,
-        regular(11.0),
-        t.text,
-    );
+    let shown = widgets::elide_middle_font(ui, &short, chip.width() - 10.0, regular(11.0));
+    ui.painter().text(pos2(chip.min.x + 5.0, r.center().y), Align2::LEFT_CENTER, shown, regular(11.0), t.text);
     let dr = Rect::from_center_size(pos2(text_r.max.x - 9.0, r.center().y), vec2(18.0, 18.0));
     let dresp = ui.interact(dr, id.with("detach"), Sense::click()).tip(tr("Detach variable"));
     icons::paint(ui.painter(), dr.shrink(3.0), Icon::Detach, t.icon_secondary);

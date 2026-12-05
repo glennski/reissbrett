@@ -1049,6 +1049,17 @@ pub fn elide_start_font(ui: &Ui, s: &str, max_w: f32, font: egui::FontId) -> Str
     elide_with(ui, s, max_w, font, |chars, n| format!("…{}", chars[chars.len() - n..].iter().collect::<String>().trim_start()))
 }
 
+/// [`elide_font`] cut in the middle, keeping both ends: a variable name like "brand/primary-100"
+/// keeps its group and its last part, so two long names stay apart.
+pub fn elide_middle_font(ui: &Ui, s: &str, max_w: f32, font: egui::FontId) -> String {
+    elide_with(ui, s, max_w, font, |chars, n| {
+        let (head, tail) = (n - n / 2, n / 2);
+        let head: String = chars[..head].iter().collect();
+        let tail: String = chars[chars.len() - tail..].iter().collect();
+        format!("{}…{}", head.trim_end(), tail.trim_start())
+    })
+}
+
 /// `s` if it fits `max_w` in `font`, else the longest `shortened(chars, n)` (keeping `n` of its
 /// characters, 0 < n < all) that fits, else "…". Keeping more characters never makes it narrower,
 /// so the longest is found by halving: a name of thousands of characters (#1650) lays out about a

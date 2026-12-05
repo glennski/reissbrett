@@ -198,9 +198,11 @@ fn a_variable_chip_is_named_by_the_text_it_draws() {
     let pick = text_center(&shapes(&mut u), "text/secondary");
     click(&mut u, pick);
     assert!(u.app.ui.last_error.is_none());
-    // The row draws the variable's whole name; the chip's accessible name starts with it.
-    assert!(shows(&mut u, "text/secondary"), "the row draws the full name");
-    assert_eq!(controls(&mut u, Role::ComboBox, "text/secondary").len(), 1, "the chip is named by the drawn text");
+    // The row draws the variable's name, shortened in the middle when the field is too narrow for
+    // it; the chip's accessible name is the whole name.
+    let drawn: Vec<_> = texts(&shapes(&mut u)).into_iter().map(|(t, _, _)| t).filter(|t| t.ends_with("ary")).collect();
+    assert!(drawn.iter().any(|t| t == "text/secondary" || t.contains('…')), "the row draws the name, ends kept: {drawn:?}");
+    assert_eq!(controls(&mut u, Role::ComboBox, "text/secondary").len(), 1, "the chip is named by the whole name");
     assert!(controls(&mut u, Role::ComboBox, "secondary").is_empty(), "not by the last path segment");
     let _ = std::fs::remove_dir_all(&dir);
 }
