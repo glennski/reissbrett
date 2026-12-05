@@ -89,12 +89,34 @@ pub fn rows(doc: &Document, clip: &MotionClip, t: f64) -> Vec<Row> {
         .collect()
 }
 
-/// Colour the first solid fill of `node` (keeping its visibility and blend mode).
+/// Colour the first solid fill of `node` (keeping its visibility and blend mode). Inside an
+/// instance the fill counts as overridden, so a sync from the main does not reset it; a variable
+/// bound to that fill is let go, as it would write its own value back.
 fn paint_first_solid(doc: &mut Document, node: NodeId, color: reissbrett_color::Color) {
-    if let Some(n) = doc.node_mut(node)
-        && let Some(p) = n.fills.iter_mut().find(|p| p.solid_color().is_some())
-    {
-        *p = Paint { visible: p.visible, blend: p.blend, ..Paint::solid(color) };
+    let Some(n) = doc.node_mut(node) else { return };
+    let Some(i) = n.fills.iter().position(|p| p.solid_color().is_some()) else { return };
+    let p = &mut n.fills[i];
+    *p = Paint { visible: p.visible, blend: p.blend, ..Paint::solid(color) };
+    n.bound.retain(|k, _| super::lists::list_binding(k) != Some((super::lists::BoundList::Fills, i, "color")));
+    if n.source.is_some() {
+        n.overrides.insert("fills".to_string());
+    }
+}
+
+/// Let go of the variables bound to what `prop` animates on `node`: the animated value must win
+/// over the variable's, which normalising would otherwise write back over it. The copy that
+/// [`document_at`] builds is thrown away, so the layer in the document keeps its binding.
+fn release_bindings(doc: &mut Document, node: NodeId, prop: MotionProp) {
+    let keys: &[&str] = match prop {
+        MotionProp::Width => &["width", "w"],
+        MotionProp::Height => &["height", "h"],
+        MotionProp::Opacity => &["opacity"],
+        MotionProp::CornerRadius => &["cornerRadius", "topLeftRadius", "topRightRadius", "bottomRightRadius", "bottomLeftRadius"],
+        MotionProp::FontSize => &["fontSize"],
+        _ => return,
+    };
+    if let Some(n) = doc.node_mut(node) {
+        n.bound.retain(|k, _| !keys.contains(&k.as_str()));
     }
 }
 
@@ -119,6 +141,7 @@ pub fn document_at(doc: &Document, clip: u64, t: f64) -> Result<Document> {
     for node in order {
         let mut props = Map::new();
         for (prop, value) in by_node.get(&node).into_iter().flatten() {
+            release_bindings(&mut out, node, *prop);
             match value {
                 MotionValue::Number(n) => {
                     props.insert(prop.path().to_string(), json!(prop.clamp(*n)));

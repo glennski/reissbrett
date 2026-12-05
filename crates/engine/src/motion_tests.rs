@@ -350,3 +350,52 @@ fn the_timeline_command_asks_the_window_for_the_clip_and_time_and_refuses_junk()
     assert!(s.execute("view.motion", &json!({"time": -5})).is_err());
     assert!(s.execute("view.motion", &json!({"time": "later"})).is_err());
 }
+
+fn first_solid(doc: &reissbrett_doc::Document, id: NodeId) -> reissbrett_color::Color {
+    doc.node(id).unwrap().fills.iter().find_map(|p| p.solid_color()).unwrap()
+}
+
+#[test]
+fn an_animated_value_wins_over_the_variable_bound_to_the_same_property() {
+    let mut s = Session::new();
+    let r = rect(&mut s, 0.0);
+    ex(&mut s, "variable.createCollection", json!({"name": "T"}));
+    for (name, kind, value) in [("brand", "color", json!("#FF0000")), ("wide", "number", json!(100)), ("see", "number", json!(100))] {
+        ex(&mut s, "variable.create", json!({"collection": "T", "name": name, "type": kind, "value": value}));
+    }
+    for (field, variable) in [("fill", "brand"), ("width", "wide"), ("opacity", "see")] {
+        ex(&mut s, "variable.bind", json!({"ids": [r], "field": field, "variable": variable}));
+    }
+    let c = clip(&mut s, "Tokens", 1000);
+    key(&mut s, c, r, "fill", 0, json!("#FF0000"));
+    key(&mut s, c, r, "fill", 1000, json!("#0000FF"));
+    key(&mut s, c, r, "width", 0, json!(100));
+    key(&mut s, c, r, "width", 1000, json!(300));
+    key(&mut s, c, r, "opacity", 0, json!(1));
+    key(&mut s, c, r, "opacity", 1000, json!(0.25));
+    let rest = s.doc().unwrap().clone();
+    let at = crate::cmd::motion::document_at(&rest, c, 1000.0).unwrap();
+    assert_ne!(first_solid(&at, r), first_solid(&rest, r), "the bound fill is animated, not written back");
+    assert!(at.node(r).unwrap().width > rest.node(r).unwrap().width);
+    assert!(at.node(r).unwrap().opacity < rest.node(r).unwrap().opacity);
+    // The layer itself keeps its binding and its own value.
+    assert_eq!(*s.doc().unwrap(), rest);
+    assert_eq!(rest.node(r).unwrap().bound.len(), 3);
+}
+
+#[test]
+fn an_animated_fill_of_an_instance_layer_is_not_reset_by_the_sync_from_the_main() {
+    let mut s = Session::new();
+    let f = idv(&ex(&mut s, "frame.create", json!({"x": 0, "y": 0, "width": 100, "height": 50})));
+    let inner = idv(&ex(&mut s, "shape.rectangle", json!({"x": 0, "y": 0, "width": 100, "height": 50, "parent": f, "props": {"fill": "#FF0000"}})));
+    let card = idv(&ex(&mut s, "component.create", json!({"ids": [f]})));
+    let inst = idv(&ex(&mut s, "instance.create", json!({"component": card, "x": 300, "y": 0})));
+    let copy = s.doc().unwrap().node(inst).unwrap().children[0];
+    let c = clip(&mut s, "Tint", 1000);
+    key(&mut s, c, copy, "fill", 0, json!("#FF0000"));
+    key(&mut s, c, copy, "fill", 1000, json!("#0000FF"));
+    let rest = s.doc().unwrap().clone();
+    let at = crate::cmd::motion::document_at(&rest, c, 1000.0).unwrap();
+    assert_ne!(first_solid(&at, copy), first_solid(&rest, copy));
+    assert_eq!(first_solid(&at, inner), first_solid(&rest, inner), "the main is not touched");
+}
