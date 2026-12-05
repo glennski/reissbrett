@@ -63,13 +63,17 @@ fn windows_saving_at_the_same_moment_leave_one_whole_file_and_refuse_the_rest() 
     let threads: Vec<_> = (0..WINDOWS)
         .map(|n| {
             let (path, barrier) = (path.clone(), barrier.clone());
-            std::thread::spawn(move || {
-                let mut window = open(&path);
-                window.execute("page.rename", &json!({"name": format!("Window {n}")})).unwrap();
-                barrier.wait();
-                let saved = window.execute("file.save", &json!({}));
-                (n, saved.map_err(|e| e.to_string()), window.ds().unwrap().is_dirty())
-            })
+            // Saving renders a thumbnail: the stack of a render thread.
+            std::thread::Builder::new()
+                .stack_size(8 << 20)
+                .spawn(move || {
+                    let mut window = open(&path);
+                    window.execute("page.rename", &json!({"name": format!("Window {n}")})).unwrap();
+                    barrier.wait();
+                    let saved = window.execute("file.save", &json!({}));
+                    (n, saved.map_err(|e| e.to_string()), window.ds().unwrap().is_dirty())
+                })
+                .unwrap()
         })
         .collect();
     let results: Vec<_> = threads.into_iter().map(|t| t.join().unwrap()).collect();
