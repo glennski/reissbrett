@@ -253,3 +253,24 @@ fn a_browser_fallback_font_is_asked_for_once_per_style() {
     assert_eq!(named(&db.fallbacks()), [("Noto Sans Thai".to_string(), "Regular".to_string())]);
     assert!(db.wanted.is_empty());
 }
+
+/// RSB-114: a font the browser build loaded as bytes (downloaded, or uploaded by the user) can be
+/// forgotten again, and only that: the faces of the family that were not loaded stay.
+#[test]
+fn forgetting_a_loaded_family_keeps_its_other_faces() {
+    let bytes = Arc::new(synthetic_font("Rsb114 Web Font"));
+    let face = || Face::from_bytes(FontBytes::Shared(bytes.clone()), 0, Some("Rsb114 Web Font"), Some("Regular")).unwrap();
+    let mut db = FontDb::default();
+    db.add(face());
+    db.add_loaded(face());
+    assert!(db.forget_loaded("rsb114 web font"), "the loaded face went");
+    assert!(db.has_family("Rsb114 Web Font"), "the face that was not loaded stays");
+    assert!(!db.forget_loaded("Rsb114 Web Font"), "nothing loaded is left to forget");
+
+    let mut only = FontDb::default();
+    only.add_loaded(face());
+    assert!(only.has_family("Rsb114 Web Font"));
+    assert!(only.forget_loaded("Rsb114 Web Font"));
+    assert!(!only.has_family("Rsb114 Web Font"), "a family left without faces leaves the list");
+    assert!(!only.forget_loaded("Never Loaded"));
+}

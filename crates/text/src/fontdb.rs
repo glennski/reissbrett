@@ -853,6 +853,27 @@ impl FontDb {
         });
     }
 
+    /// Forget the faces of `family` that were loaded as bytes ([`add_loaded`](Self::add_loaded):
+    /// `text.loadFont`, a font the browser build downloaded or the user uploaded): the family's
+    /// built-in and installed faces stay, and a family left without faces leaves the list. The same
+    /// bytes can be loaded again afterwards. Whether any face went.
+    pub fn forget_loaded(&mut self, family: &str) -> bool {
+        let key = self.key(family);
+        let faces = &self.faces;
+        let Some((_, indexes)) = self.families.get_mut(&key) else { return false };
+        let before = indexes.len();
+        indexes.retain(|i| faces.get(*i).is_none_or(|f| f.loaded == 0));
+        let went = indexes.len() < before;
+        if indexes.is_empty() {
+            self.families.remove(&key);
+        }
+        if went {
+            self.generation += 1;
+            self.loaded_bytes.retain(|_, families| !families.iter().any(|f| f.eq_ignore_ascii_case(family.trim())));
+        }
+        went
+    }
+
     /// Style names of a family, by weight then italic.
     pub fn styles(&mut self, family: &str) -> Vec<String> {
         self.style_weights(family).into_iter().map(|(name, _)| name).collect()
@@ -1742,6 +1763,16 @@ pub fn family_files(family: &str) -> FamilyFiles {
 pub fn forget_font_files(paths: &[std::path::PathBuf]) {
     db().write().unwrap_or_else(std::sync::PoisonError::into_inner).forget_files(paths);
     crate::clear_layout_cache();
+}
+
+/// Forget the faces of `family` that were loaded as bytes (see [`FontDb::forget_loaded`]): text in
+/// a family left without faces draws in a fallback font again. Whether any face went.
+pub fn forget_loaded_family(family: &str) -> bool {
+    let went = db().write().unwrap_or_else(std::sync::PoisonError::into_inner).forget_loaded(family);
+    if went {
+        crate::clear_layout_cache();
+    }
+    went
 }
 
 /// The global db has `family` (embedded, loaded or indexed; any case).

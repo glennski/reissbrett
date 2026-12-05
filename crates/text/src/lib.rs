@@ -23,8 +23,8 @@ pub use color::{ColorBitmap, ColorInk, ColorLayer};
 pub use fontdb::{
     Axis, CRAFT_FONTS, Coords, EMOJI_FAMILIES, EXTERNAL_FONTS, ExternalFont, Face, FamilyFiles, FontDb, LocalFont, NamedInstance, Rescan,
     add_local_fonts, axis_label, db, face_with_char, family_files, family_names, family_origins, family_style_weights, family_styles, find_face,
-    forget_font_files, has_family, installed_fonts_known, load_font_bytes, load_local_font, local_only, no_coords, opt_out_of_system_fonts,
-    rescan_system_fonts, scan_system_fonts, scan_system_fonts_on_demand, system_fonts_scanned, take_wanted_local_fonts,
+    forget_font_files, forget_loaded_family, has_family, installed_fonts_known, load_font_bytes, load_local_font, local_only, no_coords,
+    opt_out_of_system_fonts, rescan_system_fonts, scan_system_fonts, scan_system_fonts_on_demand, system_fonts_scanned, take_wanted_local_fonts,
 };
 pub use layout::{Decoration, Glyph, Line, TextLayout, layout};
 pub use onpath::OnPath;

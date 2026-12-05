@@ -96,3 +96,18 @@ fn forgetting_one_file_keeps_the_families_other_files() {
     assert_eq!(db.files_of(&family).files, vec![path]);
     assert!(db.has_family(&family));
 }
+
+#[test]
+fn an_uploaded_file_is_unpacked_by_what_it_is_not_by_its_name() {
+    use crate::fontfile::{Packing, UnpackError, packing, unpack};
+    let sfnt = font_with_fs_type(0);
+    assert_eq!(packing(&sfnt), Some(Packing::Sfnt));
+    assert_eq!(unpack(&sfnt), Ok(sfnt.clone()), "a TrueType file is read as it is");
+    assert_eq!(packing(b"OTTO...."), Some(Packing::Sfnt));
+    assert_eq!(packing(b"ttcf...."), Some(Packing::Sfnt));
+    assert_eq!(packing(b"wOF2...."), Some(Packing::Woff2));
+    assert_eq!(unpack(b"wOFF....").unwrap_err(), UnpackError::Woff1);
+    assert_eq!(unpack(b"%PDF-1.7").unwrap_err(), UnpackError::NotAFont);
+    assert_eq!(unpack(b"").unwrap_err(), UnpackError::NotAFont);
+    assert_eq!(unpack(b"wOF2 not a woff2 body").unwrap_err(), UnpackError::Damaged);
+}
