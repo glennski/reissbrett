@@ -68,6 +68,15 @@ listed here.
   for; changing the selection, file or mode closes it. (RSB-127)
 - **File changed in another window.** The window that notices a file changed under its tab offers
   reload, save anyway or save a copy. It can be checked with `ui.inspect fileConflict`. (RSB-118)
+- **Privacy in the Preferences.** Preferences ▸ Privacy lists every place the app can contact: online
+  sharing and the server account (`collab.craftapps.dev` unless you set another server; an empty
+  address switches online sharing off), team libraries, font downloads (`cdn.jsdelivr.net` and
+  `raw.githubusercontent.com`), icon libraries (`registry.npmjs.org`, desktop only) and the AI agent
+  (the provider you chose). Each entry says when it is contacted and what is sent. Font downloads and
+  icon library downloads have a switch that shows the real state and can turn them off again;
+  anything already downloaded stays. Only your own click or key can turn a download on: no command,
+  script or AI agent can. The Preferences window now scrolls, because the section made it taller than
+  a small screen. (RSB-131)
 - **Size report.** `cargo xtask size` and the `size-report.yml` workflow measure the desktop binaries
   and the font data in them. (RSB-108)
 
