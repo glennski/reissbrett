@@ -5,7 +5,8 @@
 //!
 //! A card shows its title and the formatted start of its text. Its header drags it (a drop is
 //! `context.move`); with the keyboard on the header the arrows move it by a small step, Shift by a
-//! larger one, and Enter opens the entry in the Context tab, the one editor every entry shares.
+//! larger one, and Enter opens the entry in the Context tab, the one editor every entry shares. F6
+//! on the canvas steps through the headers (`a11y::card_stop`).
 //! The card's menu unlinks, returns it to the rail or deletes it, always through the `context.*`
 //! commands.
 
@@ -197,9 +198,15 @@ fn card(
         let (head, _) = ui.allocate_exact_size(vec2(CARD_W, HEADER_H), Sense::hover());
         let handle = Rect::from_min_max(head.min, pos2(head.max.x - 2.0 * 24.0 - 6.0, head.max.y));
         let hr = ui.interact(handle, Id::unique(("context_card_head", c.id)), Sense::click_and_drag());
+        // The arrows move the card, not egui's focus: the filter holds from the pass the header takes
+        // the keyboard (`request_focus_with_filter`) and while it keeps it.
+        let keep_arrows = egui::EventFilter { horizontal_arrows: true, vertical_arrows: true, ..Default::default() };
         if take_keyboard {
-            hr.request_focus();
+            ui.memory_mut(|m| m.request_focus_with_filter(hr.id, keep_arrows));
+        } else if hr.has_focus() {
+            ui.memory_mut(|m| m.set_focus_lock_filter(hr.id, keep_arrows));
         }
+        a11y::card_stop(&hr);
         let hover = hr.hovered() || hr.has_focus() || hr.dragged();
         if hover {
             ui.painter().rect_filled(handle, CornerRadius { nw: 8, ne: 0, sw: 0, se: 0 }, t.hover);

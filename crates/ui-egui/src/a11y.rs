@@ -258,6 +258,9 @@ struct Shared {
     /// A control that belongs to the canvas (the text size handle's slider) and drawn this frame:
     /// with the keyboard on it the canvas shortcuts (undo, Escape, Delete) stay on.
     canvas_companion: Option<Id>,
+    /// The headers of the context cards drawn this frame, in drawing order: F6 on the canvas goes
+    /// through them (after the companion) before it leaves for the next region.
+    card_stops: Vec<Id>,
     /// The root `Ui::scope_id` of the frame. A resizable panel's real `__resize` widget is
     /// `root_scope.with(<panel salt>).with("__resize")`; Reißbrett's panels are fixed, so its own
     /// `panel_edge` and `pages_edge` IDs are the ones to exclude today.
@@ -294,6 +297,13 @@ pub fn canvas_id(ctx: &Context) -> Option<Id> {
 /// canvas shortcuts stay on, so a step made from it can be undone from it.
 pub fn canvas_companion(resp: &Response) {
     shared(&resp.ctx, |s| s.canvas_companion = Some(resp.id));
+}
+
+/// `resp` is the header of a context card on the canvas: call it each frame it is drawn. F6 on the
+/// canvas stops on each card header in turn (Shift+F6 goes back), so a card is reachable by keyboard
+/// without Show on canvas. Unlike a companion, a card header keeps the canvas shortcuts off.
+pub fn card_stop(resp: &Response) {
+    shared(&resp.ctx, |s| s.card_stops.push(resp.id));
 }
 
 /// Whether a widget other than the canvas has the keyboard (a field, a focused button): the
@@ -441,24 +451,27 @@ pub fn begin(app: &mut FigApp, ctx: &Context, root_scope: Id) {
         s.ring = None;
         s.ring_rect = None;
         s.canvas_companion = None;
+        s.card_stops.clear();
         // Written again by the focused control as it draws.
         s.name.clear();
     });
 }
 
-/// The canvas's companion control (the text size handle's slider, drawn last frame) is one stop of
-/// its own between the canvas and the next region: F6 on the canvas goes into it, Shift+F6 from it
-/// goes back to the canvas. True when `mv` did that.
+/// The canvas's extra stops (the text size handle's slider, drawn last frame, then the context
+/// card headers) are stops of their own between the canvas and the next region: F6 on the canvas
+/// goes into the first, F6 on a stop goes to the next one, Shift+F6 goes one back to the canvas.
+/// True when `mv` did that.
 fn into_companion(app: &mut FigApp, ctx: &Context, mv: Move, focused: Option<Id>) -> bool {
-    let companion = shared(ctx, |s| s.canvas_companion);
-    let canvas = app.ui.nav.last.canvas;
-    let Some(c) = companion.filter(|_| app.ui.nav.region == Region::Canvas) else { return false };
+    let (companion, cards) = shared(ctx, |s| (s.canvas_companion, s.card_stops.clone()));
+    let Some(canvas) = app.ui.nav.last.canvas.filter(|_| app.ui.nav.region == Region::Canvas) else { return false };
+    let chain: Vec<Id> = std::iter::once(canvas).chain(companion).chain(cards).collect();
+    let Some(at) = focused.and_then(|f| chain.iter().position(|c| *c == f)) else { return false };
     let to = match mv {
-        Move::Step(1) if focused.is_some() && focused == canvas => Some(c),
-        Move::Step(-1) if focused == Some(c) => canvas,
+        Move::Step(1) => chain.get(at + 1),
+        Move::Step(-1) => at.checked_sub(1).and_then(|i| chain.get(i)),
         _ => None,
     };
-    let Some(to) = to else { return false };
+    let Some(to) = to.copied() else { return false };
     ctx.memory_mut(|m| {
         m.move_focus(FocusDirection::None);
         m.request_focus(to);
