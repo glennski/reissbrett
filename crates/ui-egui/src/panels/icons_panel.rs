@@ -52,6 +52,10 @@ struct Choice {
     libraries_open: bool,
     /// The library whose Remove asked for a confirmation.
     confirm_remove: Option<&'static str>,
+    /// The confirmation just appeared: its Remove button takes the keyboard (once).
+    confirm_focus: bool,
+    /// The confirmation was cancelled: this library's own Remove button takes the keyboard back (once).
+    refocus_remove: Option<&'static str>,
 }
 
 impl Default for Choice {
@@ -65,6 +69,8 @@ impl Default for Choice {
             color_text: Color::BLACK.to_hex(),
             libraries_open: false,
             confirm_remove: None,
+            confirm_focus: false,
+            refocus_remove: None,
         }
     }
 }
@@ -201,6 +207,12 @@ fn action_name(verb: &str, name: &str) -> String {
     format!("{verb} {name}")
 }
 
+/// The accessibility name of the confirming Remove button: it starts with the label, and says
+/// "permanently" so it isn't taken for the row's own Remove, which only asks.
+fn confirm_name(name: &str) -> String {
+    trf("Remove {name} permanently", &[("name", &name)])
+}
+
 /// The percentage of a running download, read out as it changes.
 fn progress(ui: &mut Ui, done: u64, total: u64) {
     let t = Tokens::get(ui.ctx());
@@ -232,40 +244,45 @@ fn manage(app: &mut FigApp, ui: &mut Ui, installed: &[&'static Library], c: &mut
         for &lib in installed {
             let state = icons::download_state(lib);
             let running = matches!(state, Some(Download::Running { .. }));
-            ui.horizontal(|ui| {
-                widgets::label(ui, lib.name, t.text);
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if let Some(Download::Running { done, total }) = &state {
-                        progress(ui, *done, *total);
-                        return;
-                    }
-                    let remove = widgets::button(ui, tr("Remove"), false, true);
-                    a11y::named_button(&remove, &action_name(tr("Remove"), lib.name));
-                    if remove.clicked() {
-                        c.confirm_remove = Some(lib.id);
-                    }
-                    if icons::up_to_date(lib) {
-                        let resp = ui.label(egui::RichText::new(tr("Up to date")).font(regular(11.0)).color(t.text_secondary));
-                        a11y::label(&resp, tr("Up to date"));
-                    } else {
-                        let update = widgets::button(ui, tr("Update"), false, true);
-                        a11y::named_button(&update, &action_name(tr("Update"), lib.name));
-                        let mb = lib.bytes().div_ceil(1 << 20);
-                        let update = update.on_hover_text(trf(
-                            "Downloads {mb} MB from the npm registry again and checks it before the copy on this computer is replaced.",
-                            &[("mb", &mb)],
-                        ));
-                        if update.clicked() {
-                            // The click is the person's own: it allows downloads like Download does.
-                            match icons::allow_downloads() {
-                                Ok(()) => {
-                                    app.run("icons.update", json!({"library": lib.id}));
-                                }
-                                Err(e) => app.session.message = Some(e),
+            // The name has its line: the buttons below it, so a narrow panel or a long German label
+            // never paints one over the other. Update comes before Remove, as it reads and tabs.
+            widgets::label(ui, lib.name, t.text);
+            ui.horizontal_wrapped(|ui| {
+                if let Some(Download::Running { done, total }) = &state {
+                    progress(ui, *done, *total);
+                    return;
+                }
+                if icons::up_to_date(lib) {
+                    let resp = ui.label(egui::RichText::new(tr("Up to date")).font(regular(11.0)).color(t.text_secondary));
+                    a11y::label(&resp, tr("Up to date"));
+                } else {
+                    let update = widgets::button(ui, tr("Update"), false, true);
+                    a11y::named_button(&update, &action_name(tr("Update"), lib.name));
+                    let mb = lib.bytes().div_ceil(1 << 20);
+                    let update = update.on_hover_text(trf(
+                        "Downloads {mb} MB from the npm registry again and checks it before the copy on this computer is replaced.",
+                        &[("mb", &mb)],
+                    ));
+                    if update.clicked() {
+                        // The click is the person's own: it allows downloads like Download does.
+                        match icons::allow_downloads() {
+                            Ok(()) => {
+                                app.run("icons.update", json!({"library": lib.id}));
                             }
+                            Err(e) => app.session.message = Some(e),
                         }
                     }
-                });
+                }
+                let remove = widgets::button(ui, tr("Remove"), false, true);
+                a11y::named_button(&remove, &action_name(tr("Remove"), lib.name));
+                if c.refocus_remove == Some(lib.id) {
+                    c.refocus_remove = None;
+                    remove.request_focus();
+                }
+                if remove.clicked() {
+                    c.confirm_remove = Some(lib.id);
+                    c.confirm_focus = true;
+                }
             });
             let version = icons::installed_version(lib).unwrap_or_else(|| lib.version.to_string());
             widgets::label(ui, &trf("Version {version}", &[("version", &version)]), t.text_secondary);
@@ -275,17 +292,20 @@ fn manage(app: &mut FigApp, ui: &mut Ui, installed: &[&'static Library], c: &mut
                 a11y::live_status(&resp, error);
             }
             if c.confirm_remove == Some(lib.id) {
-                widgets::label(
-                    ui,
-                    &trf(
-                        "Remove {name} from this computer? This can't be undone. Icons already in your design stay; download the library again to get it back.",
-                        &[("name", &lib.name)],
-                    ),
-                    t.text,
+                let question = trf(
+                    "Remove {name} from this computer? This can't be undone. Icons already in your design stay; download the library again to get it back.",
+                    &[("name", &lib.name)],
                 );
-                ui.horizontal(|ui| {
+                // A live region, and the keyboard goes to the button below: someone who isn't looking
+                // at the panel hears that a question was asked and where the answer is.
+                let resp = ui.label(egui::RichText::new(&question).font(regular(11.0)).color(t.text));
+                a11y::live_status(&resp, &question);
+                ui.horizontal_wrapped(|ui| {
                     let yes = widgets::button(ui, tr("Remove"), true, true);
-                    a11y::named_button(&yes, &action_name(tr("Remove"), lib.name));
+                    a11y::named_button(&yes, &confirm_name(lib.name));
+                    if std::mem::take(&mut c.confirm_focus) {
+                        yes.request_focus();
+                    }
                     if yes.clicked() {
                         c.confirm_remove = None;
                         if app.run("icons.remove", json!({"library": lib.id})).is_some() {
@@ -294,6 +314,7 @@ fn manage(app: &mut FigApp, ui: &mut Ui, installed: &[&'static Library], c: &mut
                     }
                     if widgets::button(ui, tr("Cancel"), false, true).clicked() {
                         c.confirm_remove = None;
+                        c.refocus_remove = Some(lib.id);
                     }
                 });
             }
@@ -656,5 +677,139 @@ mod tests {
         let at = 9;
         assert_eq!(after(Key::ArrowRight, at, 30, true), after(Key::ArrowLeft, at, 30, false));
         assert_eq!(after(Key::ArrowLeft, at, 30, true), after(Key::ArrowRight, at, 30, false));
+    }
+
+    /// The app showing the Icons tab with Phosphor's regular icons `a` to `l` on disk.
+    fn app_with_tiles() -> crate::layers_drag_tests::Ui {
+        let dir = std::env::temp_dir().join(format!("reissbrett-icons-panel-tests-{}", std::process::id()));
+        let regular = dir.join("phosphor").join("regular");
+        std::fs::create_dir_all(&regular).unwrap();
+        for n in "abcdefghijkl".chars() {
+            std::fs::write(
+                regular.join(format!("{n}.svg")),
+                r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect width="24" height="24"/></svg>"#,
+            )
+            .unwrap();
+        }
+        icons::use_dir(dir);
+        let mut s = reissbrett_engine::Session::new();
+        s.execute("node.create", &json!({"type": "rectangle", "x": 0, "y": 0, "width": 50, "height": 50})).unwrap();
+        let mut u = crate::layers_drag_tests::Ui::new(s);
+        u.app.ui.left_tab = crate::LeftTab::Icons;
+        u.frame(vec![]);
+        u
+    }
+
+    fn press(key: Key) -> Vec<egui::Event> {
+        vec![
+            egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE },
+            egui::Event::Key { key, physical_key: None, pressed: false, repeat: false, modifiers: egui::Modifiers::NONE },
+        ]
+    }
+
+    fn tile_id(name: &str) -> Id {
+        Id::unique(("icon_tile", "phosphor", "regular", name))
+    }
+
+    #[test]
+    fn the_arrow_keys_move_the_keyboard_between_the_tiles_of_the_real_tab() {
+        let mut u = app_with_tiles();
+        let focused = |u: &crate::layers_drag_tests::Ui| u.ctx.memory(|m| m.focused());
+        u.frame(press(Key::F6));
+        u.frame(press(Key::F6));
+        let mut n = 0;
+        while focused(&u) != Some(tile_id("a")) && n < 300 {
+            n += 1;
+            u.frame(press(Key::Tab));
+        }
+        eprintln!("tabs {n}");
+        assert_eq!(focused(&u), Some(tile_id("a")), "the first tile has the keyboard");
+        u.frame(vec![]);
+        u.frame(press(Key::ArrowRight));
+        u.frame(vec![]);
+        assert_eq!(focused(&u), Some(tile_id("b")), "Right moves to the next tile");
+        u.frame(press(Key::End));
+        u.frame(vec![]);
+        assert_eq!(focused(&u), Some(tile_id("l")), "End moves to the last tile");
+    }
+
+    #[test]
+    fn dragging_a_tile_over_the_canvas_shows_the_drop_and_places_the_icon_at_the_release_point() {
+        use egui::accesskit::Role;
+        let mut u = app_with_tiles();
+        u.ctx.enable_accesskit();
+        u.frame(vec![]);
+        let tree = u.frame_output(vec![]).platform_output.accesskit_update.unwrap().nodes;
+        let tile = tree
+            .iter()
+            .find(|(_, n)| n.role() == Role::Button && n.label() == Some("c"))
+            .and_then(|(_, n)| n.bounds())
+            .map(|b| pos2(((b.x0 + b.x1) / 2.0) as f32, ((b.y0 + b.y1) / 2.0) as f32))
+            .expect("a tile named c");
+        let to = u.app.canvas.rect.center() + vec2(150.0, 100.0);
+        let before = u.app.session.ds().unwrap().doc.node_count();
+        u.drag_to(tile, to);
+        assert!(u.ctx.data(|d| d.get_temp::<IconDrag>(drag_id())).is_some(), "the drag is under way after the moves");
+        u.button(to, false);
+        assert!(u.ctx.data(|d| d.get_temp::<IconDrag>(drag_id())).is_none(), "the drag ended with the release");
+        let ds = u.app.session.ds().unwrap();
+        assert!(ds.doc.node_count() > before, "the icon was placed");
+        let placed = *ds.selection.last().expect("the placed icon is selected");
+        let b = ds.doc.world_bounds(placed).unwrap();
+        let at = u.app.to_page(to);
+        let middle = (b.x0 + b.x1) / 2.0 - f64::from(at.x);
+        assert!(middle.abs() < 30.0, "placed at the pointer: {b:?} vs {at:?}");
+    }
+
+    /// The tree after a frame of the Icons tab with the Libraries section open (`choice` set first).
+    fn libraries_tree(u: &mut crate::layers_drag_tests::Ui, choice: Choice) -> egui::accesskit::TreeUpdate {
+        u.ctx.enable_accesskit();
+        u.ctx.data_mut(|d| d.insert_temp(Id::unique("icons_choice"), choice));
+        u.frame(vec![]);
+        u.frame_output(vec![]).platform_output.accesskit_update.unwrap()
+    }
+
+    fn bounds(n: &egui::accesskit::Node) -> Rect {
+        let b = n.bounds().expect("bounds");
+        Rect::from_min_max(pos2(b.x0 as f32, b.y0 as f32), pos2(b.x1 as f32, b.y1 as f32))
+    }
+
+    #[test]
+    fn a_library_row_keeps_its_name_clear_of_its_buttons_and_lists_update_before_remove() {
+        use egui::accesskit::Role;
+        let mut u = app_with_tiles();
+        let lib = &icons::LIBRARIES[0];
+        let tree = libraries_tree(&mut u, Choice { libraries_open: true, ..Choice::default() });
+        let find = |role: Role, name: &str| tree.nodes.iter().find(|(_, n)| n.role() == role && n.label() == Some(name));
+        let (_, name) = tree
+            .nodes
+            .iter()
+            .find(|(_, n)| n.role() != Role::Button && (n.label() == Some(lib.name) || n.value() == Some(lib.name)))
+            .expect("the library's name");
+        let (update_id, update) = find(Role::Button, &action_name(tr("Update"), lib.name)).expect("an Update button");
+        let (remove_id, remove) = find(Role::Button, &action_name(tr("Remove"), lib.name)).expect("a Remove button");
+        assert!(bounds(name).max.y <= bounds(update).min.y, "the name is above the buttons");
+        assert!(bounds(update).max.x <= bounds(remove).min.x, "Update is before Remove on screen");
+        let siblings = tree.nodes.iter().find(|(_, n)| n.children().contains(update_id) && n.children().contains(remove_id));
+        let (_, parent) = siblings.expect("Update and Remove share a parent");
+        let at = |id| parent.children().iter().position(|c| c == id);
+        assert!(at(update_id) < at(remove_id), "a screen reader and Tab reach Update before Remove");
+    }
+
+    #[test]
+    fn the_remove_question_is_announced_and_its_button_has_the_keyboard_and_a_name_of_its_own() {
+        use egui::accesskit::Role;
+        let mut u = app_with_tiles();
+        let lib = &icons::LIBRARIES[0];
+        let choice = Choice { libraries_open: true, confirm_remove: Some(lib.id), confirm_focus: true, ..Choice::default() };
+        let tree = libraries_tree(&mut u, choice);
+        let confirm = tree.nodes.iter().find(|(_, n)| n.role() == Role::Button && n.label() == Some(confirm_name(lib.name).as_str()));
+        let (confirm_id, _) = confirm.expect("the confirming button");
+        assert_eq!(tree.focus, *confirm_id, "the keyboard moved to the confirming button");
+        let row_remove = action_name(tr("Remove"), lib.name);
+        assert!(tree.nodes.iter().filter(|(_, n)| n.role() == Role::Button && n.label() == Some(row_remove.as_str())).count() == 1);
+        assert!(confirm_name(lib.name).starts_with(tr("Remove")) && confirm_name(lib.name) != row_remove);
+        let question = tree.nodes.iter().find(|(_, n)| n.role() == Role::Status && n.label().is_some_and(|l| l.contains("can't be undone")));
+        assert!(question.is_some_and(|(_, n)| n.live().is_some_and(|l| l != egui::accesskit::Live::Off)), "the question is a live region");
     }
 }
