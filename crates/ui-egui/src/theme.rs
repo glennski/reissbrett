@@ -43,6 +43,9 @@ pub struct Tokens {
     /// selection's).
     pub component_row_child: Color32,
     pub danger: Color32,
+    /// Red lettering (a licence warning, an error line): at least 4.5:1 on the panel and on a
+    /// field. [`DANGER`] stays for fills, outlines and the canvas guides.
+    pub danger_text: Color32,
     pub success: Color32,
     pub warning: Color32,
     pub guide: Color32,
@@ -120,6 +123,10 @@ pub const COMPONENT: Color32 = Color32::from_rgb(0x97, 0x47, 0xFF);
 // accent (`theme_contrast_tests`).
 /// Errors, destructive actions and the canvas guides.
 pub const DANGER: Color32 = Color32::from_rgb(0xF2, 0x48, 0x22);
+/// Red lettering in the light theme (5.5:1 on white, 4.7:1 on the page grey).
+const DANGER_TEXT_LIGHT: Color32 = Color32::from_rgb(0xC5, 0x30, 0x0E);
+/// The same in the dark theme (5.7:1 on the panel, 4.8:1 on a field).
+const DANGER_TEXT_DARK: Color32 = Color32::from_rgb(0xFF, 0x7A, 0x5C);
 pub const WARNING: Color32 = Color32::from_rgb(0xFF, 0xCD, 0x29);
 /// Auto layout padding grips on the canvas.
 pub const PADDING_GRIP: Color32 = Color32::from_rgb(0xF2, 0x48, 0x8C);
@@ -172,6 +179,7 @@ impl Tokens {
             component_row: COMPONENT_ROW_LIGHT,
             component_row_child: COMPONENT_ROW_CHILD_LIGHT,
             danger: DANGER,
+            danger_text: DANGER_TEXT_LIGHT,
             success: DEV_READY,
             warning: WARNING,
             guide: DANGER,
@@ -217,6 +225,7 @@ impl Tokens {
             component_row: COMPONENT_ROW_DARK,
             component_row_child: COMPONENT_ROW_CHILD_DARK,
             danger: DANGER,
+            danger_text: DANGER_TEXT_DARK,
             success: DEV_READY,
             warning: WARNING,
             guide: DANGER,
@@ -620,6 +629,17 @@ mod tests {
                 let highlight = over(v.selection.bg_fill, bg);
                 let ratio = c(v.selection.stroke.color).contrast(c(highlight));
                 assert!(ratio >= 3.0, "{theme}: selected text on {highlight:?} is {ratio:.2}:1");
+            }
+        }
+    }
+
+    #[test]
+    fn red_lettering_reads_on_every_surface_in_both_themes() {
+        for t in [Tokens::light(), Tokens::dark()] {
+            let theme = if t.dark { "dark" } else { "light" };
+            for bg in [t.panel, t.field, t.hover, t.canvas] {
+                let ratio = c(t.danger_text).contrast(c(bg));
+                assert!(ratio >= 4.5, "{theme}: red text on {bg:?} is {ratio:.2}:1");
             }
         }
     }

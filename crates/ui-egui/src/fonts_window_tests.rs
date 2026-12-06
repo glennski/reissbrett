@@ -350,7 +350,7 @@ fn document_only_family(u: &mut Ui, family: &str) {
 }
 
 #[test]
-fn a_family_only_the_document_provides_says_so_and_warns_before_it_is_unembedded() {
+fn a_family_only_the_document_provides_warns_once_before_it_is_unembedded() {
     reissbrett_text::scan_system_fonts();
     if !reissbrett_text::installed_fonts_known() {
         return eprintln!("skipped: system fonts opted out");
@@ -367,8 +367,8 @@ fn a_family_only_the_document_provides_says_so_and_warns_before_it_is_unembedded
     u.frame(vec![]);
     let shown = crate::import_report_tests::shown_texts(u.frame_output(vec![]).shapes);
     assert!(!shown.iter().any(|t| t.contains("can't be removed here")), "that is the system fonts' line: {shown:?}");
-    assert!(shown.iter().any(|t| t.starts_with("This family comes only from this document")), "{shown:?}");
     assert!(shown.iter().any(|t| t.starts_with("No other copy of this font is installed here")), "the checkbox warns: {shown:?}");
+    assert!(!shown.iter().any(|t| t.starts_with("This family comes only from this document")), "said once, not twice: {shown:?}");
 }
 
 #[test]

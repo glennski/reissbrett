@@ -368,7 +368,7 @@ fn details(
     ui.label(RichText::new(line).color(t.text_secondary).font(regular(11.0)));
     if let Some(rights) = &info.rights {
         let (text, warn) = embedding_text(rights);
-        let color = if warn { t.danger } else { t.text_secondary };
+        let color = if warn { t.danger_text } else { t.text_secondary };
         ui.add(egui::Label::new(RichText::new(text).color(color).font(regular(11.0))).wrap());
     }
     if !info.files.is_empty() {
@@ -395,7 +395,10 @@ fn details(
     }
     if !removable {
         if only_in_document(&info.origins) {
-            ui.add(egui::Label::new(RichText::new(tr(ONLY_HERE)).color(t.text_secondary).font(regular(11.0))).wrap());
+            // The checkbox's own warning says this already while the font is embedded.
+            if view.embedded.is_none() || !view.doc {
+                ui.add(egui::Label::new(RichText::new(tr(ONLY_HERE)).color(t.text_secondary).font(regular(11.0))).wrap());
+            }
         } else if !row.is_some_and(Installed::forgettable) {
             ui.label(RichText::new(tr("System and built-in fonts can't be removed here.")).color(t.text_secondary).font(regular(11.0)));
         }
@@ -503,7 +506,8 @@ fn embed_section(
     };
     if !line.is_empty() {
         let warn = matches!(offer, Some(Err(_))) && view.embedded.is_none();
-        let resp = ui.add(egui::Label::new(RichText::new(&line).color(if warn { t.danger } else { t.text_secondary }).font(regular(11.0))).wrap());
+        let resp =
+            ui.add(egui::Label::new(RichText::new(&line).color(if warn { t.danger_text } else { t.text_secondary }).font(regular(11.0))).wrap());
         // A change made from the keyboard or away from it is read out.
         a11y::live_status(&resp, &line);
     }
@@ -511,7 +515,7 @@ fn embed_section(
         // Unchecking leaves the document without this font: said where the box is, in words.
         let warning =
             tr("No other copy of this font is installed here. If you uncheck this, the document loses it and its text is drawn in another font.");
-        let resp = ui.add(egui::Label::new(RichText::new(warning).color(t.danger).font(regular(11.0))).wrap());
+        let resp = ui.add(egui::Label::new(RichText::new(warning).color(t.danger_text).font(regular(11.0))).wrap());
         a11y::label(&resp, warning);
     }
     if view.files > 0 {
@@ -598,7 +602,7 @@ fn store_row(ui: &mut egui::Ui, t: &Tokens, f: &Found, job: Option<&Download>) -
         });
     });
     if let Some(Download::Failed(error)) = job {
-        ui.add(egui::Label::new(RichText::new(error).color(t.danger).font(regular(11.0))).wrap());
+        ui.add(egui::Label::new(RichText::new(error).color(t.danger_text).font(regular(11.0))).wrap());
     }
     clicked
 }
@@ -632,7 +636,7 @@ fn add_tab(ui: &mut egui::Ui, t: &Tokens, shown: &Shown, focus: &mut bool) -> Op
         ui.add_space(8.0);
         egui::ScrollArea::vertical().id_salt("fonts_added").max_height(LIST_H).auto_shrink([false, true]).show(ui, |ui| {
             for (text, warn) in &shown.added {
-                let color = if *warn { t.danger } else { t.text_secondary };
+                let color = if *warn { t.danger_text } else { t.text_secondary };
                 let resp = ui.add(egui::Label::new(RichText::new(text).color(color).font(regular(11.0))).wrap());
                 a11y::live_status(&resp, text);
             }
