@@ -296,21 +296,32 @@ fn rich(t: &Tokens, s: &Span, size: f32, heading: bool) -> RichText {
     r
 }
 
-/// The spans of one block, wrapping inside the width.
-fn show_spans(ui: &mut Ui, t: &Tokens, spans: &[Span], size: f32, heading: bool) {
-    ui.horizontal_wrapped(|ui| {
+/// What the spans say, without their styles.
+fn text_of(spans: &[Span]) -> String {
+    spans.iter().map(|s| s.text.as_str()).collect()
+}
+
+/// The spans of one block, wrapping inside the width. A `heading` level names the block a heading
+/// for a screen reader.
+fn show_spans(ui: &mut Ui, t: &Tokens, spans: &[Span], size: f32, heading: Option<u8>) {
+    let shown = ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
+        // A row is as tall as its text, so a list marker beside it sits on the same line.
+        ui.spacing_mut().interact_size.y = 0.0;
         for s in spans {
             match s.link.as_deref() {
                 Some(url) if openable(url) => {
-                    ui.add(egui::Hyperlink::from_label_and_url(rich(t, s, size, heading), url));
+                    ui.add(egui::Hyperlink::from_label_and_url(rich(t, s, size, heading.is_some()), url));
                 }
                 _ => {
-                    ui.add(egui::Label::new(rich(t, s, size, heading)).selectable(true));
+                    ui.add(egui::Label::new(rich(t, s, size, heading.is_some())).selectable(true));
                 }
             }
         }
     });
+    if let Some(level) = heading {
+        crate::a11y::heading(&shown.response, &text_of(spans), level);
+    }
 }
 
 /// The blocks of `src`, parsed again only when the text changes (a preview draws every frame).
@@ -340,15 +351,15 @@ pub fn show(ui: &mut Ui, src: &str, max_blocks: usize) -> bool {
         match b {
             Block::Heading { level, spans } => {
                 ui.add_space(4.0);
-                show_spans(ui, &t, spans, [17.0, 15.0, 13.5][usize::from(level.saturating_sub(1)).min(2)], true);
+                show_spans(ui, &t, spans, [17.0, 15.0, 13.5][usize::from(level.saturating_sub(1)).min(2)], Some(*level));
             }
-            Block::Paragraph(spans) => show_spans(ui, &t, spans, 12.0, false),
+            Block::Paragraph(spans) => show_spans(ui, &t, spans, 12.0, None),
             Block::Bullet { depth, spans } => marked(ui, &t, "•", *depth, spans),
             Block::Numbered { depth, number, spans } => marked(ui, &t, &format!("{number}."), *depth, spans),
             Block::Quote(spans) => {
                 let bar = ui.horizontal_top(|ui| {
                     ui.add_space(10.0);
-                    ui.vertical(|ui| show_spans(ui, &t, spans, 12.0, false));
+                    ui.vertical(|ui| show_spans(ui, &t, spans, 12.0, None));
                 });
                 let r = bar.response.rect;
                 ui.painter().line_segment(
@@ -369,12 +380,17 @@ pub fn show(ui: &mut Ui, src: &str, max_blocks: usize) -> bool {
     cut
 }
 
+/// A list item: the marker is drawn, not a label of its own, so a screen reader hears the item
+/// (with its nesting) and not "bullet" before every one.
 fn marked(ui: &mut Ui, t: &Tokens, mark: &str, depth: usize, spans: &[Span]) {
-    ui.horizontal_top(|ui| {
+    let row = ui.horizontal_top(|ui| {
         ui.add_space(4.0 + depth as f32 * 14.0);
-        ui.label(RichText::new(mark).font(regular(12.0)).color(t.text_secondary));
-        ui.vertical(|ui| show_spans(ui, t, spans, 12.0, false));
+        let galley = ui.painter().layout_no_wrap(mark.into(), regular(12.0), t.text_secondary);
+        let (at, _) = ui.allocate_exact_size(galley.size(), egui::Sense::hover());
+        ui.painter().galley(at.min, galley, t.text_secondary);
+        ui.vertical(|ui| show_spans(ui, t, spans, 12.0, None));
     });
+    crate::a11y::list_text(&row.response, &text_of(spans), depth);
 }
 
 fn draw_code(ui: &mut Ui, t: &Tokens, language: &str, text: &str) {

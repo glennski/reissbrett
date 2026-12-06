@@ -84,6 +84,9 @@ pub struct ContextUi {
     scroll_to: Option<u64>,
     /// The card that was just jumped to (its id and the time), drawn with an accent outline.
     pub flash: Option<(u64, f64)>,
+    /// The card whose header takes the keyboard once it is drawn: Show on canvas from the keyboard
+    /// leaves the keyboard on the card, where the arrows move it and Enter opens it.
+    pub card_focus: Option<u64>,
     pub drag: Option<CardDrag>,
     /// The Save a copy dialog: which kind of copy is picked while it is open.
     pub copy: Option<CopyKind>,
@@ -285,6 +288,7 @@ pub fn show_on_canvas(app: &mut FigApp, ctx: &egui::Context, id: u64) {
     let n = entry_name(app, id);
     let Some(r) = app.run("context.show", json!({"id": id})) else { return };
     app.ui.context.flash = Some((id, ctx.input(|i| i.time)));
+    app.ui.context.card_focus = Some(id);
     ctx.request_repaint();
     if app.ui.narrow {
         // The panel covers the canvas on a narrow window: get out of the way.
@@ -539,8 +543,8 @@ fn text_id(id: u64) -> Id {
 }
 
 /// A toolbar button drawn with a glyph in the theme's font: named by its tip for screen readers.
-fn tool_button(ui: &mut Ui, t: &Tokens, f: Format, enabled: bool) -> egui::Response {
-    let (rect, resp) = ui.allocate_exact_size(vec2(26.0, 24.0), if enabled { Sense::click() } else { Sense::hover() });
+fn tool_button(ui: &mut Ui, t: &Tokens, f: Format, enabled: bool, width: f32) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(vec2(width, 24.0), if enabled { Sense::click() } else { Sense::hover() });
     if enabled && resp.hovered() {
         ui.painter().rect_filled(rect, CornerRadius::same(5), t.hover);
     }
@@ -557,8 +561,12 @@ fn tool_button(ui: &mut Ui, t: &Tokens, f: Format, enabled: bool) -> egui::Respo
         a11y::ring_around(ui, rect, &resp);
         resp
     } else {
+        // Still the button it is, named as its label starts: the reason is its description.
+        let reason = tr("Switch to Write to format the text");
+        a11y::button(&resp, tip);
         a11y::disabled(&resp);
-        resp.on_hover_text(tr("Switch to Write to format the text"))
+        a11y::describe(&resp, reason);
+        resp.on_hover_text(reason)
     }
 }
 
@@ -626,8 +634,11 @@ fn editor(app: &mut FigApp, ui: &mut Ui, ctx: &egui::Context, t: &Tokens, row: &
         let mut format = None;
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
+            // The buttons share the row (up to 26 pt each): the last one never meets the panel's edge.
+            let gaps = 2.0 * (Format::ALL.len() as f32 - 1.0);
+            let width = ((ui.available_width() - gaps) / Format::ALL.len() as f32).clamp(18.0, 26.0);
             for f in Format::ALL {
-                if tool_button(ui, t, f, writing).clicked() {
+                if tool_button(ui, t, f, writing, width).clicked() {
                     format = Some(f);
                 }
             }

@@ -95,6 +95,7 @@ pub fn show(app: &mut FigApp, ctx: &egui::Context) {
     let list = cards(app);
     if list.is_empty() {
         app.ui.context.drag = None;
+        app.ui.context.card_focus = None;
         return;
     }
     let t = Tokens::get(ctx);
@@ -103,6 +104,8 @@ pub fn show(app: &mut FigApp, ctx: &egui::Context) {
     let selected = app.ui.context.selected(uid);
     let flash = app.ui.context.flash;
     let mut drag = app.ui.context.drag;
+    let focus = app.ui.context.card_focus;
+    let mut focused = false;
     let links = ctx.layer_painter(egui::LayerId::new(egui::Order::Middle, Id::unique("context_links"))).with_clip_rect(canvas);
     let accent = crate::theme::canvas_accent(ctx);
     let mut asked: Option<Act> = None;
@@ -124,7 +127,8 @@ pub fn show(app: &mut FigApp, ctx: &egui::Context) {
             .order(egui::Order::Middle)
             .fixed_pos(at)
             .constrain_to(canvas)
-            .show(ctx, |ui| card(ui, &t, c, at, &mut drag, outline));
+            .show(ctx, |ui| card(ui, &t, c, at, &mut drag, outline, focus == Some(c.id)));
+        focused |= focus == Some(c.id);
         if let Some((_, layer)) = &c.layer {
             // From the header's nearest point to the layer's nearest point.
             let from = Rect::from_min_size(out.response.rect.min, vec2(CARD_W, HEADER_H)).clamp(layer.center());
@@ -137,6 +141,10 @@ pub fn show(app: &mut FigApp, ctx: &egui::Context) {
         }
     }
     app.ui.context.drag = drag;
+    // Kept until the card is drawn (a page switch takes a frame); dropped when no card of this page is it.
+    if focused || focus.is_some_and(|id| !list.iter().any(|c| c.id == id)) {
+        app.ui.context.card_focus = None;
+    }
     match asked {
         Some(Act::Open(id)) => context_panel::open_editor(app, id),
         Some(Act::Move(id, to)) => {
@@ -166,7 +174,15 @@ pub fn show(app: &mut FigApp, ctx: &egui::Context) {
 }
 
 /// One card at `at` (screen). The header drags it and names it; its menu has the rest.
-fn card(ui: &mut Ui, t: &Tokens, c: &Card, at: Pos2, drag: &mut Option<CardDrag>, outline: Option<(Color32, f32)>) -> Option<Act> {
+fn card(
+    ui: &mut Ui,
+    t: &Tokens,
+    c: &Card,
+    at: Pos2,
+    drag: &mut Option<CardDrag>,
+    outline: Option<(Color32, f32)>,
+    take_keyboard: bool,
+) -> Option<Act> {
     let mut asked = None;
     let frame = egui::Frame::NONE
         .fill(t.panel)
@@ -181,6 +197,9 @@ fn card(ui: &mut Ui, t: &Tokens, c: &Card, at: Pos2, drag: &mut Option<CardDrag>
         let (head, _) = ui.allocate_exact_size(vec2(CARD_W, HEADER_H), Sense::hover());
         let handle = Rect::from_min_max(head.min, pos2(head.max.x - 2.0 * 24.0 - 6.0, head.max.y));
         let hr = ui.interact(handle, Id::unique(("context_card_head", c.id)), Sense::click_and_drag());
+        if take_keyboard {
+            hr.request_focus();
+        }
         let hover = hr.hovered() || hr.has_focus() || hr.dragged();
         if hover {
             ui.painter().rect_filled(handle, CornerRadius { nw: 8, ne: 0, sw: 0, se: 0 }, t.hover);
@@ -210,7 +229,13 @@ fn card(ui: &mut Ui, t: &Tokens, c: &Card, at: Pos2, drag: &mut Option<CardDrag>
         // The buttons sit at the right end of the header.
         let edit = Rect::from_min_size(pos2(head.max.x - 48.0, head.min.y + 2.0), vec2(24.0, 24.0));
         let more = Rect::from_min_size(pos2(head.max.x - 24.0, head.min.y + 2.0), vec2(24.0, 24.0));
-        if widgets::icon_button_at(ui, Id::unique(("context_card_edit", c.id)), edit, Icon::Pencil, tr("Edit in the Context tab")) {
+        if widgets::icon_button_at(
+            ui,
+            Id::unique(("context_card_edit", c.id)),
+            edit,
+            Icon::Pencil,
+            &trf("Edit {name} in the Context tab", &[("name", &c.name)]),
+        ) {
             asked = Some(Act::Open(c.id));
         }
         let more_resp = ui.interact(more, Id::unique(("context_card_more", c.id)), Sense::click());
@@ -218,7 +243,7 @@ fn card(ui: &mut Ui, t: &Tokens, c: &Card, at: Pos2, drag: &mut Option<CardDrag>
             ui.painter().rect_filled(more, CornerRadius::same(5), t.hover);
         }
         icons::paint(ui.painter(), widgets::icon_glyph_rect(more), Icon::Dots, t.icon);
-        let more_resp = more_resp.tip(tr("More"));
+        let more_resp = more_resp.tip(trf("More for {name}", &[("name", &c.name)]));
         crate::right::menu_popup(&more_resp).show(|ui| {
             if crate::right::menu_item(ui, tr("Edit in the Context tab"), "") {
                 asked = Some(Act::Open(c.id));

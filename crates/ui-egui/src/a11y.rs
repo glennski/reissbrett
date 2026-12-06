@@ -1092,6 +1092,22 @@ pub fn label(resp: &Response, text: &str) {
     node(resp, text, |n| n.set_role(Role::Label));
 }
 
+/// A heading of `level` (1 is the top), named by its text.
+pub fn heading(resp: &Response, text: &str, level: u8) {
+    node(resp, text, |n| {
+        n.set_role(Role::Heading);
+        n.set_level(usize::from(level.max(1)));
+    });
+}
+
+/// An item of a bulleted or numbered list at nesting `depth` (0 is the outermost), named by its text.
+pub fn list_text(resp: &Response, text: &str, depth: usize) {
+    node(resp, text, |n| {
+        n.set_role(Role::ListItem);
+        n.set_level(depth + 1);
+    });
+}
+
 /// A status shown in place (a badge), with what it means.
 pub fn status(resp: &Response, label: &str, description: &str) {
     node(resp, label, |n| {
