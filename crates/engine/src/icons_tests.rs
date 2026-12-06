@@ -109,6 +109,12 @@ fn a_downloaded_library_is_searched_and_its_icons_placed_at_any_size_colour_and_
     assert_eq!(offline.2.unwrap()["installed"], true, "an installed library needs no download");
     assert_eq!(NETWORK_ATTEMPTS.load(std::sync::atomic::Ordering::Relaxed), 0, "no network access");
 
+    icons_dropped_on_frames_and_icons_land_beside(&mut s);
+    inserts_with_bad_parameters_are_refused(&mut s);
+}
+
+/// Dropped on a frame, an icon is a layer of it; beside it, it stays on the page; dropped on another icon, it goes beside it.
+fn icons_dropped_on_frames_and_icons_land_beside(s: &mut Session) {
     // Dropped on a frame, the icon is a layer of it, centred where it was dropped; beside it, it stays on the page.
     let frame = s.execute("frame.create", &json!({"x": 1000, "y": 1000, "width": 200, "height": 200})).unwrap();
     let frame: reissbrett_doc::NodeId = serde_json::from_value(frame["id"].clone()).unwrap();
@@ -136,7 +142,10 @@ fn a_downloaded_library_is_searched_and_its_icons_placed_at_any_size_colour_and_
             assert_eq!(doc.node(second).unwrap().parent, Some(parent));
         }
     }
+}
 
+/// An insert with a parameter that cannot be right says so as bad parameters.
+fn inserts_with_bad_parameters_are_refused(s: &mut Session) {
     for bad in [
         json!({"library": "phosphor", "name": "../../secret"}),
         json!({"library": "phosphor", "name": "missing"}),
