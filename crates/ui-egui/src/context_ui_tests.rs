@@ -216,6 +216,19 @@ fn the_export_dialog_with_context_entries_fits_a_short_window_and_scrolls() {
 }
 
 #[test]
+fn the_export_dialog_says_above_the_formats_that_a_fig_export_leaves_context_out() {
+    let (mut u, ..) = ui_with_entries();
+    u.app.ui.export_preview = true;
+    for _ in 0..3 {
+        u.frame(vec![]);
+    }
+    let hint = crate::i18n::trn("A .fig export leaves out {n} context entries of this file. Which ones is listed at the end of this dialog.", 3, &[]);
+    let (hint_at, _) = node(&mut u, &hint).expect("the hint is in the dialog");
+    let (first_format, _) = node(&mut u, "SVG").expect("a format row");
+    assert!(hint_at.y < first_format.y, "the hint comes before the format rows: {hint_at:?} and {first_format:?}");
+}
+
+#[test]
 fn show_on_canvas_gives_the_card_the_keyboard_and_the_arrows_move_it() {
     let (mut u, [_, free, _], _) = ui_with_entries();
     let at = |u: &Ui| match u.app.session.doc().unwrap().context_site(u.app.session.doc().unwrap().context_entry(free).unwrap()) {
@@ -232,6 +245,61 @@ fn show_on_canvas_gives_the_card_the_keyboard_and_the_arrows_move_it() {
     u.frame(vec![key(egui::Key::ArrowRight)]);
     u.frame(vec![]);
     assert!(at(&u) > before, "an arrow key moved the card: {before} to {}", at(&u));
+}
+
+/// The card's header with the keyboard keeps it: an arrow key moves the card and not egui's focus to
+/// the next control.
+#[test]
+fn the_arrows_move_the_card_and_leave_the_keyboard_on_its_header() {
+    let (mut u, [_, free, _], _) = ui_with_entries();
+    let head = egui::Id::unique(("context_card_head", free));
+    let y = |u: &Ui| match u.app.session.doc().unwrap().context_site(u.app.session.doc().unwrap().context_entry(free).unwrap()) {
+        reissbrett_doc::ContextSite::Canvas { y, .. } => y,
+        other => panic!("a free card: {other:?}"),
+    };
+    let before = y(&u);
+    let ctx = u.ctx.clone();
+    crate::context_panel::show_on_canvas(&mut u.app, &ctx, free);
+    for _ in 0..3 {
+        u.frame(vec![]);
+    }
+    assert_eq!(u.ctx.memory(|m| m.focused()), Some(head), "Show on canvas gave the header the keyboard");
+    for _ in 0..3 {
+        u.frame(vec![key(egui::Key::ArrowDown)]);
+        u.frame(vec![]);
+    }
+    assert!(y(&u) > before, "the card moved down: {before} to {}", y(&u));
+    assert_eq!(u.ctx.memory(|m| m.focused()), Some(head), "the keyboard stayed on the header");
+}
+
+/// F6 on the canvas goes through the cards' headers, so a free card is reachable by keyboard
+/// without Show on canvas; after the last one it goes on to the next region, and Shift+F6 goes back.
+#[test]
+fn f6_on_the_canvas_steps_through_the_card_headers() {
+    let (mut u, [_, free, bound], _) = ui_with_entries();
+    let heads = [free, bound].map(|id| egui::Id::unique(("context_card_head", id)));
+    for _ in 0..3 {
+        u.frame(vec![]);
+    }
+    let canvas = crate::a11y::canvas_id(&u.ctx).expect("the canvas is drawn");
+    u.ctx.memory_mut(|m| m.request_focus(canvas));
+    u.frame(vec![]);
+    let f6 = |u: &mut Ui, shift: bool| {
+        let modifiers = if shift { egui::Modifiers::SHIFT } else { egui::Modifiers::NONE };
+        let k = |pressed| Event::Key { key: egui::Key::F6, physical_key: None, pressed, repeat: false, modifiers };
+        u.frame(vec![k(true), k(false)]);
+        u.ctx.memory(|m| m.focused())
+    };
+    assert_eq!(f6(&mut u, false), Some(heads[0]), "the first card");
+    assert_eq!(f6(&mut u, false), Some(heads[1]), "the next card");
+    let after = f6(&mut u, false);
+    assert!(after.is_some() && !heads.contains(&after.unwrap()), "past the last card F6 leaves the canvas: {after:?}");
+    // Back: Shift+F6 from the region after the canvas returns to the canvas, then the cards in reverse.
+    u.app.ui.nav.region = crate::a11y::Region::Canvas;
+    u.ctx.memory_mut(|m| m.request_focus(heads[1]));
+    u.frame(vec![]);
+    assert_eq!(f6(&mut u, true), Some(heads[0]));
+    assert_eq!(f6(&mut u, true), Some(canvas));
 }
 
 #[test]

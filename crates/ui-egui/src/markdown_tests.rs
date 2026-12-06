@@ -171,3 +171,29 @@ fn hostile_input_neither_panics_nor_loses_text() {
         }
     }
 }
+
+/// The height `src` draws at in a preview, and the height of one line of its text.
+fn drawn(src: &str) -> (f32, f32) {
+    let ctx = egui::Context::default();
+    // Fonts exist after the first pass.
+    ctx.run_ui(egui::RawInput::default(), |_| {}).textures_delta.clear();
+    let line = ctx.fonts_mut(|f| f.layout_no_wrap("a".into(), crate::theme::regular(12.0), egui::Color32::BLACK).size().y);
+    let mut height = 0.0;
+    for _ in 0..2 {
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            height = ui.scope(|ui| crate::markdown::show(ui, src, 20)).response.rect.height();
+        });
+        out.textures_delta.clear();
+    }
+    (height, line)
+}
+
+#[test]
+fn list_items_are_as_tall_as_their_text_so_the_marker_sits_on_its_line() {
+    // A row used to start from the enclosing ui's control height, which is taller than the text:
+    // the text sat lower than the marker and the items drifted apart.
+    for src in ["- a\n- b\n- c", "1. a\n2. b\n3. c"] {
+        let (height, line) = drawn(src);
+        assert!(height < 3.0 * (line + 5.0), "three items take about three lines of text: {height} for lines of {line}: {src:?}");
+    }
+}
