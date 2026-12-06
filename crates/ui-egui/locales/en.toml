@@ -28,6 +28,7 @@ name = "English"
 "A built-in skill. Make a copy to change it; your copy replaces it." = "A built-in skill. Make a copy to change it; your copy replaces it."
 "A collection of this file with these modes and variables: override their values per mode and add variables of its own" = "A collection of this file with these modes and variables: override their values per mode and add variables of its own"
 "A .fig export leaves out {n} context entries of this file. Which ones is listed at the end of this dialog." = { one = "A .fig export leaves out the context entry of this file. It is named at the end of this dialog.", other = "A .fig export leaves out {n} context entries of this file. Which ones is listed at the end of this dialog." }
+"A .fig export leaves out the font this file embeds: {families}. Install it where the file is opened." = { one = "A .fig export leaves out the font this file embeds: {families}. Install it where the file is opened.", other = "A .fig export leaves out the fonts this file embeds: {families}. Install them where the file is opened." }
 "A .figcraft file with this name already exists. Choose its full name to confirm replacement." = "A .figcraft file with this name already exists. Choose its full name to confirm replacement."
 "A later vote" = "A later vote"
 "A layer in an auto layout frame is placed by its frame" = "A layer in an auto layout frame is placed by its frame"
@@ -304,6 +305,8 @@ name = "English"
 "Stroke eraser" = "Stroke eraser"
 "Switch to Write to format the text" = "Switch to Write to format the text"
 "System and built-in fonts can't be removed here." = "System and built-in fonts can't be removed here."
+"This family comes only from this document. Unchecking \"Embed in document\" removes it, and the document would then lack the font." = "This family comes only from this document. Unchecking \"Embed in document\" removes it, and the document would then lack the font."
+"No other copy of this font is installed here. If you uncheck this, the document loses it and its text is drawn in another font." = "No other copy of this font is installed here. If you uncheck this, the document loses it and its text is drawn in another font."
 "Take the card off the canvas: title, text and id stay" = "Take the card off the canvas: title, text and id stay"
 "The agent is working on the canvas" = "The agent is working on the canvas"
 "The agent stopped unexpectedly." = "The agent stopped unexpectedly."
@@ -949,6 +952,7 @@ name = "English"
 "Exported {name}" = "Exported {name}"
 "Exported {name}; {n} kinds of content were changed or left out" = { one = "Exported {name}; {n} kind of content was changed or left out", other = "Exported {name}; {n} kinds of content were changed or left out" }
 "Exported {name}; {n} kinds of content were left out" = { one = "Exported {name}; {n} kind of content was left out", other = "Exported {name}; {n} kinds of content were left out" }
+"The embedded font {families} was left out: install it where the file is opened" = { one = "The embedded font {families} was left out: install it where the file is opened", other = "The embedded fonts {families} were left out: install them where the file is opened" }
 "Exported {n} files" = { one = "Exported {n} file", other = "Exported {n} files" }
 "Exported {n} files; some content was changed or left out" = { one = "Exported {n} file; some content was changed or left out", other = "Exported {n} files; some content was changed or left out" }
 "Export…" = "Export…"

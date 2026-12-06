@@ -28,7 +28,38 @@ pub(crate) fn fig_exported(app: &mut FigApp, result: &Value) {
         0 => trf("Exported {name}", &[("name", &file)]),
         n => trn("Exported {name}; {n} kinds of content were left out", n, &[("name", &file)]),
     };
-    app.toast(crate::export_panel::with_motion_note(message, result));
+    app.toast(with_fonts_note(crate::export_panel::with_motion_note(message, result), result));
+}
+
+/// The families of the embedded fonts a whole-file export left out (`embeddedFontsLoss`), by name.
+fn fonts_left_out(result: &Value) -> Vec<&str> {
+    result["embeddedFontsLoss"].as_array().into_iter().flatten().filter_map(|f| f["family"].as_str()).collect()
+}
+
+/// `message` with the fonts the file embeds that the export left out, named: the family must be
+/// installed where the exported file is opened.
+fn with_fonts_note(message: String, result: &Value) -> String {
+    let families = fonts_left_out(result);
+    if families.is_empty() {
+        return message;
+    }
+    let list = families.join(", ");
+    let note = trn("The embedded font {families} was left out: install it where the file is opened", families.len(), &[("families", &list)]);
+    trf("{message}. {note}", &[("message", &message), ("note", &note)])
+}
+
+/// What the Export dialog says next to the `.fig` row about the fonts the file embeds, which that
+/// format cannot carry (`None`: the file embeds none).
+fn embedded_fonts_notice(doc: &reissbrett_doc::Document) -> Option<String> {
+    let families = doc.embedded_fonts.families();
+    (!families.is_empty()).then(|| {
+        let list = families.join(", ");
+        trn(
+            "A .fig export leaves out the font this file embeds: {families}. Install it where the file is opened.",
+            families.len(),
+            &[("families", &list)],
+        )
+    })
 }
 
 /// Save the whole file as `.fig`; the toast says how much was left out.
@@ -188,6 +219,10 @@ pub(super) fn export_dialog(app: &mut FigApp, ctx: &Context) {
                 choice = Some(ExportChoice::Fig);
             }
             caption(ui, tr("Other apps may not open every .fig file exported here."));
+            if let Some(text) = embedded_fonts_notice(&doc) {
+                let resp = ui.add(egui::Label::new(RichText::new(&text).font(regular(11.0)).color(t.text)).wrap());
+                crate::a11y::label(&resp, &text);
+            }
             // A .fig file has no place for the file's context entries: which ones are left out.
             let downloads = app.services.downloads();
             crate::context_panel::loss_notice(ui, &t, &doc, (!downloads).then_some(&mut app.ui.context.markdown_copy));
@@ -217,5 +252,48 @@ mod tests {
         assert!(motion_notice_text(&doc).is_none(), "a file without clips has nothing to say");
         doc.motion.push(reissbrett_doc::MotionClip::new(doc.next_motion_id(), "Intro", 1000));
         assert!(motion_notice_text(&doc).is_some_and(|t| t.contains("motion clips")));
+    }
+
+    fn doc_embedding(family: &str) -> reissbrett_doc::Document {
+        let bytes = reissbrett_text::synthetic::font(family, Some(0));
+        let mut list = reissbrett_doc::EmbeddedFonts::default();
+        let font = reissbrett_doc::EmbeddedFont {
+            hash: reissbrett_format::content_hash(&bytes),
+            families: vec![family.to_string()],
+            name: family.to_string(),
+            bytes: std::sync::Arc::new(bytes),
+        };
+        list.insert(font).expect("a small font fits");
+        let mut doc = reissbrett_doc::Document::new("fonts");
+        doc.embedded_fonts = std::sync::Arc::new(list);
+        doc
+    }
+
+    #[test]
+    fn a_file_with_embedded_fonts_names_them_beside_the_fig_row_and_in_the_toast() {
+        let plain = reissbrett_doc::Document::new("plain");
+        assert!(embedded_fonts_notice(&plain).is_none(), "a file without embedded fonts has nothing to say");
+        let doc = doc_embedding("Reissbrett Export Hint");
+        assert!(embedded_fonts_notice(&doc).is_some_and(|t| t.contains("Reissbrett Export Hint") && t.contains(".fig")));
+
+        let result = json!({"warnings": ["x"], "embeddedFontsLoss": [{"family": "Reissbrett Export Hint", "bytes": 10}]});
+        let toast = with_fonts_note("Exported a.fig".to_string(), &result);
+        assert!(toast.starts_with("Exported a.fig") && toast.contains("Reissbrett Export Hint"), "{toast}");
+        assert_eq!(with_fonts_note("Exported a.fig".to_string(), &json!({"warnings": []})), "Exported a.fig");
+    }
+
+    #[test]
+    fn the_export_dialog_shows_the_embedded_fonts_hint_for_a_file_that_embeds_fonts() {
+        let mut u = crate::layers_drag_tests::Ui::new(reissbrett_engine::Session::new());
+        u.app.session.doc_mut().unwrap().embedded_fonts = doc_embedding("Reissbrett Export Dialog").embedded_fonts;
+        u.ctx.enable_accesskit();
+        u.app.ui.export_preview = true;
+        let mut nodes = Vec::new();
+        for _ in 0..3 {
+            nodes = u.frame_output(vec![]).platform_output.accesskit_update.expect("an AccessKit update").nodes;
+        }
+        let hint =
+            nodes.iter().filter_map(|(_, n)| n.label()).find(|l| l.contains("Reissbrett Export Dialog") && l.contains(".fig export leaves out"));
+        assert!(hint.is_some(), "the hint is in the dialog and named for screen readers");
     }
 }

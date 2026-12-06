@@ -310,3 +310,70 @@ fn the_fonts_window_asks_for_consent_with_the_internet_address_note_before_any_d
     assert!(texts.iter().any(|t| t.contains("internet address") && t.contains("jsDelivr")), "{texts:?}");
     assert!(reissbrett_engine::fonts::downloads().is_empty(), "nothing downloads before the user allows it");
 }
+
+#[test]
+fn the_installed_list_follows_a_font_changed_from_outside_the_window() {
+    reissbrett_text::scan_system_fonts();
+    if !reissbrett_text::installed_fonts_known() {
+        return eprintln!("skipped: system fonts opted out");
+    }
+    let family = "Reissbrett Window Outside Change";
+    let mut u = Ui::new(Session::new());
+    u.app.run_user("font.manager", json!({"tab": "installed"}));
+    for _ in 0..3 {
+        u.frame(vec![]);
+    }
+    let listed = |u: &Ui| state(u)["installed"].as_array().unwrap().iter().any(|f| f["family"] == family);
+    assert!(!listed(&u));
+    // Not through the window: a font loaded by a command, as `font.add` or `file.open` would.
+    session_font(family, Some(0));
+    for _ in 0..3 {
+        u.frame(vec![]);
+    }
+    assert!(listed(&u), "the open window lists the new family: {}", state(&u));
+}
+
+/// A document that embeds a font nothing else here provides: the family is the document's alone.
+fn document_only_family(u: &mut Ui, family: &str) {
+    use reissbrett_doc::{EmbeddedFont, EmbeddedFonts};
+    let bytes = reissbrett_text::synthetic::font(family, Some(0));
+    reissbrett_text::load_document_font_bytes(bytes.clone());
+    let mut list = EmbeddedFonts::default();
+    let font = EmbeddedFont {
+        hash: reissbrett_format::content_hash(&bytes),
+        families: vec![family.to_string()],
+        name: family.to_string(),
+        bytes: std::sync::Arc::new(bytes),
+    };
+    list.insert(font).expect("a small font fits");
+    u.app.session.doc_mut().unwrap().embedded_fonts = std::sync::Arc::new(list);
+}
+
+#[test]
+fn a_family_only_the_document_provides_says_so_and_warns_before_it_is_unembedded() {
+    reissbrett_text::scan_system_fonts();
+    if !reissbrett_text::installed_fonts_known() {
+        return eprintln!("skipped: system fonts opted out");
+    }
+    let family = "Reissbrett Window Only Here";
+    let mut u = Ui::new(Session::new());
+    document_only_family(&mut u, family);
+    u.app.run_user("font.manager", json!({"tab": "installed"}));
+    u.frame(vec![]);
+    u.app.ui.fonts.as_mut().unwrap().query = family.into();
+    u.frame(vec![]);
+    u.frame(vec![]);
+    crate::dialogs::fonts::select(&mut u.app, family);
+    u.frame(vec![]);
+    let shown = crate::import_report_tests::shown_texts(u.frame_output(vec![]).shapes);
+    assert!(!shown.iter().any(|t| t.contains("can't be removed here")), "that is the system fonts' line: {shown:?}");
+    assert!(shown.iter().any(|t| t.starts_with("This family comes only from this document")), "{shown:?}");
+    assert!(shown.iter().any(|t| t.starts_with("No other copy of this font is installed here")), "the checkbox warns: {shown:?}");
+}
+
+#[test]
+fn the_same_font_file_name_from_two_folders_is_listed_once() {
+    use reissbrett_engine::fonts::listing::FileInfo;
+    let file = |name: &str| FileInfo { name: name.into(), rights: None };
+    assert_eq!(crate::dialogs::fonts::file_names(&[file("Ayuthaya.ttf"), file("Ayuthaya.ttf"), file("Other.ttf")]), ["Ayuthaya.ttf", "Other.ttf"]);
+}

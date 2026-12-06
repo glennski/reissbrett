@@ -33,7 +33,7 @@ use serde_json::{Value, json};
 
 use crate::FigApp;
 use crate::dialogs::{FONTS_AT, tab_strip, top_window};
-use crate::i18n::{tr, trf, trn};
+use crate::i18n::{tr, tr_noop, trf, trn};
 use crate::theme::{Tokens, regular, semibold};
 use crate::{a11y, widgets};
 
@@ -104,6 +104,10 @@ pub struct Shown {
     running: BTreeSet<String>,
     /// The lists are read again in the next frame.
     stale: bool,
+    /// What the lists were read at: the installed fonts' generation and the open document's
+    /// embedded fonts (files, bytes). When either differs, something outside this window changed
+    /// them (`font.forget`, `file.open`, the control channel) and the lists are read again.
+    seen: Option<(u64, usize, u64)>,
     store_stale: bool,
     /// The window was just opened or asked for again: it comes to the front and the keyboard moves
     /// to its first control (rule 21: a dialog opened from a menu must not leave the keyboard behind).
@@ -180,11 +184,11 @@ pub fn show(app: &mut FigApp, ctx: &egui::Context) {
     if shown.focus {
         ctx.move_to_top(egui::LayerId::new(egui::Order::Middle, window_id()));
     }
-    refresh(&mut shown, ctx);
+    let embedding = EmbedView::of(app, shown.selected.as_deref());
+    refresh(&mut shown, ctx, &embedding);
     let t = Tokens::get(ctx);
     let mut open = true;
     let mut action = None;
-    let embedding = EmbedView::of(app, shown.selected.as_deref());
     let window = top_window(tr("Fonts"), ctx, FONTS_AT).id(window_id()).open(&mut open).show(ctx, |ui| action = body(ui, &t, &mut shown, &embedding));
     crate::dialogs::name_close_button(ctx, egui::LayerId::new(egui::Order::Middle, window_id()), window.map(|w| w.response.rect), tr("Fonts"));
     let close = !open || matches!(action, Some(Action::Close));
@@ -198,7 +202,13 @@ pub fn show(app: &mut FigApp, ctx: &egui::Context) {
 
 /// Read the lists again when something changed them, and keep the window repainting while a
 /// download runs.
-fn refresh(shown: &mut Shown, ctx: &egui::Context) {
+fn refresh(shown: &mut Shown, ctx: &egui::Context, embedding: &EmbedView) {
+    let now = (reissbrett_text::layout_generation(), embedding.files, embedding.total);
+    if shown.seen != Some(now) {
+        // The installed fonts or the document's embedded fonts changed, from here or not.
+        shown.seen = Some(now);
+        shown.stale = true;
+    }
     let jobs = downloads();
     let running: BTreeSet<String> = jobs.iter().filter(|(_, d)| matches!(d, Download::Running { .. })).map(|(f, _)| f.to_lowercase()).collect();
     if running != shown.running {
@@ -273,6 +283,26 @@ fn origin_label(o: Origin) -> &'static str {
     }
 }
 
+/// The names of a family's font files, each once: the same file name from two folders (an added
+/// font that the system has too) is one name in the list.
+pub(crate) fn file_names(files: &[reissbrett_engine::fonts::listing::FileInfo]) -> Vec<&str> {
+    let mut names: Vec<&str> = Vec::new();
+    for f in files {
+        if !names.contains(&f.name.as_str()) {
+            names.push(&f.name);
+        }
+    }
+    names
+}
+
+/// Only the open document provides the family: no other copy is installed here.
+fn only_in_document(origins: &[Origin]) -> bool {
+    origins == [Origin::Document]
+}
+
+const ONLY_HERE: &str =
+    tr_noop("This family comes only from this document. Unchecking \"Embed in document\" removes it, and the document would then lack the font.");
+
 fn origins_text(origins: &[Origin]) -> String {
     origins.iter().map(|o| origin_label(*o)).collect::<Vec<_>>().join(", ")
 }
@@ -342,11 +372,11 @@ fn details(
         ui.add(egui::Label::new(RichText::new(text).color(color).font(regular(11.0))).wrap());
     }
     if !info.files.is_empty() {
-        let names: Vec<&str> = info.files.iter().map(|f| f.name.as_str()).collect();
+        let names = file_names(&info.files);
         let more = if info.more_files { "…" } else { "" };
         ui.add(egui::Label::new(RichText::new(format!("{}{more}", names.join(", "))).color(t.text_tertiary).font(regular(11.0))).wrap());
     }
-    if let Some(a) = embed_section(ui, t, &info.family, view, offer) {
+    if let Some(a) = embed_section(ui, t, &info.family, view, offer, only_in_document(&info.origins)) {
         action = Some(a);
     }
     ui.add_space(6.0);
@@ -364,7 +394,9 @@ fn details(
         );
     }
     if !removable {
-        if !row.is_some_and(Installed::forgettable) {
+        if only_in_document(&info.origins) {
+            ui.add(egui::Label::new(RichText::new(tr(ONLY_HERE)).color(t.text_secondary).font(regular(11.0))).wrap());
+        } else if !row.is_some_and(Installed::forgettable) {
             ui.label(RichText::new(tr("System and built-in fonts can't be removed here.")).color(t.text_secondary).font(regular(11.0)));
         }
     } else if confirm == Some(info.family.as_str()) {
@@ -439,7 +471,14 @@ fn offer(info: &Info) -> Result<u64, String> {
 /// Embed in document (RSB-113): a checkbox for the selected family, never on by itself, and a line
 /// that says what embedding does to the file. A family that cannot be embedded gets the reason
 /// instead of the checkbox. Not shown without an open document.
-fn embed_section(ui: &mut egui::Ui, t: &Tokens, family: &str, view: &EmbedView, offer: Option<&Result<u64, String>>) -> Option<Action> {
+fn embed_section(
+    ui: &mut egui::Ui,
+    t: &Tokens,
+    family: &str,
+    view: &EmbedView,
+    offer: Option<&Result<u64, String>>,
+    only_here: bool,
+) -> Option<Action> {
     if !view.doc {
         return None;
     }
@@ -467,6 +506,13 @@ fn embed_section(ui: &mut egui::Ui, t: &Tokens, family: &str, view: &EmbedView, 
         let resp = ui.add(egui::Label::new(RichText::new(&line).color(if warn { t.danger } else { t.text_secondary }).font(regular(11.0))).wrap());
         // A change made from the keyboard or away from it is read out.
         a11y::live_status(&resp, &line);
+    }
+    if only_here && view.embedded.is_some() {
+        // Unchecking leaves the document without this font: said where the box is, in words.
+        let warning =
+            tr("No other copy of this font is installed here. If you uncheck this, the document loses it and its text is drawn in another font.");
+        let resp = ui.add(egui::Label::new(RichText::new(warning).color(t.danger).font(regular(11.0))).wrap());
+        a11y::label(&resp, warning);
     }
     if view.files > 0 {
         ui.label(
