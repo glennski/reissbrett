@@ -10,7 +10,8 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 
 use super::{
-    LIBRARIES, Library, NETWORK_ATTEMPTS, dir, downloads_allowed, install, installed_in, marker_in, remove_in, run_job, unpack, up_to_date_in,
+    LIBRARIES, Library, NETWORK_ATTEMPTS, dir, disallow_in, downloads_allowed, install, installed_in, marker_in, remove_in, run_job, unpack,
+    up_to_date_in,
 };
 use crate::automation::file_access as fa;
 use crate::fonts::Download;
@@ -169,6 +170,23 @@ fn nothing_downloads_until_the_user_turns_downloading_on() {
     assert_eq!(listed["allowed"], false);
     assert!(listed["libraries"].as_array().unwrap().iter().all(|l| l.get("state").is_none()), "no download started: {listed}");
     assert_eq!(NETWORK_ATTEMPTS.load(std::sync::atomic::Ordering::Relaxed), 0, "no network access");
+}
+
+#[test]
+fn taking_the_permission_back_removes_only_the_marker_and_keeps_the_libraries() {
+    let folder = dir().unwrap().join("revoke-permission");
+    let library = folder.join("phosphor");
+    let marker = folder.join(super::ALLOWED);
+    fa::app_owned(|| {
+        fa::create_dir_all(&library).and_then(|()| fa::write(library.join("star.svg"), b"<svg/>")).and_then(|()| fa::write(&marker, b""))
+    })
+    .unwrap();
+    assert!(fa::app_owned(|| fa::exists(&marker)), "allowed before");
+    disallow_in(&folder).unwrap();
+    assert!(!fa::app_owned(|| fa::exists(&marker)), "off after");
+    assert!(fa::app_owned(|| fa::exists(library.join("star.svg"))), "what was downloaded stays");
+    disallow_in(&folder).expect("taking back what is not given is not an error");
+    fa::app_owned(|| fa::remove_dir_all(&folder)).unwrap();
 }
 
 #[test]

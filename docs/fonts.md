@@ -99,6 +99,14 @@ Nothing disappears; the font is one download away.
 store knows every family the build left out, so adding a family to the exclusion without a store
 entry fails a test, not a user.
 
+### Switching downloads off again
+
+Preferences ▸ Privacy has the switch "Allow font downloads" (on the desktop it writes the store's
+setting, in the browser the local-storage key above) and shows the hosts the app would contact.
+Switching it off stops new downloads at once and keeps the fonts already installed. Like turning it
+on, it is the user's click only: no command allows or revokes downloads, and the user's off beats an
+operator's `--allow-font-downloads` for that process.
+
 ### Headless, offline
 
 `reissbrett-cli` and the MCP server have no window to ask for consent, and a Docker image has no

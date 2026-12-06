@@ -126,6 +126,13 @@ pub fn allow_downloads() -> std::result::Result<(), String> {
     store(Caller::User).ok_or_else(|| "this system has no font store folder".to_string())?.enable_network().map_err(|e| e.to_string())
 }
 
+/// Turn downloading fonts off again, as the user's own choice in the app's interface (Preferences ▸
+/// Privacy): the store's setting becomes Off and beats an operator's default for this process. The
+/// fonts already downloaded stay installed. Not a command.
+pub fn disallow_downloads() -> std::result::Result<(), String> {
+    store(Caller::User).ok_or_else(|| "this system has no font store folder".to_string())?.disable_network().map_err(|e| e.to_string())
+}
+
 /// The downloads of this process: (family, state).
 pub fn downloads() -> Vec<(String, Download)> {
     jobs().values().cloned().collect()

@@ -197,6 +197,22 @@ fn allowing_downloads_is_kept_in_the_browser() {
 }
 
 #[test]
+fn taking_downloads_back_is_kept_in_the_browser_and_stops_new_downloads() {
+    let f = fixture("Rsb131 Revoked");
+    let web = WebFonts::default();
+    let storage = FakeStorage::default();
+    web.allow_downloads();
+    block_on(web.pump(&FakeSource::default(), &storage));
+    assert!(storage.consent.get());
+
+    web.disallow_downloads();
+    assert!(!web.downloads_allowed());
+    assert!(web.request_download(&f.index, "Rsb131 Revoked").is_err(), "nothing starts while it is off");
+    block_on(web.pump(&FakeSource::default(), &storage));
+    assert!(!storage.consent.get(), "the browser keeps the choice for the next visit");
+}
+
+#[test]
 fn a_downloaded_family_is_checked_loaded_and_kept() {
     let family = "Rsb114 Download Kept";
     let f = fixture(family);
