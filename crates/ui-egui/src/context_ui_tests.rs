@@ -162,3 +162,117 @@ fn a_card_at_the_canvas_edge_stays_inside_the_canvas() {
     let b = n.bounds().unwrap();
     assert!(b.x1 as f32 <= canvas.max.x + 1.0, "the card ends inside the canvas: {b:?} in {canvas:?}");
 }
+
+/// The accessibility tree of the next frame.
+fn tree(u: &mut Ui) -> Vec<egui::accesskit::Node> {
+    u.frame_output(vec![]).platform_output.accesskit_update.unwrap().nodes.into_iter().map(|(_, n)| n).collect()
+}
+
+fn key(k: egui::Key) -> Event {
+    Event::Key { key: k, physical_key: Some(k), pressed: true, repeat: false, modifiers: Default::default() }
+}
+
+#[test]
+fn file_save_a_copy_opens_the_dialog_that_says_what_a_copy_leaves_out() {
+    let mut u = Ui::new(Session::new());
+    ex(&mut u.app.session, "context.add", json!({"title": "Tone"}));
+    crate::menus::invoke(&mut u.app, "file.saveCopy");
+    assert!(u.app.ui.context.copy.is_some(), "the menu item asks which kind of copy first");
+    assert!(u.app.ui.last_error.is_none(), "it did not run the command without a path: {:?}", u.app.ui.last_error);
+}
+
+#[test]
+fn a_menu_invoke_does_not_report_the_error_of_an_earlier_call() {
+    let mut u = Ui::new(Session::new());
+    u.app.ui.last_error = Some("invalid parameters for `file.saveCopy`: `path` must be a string".into());
+    let (tx, rx) = std::sync::mpsc::channel();
+    u.app.control_queue.push(crate::control::ControlRequest {
+        roots: None,
+        id: json!(1),
+        method: "ui.menu.invoke".into(),
+        params: json!({"id": "context.add"}),
+        reply: tx,
+        state: Default::default(),
+    });
+    u.frame(vec![]);
+    let reply = rx.try_recv().expect("the call is answered").result.expect("it ran");
+    assert_eq!(reply["lastError"], json!(null), "the old error is not this item's: {reply}");
+}
+
+#[test]
+fn the_export_dialog_with_context_entries_fits_a_short_window_and_scrolls() {
+    let (mut u, ..) = ui_with_entries();
+    for i in 0..6 {
+        ex(&mut u.app.session, "context.add", json!({"title": format!("More {i}")}));
+    }
+    u.screen = egui::vec2(1440.0, 520.0);
+    u.app.ui.export_preview = true;
+    for _ in 0..3 {
+        u.frame(vec![]);
+    }
+    // The window's id is its title's (`egui::Window::new`).
+    let r = u.ctx.memory(|m| m.area_rect(egui::Id::unique(Some(crate::i18n::tr("Export"))))).expect("the dialog is open");
+    assert!(r.min.y >= 0.0 && r.max.y <= u.screen.y, "the dialog stays inside the window: {r:?}");
+}
+
+#[test]
+fn show_on_canvas_gives_the_card_the_keyboard_and_the_arrows_move_it() {
+    let (mut u, [_, free, _], _) = ui_with_entries();
+    let at = |u: &Ui| match u.app.session.doc().unwrap().context_site(u.app.session.doc().unwrap().context_entry(free).unwrap()) {
+        reissbrett_doc::ContextSite::Canvas { x, .. } => x,
+        other => panic!("a free card: {other:?}"),
+    };
+    let before = at(&u);
+    let ctx = u.ctx.clone();
+    crate::context_panel::show_on_canvas(&mut u.app, &ctx, free);
+    for _ in 0..3 {
+        u.frame(vec![]);
+    }
+    assert_eq!(u.app.ui.context.card_focus, None, "the keyboard was handed over once the card was drawn");
+    u.frame(vec![key(egui::Key::ArrowRight)]);
+    u.frame(vec![]);
+    assert!(at(&u) > before, "an arrow key moved the card: {before} to {}", at(&u));
+}
+
+#[test]
+fn each_cards_buttons_name_the_card() {
+    let (mut u, ..) = ui_with_entries();
+    for name in ["Edit Tone in the Context tab", "More for Tone", "Edit Note in the Context tab", "More for Note"] {
+        assert!(node(&mut u, name).is_some(), "a button named {name}");
+    }
+    assert!(node(&mut u, "Edit in the Context tab").is_none(), "no two cards share one button name");
+}
+
+#[test]
+fn a_preview_exposes_headings_and_list_items_to_a_screen_reader() {
+    use egui::accesskit::Role;
+    let mut s = Session::new();
+    ex(&mut s, "context.add", json!({"title": "Plan", "markdown": "# Big\n- one\n- two", "x": 40, "y": 120}));
+    let mut u = Ui::new(s);
+    u.ctx.enable_accesskit();
+    for _ in 0..3 {
+        u.frame(vec![]);
+    }
+    let nodes = tree(&mut u);
+    let heading = nodes.iter().find(|n| n.role() == Role::Heading && n.label() == Some("Big")).expect("a heading named Big");
+    assert_eq!(heading.level(), Some(1));
+    let items: Vec<_> = nodes.iter().filter(|n| n.role() == Role::ListItem).filter_map(|n| n.label()).collect();
+    assert_eq!(items, ["one", "two"]);
+    assert!(nodes.iter().all(|n| n.label() != Some("•")), "the bullet is not read out on its own");
+}
+
+#[test]
+fn the_formatting_buttons_stay_buttons_with_their_name_while_previewing() {
+    use egui::accesskit::Role;
+    let (mut u, [rail, ..], _) = ui_with_entries();
+    u.app.ui.context.preview = true;
+    crate::context_panel::open_editor(&mut u.app, rail);
+    for _ in 0..3 {
+        u.frame(vec![]);
+    }
+    let nodes = tree(&mut u);
+    let bold = nodes.iter().find(|n| n.label() == Some("Bold")).expect("the Bold button is still named Bold");
+    assert_eq!(bold.role(), Role::Button);
+    assert!(bold.is_disabled(), "but it cannot be used while previewing");
+    assert!(bold.description().is_some_and(|d| d.contains("Write")), "and it says why: {:?}", bold.description());
+}
