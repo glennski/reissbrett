@@ -203,7 +203,8 @@ fn ui(s: &mut Session, kind: &str) -> Result<Value> {
 }
 
 /// Show, hide or toggle the motion timeline (the UI draws it) and optionally pick the clip and the
-/// playhead time it opens on. Headless the request is dropped, so the result says so.
+/// playhead time it opens on. It only asks: with no window the request is dropped, and the result
+/// says so rather than claiming either way.
 fn motion_timeline(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "view.motion";
     let clip = super::motion::clip_param(cmd, s.doc()?, p)?;
@@ -216,7 +217,7 @@ fn motion_timeline(s: &mut Session, p: &Value) -> Result<Value> {
     };
     s.request_ui("panel.motion", json!({"on": boolean(p, "on"), "clip": clip, "time": time}));
     Ok(
-        json!({"ok": true, "clip": clip, "time": time, "note": "the timeline is drawn by the window; a headless session has none (motion.list and motion.evaluate read the clips)"}),
+        json!({"ok": true, "clip": clip, "time": time, "note": "asks the window to show the timeline; without a window the request is dropped (motion.list and motion.evaluate read the clips)"}),
     )
 }
 
