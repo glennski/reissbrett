@@ -260,3 +260,145 @@ fn what_the_exports_leave_out_is_in_the_timeline_without_a_hover() {
     let note = labels(&mut u).into_iter().find(|l| l.contains("do not animate")).expect("the footer names what exports leave out");
     assert!(note.contains("motion clip"), "with the engine's note in full: {note}");
 }
+
+/// The AccessKit nodes a screen reader would get now: name, role and where each is drawn.
+fn nodes(u: &mut Ui) -> Vec<(String, egui::accesskit::Role, egui::Rect)> {
+    u.ctx.enable_accesskit();
+    u.frame(vec![]);
+    let update = u.frame_output(vec![]).platform_output.accesskit_update.expect("an AccessKit update");
+    update
+        .nodes
+        .into_iter()
+        .filter_map(|(_, n)| {
+            let b = n.bounds()?;
+            let rect = egui::Rect::from_min_max(egui::pos2(b.x0 as f32, b.y0 as f32), egui::pos2(b.x1 as f32, b.y1 as f32));
+            Some((n.label()?.to_string(), n.role(), rect))
+        })
+        .collect()
+}
+
+fn bounds_named(u: &mut Ui, name: &str) -> egui::Rect {
+    nodes(u).into_iter().find(|(l, ..)| l.starts_with(name)).unwrap_or_else(|| panic!("no node named {name}")).2
+}
+
+/// Select the keyframe of the rectangle's x track at `time` the way a click on it does.
+fn select_key(u: &mut Ui, r: NodeId, time: u32) {
+    u.app.ui.motion.selected = Some(KeyRef { node: r, property: "x".into(), time });
+    settle(u);
+}
+
+#[test]
+fn selecting_a_keyframe_leaves_the_time_axis_where_it_was() {
+    let (mut u, r, c) = setup();
+    open(&mut u, json!({"on": true, "clip": c}));
+    let before = bounds_named(&mut u, "Playhead");
+    select_key(&mut u, r, 1000);
+    let after = bounds_named(&mut u, "Playhead");
+    assert_eq!(before, after, "a keyframe that moves under the pointer cannot be dragged to the time it is dragged to");
+}
+
+#[test]
+fn a_dragged_keyframe_lands_at_the_time_under_the_pointer() {
+    let (mut u, r, c) = setup();
+    open(&mut u, json!({"on": true, "clip": c}));
+    let ruler = bounds_named(&mut u, "Playhead");
+    let key = bounds_named(&mut u, "Rectangle · X, keyframe at 1.000 s");
+    // The axis is the ruler without the 16 points at each end; half a second is in its middle.
+    let axis_x = |ms: f32| ruler.min.x + 16.0 + (ruler.width() - 32.0) * ms / 1000.0;
+    let (from, to) = (key.center(), egui::pos2(axis_x(500.0), key.center().y));
+    let button = |pos, pressed| Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+    u.frame(vec![Event::PointerMoved(from)]);
+    u.frame(vec![button(from, true)]);
+    u.frame(vec![Event::PointerMoved(egui::pos2((from.x + to.x) / 2.0, from.y))]);
+    u.frame(vec![Event::PointerMoved(to)]);
+    u.frame(vec![button(to, false)]);
+    settle(&mut u);
+    let times = key_times(&u, c, r);
+    assert_eq!(times.len(), 2, "the key moved, none was added or lost: {times:?}");
+    assert!(times[1].abs_diff(500) <= 40, "the key lands under the pointer at 500 ms: {times:?}");
+}
+
+#[test]
+fn the_easing_editor_fits_above_the_footer_and_names_its_kind_picker() {
+    let (mut u, r, c) = setup();
+    open(&mut u, json!({"on": true, "clip": c}));
+    select_key(&mut u, r, 1000);
+    let all = nodes(&mut u);
+    let foot = all.iter().filter(|(l, ..)| l.starts_with("The canvas shows")).map(|(.., b)| b.min.y).fold(f32::INFINITY, f32::min);
+    assert!(foot.is_finite(), "the footer is in the tree");
+    for part in ["Curve handle 1", "Curve handle 2", "X1", "Y1", "X2", "Y2", "Curve:"] {
+        let b = all.iter().find(|(l, ..)| l.starts_with(part)).unwrap_or_else(|| panic!("no {part} in the tree")).2;
+        assert!(b.max.y <= foot, "{part} ends at {} and runs into the footer at {foot}", b.max.y);
+    }
+    let picker = all.iter().find(|(l, role, _)| *role == egui::accesskit::Role::ComboBox && l.starts_with("Easing"));
+    assert!(picker.is_some(), "the kind picker is named by what it sets: {:?}", all.iter().map(|(l, ..)| l.as_str()).collect::<Vec<_>>());
+}
+
+/// The vertical lines drawn in the accent colour at the playhead's width, as their lengths.
+fn playhead_lines(u: &mut Ui) -> Vec<f32> {
+    fn walk(shape: &egui::Shape, accent: egui::Color32, out: &mut Vec<f32>) {
+        match shape {
+            egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, accent, out)),
+            egui::Shape::LineSegment { points, stroke } if stroke.color == accent && stroke.width == 1.5 && points[0].x == points[1].x => {
+                out.push((points[1].y - points[0].y).abs());
+            }
+            _ => {}
+        }
+    }
+    let accent = crate::theme::Tokens::get(&u.ctx).accent;
+    let out = u.frame_output(vec![]);
+    let mut lines = Vec::new();
+    out.shapes.iter().for_each(|s| walk(&s.shape, accent, &mut lines));
+    lines
+}
+
+#[test]
+fn the_playhead_does_not_run_through_the_guidance_of_a_clip_without_tracks() {
+    let mut s = Session::new();
+    s.execute("shape.rectangle", &json!({"x": 0, "y": 0, "width": 40, "height": 30})).unwrap();
+    let c = s.execute("motion.clip.create", &json!({"name": "Empty", "duration": 800})).unwrap()["id"].as_u64().unwrap();
+    let mut u = Ui::new(s);
+    open(&mut u, json!({"on": true, "clip": c}));
+    let empty = playhead_lines(&mut u);
+    assert!(!empty.is_empty(), "the playhead is drawn on the ruler");
+    let (mut u, _, c) = setup();
+    open(&mut u, json!({"on": true, "clip": c}));
+    let with_tracks = playhead_lines(&mut u);
+    assert!(empty.iter().all(|e| with_tracks.iter().all(|t| e < t)), "it is shorter than over tracks: {empty:?} against {with_tracks:?}");
+}
+
+#[test]
+fn a_keyframe_picked_with_the_pointer_takes_the_keyboard() {
+    let (mut u, r, c) = setup();
+    open(&mut u, json!({"on": true, "clip": c}));
+    let at = bounds_named(&mut u, "Rectangle · X, keyframe at 1.000 s").center();
+    let button = |pressed| Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+    u.frame(vec![Event::PointerMoved(at)]);
+    u.frame(vec![button(true)]);
+    u.frame(vec![button(false)]);
+    settle(&mut u);
+    assert_eq!(u.app.ui.motion.selected.as_ref().map(|k| k.time), Some(1000), "the click selected it");
+    press(&mut u, Key::ArrowLeft, Modifiers::ALT);
+    let times = key_times(&u, c, r);
+    assert!(times[1] < 1000, "Alt+arrow moves the keyframe that was clicked: {times:?}");
+}
+
+/// Whether the time display of the header is a live region now.
+fn time_is_live(u: &mut Ui) -> bool {
+    u.ctx.enable_accesskit();
+    u.frame(vec![]);
+    let nodes = u.frame_output(vec![]).platform_output.accesskit_update.expect("an AccessKit update").nodes;
+    let (_, time) = nodes.into_iter().find(|(_, n)| n.label().is_some_and(|l| l.contains(" of 1.000 s"))).expect("the time display is in the tree");
+    time.live().is_some_and(|l| l != egui::accesskit::Live::Off)
+}
+
+#[test]
+fn a_move_of_the_playhead_from_the_keyboard_is_a_live_region_and_one_from_the_pointer_is_not() {
+    let (mut u, _, c) = setup();
+    open(&mut u, json!({"on": true, "clip": c}));
+    press(&mut u, Key::ArrowRight, Modifiers::NONE);
+    assert!(time_is_live(&mut u), "a keyboard jump is read out");
+    u.app.ui.motion.time = 700.0;
+    u.app.ui.motion.live = false;
+    assert!(!time_is_live(&mut u), "a scrub or playback does not make the display chatter");
+}

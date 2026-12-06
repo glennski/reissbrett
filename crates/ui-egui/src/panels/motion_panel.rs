@@ -38,8 +38,9 @@ const ROW_H: f32 = 24.0;
 const FOOT_H: f32 = 22.0;
 /// The track names' column.
 const LABEL_W: f32 = 190.0;
-/// The easing editor's column, shown while a keyframe is selected.
-const EASING_W: f32 = 256.0;
+/// The easing editor's column. It keeps its width whether or not a keyframe is selected, so
+/// selecting one never moves the time axis under the pointer that is dragging a keyframe.
+const EASING_W: f32 = 288.0;
 /// The playhead's step with the arrow keys (milliseconds): fine, and with Shift.
 pub const STEP_FINE: f64 = 10.0;
 pub const STEP_COARSE: f64 = 100.0;
@@ -507,34 +508,56 @@ fn body(app: &mut FigApp, ui: &mut Ui) {
     let dur = f64::from(clip.duration);
     let selected = app.ui.motion.selected.clone();
     let foot = Rect::from_min_max(pos2(full.min.x, full.max.y - foot_height(ui, full.width(), &doc)), full.max);
-    let right = if selected.is_some() { full.max.x - EASING_W } else { full.max.x };
+    let right = full.max.x - EASING_W;
     let ruler = Rect::from_min_max(pos2(full.min.x + LABEL_W, header.max.y), pos2(right, header.max.y + RULER_H));
     let axis = Rect::from_min_max(pos2(ruler.min.x + 16.0, ruler.min.y), pos2((right - 16.0).max(ruler.min.x + 96.0), ruler.max.y));
     let rows_rect = Rect::from_min_max(pos2(full.min.x, ruler.max.y), pos2(right, foot.min.y));
     ui.painter().hline(egui::Rangef::new(full.min.x, right), ruler.max.y, Stroke::new(1.0, t.border));
     focus |= ruler_widget(app, ui, ruler, axis, &clip, &rows);
     focus |= rows_area(app, ui, rows_rect, axis, &clip, &rows);
-    // The playhead over the ruler and the rows.
+    // The playhead over the ruler and, when there are tracks, the rows (an empty clip's guidance is
+    // text the line would run through).
     let x = time_to_x(axis, dur, app.ui.motion.time);
     if (axis.min.x - 1.0..=axis.max.x + 1.0).contains(&x) {
         let line = Stroke::new(1.5, t.accent);
-        ui.painter().line_segment([pos2(x, ruler.min.y + 8.0), pos2(x, rows_rect.max.y)], line);
-        let tip = pos2(x, ruler.min.y + 14.0);
-        ui.painter().add(Shape::convex_polygon(vec![tip + vec2(-6.0, -8.0), tip + vec2(6.0, -8.0), tip], t.accent, Stroke::NONE));
+        let bottom = if rows.is_empty() { ruler.max.y } else { rows_rect.max.y };
+        ui.painter().line_segment([pos2(x, ruler.max.y - 8.0), pos2(x, bottom)], line);
+        // Below the ruler's labels, pointing at the tick it stands on.
+        let tip = pos2(x, ruler.max.y);
+        ui.painter().add(Shape::convex_polygon(vec![tip + vec2(-5.0, -8.0), tip + vec2(5.0, -8.0), tip], t.accent, Stroke::NONE));
     }
-    if let Some(sel) = selected
-        && let Some(current) = clip.track(sel.node, &sel.property).and_then(|tr| tr.key_at(sel.time)).map(|k| k.easing)
-    {
-        let area = Rect::from_min_max(pos2(right, header.max.y + 4.0), pos2(full.max.x, foot.min.y));
-        ui.painter().vline(right, egui::Rangef::new(header.max.y, foot.min.y), Stroke::new(1.0, t.border));
-        let layer = doc.node(sel.node).map_or_else(|| tr("Layer missing").to_string(), |n| n.name.clone());
-        let prop = MotionProp::from_path(&sel.property).map_or_else(|| sel.property.clone(), |p| prop_label(p).to_string());
-        let name = trf("{property} of {layer} at {time}", &[("property", &prop), ("layer", &layer), ("time", &fmt_time(f64::from(sel.time)))]);
-        let target = Target { clip: clip.id, node: sel.node, property: sel.property.clone(), time: sel.time, name };
-        motion_easing::show(app, ui, area, &target, current);
-    }
+    let column = Rect::from_min_max(pos2(right, header.max.y + 4.0), pos2(full.max.x, foot.min.y));
+    ui.painter().vline(right, egui::Rangef::new(header.max.y, foot.min.y), Stroke::new(1.0, t.border));
+    easing_column(app, ui, column, &doc, &clip, selected.as_ref(), rows.is_empty());
     footer(ui, foot, &doc, app.ui.motion.preview);
     app.ui.motion.has_focus = focus || ctx.memory(|m| m.focused()).is_some_and(|f| focused_in(&ctx, f, full));
+}
+
+/// The easing column: the editor of the selected keyframe, or the hint to select one.
+fn easing_column(app: &mut FigApp, ui: &mut Ui, column: Rect, doc: &Document, clip: &MotionClip, selected: Option<&KeyRef>, no_tracks: bool) {
+    let key = selected.and_then(|sel| clip.track(sel.node, &sel.property)?.key_at(sel.time).map(|k| (sel, k.easing)));
+    let Some((sel, current)) = key else {
+        if !no_tracks {
+            easing_hint(ui, column);
+        }
+        return;
+    };
+    let layer = doc.node(sel.node).map_or_else(|| tr("Layer missing").to_string(), |n| n.name.clone());
+    let prop = MotionProp::from_path(&sel.property).map_or_else(|| sel.property.clone(), |p| prop_label(p).to_string());
+    let name = trf("{property} of {layer} at {time}", &[("property", &prop), ("layer", &layer), ("time", &fmt_time(f64::from(sel.time)))]);
+    let target = Target { clip: clip.id, node: sel.node, property: sel.property.clone(), time: sel.time, name };
+    motion_easing::show(app, ui, column, &target, current);
+}
+
+/// What the easing column says while no keyframe is selected.
+fn easing_hint(ui: &mut Ui, column: Rect) {
+    let t = Tokens::get(ui.ctx());
+    let text = tr("Select a keyframe to edit its easing.");
+    let galley = ui.painter().layout(text.to_string(), regular(11.0), t.text_secondary, (column.width() - 24.0).max(80.0));
+    let at = pos2(column.min.x + 12.0, column.min.y + 8.0);
+    let resp = ui.interact(Rect::from_min_size(at, galley.size()), Id::unique("motion_easing_hint"), Sense::hover());
+    a11y::label(&resp, text);
+    ui.painter().galley(at, galley, t.text_secondary);
 }
 
 /// Whether the widget `id` is drawn inside `panel`.
@@ -571,7 +594,7 @@ fn header_row(app: &mut FigApp, ui: &mut Ui, header: Rect, doc: &Document, clip:
         if icons::button(ui, play.0, 24.0, app.ui.motion.playing, play.1).clicked() {
             app.ui.motion.play_or_pause(clip, now);
         }
-        if widgets::button(ui, tr("Stop"), false, true).clicked() {
+        if widgets::button(ui, tr("Stop playback"), false, true).clicked() {
             app.ui.motion.stop();
             app.ui.motion.time = 0.0;
         }
@@ -710,7 +733,9 @@ fn ruler_widget(app: &mut FigApp, ui: &mut Ui, ruler: Rect, axis: Rect, clip: &M
         let x = time_to_x(axis, dur, at);
         ui.painter().vline(x, egui::Rangef::new(ruler.max.y - 6.0, ruler.max.y), Stroke::new(1.0, t.border_strong));
         let label = if step >= 1000.0 { format!("{} s", (at / 1000.0).round() as u64) } else { format!("{:.2} s", at / 1000.0) };
-        ui.painter().text(pos2(x + 3.0, ruler.min.y + 3.0), Align2::LEFT_TOP, label, regular(10.0), t.text_secondary);
+        // The label at the end of the axis stands left of its tick: to the right it would run past the ruler.
+        let (anchor, dx) = if x + 40.0 > ruler.max.x { (Align2::RIGHT_TOP, -3.0) } else { (Align2::LEFT_TOP, 3.0) };
+        ui.painter().text(pos2(x + dx, ruler.min.y + 2.0), anchor, label, regular(10.0), t.text_secondary);
         at += step;
     }
     let id = Id::unique("motion_playhead");
@@ -861,6 +886,11 @@ fn rows_area(app: &mut FigApp, ui: &mut Ui, rect: Rect, axis: Rect, clip: &Motio
                         app.ui.motion.focus_key = None;
                         resp.request_focus();
                         app.ui.nav.keyboard = true;
+                    }
+                    // A keyframe picked with the pointer takes the keyboard too: the arrows with Alt, Delete and
+                    // Cmd or Ctrl and D act on the keyframe that is selected.
+                    if resp.clicked() || resp.drag_started() {
+                        resp.request_focus();
                     }
                     if resp.clicked() || resp.drag_started() || resp.gained_focus() {
                         app.ui.motion.selected = Some(kr.clone());

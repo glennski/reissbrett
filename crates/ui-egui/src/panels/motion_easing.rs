@@ -142,6 +142,45 @@ fn commit(app: &mut FigApp, target: &Target, e: Easing) {
     );
 }
 
+/// Where the plot starts below the top of the editor: the title and the kind picker are above it.
+const PLOT_TOP: f32 = 48.0;
+/// What the curve's name under the plot needs.
+const CURVE_NAME_H: f32 = 14.0;
+
+/// The side of the plot in an editor `height` high: as large as fits above the name of the curve
+/// (up to a comfortable size), never so small it cannot be dragged.
+pub fn plot_side(height: f32) -> f32 {
+    (height - PLOT_TOP - CURVE_NAME_H).clamp(48.0, 104.0)
+}
+
+/// The four number fields of a curve (`X1`, `Y1`, `X2`, `Y2`) in two columns in `col`.
+fn curve_fields(app: &mut FigApp, ui: &mut Ui, col: Rect, base: &egui::Id, target: &Target, p: [f64; 4]) {
+    let cell = ((col.width() - 4.0) / 2.0).max(40.0);
+    for (i, label) in [tr("X1"), tr("Y1"), tr("X2"), tr("Y2")].into_iter().enumerate() {
+        let at = col.min + vec2((i % 2) as f32 * (cell + 4.0), (i / 2) as f32 * (widgets::FIELD_H + 4.0));
+        let edit = ui.scope_builder(UiBuilder::new().max_rect(Rect::from_min_size(at, vec2(cell, widgets::FIELD_H))), |ui| {
+            widgets::number_field(ui, base.with(("field", i)), Lead::Text(label), Some(p[i]), "", cell, 0.01)
+        });
+        let apply = |v: f64| {
+            let h = i / 2;
+            let (x, y) = if i % 2 == 0 { (v, p[h * 2 + 1]) } else { (p[h * 2], v) };
+            with_point(p, h, x, y)
+        };
+        match edit.inner {
+            Some(FieldEdit::Set(v)) => {
+                app.ui.motion.easing.draft = None;
+                commit(app, target, apply(v));
+            }
+            Some(FieldEdit::Scrub(v, true)) => {
+                app.ui.motion.easing.draft = None;
+                commit(app, target, apply(v));
+            }
+            Some(FieldEdit::Scrub(v, false)) => app.ui.motion.easing.draft = Some(apply(v)),
+            None => {}
+        }
+    }
+}
+
 /// Draw the editor in `area` (the right part of the timeline) for `target`, whose keyframe has
 /// `current`.
 pub fn show(app: &mut FigApp, ui: &mut Ui, area: Rect, target: &Target, current: Easing) {
@@ -156,10 +195,12 @@ pub fn show(app: &mut FigApp, ui: &mut Ui, area: Rect, target: &Target, current:
     let title_resp = ui.interact(title_rect, base.with("title"), Sense::hover());
     a11y::label(&title_resp, &title);
     // The kind of easing.
-    let picker = Rect::from_min_size(area.min + vec2(8.0, 22.0), vec2(area.width() - 16.0, 24.0));
+    let picker = Rect::from_min_size(area.min + vec2(8.0, 20.0), vec2(area.width() - 16.0, 24.0));
     let mut picked = None;
     ui.scope_builder(UiBuilder::new().max_rect(picker), |ui| {
         let resp = widgets::dropdown(ui, Preset::of(shown).label(), picker.width(), None);
+        // Named for what it sets; the dropdown alone goes by the kind it shows.
+        a11y::combo(&resp, tr("Easing"), Preset::of(shown).label(), a11y::menu_open(&resp));
         menu_popup(&resp).show(|ui| {
             for p in Preset::ALL {
                 if menu_check(ui, p == Preset::of(shown), p.label(), "") {
@@ -178,7 +219,8 @@ pub fn show(app: &mut FigApp, ui: &mut Ui, area: Rect, target: &Target, current:
         return;
     }
     // The curve.
-    let plot = Rect::from_min_size(area.min + vec2(8.0, 54.0), vec2(104.0, 104.0));
+    let side = plot_side(area.height());
+    let plot = Rect::from_min_size(area.min + vec2(8.0, PLOT_TOP), vec2(side, side));
     ui.painter().rect_filled(plot, CornerRadius::same(4), t.field);
     ui.painter().rect_stroke(plot, CornerRadius::same(4), Stroke::new(1.0, t.border), StrokeKind::Inside);
     for y in [0.0, 1.0] {
@@ -232,38 +274,13 @@ pub fn show(app: &mut FigApp, ui: &mut Ui, area: Rect, target: &Target, current:
             a11y::ring_around(ui, Rect::from_center_size(c, vec2(16.0, 16.0)), &resp);
         }
     }
-    // The numbers.
-    let col = Rect::from_min_size(area.min + vec2(124.0, 54.0), vec2((area.width() - 132.0).max(60.0), 104.0));
-    ui.scope_builder(UiBuilder::new().max_rect(col), |ui| {
-        ui.spacing_mut().item_spacing.y = 2.0;
-        match (pts, shown) {
-            (Some(p), _) => {
-                for (i, label) in [tr("X1"), tr("Y1"), tr("X2"), tr("Y2")].into_iter().enumerate() {
-                    let edit = widgets::number_field(ui, base.with(("field", i)), Lead::Text(label), Some(p[i]), "", col.width(), 0.01);
-                    let apply = |v: f64| {
-                        let mut q = p;
-                        q[i] = v;
-                        let (h, x, y) = (i / 2, q[i / 2 * 2], q[i / 2 * 2 + 1]);
-                        with_point(p, h, x, y)
-                    };
-                    match edit {
-                        Some(FieldEdit::Set(v)) => {
-                            app.ui.motion.easing.draft = None;
-                            commit(app, target, apply(v));
-                        }
-                        Some(FieldEdit::Scrub(v, done)) => {
-                            if done {
-                                app.ui.motion.easing.draft = None;
-                                commit(app, target, apply(v));
-                            } else {
-                                app.ui.motion.easing.draft = Some(apply(v));
-                            }
-                        }
-                        None => {}
-                    }
-                }
-            }
-            (None, Easing::Step { steps, jump_start }) => {
+    // The numbers: the four of a curve in two columns, or the steps.
+    let col = Rect::from_min_size(pos2(plot.max.x + 12.0, plot.min.y), vec2((area.max.x - plot.max.x - 20.0).max(60.0), side));
+    match (pts, shown) {
+        (Some(p), _) => curve_fields(app, ui, col, &base, target, p),
+        (None, Easing::Step { steps, jump_start }) => {
+            ui.scope_builder(UiBuilder::new().max_rect(col), |ui| {
+                ui.spacing_mut().item_spacing.y = 2.0;
                 let edit = widgets::number_field(ui, base.with("steps"), Lead::Text(tr("Steps")), Some(f64::from(steps)), "", col.width(), 1.0);
                 if let Some(FieldEdit::Set(v) | FieldEdit::Scrub(v, true)) = edit {
                     commit(app, target, Easing::Step { steps: v.round().clamp(1.0, 1024.0) as u32, jump_start });
@@ -271,13 +288,13 @@ pub fn show(app: &mut FigApp, ui: &mut Ui, area: Rect, target: &Target, current:
                 if widgets::checkbox(ui, jump_start, tr("Jump at start")) {
                     commit(app, target, Easing::Step { steps, jump_start: !jump_start });
                 }
-            }
-            (None, _) => {}
+            });
         }
-    });
+        (None, _) => {}
+    }
     // What the curve is, for reading.
     let curve = shown.sanitized().name();
-    let curve_rect = ui.painter().text(pos2(area.min.x + 8.0, plot.max.y + 4.0), Align2::LEFT_TOP, &curve, regular(10.0), t.text_secondary);
+    let curve_rect = ui.painter().text(pos2(area.min.x + 8.0, plot.max.y + 2.0), Align2::LEFT_TOP, &curve, regular(10.0), t.text_secondary);
     let curve_resp = ui.interact(curve_rect, base.with("curve"), Sense::hover());
     a11y::label(&curve_resp, &trf("Curve: {name}", &[("name", &curve)]));
 }
