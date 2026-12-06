@@ -36,6 +36,9 @@ pub static MENU: &[MenuItem] = &[
     m!("File", SEP, ""),
     m!("File", "Save", "file.save"),
     m!("File", "Save as…", "file.saveAs"),
+    // Reißbrett's own (in `OWN`): a copy that leaves the open file as it is, which says what a
+    // `.figcraft` compatibility copy or a `.fig` copy leaves out (context entries, motion clips).
+    m!("File", "Save a copy…", "file.saveCopy"),
     m!("File", "Save to version history…", "file.saveVersion"),
     m!("File", "Show version history", "file.versionHistory"),
     // Reißbrett's own: branches of the file.
@@ -319,7 +322,7 @@ pub fn items() -> impl Iterator<Item = &'static MenuItem> {
 
 /// Items the parity count leaves out (as it does the `collab.` ones): Reißbrett's own, and the
 /// navigation bar's auto-hide, whose place in the reference menu isn't recorded here.
-const OWN: [&str; 14] = [
+const OWN: [&str; 15] = [
     "edit.duplicateAsInstances",
     "file.exportPrototypeHtml",
     "file.newFromTemplate",
@@ -334,6 +337,7 @@ const OWN: [&str; 14] = [
     "view.motion",
     "view.context",
     "context.add",
+    "file.saveCopy",
 ];
 
 /// Coverage: (implemented, total, missing ids). `extra` lists ids implemented by the UI layer.

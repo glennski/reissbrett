@@ -131,6 +131,9 @@ pub fn invoke(app: &mut FigApp, id: &str) {
         "file.placeImage" => app.import_dialog(true),
         "file.save" => app.save(),
         "file.saveAs" => app.save_as_dialog(),
+        // File ▸ Save a copy…: with context entries it first says what the copy leaves out. The
+        // command itself needs a path, so the menu never runs it bare.
+        "file.saveCopy" => app.save_copy_dialog(),
         "file.openRecent" => {
             app.ui.home = true;
             app.ui.home_view.section = crate::home::Section::Recents;

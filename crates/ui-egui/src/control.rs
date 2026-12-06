@@ -1652,8 +1652,12 @@ fn handle_method(app: &mut FigApp, ctx: &Context, method: &str, p: &Value) -> Re
         }
         "ui.menu.invoke" => {
             let id = p.get("id").and_then(Value::as_str).ok_or("`id` required")?;
+            // Only this call's error: one left by an earlier call is not this item's.
+            let earlier = app.ui.last_error.take();
             crate::menus::invoke(app, id);
-            Ok(json!({"ok": true, "lastError": app.ui.last_error}))
+            let error = app.ui.last_error.take();
+            app.ui.last_error = error.clone().or(earlier);
+            Ok(json!({"ok": true, "lastError": error}))
         }
         "ui.set" => {
             ui_set_view(app, ctx, p)?;
