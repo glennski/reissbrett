@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.20.0] - unreleased
+## [0.20.0] - 2026-12-06
 
 Version 0.20.0 adds a font manager and a much smaller font core, a Context tab for notes next to the
 design, icon libraries, keyframe animation with a timeline, Adobe XD import and a notification centre.
