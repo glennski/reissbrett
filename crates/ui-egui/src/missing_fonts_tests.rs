@@ -170,7 +170,7 @@ pub(crate) fn click_button(u: &mut Ui, label: &str) {
 #[test]
 fn a_family_the_font_store_has_offers_download_and_asks_before_any_download() {
     // A store folder of the tests' own, where downloading was never turned on.
-    reissbrett_engine::fonts::download::use_store_dir(std::env::temp_dir().join(format!("reissbrett-ui-font-store-{}", std::process::id())));
+    let _store = crate::privacy_prefs_tests::font_store();
     assert!(fonts_indexed());
     let Some(store) = ["Lato", "Merriweather"].into_iter().find(|f| !reissbrett_text::has_family(f)) else {
         eprintln!("skipped: these fonts are installed");
@@ -202,7 +202,7 @@ fn a_family_the_font_store_has_offers_download_and_asks_before_any_download() {
 
 #[test]
 fn picking_a_font_the_store_has_opens_the_window_on_its_download() {
-    reissbrett_engine::fonts::download::use_store_dir(std::env::temp_dir().join(format!("reissbrett-ui-font-store-{}", std::process::id())));
+    let _store = crate::privacy_prefs_tests::font_store();
     assert!(fonts_indexed());
     let Some(store) = ["Bungee Shade", "Merriweather", "Lato"].into_iter().find(|f| !reissbrett_text::has_family(f)) else {
         eprintln!("skipped: these fonts are installed");
@@ -452,7 +452,7 @@ fn the_controls_of_the_missing_fonts_window_have_names_roles_and_states() {
     if !fonts_indexed() {
         return eprintln!("skipped: system fonts opted out");
     }
-    reissbrett_engine::fonts::download::use_store_dir(std::env::temp_dir().join(format!("reissbrett-ui-font-store-{}", std::process::id())));
+    let _store = crate::privacy_prefs_tests::font_store();
     let Some(store) = ["Lato", "Merriweather"].into_iter().find(|f| !reissbrett_text::has_family(f)) else {
         return eprintln!("skipped: these fonts are installed");
     };

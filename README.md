@@ -278,8 +278,11 @@ instructions in [`docs/releasing.md`](docs/releasing.md).
 ## Privacy and online sharing
 
 Reißbrett works offline: it has no account and no telemetry, and it contacts no server until you
-share or join a file or ask for a font or an icon library. Live sessions are a **preview**. Before you share anything that matters,
-know what sharing does:
+share or join a file, sign in to a server, add a team library, send a message to an AI agent or ask for a
+font or an icon library. **Preferences ▸ Privacy lists every one of these places** with the host it
+would contact, whether it is on, when it is contacted and what is sent, and holds the switches for
+font and icon downloads (switch them off again at any time; what you downloaded stays). Live
+sessions are a **preview**. Before you share anything that matters, know what sharing does:
 
 - **Share ▸ Online uploads the file to a server.** By default that is the public server at
   `collab.craftapps.dev`; you can set another one, or your own, in Preferences (and a build can
@@ -301,7 +304,8 @@ know what sharing does:
 - **Fonts are downloaded only when you ask.** The font catalog is built into the app, so nothing is
   requested at start-up and there is no standing connection. A file that names a font you don't have
   lists it as missing; Download (in the Missing fonts or Fonts window) is the one thing that contacts
-  the font store (Google Fonts, Noto), once per family, after you allowed downloads. The files are
+  the font hosts (`cdn.jsdelivr.net`, `raw.githubusercontent.com`), once per family, after you allowed
+  downloads (Preferences ▸ Privacy switches it off again). The files are
   checked against pinned checksums and kept in Reißbrett's font cache folder
   ([`docs/fonts.md`](docs/fonts.md)). Without a connection the text shows in a stand-in font.
   In the browser the page does the same after you allowed downloads: it fetches the file from
@@ -318,6 +322,13 @@ know what sharing does:
   icons work offline afterwards. Remove deletes a library again. No command, script or AI agent can
   turn downloading on: from the CLI, the control channel or MCP a library you haven't downloaded is
   refused, with a message that says where you can allow it.
+
+- **Server account, team libraries and the AI agent** contact a server only after you set them up:
+  a server account after you sign in (and until you disconnect), a team library when you add it by
+  its link or check for updates, and the AI agent in the Agent tab (desktop only) when you send a
+  message, to the provider you chose; a command-line agent runs as its own program with its own
+  connections. Preferences ▸ Privacy names the host of each; to stop one, empty the server address,
+  disconnect the account or the provider, or remove the library.
 
 The default server's terms are in [`docs/online-sharing-terms.md`](docs/online-sharing-terms.md).
 
