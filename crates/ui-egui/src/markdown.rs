@@ -304,23 +304,26 @@ fn text_of(spans: &[Span]) -> String {
 /// The spans of one block, wrapping inside the width. A `heading` level names the block a heading
 /// for a screen reader.
 fn show_spans(ui: &mut Ui, t: &Tokens, spans: &[Span], size: f32, heading: Option<u8>) {
-    let shown = ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing.x = 0.0;
-        // A row is as tall as its text, so a list marker beside it sits on the same line.
+    let shown = ui.scope(|ui| {
+        // A row is as tall as its text, so a list marker beside it sits on the same line. The row's
+        // height starts from the enclosing `Ui`'s spacing, so it is set here, before the row opens.
         ui.spacing_mut().interact_size.y = 0.0;
-        for s in spans {
-            match s.link.as_deref() {
-                Some(url) if openable(url) => {
-                    ui.add(egui::Hyperlink::from_label_and_url(rich(t, s, size, heading.is_some()), url));
-                }
-                _ => {
-                    ui.add(egui::Label::new(rich(t, s, size, heading.is_some())).selectable(true));
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            for s in spans {
+                match s.link.as_deref() {
+                    Some(url) if openable(url) => {
+                        ui.add(egui::Hyperlink::from_label_and_url(rich(t, s, size, heading.is_some()), url));
+                    }
+                    _ => {
+                        ui.add(egui::Label::new(rich(t, s, size, heading.is_some())).selectable(true));
+                    }
                 }
             }
-        }
+        })
     });
     if let Some(level) = heading {
-        crate::a11y::heading(&shown.response, &text_of(spans), level);
+        crate::a11y::heading(&shown.inner.response, &text_of(spans), level);
     }
 }
 
@@ -375,7 +378,10 @@ pub fn show(ui: &mut Ui, src: &str, max_blocks: usize) -> bool {
                 ui.add_space(4.0);
             }
         }
-        ui.add_space(3.0);
+        // A list item sits close to the next one.
+        if !matches!(b, Block::Bullet { .. } | Block::Numbered { .. }) {
+            ui.add_space(3.0);
+        }
     }
     cut
 }
