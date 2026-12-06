@@ -105,8 +105,10 @@ listed here.
 - **`variable.bind`** refuses a field that only starts like a list item key (`fills/1`). (RSB-126)
 
 ### Known gaps
-- **Web fonts are not tested in a browser.** The code compiles for the web target and its logic is
-  tested, but no browser run was possible while this version was built. (RSB-114)
+- **Web fonts: storage limits are untested.** The browser run (Chrome, debug build) loaded a family
+  from `cdn.jsdelivr.net` without a referrer, kept it across a reload without another request, took an
+  uploaded font file and switched downloads off again. What happens when the browser's storage quota
+  for the site is exceeded, and how the page behaves while offline, were not tried. (RSB-114)
 - **XD import was never tried on a real Adobe file.** It is tested with archives built in code only,
   so a real file may import less than described. (RSB-121)
 - **The effect on binary size is not measured.** Release builds were switched off while this version
