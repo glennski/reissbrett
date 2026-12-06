@@ -37,11 +37,13 @@ pub mod i18n;
 pub mod icons;
 pub mod live;
 pub mod menus;
+pub mod notices;
 mod packed;
 pub mod palette;
 pub mod pending_open;
 pub mod popover;
 pub mod present;
+pub mod privacy_prefs;
 pub mod server_account;
 pub mod shortcuts;
 pub mod tabs;
@@ -97,6 +99,8 @@ mod blend_preview_tests;
 #[cfg(test)]
 mod bool_menu_icon_tests;
 #[cfg(test)]
+mod bound_paint_chip_tests;
+#[cfg(test)]
 mod branch_ui_tests;
 #[cfg(test)]
 mod canvas_autopan_tests;
@@ -135,6 +139,8 @@ mod context_menu_locked_tests;
 #[cfg(test)]
 mod context_menu_tests;
 #[cfg(test)]
+mod context_ui_tests;
+#[cfg(test)]
 mod corner_individual_tests;
 #[cfg(test)]
 mod create_multiple_menu_tests;
@@ -161,6 +167,8 @@ mod drop_position_tests;
 #[cfg(test)]
 mod duplicate_paint_tests;
 #[cfg(test)]
+mod export_layout_ui_tests;
+#[cfg(test)]
 mod export_name_tests;
 #[cfg(test)]
 mod export_preview_tests;
@@ -171,7 +179,12 @@ mod field_tests;
 #[cfg(test)]
 mod field_wheel_tests;
 #[cfg(test)]
+mod file_conflict_tests;
+#[cfg(test)]
 mod font_menu_regrow_tests;
+#[cfg(test)]
+#[cfg(not(target_arch = "wasm32"))]
+mod fonts_window_tests;
 #[cfg(test)]
 mod frame_label_tests;
 #[cfg(test)]
@@ -223,6 +236,8 @@ mod layers_rename_tests;
 #[cfg(test)]
 mod layers_wide_names_tests;
 #[cfg(test)]
+mod layout_settings_tests;
+#[cfg(test)]
 mod library_beacon_tests;
 #[cfg(test)]
 mod link_paste_tests;
@@ -249,6 +264,8 @@ mod local_fonts_tests;
 #[cfg(test)]
 mod make_slot_naming_tests;
 #[cfg(test)]
+mod markdown_tests;
+#[cfg(test)]
 mod measure_nudge_tests;
 #[cfg(test)]
 mod menu_aim_tests;
@@ -265,9 +282,13 @@ mod mirror_tests;
 #[cfg(test)]
 mod missing_fonts_tests;
 #[cfg(test)]
+mod motion_ui_tests;
+#[cfg(test)]
 mod naming_tests;
 #[cfg(test)]
 mod nav_bar_tests;
+#[cfg(test)]
+mod notices_tests;
 #[cfg(test)]
 mod online_tests;
 #[cfg(test)]
@@ -287,6 +308,8 @@ mod panel_width_tests;
 mod panels;
 #[cfg(test)]
 mod paste_image_tests;
+#[cfg(test)]
+mod paste_replace_svg_tests;
 #[cfg(test)]
 mod pen_mode_tests;
 #[cfg(test)]
@@ -317,6 +340,8 @@ mod present_tests;
 mod present_view_tests;
 #[cfg(test)]
 mod preview_window_tests;
+#[cfg(test)]
+mod privacy_prefs_tests;
 #[cfg(test)]
 mod property_menu_tests;
 mod property_rows;
@@ -372,6 +397,8 @@ mod text_link_tests;
 mod text_mixed_fill_tests;
 #[cfg(test)]
 mod text_paste_style_tests;
+#[cfg(test)]
+mod text_size_handle_tests;
 #[cfg(test)]
 mod tidy_tests;
 #[cfg(test)]
@@ -430,6 +457,7 @@ pub use canvas::board_bar;
 pub use canvas::board_connect;
 pub use canvas::board_facilitate;
 pub use canvas::comments;
+pub use canvas::context_cards;
 pub use canvas::cursors;
 pub use canvas::frame_labels;
 pub use canvas::frame_stats;
@@ -443,6 +471,8 @@ use canvas::selection_spacing;
 pub use canvas::widget_bar;
 pub use dialogs::branch_ui;
 pub use dialogs::credits;
+pub use dialogs::file_conflict;
+pub use dialogs::fonts;
 pub use dialogs::import_report;
 pub use dialogs::missing_fonts;
 pub use dialogs::plugins_ui;
@@ -453,14 +483,20 @@ pub use home::home_recents;
 pub use home::online;
 pub use panels::assets_panel;
 pub use panels::component_panel;
+pub use panels::context_panel;
 pub use panels::dev_compare;
 pub use panels::dev_mode;
 pub use panels::export_panel;
 pub use panels::frame_presets;
+#[cfg(not(target_arch = "wasm32"))]
+pub use panels::icons_panel;
 pub use panels::layers;
 pub use panels::layout_panel;
 pub use panels::list_drag;
 pub use panels::mind_outline;
+pub use panels::motion_easing;
+pub use panels::motion_inspector;
+pub use panels::motion_panel;
 pub use panels::proto_editor;
 pub use panels::proto_panel;
 pub use panels::right;
@@ -494,6 +530,7 @@ pub use control::{ControlReply, ControlRequest, RequestGate, RequestState};
 
 mod app;
 mod clock;
+mod markdown;
 mod open;
 mod selection_cache;
 mod services;
@@ -503,7 +540,7 @@ pub(crate) use clock::repaint_in;
 pub use clock::{AUTO_SAVE_SECS, AUTOSAVE_SECS, FrameClock, ToastClock};
 pub(crate) use open::{drop_overlay, dropped_bytes, is_document, opens};
 pub use services::{
-    ContentsFuture, Delivery, DialogFuture, MAX_CLIPBOARD_PNG_BYTES, NoServices, ReadFuture, Services, browser_can_read, browser_stopped,
+    ContentsFuture, Delivery, DialogFuture, MAX_CLIPBOARD_PNG_BYTES, NoServices, ReadFuture, Services, TextFuture, browser_can_read, browser_stopped,
     egui_copy_png, egui_copy_text, save_forgotten_on_open, save_unconfirmed, unreadable,
 };
 use services::{DialogDone, PickFuture, Picked, RepaintWaker};
@@ -595,6 +632,8 @@ pub struct UiState {
     /// [`FigApp::logic`] for the main window.
     pub ui_scale: ui_scale::Plan,
     pub shortcuts_panel: bool,
+    /// The motion timeline at the bottom of the window (RSB-120).
+    pub motion: motion_panel::MotionUi,
     /// The Keyboard shortcuts panel's tab and search text.
     pub shortcuts_tab: reissbrett_engine::keymap::Group,
     pub shortcuts_query: String,
@@ -611,6 +650,8 @@ pub struct UiState {
     pub icon_gallery: bool,
     /// A message at the bottom of the window and how long it has been showing.
     pub toast: Option<(String, ToastClock)>,
+    /// Every message shown as a toast this session, and the bell's list.
+    pub notices: notices::Notices,
     pub present: Option<present::Presenter>,
     pub presents: Vec<present::PresentTab>,
     /// The tab shown last. It is on screen while `present` has a value.
@@ -678,6 +719,10 @@ pub struct UiState {
     /// Files the user opened whose fonts are yet to be checked (by document uid).
     pub font_checks: Vec<u64>,
     pub missing_fonts: Option<missing_fonts::Shown>,
+    /// The window that settles a file changed under its tab (reload, save anyway, save a copy).
+    pub file_conflict: Option<file_conflict::Shown>,
+    /// The Fonts window (Text ▸ Fonts, `font.manager`).
+    pub fonts: Option<fonts::Shown>,
     /// The eyedropper's Cmd/Ctrl+Shift pick, to make a colour style or variable of.
     pub sampled_color: Option<sampled_color::SampledColor>,
     pub screenshot_requests: Vec<(u64, String)>,
@@ -696,6 +741,10 @@ pub struct UiState {
     pub style_picker_popover: Option<popover::Popover>,
     /// The Edit property window of a component set's variant property, while it is open.
     pub prop_edit: Option<component_panel::PropEdit>,
+    /// The auto layout section's settings popover (strokes, stacking, baselines) and the gap row's
+    /// button that toggles it (its rect as drawn this frame; none while the panel is not shown).
+    pub layout_settings: Option<layout_panel::Settings>,
+    pub layout_settings_button: Option<egui::Rect>,
     /// The style picker shows colour styles as a grid of swatches.
     pub style_grid: bool,
     /// Style folders closed in the style picker.
@@ -724,6 +773,8 @@ pub struct UiState {
     /// on the right, the Design panel on the left, popovers beside it on its right.
     pub mirrored: bool,
     pub comments: comments::CommentUi,
+    /// The Context tab: the entry being edited, its search, and the card being dragged.
+    pub context: context_panel::ContextUi,
     pub versions: versions::VersionUi,
     /// The branch review dialog, while open.
     pub branch_review: Option<branch_ui::ReviewView>,
@@ -754,6 +805,10 @@ pub struct UiState {
     pub held: egui::Modifiers,
     /// When (monotonic [`FrameClock`], seconds) open documents next get an autosave checkpoint.
     pub next_autosave: f64,
+    /// When (monotonic [`FrameClock`], seconds) the open files are next looked at for saves made by
+    /// another window or app, and when a file that couldn't be read again is tried once more.
+    pub next_refresh: f64,
+    pub next_refresh_retry: f64,
     /// With auto-save on: when (monotonic [`FrameClock`], seconds) files with unsaved changes are next saved, and
     /// the revisions of those files it waits on (a change restarts the wait).
     pub auto_save_at: Option<(f64, u64)>,
@@ -828,6 +883,7 @@ impl Default for UiState {
             rename_file: false,
             ui_scale: ui_scale::plan(1.0, None, None),
             shortcuts_panel: false,
+            motion: motion_panel::MotionUi::default(),
             shortcuts_tab: reissbrett_engine::keymap::Group::Essential,
             shortcuts_query: String::new(),
             shortcut_rebind: None,
@@ -837,6 +893,7 @@ impl Default for UiState {
             title_bar: TitleBar::Native,
             icon_gallery: false,
             toast: None,
+            notices: notices::Notices::default(),
             present: None,
             presents: Vec::new(),
             present_active: None,
@@ -871,6 +928,8 @@ impl Default for UiState {
             fig_import_retries: Default::default(),
             font_checks: Vec::new(),
             missing_fonts: None,
+            file_conflict: None,
+            fonts: None,
             sampled_color: None,
             screenshot_requests: Vec::new(),
             frame_ms: 0.0,
@@ -882,6 +941,8 @@ impl Default for UiState {
             style_picker: None,
             style_picker_popover: None,
             prop_edit: None,
+            layout_settings: None,
+            layout_settings_button: None,
             style_grid: false,
             style_folds: BTreeSet::new(),
             text_preview: None,
@@ -897,6 +958,7 @@ impl Default for UiState {
             narrow: false,
             mirrored: false,
             comments: comments::CommentUi::default(),
+            context: context_panel::ContextUi::default(),
             versions: versions::VersionUi::default(),
             branch_review: None,
             dev: dev_mode::DevUi::default(),
@@ -909,6 +971,8 @@ impl Default for UiState {
             after_field: None,
             held: egui::Modifiers::NONE,
             next_autosave: 0.0,
+            next_refresh: 0.0,
+            next_refresh_retry: 0.0,
             auto_save_at: None,
             auto_saving: Vec::new(),
             libraries: false,

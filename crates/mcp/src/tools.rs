@@ -416,7 +416,7 @@ fn tools() -> Vec<Value> {
         tool(
             "open_file",
             "Open file",
-            "Open a .figcraft or .json document (Reißbrett or REST API file JSON), a .fig or .sketch file (best effort, with `warnings` for what wasn't imported; .sketch from Sketch 48 or newer), an .svg (becomes vectors) or an image (becomes an image layer) as the active document. Returns the new document's summary.",
+            "Open a .figcraft or .json document (Reißbrett or REST API file JSON), a .fig, .sketch or .xd file (best effort, with `warnings` for what wasn't imported; .sketch from Sketch 48 or newer, .xd from Adobe XD), an .svg (becomes vectors) or an image (becomes an image layer) as the active document. Returns the new document's summary.",
             obj(
                 json!({
                     "path": string("File path"),
@@ -430,8 +430,14 @@ fn tools() -> Vec<Value> {
         tool(
             "save_file",
             "Save file",
-            "Save the active document as a .figcraft file. `path` is required the first time (an untitled document has no path); later saves reuse it. A `path` ending in .fig writes an experimental .fig export copy instead and leaves the document's own path and unsaved changes alone.",
-            obj(json!({"path": string("Output .figcraft path, or a .fig path for an experimental export copy")}), &[]),
+            "Save the active document as a .figcraft file. `path` is required the first time (an untitled document has no path); later saves reuse it. A `path` ending in .fig writes an experimental .fig export copy instead and leaves the document's own path and unsaved changes alone. A file that another window or app changed since this document read or saved it is not overwritten: the save is refused with the reason and nothing is lost; run_command file.refresh shows the state, file.revert takes the file's version, and `overwrite: true` replaces the file with this document. Files kept on a server are not compared (the server merges every window's edits).",
+            obj(
+                json!({
+                    "path": string("Output .figcraft path, or a .fig path for an experimental export copy"),
+                    "overwrite": boolean("Replace what another window or app wrote to the file since this document read or saved it (without it that save is refused)"),
+                }),
+                &[],
+            ),
             false,
         ),
         tool("undo", "Undo", "Undo the last change (one command, batch or gesture). Returns {undone: bool}.", empty(), false),
@@ -479,8 +485,8 @@ fn tools() -> Vec<Value> {
         tool(
             "inspect_ui",
             "Inspect UI",
-            "UI state: current tool, view (zoom, centre), status, panels, timings and the app's windows (`windows`: id, title, files) when attached to the app; headless reports the session status.",
-            empty(),
+            "UI state: current tool, view (zoom, centre), status, panels, timings and the app's windows (`windows`: id, title, files) when attached to the app; headless reports the session status. With `a11y: true` and an attached app it also returns `a11y`, the screen-reader tree (role, name, description, value, states and bounds of each control, and the one with the keyboard): the first call switches the tree on and answers `{pending: true}`, ask again after a frame.",
+            obj(json!({"a11y": boolean("Also return the accessibility tree of the app window (attached app only)")}), &[]),
             true,
         ),
         tool(
@@ -773,7 +779,7 @@ pub fn call_tool(b: &mut dyn Backend, name: &str, args: &Value) -> ToolResult {
         "pointer" => pointer(b, &a),
         "key" => key(b, &a),
         "type_text" => type_text(b, &a),
-        "inspect_ui" => b.call("ui.inspect", json!({})).map(|v| ToolResult::json(&v)),
+        "inspect_ui" => b.call("ui.inspect", json!({"a11y": a.get("a11y").and_then(Value::as_bool).unwrap_or(false)})).map(|v| ToolResult::json(&v)),
         "wait_for_changes" => wait_for_changes(b, &a),
         other => Err(format!("unknown tool `{other}` (tools/list has: {})", TOOL_NAMES.join(", "))),
     };
@@ -1421,10 +1427,13 @@ fn open_file(b: &mut dyn Backend, a: &Map<String, Value>) -> Result<ToolResult, 
 }
 
 fn save_file(b: &mut dyn Backend, a: &Map<String, Value>) -> Result<ToolResult, String> {
-    let params = match s_arg(a, "path")? {
+    let mut params = match s_arg(a, "path")? {
         Some(p) => json!({"path": p}),
         None => json!({}),
     };
+    if let Some(overwrite) = a.get("overwrite").filter(|v| !v.is_null()) {
+        params["overwrite"] = overwrite.clone();
+    }
     exec(b, "file.save", params).map(|v| ToolResult::json(&v))
 }
 

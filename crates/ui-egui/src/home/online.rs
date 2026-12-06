@@ -23,6 +23,7 @@ use crate::home::server_files::{self, ServerFiles};
 use crate::home::{FileRow, file_row};
 use crate::i18n::{tr, trf};
 use crate::icons::{self, Icon};
+use crate::notices::Origin;
 use crate::theme::{Tokens, semibold};
 use crate::widgets;
 
@@ -211,7 +212,14 @@ fn row(app: &mut FigApp, ui: &mut Ui, t: &Tokens, f: &OnlineFile, busy: bool) {
             } else {
                 tr("Shared: copy its code from the file's menu")
             };
-            manage(app, &ctx, at, if shared.is_some() { "unshare" } else { "share" }, json!({}), Box::new(move |app, _, _| app.toast(said)));
+            manage(
+                app,
+                &ctx,
+                at,
+                if shared.is_some() { "unshare" } else { "share" },
+                json!({}),
+                Box::new(move |app, _, _| app.toast_from(Origin::Server, said)),
+            );
             ui.close();
         }
         if let Some(code) = shared.and_then(|s| s.edit.code.as_deref())

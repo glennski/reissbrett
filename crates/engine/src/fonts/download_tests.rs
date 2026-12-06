@@ -76,3 +76,46 @@ fn the_font_store_offers_its_families_that_are_not_installed() {
     let listed = s.execute("text.fonts", &json!({"downloadable": true, "query": "merri"})).unwrap();
     assert_eq!(listed, json!(found), "agents get the same list");
 }
+
+/// RSB-113: a desktop build embeds only a core of fonts. Every family it left out has to be
+/// obtainable, or a file that names it would show a stand-in for good: the font store knows it, a
+/// document naming it lists it as missing with where it comes from, and the download asks for the
+/// user's consent as it does for any family (it isn't refused as unknown).
+#[test]
+fn every_family_a_core_build_left_out_can_be_downloaded() {
+    let mut families: Vec<&str> = reissbrett_text::EXTERNAL_FONTS.iter().map(|f| f.family).collect();
+    families.dedup();
+    for family in &families {
+        assert!(source(family).is_some(), "{family} was left out of the binary, but the font store has no family of that name");
+    }
+    let mut s = Session::new();
+    for family in families.iter().filter(|f| !reissbrett_text::has_family(f)) {
+        s.execute("text.create", &json!({"text": "Hamburgefonstiv", "props": {"fontFamily": family}})).unwrap();
+    }
+    let listed = s.execute("text.missingFonts", &json!({})).unwrap();
+    for entry in listed["families"].as_array().unwrap() {
+        assert!(entry["source"].is_string(), "{entry}: missing, and the window has a Download for it");
+    }
+    if let Some(family) = families.iter().find(|f| !reissbrett_text::has_family(f)) {
+        let refused = s.execute("font.download", &json!({"family": family})).unwrap_err();
+        assert!(matches!(&refused, EngineError::Disabled(..)), "asks for consent rather than saying it is unknown: {refused}");
+    }
+}
+
+#[test]
+fn the_operators_switch_allows_downloading_without_saving_it_and_a_command_cannot_flip_it() {
+    use super::{download_store, env_allows};
+    use craft_font_store::Network;
+
+    for yes in ["1", "true", " On ", "YES"] {
+        assert!(env_allows(Some(yes)), "{yes:?}");
+    }
+    for no in [None, Some(""), Some("0"), Some("off"), Some("whatever")] {
+        assert!(!env_allows(no), "{no:?}");
+    }
+
+    assert_eq!(download_store(false).unwrap().network(), Network::Off, "an agent's store is off until the user turns it on");
+    assert_eq!(download_store(true).unwrap().network(), Network::On, "the operator's switch makes the store's host default On");
+    assert_eq!(download_store(false).unwrap().network(), Network::Off, "nothing was saved for the user's app");
+    assert!(!downloads_allowed(), "no command or test turned the process switch on");
+}

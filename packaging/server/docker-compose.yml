@@ -14,6 +14,9 @@ services:
     build:
       context: ../..
       dockerfile: packaging/server/Dockerfile
+      args:
+        # `core` or `all`: which fonts the image embeds (README.md, "Fonts").
+        REISSBRETT_EMBED_FONTS: ${REISSBRETT_EMBED_FONTS:-core}
     image: reissbrett-server
     restart: unless-stopped
     environment:
@@ -23,6 +26,9 @@ services:
       # The proxy in front of it: its X-Forwarded-For is believed. The default is Docker's private
       # address ranges, which is what the caddy service below connects from.
       REISSBRETT_SERVER_TRUSTED_PROXY: ${REISSBRETT_SERVER_TRUSTED_PROXY:-172.16.0.0/12}
+      # 1 lets the server's exports fetch a font a document names that the image lacks (Google
+      # Fonts, Noto, checksum-verified; needs a connection). Empty counts as off (README.md, "Fonts").
+      REISSBRETT_ALLOW_FONT_DOWNLOADS: ${REISSBRETT_ALLOW_FONT_DOWNLOADS:-}
     volumes:
       - reissbrett-data:/data
     # Loopback only: ports Docker publishes bypass a host firewall. Caddy (below) is the way in.

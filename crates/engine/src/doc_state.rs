@@ -116,12 +116,28 @@ pub struct DocState {
     /// The file on disk as this tab last read or wrote it: a save refuses to replace what another
     /// app (reissbrett-cli, say) wrote to it since (#1330).
     pub(crate) on_disk: Option<library::Stamp>,
+    /// What `file.refresh` last told about the file's present state when it could not read it
+    /// again: its stamp, or `Some(None)` for a file gone from its path. Not told twice.
+    pub(crate) refresh_noted: Option<Option<library::Stamp>>,
+    /// The tab's file is not as this tab last read or wrote it, and the tab has not taken that in
+    /// yet: what the window offers to settle (reload, save anyway, save a copy). Set by
+    /// `file.refresh` and by a save that was refused; cleared when the file is read or written here.
+    pub(crate) disk_change: Option<DiskChange>,
     /// Where each page's view was left in this session (its centre and zoom; see
     /// [`Self::open_page`]; not saved).
     page_views: BTreeMap<NodeId, (f64, f64, f64)>,
     /// The canvas fits the page's content when it first gets its size. Off when the view was
     /// restored from where the file was left ([`Session::restore_view`]).
     pub fit_when_sized: bool,
+}
+
+/// How a tab's file no longer is what the tab read or wrote last.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DiskChange {
+    /// Another window or app wrote it (a new file under the same name, or the same file changed).
+    Changed,
+    /// It is gone from its path: moved, renamed or deleted.
+    Missing,
 }
 
 /// A version shown on the canvas in place of the document: read-only until it's restored or the
@@ -157,6 +173,8 @@ impl DocState {
         components::mark_layer_modes(&mut doc);
         // Initial import settlement belongs to the saved baseline, not the user's first edit.
         let page = doc.current_page.filter(|p| doc.pages.contains(p)).or_else(|| doc.first_page()).unwrap_or(NodeId(0));
+        // The fonts the file embeds stand in for the families this machine lacks.
+        crate::fonts::activate_embedded(&doc);
         let doc = Arc::new(doc);
         let mut st = Self {
             checkpoint: None,
@@ -186,11 +204,29 @@ impl DocState {
             last_duplicate: None,
             images_left_in_file: None,
             on_disk: None,
+            refresh_noted: None,
+            disk_change: None,
             page_views: BTreeMap::new(),
             fit_when_sized: true,
         };
         st.zoom_to_fit();
         st
+    }
+
+    /// This tab, read again from its file, takes the place of `old`: the same tab to everything
+    /// that knows it by its `uid`, with its view, its page and what is still selected.
+    pub(crate) fn adopt_view_of(&mut self, old: &DocState) {
+        self.uid = old.uid;
+        self.revision = old.revision.wrapping_add(1);
+        self.view = old.view.clone();
+        self.view_from_prefs = old.view_from_prefs;
+        self.fit_when_sized = old.fit_when_sized;
+        self.page_views = old.page_views.clone();
+        if self.doc.pages.contains(&old.page) {
+            self.page = old.page;
+        }
+        let page = self.page;
+        self.selection = old.selection.iter().copied().filter(|&id| self.doc.node(id).is_some() && self.doc.page_of(id) == Some(page)).collect();
     }
 
     pub fn with_images_left_in_file(mut self, path: &str, count: usize) -> Self {
@@ -201,6 +237,24 @@ impl DocState {
     /// The tab's file now holds what this tab read or wrote.
     pub(crate) fn note_on_disk(&mut self) {
         self.on_disk = self.path.as_deref().and_then(|p| library::stat(p).ok());
+        self.refresh_noted = None;
+        self.disk_change = None;
+    }
+
+    /// How the tab's file differs from what the tab last read or wrote, if it does and the tab
+    /// still has to deal with it (see [`DiskChange`]).
+    pub fn disk_change(&self) -> Option<DiskChange> {
+        self.disk_change
+    }
+
+    /// What the messages about the tab's file call it: the file's name without its extension (the
+    /// tab title is the document's own name, which `file.rename` and another window can change), or
+    /// the document's name while it has no file.
+    pub fn file_name(&self) -> String {
+        match self.path.as_deref().and_then(|p| std::path::Path::new(p).file_stem()).and_then(std::ffi::OsStr::to_str) {
+            Some(stem) => stem.to_string(),
+            None => self.doc.name.clone(),
+        }
     }
 
     pub fn images_lost_saving_to(&self, path: &str) -> Option<usize> {

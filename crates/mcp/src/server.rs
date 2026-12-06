@@ -55,7 +55,17 @@ Design review: design.audit {scope} reports spacing, radii, type, colour, contra
 with severities; design.fix repairs the fixable ones as one undo step; design.rules lists the rules and \
 presets; design.configure {preset, grid, radii, brand, disabled} sets the file's design system, and \
 design.assert {failOn, minScore} is a read-only CI gate. \
-Resources: figcraft://document, figcraft://node/{id}, figcraft://command/{id}, figcraft://comments. \
+Context: the document carries Markdown context entries (design principles, tone, notes on a frame) that you should \
+read before designing. context.list {node} returns the document-wide entries plus those bound to a layer and its \
+ancestors (each with a relation); context.list {page} returns a page's cards; context.get {id} returns one entry's \
+Markdown text. context.add, context.edit, context.bind, context.place, context.toRail and context.remove change them. \
+Motion: keyframe animation lives in clips of tracks (a layer and a property: x, y, width, height, rotation, \
+opacity, cornerRadius, fill, fontSize) of keyframes with an easing. motion.list shows them, motion.keyframe.set {clip, \
+node, property, time, value, easing} sets one, motion.evaluate {clip, time} reads the values as of a time without \
+changing a layer, and file.export {motionClip, motionTime} writes a still frame. SVG, PDF, raster, .fig and Penpot \
+exports hold no animation: their results say so in motionLoss. \
+Resources: figcraft://document, figcraft://node/{id}, figcraft://command/{id}, figcraft://comments, \
+figcraft://context, figcraft://context/{id}, figcraft://context/node/{id}. \
 A layer link the user copied (Copy link to selection, Cmd/Ctrl+L: figcraft://node/{id}) works wherever a layer id \
 goes, and as that layer's resource. \
 prompts/list has workflows, including fix_comments, design_review and implement_design (build the selected design in a codebase).";

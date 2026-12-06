@@ -9,7 +9,8 @@ use serde::{Deserialize, Serialize};
 use crate::change::{Change, Entry, Family, Prop, Target};
 use crate::message::{
     Accepted, Access, BranchEvent, BranchReq, BranchStatus, CatchUp, ClientMsg, Hello, MAX_SHARED_BRANCHES, PROTOCOL, Peer, Presence, Processed,
-    Resume, ServerMsg, SharedBranch, Signal, reads_branches, reads_comments, reads_delta_snapshot, reads_design_review, reads_signals,
+    Resume, ServerMsg, SharedBranch, Signal, reads_branches, reads_comments, reads_context, reads_delta_snapshot, reads_design_review, reads_motion,
+    reads_signals,
 };
 use crate::replica::{Mode, Replica, create_change};
 use crate::{Error, Limits, diff, docprops, same_secret};
@@ -120,6 +121,10 @@ pub struct Server {
     /// peer that doesn't announce them can't decode the variant, so the server keeps review
     /// edits out of everything it sends them.
     design_review: BTreeSet<u32>,
+    /// Clients that announced they read context entries ([`crate::message::CONTEXT`]).
+    context: BTreeSet<u32>,
+    /// Clients that announced they read motion clips ([`crate::message::MOTION`]).
+    motion: BTreeSet<u32>,
     /// Who spotlights now (a newcomer is told).
     spotlight: Option<u32>,
     /// Saved history this server restored or replayed left image entries out (or may give a
@@ -189,6 +194,8 @@ impl Server {
             branches_capable: BTreeSet::new(),
             branches: Vec::new(),
             design_review: BTreeSet::new(),
+            context: BTreeSet::new(),
+            motion: BTreeSet::new(),
             spotlight: None,
             resync: false,
             delta_cache: None,
@@ -421,6 +428,8 @@ impl Server {
         // The log holds every batch after `floor`.
         let floor = self.log.front().map_or(self.seq, |a| a.seq.saturating_sub(1));
         let reads_design_review = reads_design_review(&hello.client_version);
+        let reads_context = reads_context(&hello.client_version);
+        let reads_motion = reads_motion(&hello.client_version);
         let reads_delta = reads_delta_snapshot(&hello.client_version);
         let catch_up = match resume {
             Some(r) if !self.resync && r.seq <= self.seq && r.seq >= floor => {
@@ -430,7 +439,12 @@ impl Server {
             // the compressed payload carries the document's review config without per-peer filtering,
             // and only when the document fits within the client decoder's default node cap.
             // If delta encoding fails (e.g. materialized budget exceeded), fall back to `Snapshot`.
-            _ if reads_delta && reads_design_review && self.state.document().node_count() <= Limits::default().max_nodes => {
+            _ if reads_delta
+                && reads_design_review
+                && reads_context
+                && reads_motion
+                && self.state.document().node_count() <= Limits::default().max_nodes =>
+            {
                 match self.cached_delta_snapshot() {
                     Ok(bytes) => CatchUp::DeltaSnapshot(bytes),
                     Err(_) => CatchUp::Snapshot(self.state.snapshot().map_err(|e| refuse(&e.to_string()))?),
@@ -440,7 +454,7 @@ impl Server {
         };
         // A peer that doesn't read the review settings can't decode them: its catch-up carries
         // everything else.
-        let catch_up = filter_catch_up(catch_up, reads_design_review);
+        let catch_up = filter_catch_up(catch_up, reads_design_review, reads_context, reads_motion);
         let (id, secret) = match resume {
             Some(r) => (r.client_id, *self.secrets.entry(r.client_id).or_insert(r.secret)),
             None => {
@@ -488,6 +502,16 @@ impl Server {
         } else {
             self.design_review.remove(&id);
         }
+        if reads_context {
+            self.context.insert(id);
+        } else {
+            self.context.remove(&id);
+        }
+        if reads_motion {
+            self.motion.insert(id);
+        } else {
+            self.motion.remove(&id);
+        }
         Ok((id, outs))
     }
 
@@ -495,6 +519,16 @@ impl Server {
     /// one message, the common case.
     fn everyone_reads_design_review(&self) -> bool {
         self.peers.keys().all(|id| self.design_review.contains(id))
+    }
+
+    /// Whether every connected peer reads context entries.
+    fn everyone_reads_context(&self) -> bool {
+        self.peers.keys().all(|id| self.context.contains(id))
+    }
+
+    /// Whether every connected peer reads motion clips.
+    fn everyone_reads_motion(&self) -> bool {
+        self.peers.keys().all(|id| self.motion.contains(id))
     }
 
     /// Whether `r` may take its client id back: it carries the secret that id was given with, or
@@ -515,6 +549,8 @@ impl Server {
         self.signals.remove(&id);
         self.branches_capable.remove(&id);
         self.design_review.remove(&id);
+        self.context.remove(&id);
+        self.motion.remove(&id);
         if self.spotlight == Some(id) {
             self.spotlight = None;
         }
@@ -609,7 +645,10 @@ impl Server {
     /// settings can't decode them, so it gets the same batch (its seq, batch id and the peer's
     /// own accounting included) with those edits left out and everything else in order.
     fn relay_changes(&self, acc: Accepted) -> Vec<Outgoing> {
-        if !acc.changes.iter().any(Change::is_design_review) || self.everyone_reads_design_review() {
+        let plain = (!acc.changes.iter().any(Change::is_design_review) || self.everyone_reads_design_review())
+            && (!acc.changes.iter().any(Change::is_context) || self.everyone_reads_context())
+            && (!acc.changes.iter().any(Change::is_motion) || self.everyone_reads_motion());
+        if plain {
             return vec![Outgoing::All(ServerMsg::Changes(acc))];
         }
         // Every peer hears the batch, even one with nothing left for it: the batch still carries
@@ -619,11 +658,16 @@ impl Server {
             .keys()
             .copied()
             .map(|id| {
-                if self.design_review.contains(&id) || id == acc.author {
+                if id == acc.author || (self.design_review.contains(&id) && self.context.contains(&id) && self.motion.contains(&id)) {
                     Outgoing::To(id, ServerMsg::Changes(acc.clone()))
                 } else {
                     let mut filtered = acc.clone();
-                    filtered.changes = Change::without_design_review(filtered.changes);
+                    filtered.changes = Change::without_unread(
+                        filtered.changes,
+                        self.design_review.contains(&id),
+                        self.context.contains(&id),
+                        self.motion.contains(&id),
+                    );
                     Outgoing::To(id, ServerMsg::Changes(filtered))
                 }
             })
@@ -1287,20 +1331,20 @@ pub fn weight(changes: &[Change]) -> usize {
 
 /// A catch-up a peer that doesn't read the design review settings can decode: the review-setting
 /// edits are left out of a delta and out of a snapshot, everything else as it was.
-fn filter_catch_up(cu: CatchUp, reads_design_review: bool) -> CatchUp {
-    if reads_design_review {
+fn filter_catch_up(cu: CatchUp, reads_design_review: bool, reads_context: bool, reads_motion: bool) -> CatchUp {
+    if reads_design_review && reads_context && reads_motion {
         return cu;
     }
     match cu {
         CatchUp::Delta(list) => CatchUp::Delta(
             list.into_iter()
                 .map(|mut a| {
-                    a.changes = Change::without_design_review(a.changes);
+                    a.changes = Change::without_unread(a.changes, reads_design_review, reads_context, reads_motion);
                     a
                 })
                 .collect(),
         ),
-        CatchUp::Snapshot(changes) => CatchUp::Snapshot(Change::without_design_review(changes)),
+        CatchUp::Snapshot(changes) => CatchUp::Snapshot(Change::without_unread(changes, reads_design_review, reads_context, reads_motion)),
         packed => packed,
     }
 }

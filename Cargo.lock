@@ -5916,7 +5916,7 @@ checksum = "d6f6ff9a378485b298a5286656da665ba74413d36db0979633275d2e708145d4"
 
 [[package]]
 name = "reissbrett"
-version = "0.19.2"
+version = "0.20.0"
 dependencies = [
  "arboard",
  "chrono",
@@ -5952,7 +5952,7 @@ dependencies = [
 
 [[package]]
 name = "reissbrett-agent"
-version = "0.19.2"
+version = "0.20.0"
 dependencies = [
  "base64 0.22.1",
  "getrandom 0.4.3",
@@ -5968,7 +5968,7 @@ dependencies = [
 
 [[package]]
 name = "reissbrett-cli"
-version = "0.19.2"
+version = "0.20.0"
 dependencies = [
  "clap",
  "clap_complete",
@@ -5989,7 +5989,7 @@ dependencies = [
 
 [[package]]
 name = "reissbrett-collab"
-version = "0.19.2"
+version = "0.20.0"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -6007,7 +6007,7 @@ dependencies = [
 
 [[package]]
 name = "reissbrett-collab-net"
-version = "0.19.2"
+version = "0.20.0"
 dependencies = [
  "base64 0.22.1",
  "getrandom 0.4.3",
@@ -6035,7 +6035,7 @@ dependencies = [
 
 [[package]]
 name = "reissbrett-color"
-version = "0.19.2"
+version = "0.20.0"
 dependencies = [
  "kurbo",
  "serde",
@@ -6044,7 +6044,7 @@ dependencies = [
 
 [[package]]
 name = "reissbrett-doc"
-version = "0.19.2"
+version = "0.20.0"
 dependencies = [
  "imbl",
  "reissbrett-color",
@@ -6057,7 +6057,7 @@ dependencies = [
 
 [[package]]
 name = "reissbrett-engine"
-version = "0.19.2"
+version = "0.20.0"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -6067,6 +6067,7 @@ dependencies = [
  "craft-heif",
  "craft-raw",
  "deunicode",
+ "flate2",
  "image",
  "log",
  "regex",
@@ -6086,7 +6087,10 @@ dependencies = [
  "same-file",
  "serde",
  "serde_json",
+ "sha2",
+ "tar",
  "thiserror 2.0.21",
+ "ureq",
  "wat",
  "web-time",
  "zip",
@@ -6094,7 +6098,7 @@ dependencies = [
 
 [[package]]
 name = "reissbrett-format"
-version = "0.19.2"
+version = "0.20.0"
 dependencies = [
  "craft-color",
  "craft-color-transform",
@@ -6127,7 +6131,7 @@ dependencies = [
 
 [[package]]
 name = "reissbrett-geom"
-version = "0.19.2"
+version = "0.20.0"
 dependencies = [
  "kurbo",
  "serde",
@@ -6135,7 +6139,7 @@ dependencies = [
 
 [[package]]
 name = "reissbrett-layout"
-version = "0.19.2"
+version = "0.20.0"
 dependencies = [
  "reissbrett-doc",
  "reissbrett-geom",
@@ -6143,7 +6147,7 @@ dependencies = [
 
 [[package]]
 name = "reissbrett-mcp"
-version = "0.19.2"
+version = "0.20.0"
 dependencies = [
  "base64 0.22.1",
  "image",
@@ -6152,6 +6156,7 @@ dependencies = [
  "reissbrett-collab-net",
  "reissbrett-doc",
  "reissbrett-engine",
+ "reissbrett-format",
  "reissbrett-geom",
  "reissbrett-render",
  "serde_json",
@@ -6159,7 +6164,7 @@ dependencies = [
 
 [[package]]
 name = "reissbrett-pathops"
-version = "0.19.2"
+version = "0.20.0"
 dependencies = [
  "linesweeper",
  "reissbrett-doc",
@@ -6168,7 +6173,7 @@ dependencies = [
 
 [[package]]
 name = "reissbrett-pdf"
-version = "0.19.2"
+version = "0.20.0"
 dependencies = [
  "craft-pdf",
  "flate2",
@@ -6186,7 +6191,7 @@ dependencies = [
 
 [[package]]
 name = "reissbrett-plugin"
-version = "0.19.2"
+version = "0.20.0"
 dependencies = [
  "reissbrett-color",
  "serde",
@@ -6199,7 +6204,7 @@ dependencies = [
 
 [[package]]
 name = "reissbrett-render"
-version = "0.19.2"
+version = "0.20.0"
 dependencies = [
  "craft-gif",
  "craft-image-codecs",
@@ -6220,7 +6225,7 @@ dependencies = [
 
 [[package]]
 name = "reissbrett-server"
-version = "0.19.2"
+version = "0.20.0"
 dependencies = [
  "argon2",
  "base64 0.22.1",
@@ -6250,7 +6255,7 @@ dependencies = [
 
 [[package]]
 name = "reissbrett-svg"
-version = "0.19.2"
+version = "0.20.0"
 dependencies = [
  "base64 0.22.1",
  "craft-svg",
@@ -6268,7 +6273,7 @@ dependencies = [
 
 [[package]]
 name = "reissbrett-text"
-version = "0.19.2"
+version = "0.20.0"
 dependencies = [
  "core-text",
  "craft-font-catalog",
@@ -6283,11 +6288,12 @@ dependencies = [
  "skrifa 0.47.0",
  "unicode-bidi",
  "unicode-segmentation",
+ "wuff",
 ]
 
 [[package]]
 name = "reissbrett-ui-egui"
-version = "0.19.2"
+version = "0.20.0"
 dependencies = [
  "base64 0.22.1",
  "brotli",
@@ -6323,7 +6329,7 @@ dependencies = [
 
 [[package]]
 name = "reissbrett-vectordrawable"
-version = "0.19.2"
+version = "0.20.0"
 dependencies = [
  "craft-vectordrawable",
  "reissbrett-color",
@@ -6338,7 +6344,7 @@ dependencies = [
 
 [[package]]
 name = "reissbrett-web"
-version = "0.19.2"
+version = "0.20.0"
 dependencies = [
  "base64 0.22.1",
  "craft-web-api",
@@ -8879,9 +8885,11 @@ checksum = "9440ea3e5aeabb0ac63af70daf835274065238cdd0cec83418f417eae38bacee"
 
 [[package]]
 name = "xtask"
-version = "0.19.2"
+version = "0.20.0"
 dependencies = [
+ "flate2",
  "reissbrett-engine",
+ "reissbrett-text",
  "serde_json",
 ]
 

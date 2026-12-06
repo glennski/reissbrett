@@ -36,6 +36,9 @@ pub static MENU: &[MenuItem] = &[
     m!("File", SEP, ""),
     m!("File", "Save", "file.save"),
     m!("File", "Save as…", "file.saveAs"),
+    // Reißbrett's own (in `OWN`): a copy that leaves the open file as it is, which says what a
+    // `.figcraft` compatibility copy or a `.fig` copy leaves out (context entries, motion clips).
+    m!("File", "Save a copy…", "file.saveCopy"),
     m!("File", "Save to version history…", "file.saveVersion"),
     m!("File", "Show version history", "file.versionHistory"),
     // Reißbrett's own: branches of the file.
@@ -47,6 +50,8 @@ pub static MENU: &[MenuItem] = &[
     m!("File", SEP, ""),
     m!("File", "Export…", "file.export"),
     m!("File", "Export frames to PDF…", "file.exportFramesPdf"),
+    // Reißbrett's own (in `OWN`): the prototype as one HTML file to open offline.
+    m!("File", "Export prototype as HTML…", "file.exportPrototypeHtml"),
     m!("File", "Export selection as SVG…", "file.exportSvg"),
     m!("File", SEP, ""),
     m!("File", "Duplicate", "file.duplicate"),
@@ -73,6 +78,8 @@ pub static MENU: &[MenuItem] = &[
     // Reißbrett's own (in `OWN`): a copy whose mains are instances of the originals.
     m!("Edit", "Duplicate as instances", "edit.duplicateAsInstances"),
     m!("Edit", "Delete", "edit.delete"),
+    // Reißbrett's own (in `OWN`): a Markdown note that travels with the document.
+    m!("Edit", "Add context entry", "context.add"),
     m!("Edit", SEP, ""),
     m!("Edit", "Find and replace…", "edit.findReplace"),
     m!("Edit", "Copy properties", "edit.copyProperties"),
@@ -120,8 +127,12 @@ pub static MENU: &[MenuItem] = &[
     m!("View/Panels", "Reset panel widths", "view.panelWidths"),
     m!("View/Panels", "Layers", "view.layers"),
     m!("View/Panels", "Assets", "view.assets"),
+    // Reißbrett's own (in `OWN`): the document's Markdown context entries.
+    m!("View/Panels", "Context", "view.context"),
     m!("View/Panels", "Design", "view.design"),
     m!("View/Panels", "Prototype", "view.prototype"),
+    // Reißbrett's own (in `OWN`): the timeline of the motion clips at the bottom of the window.
+    m!("View/Panels", "Motion timeline", "view.motion"),
     m!("View", SEP, ""),
     m!("View", "Zoom in", "view.zoomIn"),
     m!("View", "Zoom out", "view.zoomOut"),
@@ -234,6 +245,7 @@ pub static MENU: &[MenuItem] = &[
     m!("Text/Text direction", "Right to left", "text.directionRtl"),
     m!("Text", SEP, ""),
     m!("Text", "Missing fonts…", "text.missingFonts"),
+    m!("Text", "Fonts…", "font.manager"),
     // Arrange
     m!("Arrange", "Align left", "align.left"),
     m!("Arrange", "Align horizontal centers", "align.hcenter"),
@@ -310,16 +322,22 @@ pub fn items() -> impl Iterator<Item = &'static MenuItem> {
 
 /// Items the parity count leaves out (as it does the `collab.` ones): Reißbrett's own, and the
 /// navigation bar's auto-hide, whose place in the reference menu isn't recorded here.
-const OWN: [&str; 9] = [
+const OWN: [&str; 15] = [
     "edit.duplicateAsInstances",
+    "file.exportPrototypeHtml",
     "file.newFromTemplate",
     "file.newBoard",
     "help.gettingStarted",
     "text.missingFonts",
+    "font.manager",
     "image.crop",
     "text.directionAuto",
     "view.autoHideNavBar",
     "view.agentCursors",
+    "view.motion",
+    "view.context",
+    "context.add",
+    "file.saveCopy",
 ];
 
 /// Coverage: (implemented, total, missing ids). `extra` lists ids implemented by the UI layer.

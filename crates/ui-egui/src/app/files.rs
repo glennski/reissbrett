@@ -1,6 +1,6 @@
 use super::{
     AUTO_SAVE_RETRY_SECS, AUTO_SAVE_SECS, AUTOSAVE_SECS, Arc, DialogFuture, FigApp, OsStr, Path, PathBuf, PendingDialog, PickFuture, Picked, Poll,
-    RepaintWaker, Services, TaskContext, Value, Waker, dialogs, i18n, json, repaint_in, windows,
+    REFRESH_POLL_SECS, REFRESH_RETRY_SECS, RepaintWaker, Services, TaskContext, Value, Waker, dialogs, i18n, json, repaint_in, windows,
 };
 use crate::Delivery;
 use reissbrett_engine::cmd::file::FileSnapshot;
@@ -109,6 +109,9 @@ impl FigApp {
         if native_path {
             if self.run("file.save", json!({})).is_some() {
                 self.toast(i18n::tr("Saved"));
+            } else {
+                // Refused because the file changed under the tab: the window offers the ways out.
+                crate::file_conflict::after_refused_save(self);
             }
         } else if let Some(name) = self.services.host_file().filter(|n| is_document_file(n)) {
             // A host-opened document is saved as the file the host gave: the host updates that file.
@@ -134,11 +137,15 @@ impl FigApp {
         if self.services.downloads() {
             return self.save_as_dialog();
         }
+        // A file with context entries asks which kind of copy first: what a copy leaves out is shown.
+        if self.save_copy_with_context() {
+            return;
+        }
         let Ok(name) = self.session.doc().map(|d| d.name.clone()) else { return };
         self.pick_save(i18n::tr("Save a copy"), &format!("{name}.figcraft"), &["figcraft", "fig"], |app, p| {
             if let Some(r) = app.run("file.saveCopy", json!({"path": p.to_string_lossy()})) {
                 let path = r["path"].as_str().unwrap_or_default().to_string();
-                app.toast(i18n::trf("Saved a copy to {path}", &[("path", &path)]));
+                app.toast(crate::export_panel::with_motion_note(i18n::trf("Saved a copy to {path}", &[("path", &path)]), &r));
             }
         });
     }
@@ -156,7 +163,7 @@ impl FigApp {
         let exts: &[&str] = if place {
             &["png", "jpg", "jpeg", "webp", "gif", "tif", "tiff", "heic", "heif"]
         } else {
-            &["penpot", "svg", "png", "jpg", "jpeg", "webp", "gif", "tif", "tiff", "heic", "heif", "figcraft", "fig", "jam", "sketch"]
+            &["penpot", "svg", "png", "jpg", "jpeg", "webp", "gif", "tif", "tiff", "heic", "heif", "figcraft", "fig", "jam", "sketch", "xd"]
         };
         // Camera raw files place as the image they develop to; videos as a layer with a video fill.
         let exts: Vec<&str> =
@@ -236,7 +243,12 @@ impl FigApp {
     }
 
     /// [`FigApp::start_dialog`] for any kind of pick.
-    fn start_pick(&mut self, start: impl FnOnce(&mut dyn Services) -> PickFuture, pin: bool, done: impl FnOnce(&mut FigApp, Picked) + 'static) {
+    pub(crate) fn start_pick(
+        &mut self,
+        start: impl FnOnce(&mut dyn Services) -> PickFuture,
+        pin: bool,
+        done: impl FnOnce(&mut FigApp, Picked) + 'static,
+    ) {
         if self.pending_dialog.is_some() {
             return;
         }
@@ -305,6 +317,55 @@ impl FigApp {
         }
         self.ui.next_autosave = now + AUTOSAVE_SECS;
         repaint_in(ctx, AUTOSAVE_SECS);
+    }
+
+    /// Every [`REFRESH_POLL_SECS`] (an idle window is woken for it), the open files are looked at for saves made by another window
+    /// or app: a tab without unsaved changes reads its file again (`file.refresh`), one with them
+    /// keeps its edits and says so once. A file that couldn't be read is tried again every
+    /// [`REFRESH_RETRY_SECS`] even if it didn't change again.
+    pub(super) fn file_refresh_tick(&mut self, ctx: &egui::Context, now: f64) {
+        if cfg!(target_arch = "wasm32") {
+            return;
+        }
+        // Only a file with a place on this computer can change under its tab.
+        if !self.session.docs.iter().any(|d| d.path.is_some()) {
+            return;
+        }
+        // An idle window draws no frames, so the next look wakes it: a change made by another
+        // window or app shows up while this one sits in the background, not only at the next
+        // input or focus event.
+        if now < self.ui.next_refresh {
+            repaint_in(ctx, self.ui.next_refresh - now);
+            return;
+        }
+        self.ui.next_refresh = now + REFRESH_POLL_SECS;
+        repaint_in(ctx, REFRESH_POLL_SECS);
+        let retry = now >= self.ui.next_refresh_retry;
+        if retry {
+            self.ui.next_refresh_retry = now + REFRESH_RETRY_SECS;
+        }
+        if let Ok(result) = self.session.execute("file.refresh", &json!({"all": true, "auto": !retry})) {
+            let tabs = result["tabs"].as_array().into_iter().flatten();
+            let news = tabs.filter(|t| t["new"] == json!(true) && t["status"] != json!("refreshed"));
+            if let Some(error) = news.filter_map(|t| t["error"].as_str()).next() {
+                self.toast(error.to_string());
+            }
+            // A tab taken in from its file changed what the window shows while nobody was looking:
+            // say so, so it is read out and not mistaken for an edit of one's own.
+            let refreshed: Vec<String> = result["tabs"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|t| t["status"] == json!("refreshed"))
+                .filter_map(|t| self.session.docs.get(usize::try_from(t["index"].as_u64()?).ok()?).map(|d| d.file_name()))
+                .collect();
+            for name in refreshed {
+                self.toast(i18n::trf("{name} was updated from disk", &[("name", &name)]));
+            }
+            if result["refreshed"].as_u64().unwrap_or(0) > 0 {
+                ctx.request_repaint();
+            }
+        }
     }
 
     /// With auto-save on, files that have a path are saved [`AUTO_SAVE_SECS`] after they last

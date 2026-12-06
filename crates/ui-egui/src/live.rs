@@ -24,6 +24,7 @@ use crate::FigApp;
 use crate::a11y::{self, Tip};
 use crate::i18n::{tr, tr_noop, trf, trn};
 use crate::icons::{self, Icon};
+use crate::notices::Origin;
 use crate::right::{menu_item, menu_item_with, menu_popup};
 use crate::theme::{ACCENT, Tokens, regular, semibold};
 use crate::widgets;
@@ -1096,7 +1097,12 @@ fn private_ui(app: &mut FigApp, ui: &mut Ui, t: &Tokens, share: &Share) {
                 if let Some(owner) = owner {
                     params["owner"] = json!(owner);
                 }
-                app.run_background(&ui.ctx().clone(), "collab.manageFile", params, Box::new(|app, _, _| app.toast(tr("Removed from the server"))));
+                app.run_background(
+                    &ui.ctx().clone(),
+                    "collab.manageFile",
+                    params,
+                    Box::new(|app, _, _| app.toast_from(Origin::Server, tr("Removed from the server"))),
+                );
             } else if !widgets::button(ui, tr("Cancel"), false, true).clicked() {
                 app.ui.live.confirm_remove = true;
             }

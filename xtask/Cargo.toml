@@ -11,3 +11,6 @@ workspace = true
 [dependencies]
 serde_json = { workspace = true }
 reissbrett-engine = { workspace = true }
+# `size` lists the fonts the text crate embeds; `--zlib` packs them as the web build does.
+reissbrett-text = { workspace = true }
+flate2 = { workspace = true }

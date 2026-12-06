@@ -3,6 +3,7 @@
 pub mod arrange;
 pub mod comment;
 pub mod component;
+pub mod context;
 pub mod create;
 pub mod edit;
 pub mod facilitate;
@@ -11,6 +12,7 @@ pub mod image;
 pub mod layout;
 pub mod library;
 pub mod lists;
+pub mod motion;
 pub mod page;
 pub mod props;
 pub mod proto;
@@ -88,6 +90,10 @@ fn registry() -> &'static Registry {
         list.extend(crate::keymap::specs());
         list.extend(text::specs());
         list.extend(crate::fonts::specs());
+        #[cfg(not(target_arch = "wasm32"))]
+        list.extend(crate::icons::specs());
+        #[cfg(target_arch = "wasm32")]
+        list.extend(crate::icons_web::specs());
         list.extend(styles::specs());
         list.extend(image::specs());
         list.extend(variables::specs());
@@ -97,6 +103,8 @@ fn registry() -> &'static Registry {
         list.extend(proto::specs());
         list.extend(proto_actions::specs());
         list.extend(comment::specs());
+        list.extend(context::specs());
+        list.extend(motion::specs());
         list.extend(crate::vectoredit::specs());
         list.extend(crate::shapebuilder::specs());
         list.extend(crate::codegen::specs());

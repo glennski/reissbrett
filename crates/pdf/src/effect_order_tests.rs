@@ -66,3 +66,60 @@ fn progressive_layer_blur_is_rasterised() {
 fn count_images(pdf: &[u8]) -> usize {
     String::from_utf8_lossy(pdf).matches("/Subtype/Image").count()
 }
+
+/// Where the frame's green stroke and its red child start in the content stream, the frame
+/// clipping its content or not.
+fn stroke_and_child(clip: bool) -> (usize, usize) {
+    let mut d = Document::new("pdf stroke order");
+    let p = d.first_page().unwrap();
+    let r = d.create(p, NodeKind::Frame, "R", 0.0, 0.0, 100.0, 100.0).unwrap();
+    let n = d.get_mut(r).unwrap();
+    (n.clip, n.fills) = (clip, vec![]);
+    n.strokes = vec![Paint::solid(Color::from_hex("00FF00").unwrap())];
+    (n.stroke.weight, n.stroke.align) = (10.0, StrokeAlign::Inside);
+    let c = d.create(r, NodeKind::Rectangle, "C", 20.0, -10.0, 40.0, 40.0).unwrap();
+    d.get_mut(c).unwrap().fills = vec![Paint::solid(Color::from_hex("FF0000").unwrap())];
+    let s = inflated(&export_pdf(&d, &[r], &PdfOptions::default()).unwrap());
+    (s.find(STROKE).expect(&s), s.find(CHILD).expect(&s))
+}
+
+#[test]
+fn an_unclipped_frames_stroke_goes_under_its_children() {
+    let (stroke, child) = stroke_and_child(false);
+    assert!(stroke < child);
+}
+
+#[test]
+fn a_clipping_frames_stroke_goes_over_its_children() {
+    let (stroke, child) = stroke_and_child(true);
+    assert!(child < stroke);
+}
+
+/// Where the colours of an outer frame's stroke (green) and child (red) and an inner frame's child
+/// (yellow) and stroke (blue) start in the content stream, each frame clipping its content or not.
+fn nested(outer_clip: bool, inner_clip: bool) -> [usize; 4] {
+    let mut d = Document::new("pdf nested order");
+    let p = d.first_page().unwrap();
+    let outer = d.create(p, NodeKind::Frame, "O", 0.0, 0.0, 200.0, 200.0).unwrap();
+    let red = d.create(outer, NodeKind::Rectangle, "R", 20.0, -10.0, 60.0, 20.0).unwrap();
+    let inner = d.create(outer, NodeKind::Frame, "I", 100.0, 100.0, 80.0, 80.0).unwrap();
+    let yellow = d.create(inner, NodeKind::Rectangle, "Y", -10.0, 20.0, 20.0, 20.0).unwrap();
+    d.get_mut(red).unwrap().fills = vec![Paint::solid(Color::from_hex("FF0000").unwrap())];
+    d.get_mut(yellow).unwrap().fills = vec![Paint::solid(Color::from_hex("FFFF00").unwrap())];
+    for (id, clip, stroke) in [(outer, outer_clip, "00FF00"), (inner, inner_clip, "0000FF")] {
+        let n = d.get_mut(id).unwrap();
+        (n.clip, n.fills, n.strokes) = (clip, vec![], vec![Paint::solid(Color::from_hex(stroke).unwrap())]);
+        (n.stroke.weight, n.stroke.align) = (4.0, StrokeAlign::Inside);
+    }
+    let s = inflated(&export_pdf(&d, &[outer], &PdfOptions::default()).unwrap());
+    [STROKE, CHILD, "1 1 0 rg", "0 0 1 rg"].map(|c| s.find(c).unwrap_or_else(|| panic!("{c} in {s}")))
+}
+
+#[test]
+fn nested_frames_stroke_by_their_own_clipping() {
+    let [outer_stroke, red, yellow, inner_stroke] = nested(false, true);
+    assert!(outer_stroke < red && outer_stroke < yellow, "the outer stroke is under what is inside");
+    assert!(yellow < inner_stroke, "the inner stroke is over its child");
+    let [outer_stroke, red, yellow, inner_stroke] = nested(true, false);
+    assert!(red < outer_stroke && inner_stroke < yellow && yellow < outer_stroke);
+}

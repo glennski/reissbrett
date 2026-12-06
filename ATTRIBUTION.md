@@ -5,7 +5,10 @@ author, source and licence. `cargo xtask assets` fails if a file under `assets/`
 `docs/images/` is missing from this list.
 
 Reißbrett's user-interface icons are drawn in code (`crates/ui-egui/src/icons.rs`): original work,
-MIT OR Apache-2.0. No third-party icon sets are used.
+MIT OR Apache-2.0. No third-party icon sets are used or shipped. The Icons tab can download Phosphor Icons
+(`@phosphor-icons/core` 2.1.1) and Bootstrap Icons (`bootstrap-icons` 1.13.2), both MIT, from the npm
+registry when the user asks; each library's licence file is unpacked beside its icons and nothing of
+them is in this repository or its builds.
 
 ## Assets in this repository
 
@@ -15,6 +18,13 @@ MIT OR Apache-2.0. No third-party icon sets are used.
 | `docs/reissbrett_brand/` (all files: `logo_reissbrett-dark.svg`, `logo_reissbrett-bright.svg`, `logo_reissbrett-*_<height>h.png`) | The project owner (pixel-art blackletter wordmark, drawn as vector art) | Original work, see [`docs/reissbrett_brand/README.md`](docs/reissbrett_brand/README.md); the PNGs are renders of the SVGs | MIT OR Apache-2.0, [`docs/reissbrett_brand/LICENSE.txt`](docs/reissbrett_brand/LICENSE.txt) | Reissbrett wordmark for light and dark backgrounds |
 | `docs/images/` (all screenshots and exports: `shot-*.png`, `art-*.png`) | Reißbrett contributors | Screenshots of Reißbrett showing synthetic demo documents made in Reißbrett, and PNG exports of those documents by Reißbrett's renderer | MIT OR Apache-2.0 | No third-party artwork |
 | `examples/*.figcraft` | Reißbrett contributors | Synthetic demo documents built through Reißbrett's command API; invented copy, shapes and vectors drawn from scratch, no images or embedded fonts | MIT OR Apache-2.0 | Text uses Inter (OFL, from craft-fonts or the system); no third-party artwork |
+
+## Code taken from upstream
+
+| Path | Author | Source | Licence | Notes |
+|---|---|---|---|---|
+| `crates/format/src/xd.rs`, `crates/format/src/xd/tests.rs` | ArtCraft Team and the FigCraft contributors | [storytold/figcraft](https://github.com/storytold/figcraft) pull request 2912 (commit `c7546e9e0`, "Open and import Adobe XD (.xd) files, best effort"), a fork of the same repository | MIT OR Apache-2.0 | The `.xd` reader, taken with the crate names changed and extended here (ratio and size limits, a loss report with counts, an error when no artboard reads). Its notes say it was written from XD files published under open licences and Adobe's public plug-in API reference; no Adobe code was read for this fork either |
+| `crates/format/src/xd/fixtures.rs` | Reißbrett contributors | Written for this fork | MIT OR Apache-2.0 | `.xd` archives built from made-up JSON (layers, names, colours and a 4 × 4 generated PNG), plus a zip bomb, deeply nested JSON and a recursive clip path built in code. No Adobe sample or XD file is used or shipped |
 
 ## Fonts (build input, not in this repository)
 
@@ -40,6 +50,19 @@ egui's default fonts (compiled into the `egui`/`epaint` crates) keep their own l
 | Asset | Author | Source | Licence | Use |
 |---|---|---|---|---|
 | `epaint_default_fonts::EGUI_ICONS`, `epaint_default_fonts::EMOJI_ICON` (dependency font inputs) | John Slegers | [egui 6d518fc7](https://github.com/storytold/egui/tree/6d518fc799681571963842f95b55a6b68431b15a/crates/epaint_default_fonts/fonts), [emoji-icon-font](https://github.com/jslegers/emoji-icon-font) | MIT (Copyright (c) 2014 John Slegers; full upstream text in `NOTICE`) | egui-icons.ttf is the five-glyph subset, included by default_fonts independently of monochrome_emoji_fonts; emoji-icon-font.ttf is the full monochrome fallback. Dependency assets unmodified here; no font file copied into this repository. |
+
+## Icon libraries (downloaded on request, not in this repository)
+
+The Icons tab downloads these from the npm registry after the user clicks Download or Update. Each is
+a pinned version checked against its size and sha256; its `LICENSE` is unpacked beside its icons, and
+the tab shows the credit, the licence and the home page. Nothing of them is in this repository, in a
+build or in a release. Icons placed in a design are the user's copies; keep the library's notice if you
+redistribute them as a set.
+
+| Library | Package | Author | Licence | Home page |
+|---|---|---|---|---|
+| Phosphor Icons | [`@phosphor-icons/core`](https://www.npmjs.com/package/@phosphor-icons/core) 2.1.1 | Phosphor Icons | MIT | https://phosphoricons.com |
+| Bootstrap Icons | [`bootstrap-icons`](https://www.npmjs.com/package/bootstrap-icons) 1.13.2 | The Bootstrap Authors | MIT | https://icons.getbootstrap.com |
 
 ## Interface colours
 

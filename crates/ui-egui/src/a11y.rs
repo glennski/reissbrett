@@ -255,6 +255,12 @@ pub fn scroll_focus(nav: &mut Nav, ui: &Ui) {
 #[derive(Clone, Default)]
 struct Shared {
     canvas: Option<Id>,
+    /// A control that belongs to the canvas (the text size handle's slider) and drawn this frame:
+    /// with the keyboard on it the canvas shortcuts (undo, Escape, Delete) stay on.
+    canvas_companion: Option<Id>,
+    /// The headers of the context cards drawn this frame, in drawing order: F6 on the canvas goes
+    /// through them (after the companion) before it leaves for the next region.
+    card_stops: Vec<Id>,
     /// The root `Ui::scope_id` of the frame. A resizable panel's real `__resize` widget is
     /// `root_scope.with(<panel salt>).with("__resize")`; Reißbrett's panels are fixed, so its own
     /// `panel_edge` and `pages_edge` IDs are the ones to exclude today.
@@ -267,6 +273,12 @@ struct Shared {
     ring_rect: Option<(Id, Rect, Rect)>,
     /// The focused control's name (`ui.inspect` › `focus.control`).
     name: String,
+    /// `ui.inspect {a11y}` asked for the tree: it is built at the end of every frame from now on.
+    tree_on: bool,
+    /// The tree of the last frame that built one (see [`tree`]), and the name it gives the control
+    /// with the keyboard.
+    tree: Option<serde_json::Value>,
+    tree_focus: String,
 }
 
 /// Run `f` on the running window's temporary `Shared` accessibility state.
@@ -280,11 +292,25 @@ pub fn canvas_id(ctx: &Context) -> Option<Id> {
     shared(ctx, |s| s.canvas)
 }
 
+/// `resp` is a control that belongs to the canvas (it draws and steps something on it, as the text
+/// size handle's slider does): call it each frame it is drawn. While it has the keyboard the
+/// canvas shortcuts stay on, so a step made from it can be undone from it.
+pub fn canvas_companion(resp: &Response) {
+    shared(&resp.ctx, |s| s.canvas_companion = Some(resp.id));
+}
+
+/// `resp` is the header of a context card on the canvas: call it each frame it is drawn. F6 on the
+/// canvas stops on each card header in turn (Shift+F6 goes back), so a card is reachable by keyboard
+/// without Show on canvas. Unlike a companion, a card header keeps the canvas shortcuts off.
+pub fn card_stop(resp: &Response) {
+    shared(&resp.ctx, |s| s.card_stops.push(resp.id));
+}
+
 /// Whether a widget other than the canvas has the keyboard (a field, a focused button): the
-/// canvas shortcuts stay off then.
+/// canvas shortcuts stay off then. The canvas and its companions (see [`canvas_companion`]) don't count.
 pub fn field_focused(ctx: &Context) -> bool {
-    let canvas = shared(ctx, |s| s.canvas);
-    ctx.memory(|m| m.focused()).is_some_and(|f| Some(f) != canvas)
+    let (canvas, companion) = shared(ctx, |s| (s.canvas, s.canvas_companion));
+    ctx.memory(|m| m.focused()).is_some_and(|f| Some(f) != canvas && Some(f) != companion)
 }
 
 /// The name of the control with the keyboard (empty when unnamed or nothing has it).
@@ -292,7 +318,110 @@ pub fn focused_name(ctx: &Context) -> String {
     if ctx.memory(|m| m.focused()).is_none() {
         return String::new();
     }
-    shared(ctx, |s| s.name.clone())
+    // A control that did not name itself as it drew still has its name in the tree, once asked for.
+    shared(ctx, |s| if s.name.is_empty() { s.tree_focus.clone() } else { s.name.clone() })
+}
+
+/// The screen-reader tree of the last frame, for `ui.inspect {a11y: true}`: `{focus, nodes}` with
+/// each node's role, name, description, value, states and bounds, in reading order with its depth.
+/// The tree is only built while something asks for it, so the first call switches it on for the
+/// rest of the session (the same tree a running screen reader gets) and answers `{pending: true}`;
+/// the next frame has it.
+pub fn tree(ctx: &Context) -> serde_json::Value {
+    ctx.enable_accesskit();
+    ctx.request_repaint();
+    shared(ctx, |s| {
+        s.tree_on = true;
+        s.tree.clone()
+    })
+    .unwrap_or_else(|| serde_json::json!({"pending": true, "note": "the tree is switched on; ask again after the next frame"}))
+}
+
+/// The most nodes `ui.inspect {a11y}` lists.
+const TREE_MAX: usize = 3000;
+
+/// At the end of a frame, while the tree is wanted: keep what this frame's tree holds.
+fn snapshot(ctx: &Context) {
+    let focused = ctx.memory(|m| m.focused());
+    let list: Option<Vec<(Id, Option<Id>, accesskit::Node)>> = ctx.viewport(|v| {
+        let state = v.this_pass.accesskit_state.as_ref()?;
+        Some(state.created.iter().filter_map(|id| Some((*id, state.parent_map.get(id).copied(), state.nodes.get(id)?.clone()))).collect())
+    });
+    let Some(list) = list else { return };
+    let (tree, focus) = tree_json(&list, focused);
+    shared(ctx, |s| {
+        s.tree = Some(tree);
+        s.tree_focus = focus;
+    });
+}
+
+/// Whether a node says anything: a name, a value, a description or a role of its own.
+fn informative(n: &accesskit::Node) -> bool {
+    n.label().is_some() || n.value().is_some() || n.description().is_some() || !matches!(n.role(), Role::GenericContainer | Role::Unknown)
+}
+
+/// The JSON of `list` (node, its parent, creation order) and the name of the focused node. Nodes
+/// that say nothing are left out and their children move up.
+fn tree_json(list: &[(Id, Option<Id>, accesskit::Node)], focused: Option<Id>) -> (serde_json::Value, String) {
+    use serde_json::{Value, json};
+    let kept: std::collections::HashMap<Id, bool> = list.iter().map(|(id, _, n)| (*id, informative(n) || Some(*id) == focused)).collect();
+    let parents: std::collections::HashMap<Id, Id> = list.iter().filter_map(|(id, p, _)| Some((*id, (*p)?))).collect();
+    let depth = |id: Id| {
+        let (mut d, mut at) = (0, id);
+        while let Some(p) = parents.get(&at).copied().filter(|_| d < 32) {
+            d += usize::from(kept.get(&p).copied().unwrap_or(false));
+            at = p;
+        }
+        d
+    };
+    let mut focus_name = String::new();
+    let mut focus = Value::Null;
+    let mut nodes = Vec::new();
+    let mut truncated = false;
+    for (id, _, n) in list.iter().filter(|(id, ..)| kept.get(id).copied().unwrap_or(false)) {
+        if nodes.len() >= TREE_MAX {
+            truncated = true;
+            break;
+        }
+        let mut o = serde_json::Map::new();
+        o.insert("role".into(), json!(format!("{:?}", n.role())));
+        o.insert("depth".into(), json!(depth(*id)));
+        for (key, v) in [("name", n.label()), ("description", n.description()), ("value", n.value()), ("key", n.keyboard_shortcut())] {
+            if let Some(v) = v.filter(|v| !v.is_empty()) {
+                o.insert(key.into(), json!(v));
+            }
+        }
+        if let Some(v) = n.numeric_value() {
+            o.insert("number".into(), json!(v));
+        }
+        if let Some(v) = n.toggled() {
+            o.insert("toggled".into(), json!(format!("{v:?}")));
+        }
+        for (key, v) in [("expanded", n.is_expanded()), ("selected", n.is_selected())] {
+            if let Some(v) = v {
+                o.insert(key.into(), json!(v));
+            }
+        }
+        if let Some(v) = n.has_popup() {
+            o.insert("popup".into(), json!(format!("{v:?}")));
+        }
+        if let Some(v) = n.level() {
+            o.insert("level".into(), json!(v));
+        }
+        if n.is_disabled() {
+            o.insert("disabled".into(), json!(true));
+        }
+        if let Some(b) = n.bounds() {
+            o.insert("bounds".into(), json!([b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0]));
+        }
+        if Some(*id) == focused {
+            o.insert("focused".into(), json!(true));
+            focus_name = n.label().unwrap_or_default().to_owned();
+            focus = json!({"role": format!("{:?}", n.role()), "name": focus_name});
+        }
+        nodes.push(Value::Object(o));
+    }
+    (json!({"focus": focus, "count": nodes.len(), "truncated": truncated, "nodes": nodes}), focus_name)
 }
 
 /// Whether a screen reader reads the tree this frame: spelled-out values (colours, zoom) are only
@@ -321,9 +450,35 @@ pub fn begin(app: &mut FigApp, ctx: &Context, root_scope: Id) {
         s.keyboard = keyboard;
         s.ring = None;
         s.ring_rect = None;
+        s.canvas_companion = None;
+        s.card_stops.clear();
         // Written again by the focused control as it draws.
         s.name.clear();
     });
+}
+
+/// The canvas's extra stops (the text size handle's slider, drawn last frame, then the context
+/// card headers) are stops of their own between the canvas and the next region: F6 on the canvas
+/// goes into the first, F6 on a stop goes to the next one, Shift+F6 goes one back to the canvas.
+/// True when `mv` did that.
+fn into_companion(app: &mut FigApp, ctx: &Context, mv: Move, focused: Option<Id>) -> bool {
+    let (companion, cards) = shared(ctx, |s| (s.canvas_companion, s.card_stops.clone()));
+    let Some(canvas) = app.ui.nav.last.canvas.filter(|_| app.ui.nav.region == Region::Canvas) else { return false };
+    let chain: Vec<Id> = std::iter::once(canvas).chain(companion).chain(cards).collect();
+    let Some(at) = focused.and_then(|f| chain.iter().position(|c| *c == f)) else { return false };
+    let to = match mv {
+        Move::Step(1) => chain.get(at + 1),
+        Move::Step(-1) => at.checked_sub(1).and_then(|i| chain.get(i)),
+        _ => None,
+    };
+    let Some(to) = to.copied() else { return false };
+    ctx.memory_mut(|m| {
+        m.move_focus(FocusDirection::None);
+        m.request_focus(to);
+    });
+    app.ui.nav.keyboard = true;
+    ctx.request_repaint();
+    true
 }
 
 fn keys(app: &mut FigApp, ctx: &Context) {
@@ -351,6 +506,19 @@ fn keys(app: &mut FigApp, ctx: &Context) {
     {
         app.ui.nav.region = r;
     }
+    // Tab or Shift+Tab inside a window of its own (a dialog, a floating window) moves egui's focus
+    // there and has to show the ring as it does in the panels. The runtime takes the key out of
+    // egui's input before the frame, so this goes by the focus: it left one control of the window
+    // for another one, and no press and no code of the app did it (the app moves the keyboard
+    // into a window from outside it, which is another layer).
+    if press.is_none()
+        && !on_background
+        && let (Some(Some(before)), Some(now)) = (at_end, widget)
+        && Some(before) != focused
+        && last_widget(ctx, before).is_some_and(|w| w.layer_id == now.layer_id)
+    {
+        app.ui.nav.keyboard = true;
+    }
     // Dialogs, the Actions palette and the presenter keep egui's own keyboard handling.
     if blocked(app) {
         app.ui.nav.pending = None;
@@ -365,6 +533,9 @@ fn keys(app: &mut FigApp, ctx: &Context) {
         app.ui.nav.step(if id == NEXT_REGION { 1 } else { -1 });
     }
     if let Some(mv) = app.ui.nav.pending.take() {
+        if into_companion(app, ctx, mv, focused) {
+            return;
+        }
         let to = match mv {
             Move::To(r) => r,
             Move::Step(s) => next_region(&app.ui.nav, s),
@@ -553,6 +724,9 @@ pub fn end(app: &mut FigApp, ctx: &Context) {
     if nav.keyboard {
         ring(ctx);
     }
+    if shared(ctx, |s| s.tree_on) {
+        snapshot(ctx);
+    }
 }
 
 /// The canvas asks for the keyboard when its file opened or came to the front, and while nothing has
@@ -620,7 +794,7 @@ pub(crate) fn blocked(app: &FigApp) -> bool {
 
 /// Menus the app draws itself (Escape closes them, and the keyboard stays put).
 fn menus_open(app: &FigApp) -> bool {
-    app.ui.main_menu || app.ui.tool_flyout.is_some() || app.ui.context_menu.is_some()
+    app.ui.main_menu || app.ui.tool_flyout.is_some() || app.ui.context_menu.is_some() || app.ui.notices.is_open()
 }
 
 /// The region `step` regions on from the current one, skipping regions not shown.
@@ -929,6 +1103,22 @@ pub fn toggle(resp: &Response, tip: &str, on: bool) {
 /// A static, non-editable text label.
 pub fn label(resp: &Response, text: &str) {
     node(resp, text, |n| n.set_role(Role::Label));
+}
+
+/// A heading of `level` (1 is the top), named by its text.
+pub fn heading(resp: &Response, text: &str, level: u8) {
+    node(resp, text, |n| {
+        n.set_role(Role::Heading);
+        n.set_level(usize::from(level.max(1)));
+    });
+}
+
+/// An item of a bulleted or numbered list at nesting `depth` (0 is the outermost), named by its text.
+pub fn list_text(resp: &Response, text: &str, depth: usize) {
+    node(resp, text, |n| {
+        n.set_role(Role::ListItem);
+        n.set_level(depth + 1);
+    });
 }
 
 /// A status shown in place (a badge), with what it means.

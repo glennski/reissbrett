@@ -14,6 +14,7 @@ use reissbrett_doc::{PrintSettings, VdCompat};
 ///
 /// Files: .figcraft (native), .penpot (Penpot 2.x), .json (Reißbrett or REST API file JSON), .fig
 /// (best effort; `info` lists what wasn't imported), .sketch (Sketch 48 or newer, best effort),
+/// .xd (Adobe XD, best effort),
 /// .svg, .png/.jpg/.webp/.gif/.bmp (open as an image layer), camera raw files such as .rw2, .cr2,
 /// .cr3, .nef, .arw, .raf, .orf and .dng (developed as shot into an image layer).
 #[derive(Parser)]
@@ -31,6 +32,12 @@ pub struct Cli {
     /// the first time text is laid out, as in the app
     #[arg(long, global = true, env = "REISSBRETT_NO_SYSTEM_FONTS", value_parser = env_flag)]
     pub no_system_fonts: bool,
+    /// Let `font.download` fetch a font this machine lacks (Google Fonts, Noto, checked against the
+    /// font store's pinned checksums), for a run that has a connection and nobody to click Download
+    /// in the app, such as a container (REISSBRETT_ALLOW_FONT_DOWNLOADS=1 does the same). Only this
+    /// flag or that variable allows it: a command, a script or an agent can't. Nothing is saved
+    #[arg(long, global = true, env = "REISSBRETT_ALLOW_FONT_DOWNLOADS", value_parser = env_flag)]
+    pub allow_font_downloads: bool,
     #[command(subcommand)]
     pub command: Command,
 }
@@ -162,6 +169,13 @@ pub struct ExportArgs {
     /// content. For fig, penpot and xml, the formats that report what they can't hold
     #[arg(long)]
     pub strict: bool,
+    /// Write PNGs in the folders an app project reads, at the scales it wants: flat (one file per
+    /// layer, the default), flutter (name.png, 2.0x/ and 3.0x/), ios (name.imageset/ with its
+    /// Contents.json) or android (drawable-mdpi/ to drawable-xxxhdpi/). <OUT> is a folder
+    #[arg(long, value_name = "flat|flutter|ios|android", value_parser = layout, conflicts_with_all = ["format", "scale", "strict"])]
+    pub layout: Option<String>,
+    #[command(flatten)]
+    pub motion: MotionArg,
     #[command(flatten)]
     pub roots: RootArgs,
 }
@@ -180,6 +194,19 @@ pub struct ScaleArg {
     // allow_negative_numbers makes `--scale -3` an out-of-range value rather than an unexpected argument.
     #[arg(long, value_name = "N", value_parser = scale, default_value = "1", allow_negative_numbers = true)]
     pub scale: f64,
+}
+
+/// `--motion-time` and `--motion-clip`, shared by `export` and `render`: a still frame of a motion
+/// clip. Without them an export holds the layers at rest and notes that the motion is left out.
+#[derive(Args)]
+pub struct MotionArg {
+    /// A still frame: the document as of this many milliseconds into the motion clip (a looping clip
+    /// wraps, a clip holds its last values past its end). Not for fig or penpot, which hold no motion
+    #[arg(long, value_name = "MS", value_parser = motion_time, allow_negative_numbers = true)]
+    pub motion_time: Option<f64>,
+    /// The motion clip, by id or name (default: the file's only clip, so with several clips it is required)
+    #[arg(long, value_name = "ID|NAME")]
+    pub motion_clip: Option<String>,
 }
 
 /// Convert by extension (.figcraft, .json, .svg, .png, .jpg, .webp, .pdf, .fig, .penpot)
@@ -219,6 +246,8 @@ pub struct RenderArgs {
     /// The page to render (default the first non-divider page)
     #[arg(long, value_name = "NAME")]
     pub page: Option<String>,
+    #[command(flatten)]
+    pub motion: MotionArg,
     #[command(flatten)]
     pub roots: RootArgs,
 }
@@ -441,17 +470,29 @@ enum ValueError {
     VdCompat,
     #[error("expected png, jpg, svg, webp, pdf, xml, fig or penpot")]
     Format,
+    #[error("expected flat, flutter, ios or android")]
+    Layout,
     #[error("expected whole numbers, like 1000,10_000")]
     WholeNumber,
     #[error("expected a port number or host:port")]
     Attach,
+    #[error("expected milliseconds, from 0 to 3600000")]
+    MotionTime,
 }
 
 fn scale(s: &str) -> Result<f64, ValueError> {
     s.strip_suffix('x').unwrap_or(s).parse::<f64>().ok().filter(|v| v.is_finite() && *v > 0.0 && *v <= 64.0).ok_or(ValueError::Scale)
 }
 
-/// `REISSBRETT_NO_SYSTEM_FONTS`: the usual boolean spellings; an empty value is unset (RFC-0018 rule 1.7).
+fn motion_time(s: &str) -> Result<f64, ValueError> {
+    s.trim()
+        .parse::<f64>()
+        .ok()
+        .filter(|v| v.is_finite() && *v >= 0.0 && *v <= f64::from(reissbrett_doc::MAX_MOTION_MS))
+        .ok_or(ValueError::MotionTime)
+}
+
+/// `REISSBRETT_NO_SYSTEM_FONTS` and `REISSBRETT_ALLOW_FONT_DOWNLOADS`: the usual boolean spellings; an empty value is unset (RFC-0018 rule 1.7).
 fn env_flag(s: &str) -> Result<bool, NotBoolean> {
     match s.trim().to_ascii_lowercase().as_str() {
         "" | "0" | "false" | "no" | "off" | "n" | "f" => Ok(false),
@@ -479,6 +520,12 @@ fn format(s: &str) -> Result<String, ValueError> {
         "png" | "jpg" | "jpeg" | "svg" | "webp" | "pdf" | "xml" | "fig" | "penpot" => Ok(f),
         _ => Err(ValueError::Format),
     }
+}
+
+/// `--layout`, any case; `file.exportLayers` reads the same names.
+fn layout(s: &str) -> Result<String, ValueError> {
+    let l = s.to_ascii_lowercase();
+    matches!(l.as_str(), "flat" | "flutter" | "ios" | "android").then_some(l).ok_or(ValueError::Layout)
 }
 
 fn whole_number(s: &str) -> Result<usize, ValueError> {
@@ -604,7 +651,23 @@ mod tests {
         // The defaults, and `--out` for `-o`.
         let Command::Export(a) = ok(&["export", "app.figcraft", "--out=exports/"]) else { panic!("export") };
         assert_eq!((a.out.as_str(), a.format.as_deref(), a.scale.scale, a.print().bleed), ("exports/", None, 1.0, 0.0));
-        assert_eq!(a.vd_compat, reissbrett_doc::VdCompat::default());
+        assert_eq!((a.vd_compat, a.layout.as_deref()), (reissbrett_doc::VdCompat::default(), None));
+        let Command::Export(a) = ok(&["export", "app.figcraft", "-o", "assets/", "--layout", "iOS"]) else { panic!("export") };
+        assert_eq!(a.layout.as_deref(), Some("ios"));
+        assert_eq!((a.motion.motion_time, a.motion.motion_clip.as_deref()), (None, None));
+    }
+
+    #[test]
+    fn a_still_frame_takes_a_time_and_a_clip_and_refuses_a_time_no_clip_can_have() {
+        let Command::Export(a) = ok(&["export", "a.figcraft", "-o", "f.png", "--motion-time", "250.5", "--motion-clip", "Intro"]) else {
+            panic!("export")
+        };
+        assert_eq!((a.motion.motion_time, a.motion.motion_clip.as_deref()), (Some(250.5), Some("Intro")));
+        let Command::Render(a) = ok(&["render", "a.figcraft", "-o", "f.png", "--motion-time=0"]) else { panic!("render") };
+        assert_eq!((a.motion.motion_time, a.motion.motion_clip), (Some(0.0), None));
+        for bad in ["-5", "abc", "NaN", "inf", "99999999"] {
+            assert!(try_parse(&["render", "a.figcraft", "-o", "f.png", "--motion-time", bad]).is_err(), "{bad}");
+        }
     }
 
     #[test]
@@ -696,6 +759,14 @@ mod tests {
     }
 
     #[test]
+    fn the_download_flag_goes_before_or_after_the_subcommand_and_is_off_by_default() {
+        for args in [&["--allow-font-downloads", "commands"][..], &["commands", "--allow-font-downloads"]] {
+            assert!(try_parse(args).is_ok_and(|cli| cli.allow_font_downloads), "{args:?}");
+        }
+        assert!(try_parse(&["commands"]).is_ok_and(|cli| !cli.allow_font_downloads));
+    }
+
+    #[test]
     fn scale_accepts_numbers_and_one_optional_suffix() {
         for (value, want) in [("0.5", 0.5), ("0.5x", 0.5), ("2", 2.0), ("2x", 2.0), ("64", 64.0), ("64x", 64.0)] {
             assert_eq!(super::scale(value).ok(), Some(want), "{value}");
@@ -726,6 +797,10 @@ mod tests {
             (&["export", "a", "-o", "b", "--bleed", "3in"], ValueValidation),
             (&["export", "a", "-o", "b", "--vd-compat", "sloppy"], ValueValidation),
             (&["export", "a", "-o", "b", "--format", "bmp"], ValueValidation),
+            (&["export", "a", "-o", "b", "--layout", "windows"], ValueValidation),
+            // A layout picks the format and the scales itself.
+            (&["export", "a", "-o", "b", "--layout", "ios", "--format", "svg"], ArgumentConflict),
+            (&["export", "a", "-o", "b", "--layout", "android", "--scale", "2"], ArgumentConflict),
             (&["export", "a", "-o", "b", "--page", "A", "--page", "B"], ArgumentConflict),
             (&["perf", "--shapes", "lots"], UnknownArgument),
             (&["perf", "--layers", "10,x"], ValueValidation),

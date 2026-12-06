@@ -202,6 +202,25 @@ fn ui(s: &mut Session, kind: &str) -> Result<Value> {
     ok()
 }
 
+/// Show, hide or toggle the motion timeline (the UI draws it) and optionally pick the clip and the
+/// playhead time it opens on. It only asks: with no window the request is dropped, and the result
+/// says so rather than claiming either way.
+fn motion_timeline(s: &mut Session, p: &Value) -> Result<Value> {
+    let cmd = "view.motion";
+    let clip = super::motion::clip_param(cmd, s.doc()?, p)?;
+    let time = match get(p, "time") {
+        None => None,
+        Some(v) => {
+            let t = crate::params::f64_of(v).filter(|t| t.is_finite() && *t >= 0.0);
+            Some(t.ok_or_else(|| bad(cmd, "`time` must be a number of milliseconds, 0 or more"))?)
+        }
+    };
+    s.request_ui("panel.motion", json!({"on": boolean(p, "on"), "clip": clip, "time": time}));
+    Ok(
+        json!({"ok": true, "clip": clip, "time": time, "note": "asks the window to show the timeline; without a window the request is dropped (motion.list and motion.evaluate read the clips)"}),
+    )
+}
+
 /// Move the keyboard `step` regions on (toolbar, layers, canvas, properties): the UI does it.
 fn region(s: &mut Session, step: i64) -> Result<Value> {
     s.request_ui("focus.region", json!({"step": step}));
@@ -397,11 +416,25 @@ pub fn specs() -> Vec<CommandSpec> {
         }),
         spec!("view.layers", "Layers panel", "{}", false, |s, _| ui(s, "panel.layers")),
         spec!("view.assets", "Assets panel", "{}", false, |s, _| ui(s, "panel.assets")),
+        spec!(
+            "view.context",
+            "Context panel",
+            "{}  shows the Context tab in the left sidebar: the document's Markdown context entries (see `context.list`)",
+            false,
+            |s, _| ui(s, "panel.context")
+        ),
         spec!("view.design", "Design panel", "{}", false, |s, _| ui(s, "panel.design")),
         spec!("view.prototype", "Prototype panel", "{}", false, |s, _| ui(s, "panel.prototype")),
         spec!("view.designPrototype", "Switch between Design and Prototype", "{}", false, |s, _| ui(s, "panel.designPrototype")),
         spec!("view.devMode", "Developer Mode", "{}", false, |s, _| ui(s, "panel.devMode")),
         spec!("view.leftSidebar", "Show/Hide left sidebar", "{}", false, |s, _| ui(s, "panel.leftSidebar")),
+        spec!(
+            "view.motion",
+            "Motion timeline",
+            "{on?, clip? (an id or name), time? (ms)}  shows or hides the motion timeline at the bottom of the window (toggles without `on`); `clip` and `time` pick the clip and the playhead it shows. Only a window draws it: headless the request does nothing, and `motion.list` / `motion.evaluate` read the clips",
+            false,
+            motion_timeline
+        ),
         spec!(
             "view.panelWidths",
             "Reset panel widths",

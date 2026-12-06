@@ -1,4 +1,7 @@
-use super::clock::{AUTO_SAVE_RETRY_SECS, AUTO_SAVE_SECS, AUTOSAVE_SECS, CJK_CHANGES, FrameClock, TOAST_SECS, ToastClock, repaint_in};
+use super::clock::{
+    AUTO_SAVE_RETRY_SECS, AUTO_SAVE_SECS, AUTOSAVE_SECS, CJK_CHANGES, FrameClock, REFRESH_POLL_SECS, REFRESH_RETRY_SECS, TOAST_SECS, ToastClock,
+    repaint_in,
+};
 use super::open::open_extensions;
 use super::services::{DialogFuture, PickFuture, Picked, RepaintWaker, Services};
 use super::state::{LEFT_PANEL, LeftTab, MOBILE_STRIP, MobilePanel, NARROW_WIDTH, PANEL_DEFAULT, RIGHT_PANEL, RightTab, TitleBar, fit_panels};
@@ -377,12 +380,16 @@ impl FigApp {
                         LeftTab::Assets => i18n::tr("Assets"),
                         LeftTab::Plugins => i18n::tr("Plugins"),
                         LeftTab::Agent => i18n::tr("Agent"),
+                        LeftTab::Icons => i18n::tr("Icons"),
+                        LeftTab::Context => i18n::tr("Context"),
                     };
                     a11y::region(&mut self.ui.nav, ui, a11y::Region::Layers, egui::accesskit::Role::Pane, label);
                     layers::left_panel(self, ui)
                 });
         }
         self.ui.right_panel_rect = None;
+        // Set again only by a Design panel that draws the button, so another tab or mode dismisses.
+        self.ui.layout_settings_button = None;
         if right_open {
             if !narrow {
                 let (x, grows) = edge(ui, false, right_w);
@@ -403,6 +410,8 @@ impl FigApp {
                     right::right_panel(self, ui)
                 });
         }
+        // The motion timeline at the bottom, under the canvas; ends playback and the preview when it can't show.
+        crate::motion_panel::show(self, ui, !hidden && !minimized && mobile.is_none());
         egui::CentralPanel::default().frame(egui::Frame::NONE.fill(t.canvas)).show(ui, |ui| {
             let worker = self.worker.take();
             let mut worker = worker.unwrap_or_else(|| render_worker::Worker::new(ctx.clone()));
@@ -458,6 +467,7 @@ impl FigApp {
         variable_ui::picker(self, &ctx);
         style_picker::show(self, &ctx);
         crate::component_panel::prop_edit_window(self, &ctx);
+        crate::layout_panel::show(self, &ctx);
         self.end_unwanted_text_preview(&ctx);
         self.end_pen_outside_design();
         dialogs::show(self, &ctx);

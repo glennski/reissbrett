@@ -249,7 +249,7 @@ cargo test --workspace                     # the test suite
 cargo xtask ci                             # fmt, clippy, tests, layering and asset checks (lint + verify)
 ```
 
-Fonts for the UI and the Text tool come from [craft-fonts](https://github.com/storytold/craft-fonts), cloned next to this repository (`../craft-fonts`); without it Reißbrett falls back to your system fonts.
+Fonts for the UI and the Text tool come from [craft-fonts](https://github.com/storytold/craft-fonts), cloned next to this repository (`../craft-fonts`); without it Reißbrett falls back to your system fonts. A build embeds only a core of them; `REISSBRETT_EMBED_FONTS=all` embeds every family ([`docs/fonts.md`](docs/fonts.md)).
 
 ```sh
 git clone https://github.com/storytold/craft-fonts ../craft-fonts
@@ -278,8 +278,11 @@ instructions in [`docs/releasing.md`](docs/releasing.md).
 ## Privacy and online sharing
 
 Reißbrett works offline: it has no account and no telemetry, and it contacts no server until you
-share or join a file. Live sessions are a **preview**. Before you share anything that matters,
-know what sharing does:
+share or join a file, sign in to a server, add a team library, send a message to an AI agent or ask for a
+font or an icon library. **Preferences ▸ Privacy lists every one of these places** with the host it
+would contact, whether it is on, when it is contacted and what is sent, and holds the switches for
+font and icon downloads (switch them off again at any time; what you downloaded stays). Live
+sessions are a **preview**. Before you share anything that matters, know what sharing does:
 
 - **Share ▸ Online uploads the file to a server.** By default that is the public server at
   `collab.craftapps.dev`; you can set another one, or your own, in Preferences (and a build can
@@ -297,6 +300,35 @@ know what sharing does:
   the session and others connect to it directly, so use it on networks you trust.
 - **No guarantees.** The public server is offered as is, without backups or uptime promises, and
   files on it can be removed. Keep your own saved copy of anything you share.
+
+- **Fonts are downloaded only when you ask.** The font catalog is built into the app, so nothing is
+  requested at start-up and there is no standing connection. A file that names a font you don't have
+  lists it as missing; Download (in the Missing fonts or Fonts window) is the one thing that contacts
+  the font hosts (`cdn.jsdelivr.net`, `raw.githubusercontent.com`), once per family, after you allowed
+  downloads (Preferences ▸ Privacy switches it off again). The files are
+  checked against pinned checksums and kept in Reißbrett's font cache folder
+  ([`docs/fonts.md`](docs/fonts.md)). Without a connection the text shows in a stand-in font.
+  In the browser the page does the same after you allowed downloads: it fetches the file from
+  `cdn.jsdelivr.net` or `raw.githubusercontent.com` (the hosts the font catalog names), without
+  cookies and without a referrer, so those hosts see your IP address and the file requested. Downloaded
+  fonts and font files you upload stay in this browser's own storage (IndexedDB), per browser and
+  site, not in an account and not on any server; the choice to allow downloads is in the browser's
+  local storage. Clearing the site's data removes both.
+
+- **Icon libraries are downloaded only when you ask.** The Icons tab (desktop only) lists Phosphor
+  Icons and Bootstrap Icons, both MIT. Download (or Update) is the one thing that contacts the npm
+  registry, once per library, after your click; the archive is a pinned version checked against its
+  size and sha256 before anything is unpacked, and it stays on your computer, so searching and placing
+  icons work offline afterwards. Remove deletes a library again. No command, script or AI agent can
+  turn downloading on: from the CLI, the control channel or MCP a library you haven't downloaded is
+  refused, with a message that says where you can allow it.
+
+- **Server account, team libraries and the AI agent** contact a server only after you set them up:
+  a server account after you sign in (and until you disconnect), a team library when you add it by
+  its link or check for updates, and the AI agent in the Agent tab (desktop only) when you send a
+  message, to the provider you chose; a command-line agent runs as its own program with its own
+  connections. Preferences ▸ Privacy names the host of each; to stop one, empty the server address,
+  disconnect the account or the provider, or remove the library.
 
 The default server's terms are in [`docs/online-sharing-terms.md`](docs/online-sharing-terms.md).
 

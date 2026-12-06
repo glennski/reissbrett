@@ -14,6 +14,8 @@ mod code_connect;
 mod common;
 mod compare_design;
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod context;
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod create_warnings;
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::disallowed_methods)]
 mod document_target;
@@ -40,3 +42,4 @@ mod overlay_anchor;
 mod protocol;
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod screenshot_pixel_limit;
+mod xd_import;

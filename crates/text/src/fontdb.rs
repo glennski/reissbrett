@@ -20,6 +20,15 @@ pub struct CraftFont {
     pub bytes: &'static [u8],
 }
 
+/// A face the build left out of the binary (a desktop core build, `crates/text/core-fonts.txt`):
+/// the font store has it, and a document that needs it downloads it once.
+pub struct ExternalFont {
+    pub family: &'static str,
+    pub style: &'static str,
+    /// The size of its file.
+    pub bytes: u64,
+}
+
 include!(concat!(env!("OUT_DIR"), "/craft_fonts.rs"));
 
 #[derive(Clone)]
@@ -633,6 +642,12 @@ pub struct FontDb {
     pending: BTreeMap<String, (String, Vec<Pending>)>,
     /// System faces read from disk (file, face index), so a rescan only offers new ones.
     loaded_files: std::collections::BTreeSet<(std::path::PathBuf, u32)>,
+    /// The file each face read from disk came from (face id → file), so the family's files can be
+    /// listed ([`FontDb::files_of`]) and forgotten when they are deleted ([`FontDb::forget_files`]).
+    face_files: HashMap<u32, std::path::PathBuf>,
+    /// Faces read from a font file a document embeds (face ids): they list as the document's, not as
+    /// loaded for the session ([`FamilyFiles::document`]).
+    document_faces: std::collections::HashSet<u32>,
     /// Font files added as bytes (hash and length → families), so loading one again adds nothing.
     loaded_bytes: std::collections::HashMap<(u64, usize), Vec<String>>,
     /// Loads so far ([`Face::loaded`]).
@@ -679,6 +694,19 @@ struct Names {
 
 /// The most name lookups kept (a file naming more starts the list again).
 const MAX_RESOLVED: usize = 4096;
+
+/// Where a family's faces come from ([`FontDb::files_of`]).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FamilyFiles {
+    /// The font files on disk, sorted (those not read yet included).
+    pub files: Vec<std::path::PathBuf>,
+    /// It has faces embedded in the app.
+    pub built_in: bool,
+    /// It has faces loaded for this session only (`text.loadFont`), with no file.
+    pub session: bool,
+    /// It has faces from a font file an open document embeds (no file on disk either).
+    pub document: bool,
+}
 
 /// What a later walk of the font folders found ([`rescan_system_fonts`]).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -763,6 +791,15 @@ impl FontDb {
             .collect()
     }
 
+    /// Add the font file `bytes` a document embeds (all faces of a collection). Unlike a face loaded
+    /// explicitly, these never win over an installed face of the same family and style: an embedded
+    /// font is only the source of what the machine lacks.
+    fn add_document_bytes(&mut self, bytes: Vec<u8>) -> Vec<Arc<Face>> {
+        let faces = self.add_bytes_with(bytes, false);
+        self.document_faces.extend(faces.iter().map(|f| f.id));
+        faces
+    }
+
     /// The family and style of the face whose PostScript name is `ps` (ignoring case), loaded or
     /// only scanned.
     pub fn postscript_face(&self, ps: &str) -> Option<(String, String)> {
@@ -784,6 +821,72 @@ impl FontDb {
         v.sort_by_key(|a| a.to_lowercase());
         v.dedup();
         v
+    }
+
+    /// Where `family`'s faces come from: the files of those read from disk and of those still
+    /// waiting to be read, and whether it has built-in faces or ones loaded for this session only.
+    pub fn files_of(&self, family: &str) -> FamilyFiles {
+        let key = self.key(family);
+        let mut out = FamilyFiles::default();
+        for i in self.families.get(&key).map(|(_, v)| v.as_slice()).unwrap_or_default() {
+            let Some(face) = self.faces.get(*i) else { continue };
+            match (self.face_files.get(&face.id), &face.bytes) {
+                (Some(path), _) => out.files.push(path.clone()),
+                (None, FontBytes::Static(_)) => out.built_in = true,
+                (None, FontBytes::Shared(_)) if self.document_faces.contains(&face.id) => out.document = true,
+                (None, FontBytes::Shared(_)) => out.session = true,
+            }
+        }
+        for e in self.pending.get(&key).map(|(_, v)| v.as_slice()).unwrap_or_default() {
+            if e.local.is_none() && !e.path.as_os_str().is_empty() {
+                out.files.push(e.path.clone());
+            }
+        }
+        out.files.sort();
+        out.files.dedup();
+        out
+    }
+
+    /// Forget the font files `paths` (deleted from disk): their faces and the faces still waiting
+    /// to be read leave their families, a family left without faces leaves the list, and a file
+    /// put back at the same path is offered again by the next rescan.
+    pub fn forget_files(&mut self, paths: &[std::path::PathBuf]) {
+        self.generation += 1;
+        let gone = |p: &std::path::Path| paths.iter().any(|g| g == p);
+        self.pending.retain(|_, (_, v)| {
+            v.retain(|e| !gone(&e.path));
+            !v.is_empty()
+        });
+        self.loaded_files.retain(|(p, _)| !gone(p));
+        self.files.retain(|p, _| !gone(p));
+        let dead: std::collections::HashSet<u32> = self.face_files.iter().filter(|(_, p)| gone(p)).map(|(id, _)| *id).collect();
+        self.face_files.retain(|id, _| !dead.contains(id));
+        let faces = &self.faces;
+        self.families.retain(|_, (_, v)| {
+            v.retain(|i| !faces.get(*i).is_some_and(|f| dead.contains(&f.id)));
+            !v.is_empty()
+        });
+    }
+
+    /// Forget the faces of `family` that were loaded as bytes ([`add_loaded`](Self::add_loaded):
+    /// `text.loadFont`, a font the browser build downloaded or the user uploaded): the family's
+    /// built-in and installed faces stay, and a family left without faces leaves the list. The same
+    /// bytes can be loaded again afterwards. Whether any face went.
+    pub fn forget_loaded(&mut self, family: &str) -> bool {
+        let key = self.key(family);
+        let faces = &self.faces;
+        let Some((_, indexes)) = self.families.get_mut(&key) else { return false };
+        let before = indexes.len();
+        indexes.retain(|i| faces.get(*i).is_none_or(|f| f.loaded == 0));
+        let went = indexes.len() < before;
+        if indexes.is_empty() {
+            self.families.remove(&key);
+        }
+        if went {
+            self.generation += 1;
+            self.loaded_bytes.retain(|_, families| !families.iter().any(|f| f.eq_ignore_ascii_case(family.trim())));
+        }
+        went
     }
 
     /// Style names of a family, by weight then italic.
@@ -1021,7 +1124,8 @@ impl FontDb {
         for e in entries {
             let Some(bytes) = self.file_bytes(&e.path) else { continue };
             if let Some(face) = Face::from_bytes(FontBytes::Shared(bytes), e.index, Some(display), Some(&e.style)) {
-                self.add(face);
+                let face = self.add(face);
+                self.face_files.insert(face.id, e.path.clone());
                 self.loaded_files.insert((e.path, e.index));
             }
         }
@@ -1073,7 +1177,9 @@ impl FontDb {
         let mut faces: Vec<&Arc<Face>> = idx.iter().filter_map(|i| self.faces.get(*i)).collect();
         // The face that ranks first comes first ([`Face::precedence`]): of faces as near, the
         // first wins, and a style by name, its own or a named instance's, beats a nearer weight.
-        faces.sort_by_key(|f| std::cmp::Reverse(f.precedence()));
+        // A face from a document's embedded font ranks after an equal one of an installed font,
+        // whichever was added first.
+        faces.sort_by_key(|f| (std::cmp::Reverse(f.precedence()), self.document_faces.contains(&f.id)));
         let want = norm_style(style);
         if let Some(f) =
             faces.iter().filter(|f| has_style(f, style)).min_by_key(|f| (std::cmp::Reverse(f.precedence()), norm_style(&f.style) != want))
@@ -1351,6 +1457,9 @@ fn system_font_dirs() -> Vec<std::path::PathBuf> {
     // `.part` file, which the walk skips).
     #[cfg(not(target_arch = "wasm32"))]
     v.extend(craft_font_catalog::font_store_dir(&craft_font_catalog::FontEnv::from_process()));
+    // The fonts Reißbrett's own font store downloaded.
+    #[cfg(not(target_arch = "wasm32"))]
+    v.extend(crate::userfonts::font_cache_dir());
     // Fontconfig usually lists folders already here (`/usr/share/fonts`): walk each once.
     let mut seen = std::collections::HashSet::new();
     v.retain(|d| seen.insert(d.clone()));
@@ -1426,6 +1535,15 @@ fn scan_installed_fonts(out: &mut BTreeMap<String, (String, Vec<Pending>)>) {
     for path in files_outside_dirs(font_manager_files(), &dirs) {
         if let Ok(meta) = std::fs::metadata(&path) {
             index_font_file(&path, &meta, out);
+        }
+    }
+    // The font files and folders the user added (RSB-112): where they are, not copies.
+    #[cfg(not(target_arch = "wasm32"))]
+    for path in crate::userfonts::user_font_paths() {
+        match std::fs::metadata(&path) {
+            Ok(meta) if meta.is_dir() => scan_dir(&path, 0, out),
+            Ok(meta) => index_font_file(&path, &meta, out),
+            Err(_) => {}
         }
     }
 }
@@ -1504,7 +1622,7 @@ fn index_bytes(path: &std::path::Path, len: usize) -> Option<Vec<u8>> {
 
 /// (index, family, style, PostScript name) of each face in a font file: outline fonts and colour fonts (Apple Color
 /// Emoji draws most emoji from `sbix`, Noto Color Emoji has no outlines at all).
-fn faces_in(bytes: &[u8]) -> Vec<(u32, String, String, Option<String>)> {
+pub(crate) fn faces_in(bytes: &[u8]) -> Vec<(u32, String, String, Option<String>)> {
     let count = match FileRef::new(bytes) {
         Ok(FileRef::Collection(c)) => c.len(),
         Ok(FileRef::Font(_)) => 1,
@@ -1640,6 +1758,40 @@ pub fn family_names() -> Vec<String> {
     db().read().unwrap_or_else(std::sync::PoisonError::into_inner).families()
 }
 
+/// Where each known family's faces come from, by family name (see [`FontDb::files_of`]).
+pub fn family_origins() -> Vec<(String, FamilyFiles)> {
+    let db = db().read().unwrap_or_else(std::sync::PoisonError::into_inner);
+    db.families()
+        .into_iter()
+        .map(|f| {
+            let files = db.files_of(&f);
+            (f, files)
+        })
+        .collect()
+}
+
+/// Where `family`'s faces come from.
+pub fn family_files(family: &str) -> FamilyFiles {
+    db().read().unwrap_or_else(std::sync::PoisonError::into_inner).files_of(family)
+}
+
+/// Forget the font files `paths`, deleted from disk (see [`FontDb::forget_files`]): text in a
+/// family left without faces draws in a fallback font again.
+pub fn forget_font_files(paths: &[std::path::PathBuf]) {
+    db().write().unwrap_or_else(std::sync::PoisonError::into_inner).forget_files(paths);
+    crate::clear_layout_cache();
+}
+
+/// Forget the faces of `family` that were loaded as bytes (see [`FontDb::forget_loaded`]): text in
+/// a family left without faces draws in a fallback font again. Whether any face went.
+pub fn forget_loaded_family(family: &str) -> bool {
+    let went = db().write().unwrap_or_else(std::sync::PoisonError::into_inner).forget_loaded(family);
+    if went {
+        crate::clear_layout_cache();
+    }
+    went
+}
+
 /// The global db has `family` (embedded, loaded or indexed; any case).
 pub fn has_family(family: &str) -> bool {
     db().read().unwrap_or_else(std::sync::PoisonError::into_inner).has_family(family)
@@ -1711,6 +1863,30 @@ pub fn load_font_bytes(bytes: Vec<u8>) -> Vec<String> {
         return families.clone();
     }
     let faces = db.add_bytes_with(bytes, true);
+    let mut families: Vec<String> = faces.iter().map(|f| f.family.clone()).collect();
+    families.dedup();
+    if !families.is_empty() {
+        db.loaded_bytes.insert(key, families.clone());
+        drop(db);
+        crate::clear_layout_cache();
+    }
+    families
+}
+
+/// Use font file `bytes`, embedded in a document, for families the machine lacks: its faces join the
+/// global db without taking precedence over installed ones, and list as the document's
+/// ([`FamilyFiles::document`]). Returns the families of its faces (none: not a font file); the same
+/// file again returns them without adding its faces twice.
+pub fn load_document_font_bytes(bytes: Vec<u8>) -> Vec<String> {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    bytes.hash(&mut h);
+    let key = (h.finish(), bytes.len());
+    let mut db = db().write().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(families) = db.loaded_bytes.get(&key) {
+        return families.clone();
+    }
+    let faces = db.add_document_bytes(bytes);
     let mut families: Vec<String> = faces.iter().map(|f| f.family.clone()).collect();
     families.dedup();
     if !families.is_empty() {
@@ -1812,3 +1988,7 @@ mod fallback_tests;
 #[cfg(test)]
 #[path = "fontdb_precedence_tests.rs"]
 mod precedence_tests;
+
+#[cfg(test)]
+#[path = "fontfile_tests.rs"]
+mod fontfile_tests;

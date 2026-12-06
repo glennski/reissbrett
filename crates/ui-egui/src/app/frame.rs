@@ -2,6 +2,7 @@ use super::{
     Arc, CJK_CHANGES, FigApp, LEFT_PANEL, MobilePanel, PANEL_DEFAULT, RIGHT_PANEL, RightTab, TOAST_SECS, ToastClock, Value, a11y, cjk, i18n, icons,
     json, repaint_in, theme,
 };
+use crate::notices::Origin;
 
 impl FigApp {
     /// Show what `command params` would do on the canvas as a live preview (`text.preview`) while
@@ -164,8 +165,26 @@ impl FigApp {
         self.clock.now()
     }
 
+    /// Show `msg` at the bottom and keep it in the notifications. A message raised while a
+    /// control-channel call runs (the agent's and MCP's tool calls, scripts) is kept as automation's;
+    /// any other is the app's own.
     pub fn toast(&mut self, msg: impl Into<String>) {
-        self.ui.toast = Some((msg.into(), ToastClock::Raised));
+        let origin = self.own_origin();
+        self.toast_from(origin, msg);
+    }
+
+    /// The origin of a message the app raises itself now: automation's while a control-channel
+    /// call runs, else the app's own.
+    pub(crate) fn own_origin(&self) -> Origin {
+        if self.control_synthetic { Origin::Automation } else { Origin::App }
+    }
+
+    /// [`FigApp::toast`] for a message that came from `origin`: the notifications list names it, and
+    /// a screen reader hears it before the text.
+    pub fn toast_from(&mut self, origin: Origin, msg: impl Into<String>) {
+        let msg = msg.into();
+        self.ui.notices.push_from(origin, &msg, reissbrett_engine::cmd::comment::now_secs());
+        self.ui.toast = Some((msg, ToastClock::Raised));
     }
 
     /// Say that `n` documents left unsaved by a crash were opened again from recovery copies.
@@ -364,6 +383,7 @@ impl FigApp {
             return;
         }
         let msg = msg.clone();
+        let said = self.ui.notices.said(&msg);
         // Nothing moves while it shows: the next frame it needs is the one that hides it.
         if matches!(clock, ToastClock::Since(_)) {
             repaint_in(ctx, left);
@@ -381,10 +401,10 @@ impl FigApp {
                     .show(ui, |ui| {
                         // Wrapped at a readable width (the area alone would wrap at a sliver).
                         let width = (screen.width() - 64.0).clamp(120.0, 480.0);
-                        let galley = ui.painter().layout(msg.clone(), theme::regular(12.0), egui::Color32::WHITE, width);
+                        let galley = ui.painter().layout(said.clone(), theme::regular(12.0), egui::Color32::WHITE, width);
                         let resp = ui.label(galley);
                         // Read out when it appears: a toast tells what happened away from the keyboard.
-                        crate::a11y::live_status(&resp, &msg);
+                        crate::a11y::live_status(&resp, &said);
                     });
             });
     }

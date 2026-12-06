@@ -463,6 +463,8 @@ fn every_command_survives_junk_params() {
         // Files as base64 data: a damaged `.sketch` (zip magic, then junk) and an old one (SQLite).
         json!({"data": "UEsDBBQAAAAIAP////8=", "name": "x.sketch"}),
         json!({"data": "U1FMaXRlIGZvcm1hdCAzAA==", "name": "x.sketch", "path": null}),
+        // A damaged `.xd` (zip magic, then junk).
+        json!({"data": "UEsDBBQAAAAIAP////8=", "name": "x.xd"}),
         // Selection color slots: malformed indexes, ranges and paints.
         json!({"targets": [{"id": 2, "fills": true, "index": -1, "range": [0, 1e308]}], "paint": {"type": "solid", "color": "invalid"}}),
         json!({"targets": [{"id": 2, "fills": "yes", "index": 0, "range": [4, 1]}], "style": 5}),

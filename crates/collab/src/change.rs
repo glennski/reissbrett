@@ -238,6 +238,16 @@ pub enum DocProp {
     /// Kept last: the wire encodes a variant's position, so adding one before it would shift the
     /// existing properties.
     DesignReview,
+    /// Every context entry, in order (fallback). Kept after the review settings for the same
+    /// reason: the wire encodes a variant's position.
+    Contexts,
+    /// Context entry ids in order.
+    ContextOrder,
+    /// Every motion clip, in order (fallback). Kept after the context entries for the same reason:
+    /// the wire encodes a variant's position.
+    Motions,
+    /// Motion clip ids in order.
+    MotionOrder,
 }
 
 /// A document-level entry, by id.
@@ -263,6 +273,12 @@ pub enum Entry {
     Image(String),
     /// A voter's ballot in a board's vote (value: the layer ids voted on).
     Ballot(String),
+    /// A context entry (value: [`ContextEntry`](reissbrett_doc::ContextEntry)). Kept last: the
+    /// wire encodes a variant's position.
+    Context(u64),
+    /// A motion clip with its tracks and keyframes (value: [`MotionClip`](reissbrett_doc::MotionClip)).
+    /// Kept last: the wire encodes a variant's position.
+    Motion(u64),
 }
 
 /// One synced value a change writes: a node property, a document-level property or a
@@ -305,6 +321,8 @@ pub(crate) enum Family {
     Comments,
     Collections,
     Variables,
+    Contexts,
+    Motions,
 }
 
 impl DocProp {
@@ -319,6 +337,10 @@ impl DocProp {
             DocProp::CollectionOrder => Err(Family::Collections),
             DocProp::Variables => Ok(Family::Variables),
             DocProp::VariableOrder => Err(Family::Variables),
+            DocProp::Contexts => Ok(Family::Contexts),
+            DocProp::ContextOrder => Err(Family::Contexts),
+            DocProp::Motions => Ok(Family::Motions),
+            DocProp::MotionOrder => Err(Family::Motions),
             _ => return None,
         })
     }
@@ -347,10 +369,37 @@ impl Change {
         matches!(self, Change::SetDoc { prop: DocProp::DesignReview, .. })
     }
 
-    /// `changes` without the review-setting edits: what an older peer reads of a batch (its other
-    /// edits, order kept), or of a catch-up delta or snapshot.
-    pub(crate) fn without_design_review(changes: Vec<Self>) -> Vec<Self> {
-        changes.into_iter().filter(|c| !c.is_design_review()).collect()
+    /// Whether this writes a context entry or their order: a batch carrying one can't be read by
+    /// a peer that doesn't announce [`crate::message::CONTEXT`], so the server keeps it out of
+    /// what it sends them ([`Self::without_unread`]).
+    pub(crate) fn is_context(&self) -> bool {
+        match self {
+            Change::Put { entry, .. } | Change::Remove { entry } => entry.list() == Some(Family::Contexts),
+            Change::SetDoc { prop, .. } => matches!(prop.list(), Some(Ok(Family::Contexts) | Err(Family::Contexts))),
+            Change::Create { .. } | Change::Set { .. } | Change::Delete { .. } => false,
+        }
+    }
+
+    /// Whether this writes a motion clip or their order: a batch carrying one can't be read by a peer
+    /// that doesn't announce [`crate::message::MOTION`], so the server keeps it out of what it sends
+    /// them ([`Self::without_unread`]).
+    pub(crate) fn is_motion(&self) -> bool {
+        match self {
+            Change::Put { entry, .. } | Change::Remove { entry } => entry.list() == Some(Family::Motions),
+            Change::SetDoc { prop, .. } => matches!(prop.list(), Some(Ok(Family::Motions) | Err(Family::Motions))),
+            Change::Create { .. } | Change::Set { .. } | Change::Delete { .. } => false,
+        }
+    }
+
+    /// `changes` without the edits a peer can't read: the review-setting edits unless
+    /// `design_review`, the context edits unless `context`, the motion edits unless `motion` (their
+    /// other edits, order kept): what an older peer reads of a batch, or of a catch-up delta or
+    /// snapshot.
+    pub(crate) fn without_unread(changes: Vec<Self>, design_review: bool, context: bool, motion: bool) -> Vec<Self> {
+        changes
+            .into_iter()
+            .filter(|c| (design_review || !c.is_design_review()) && (context || !c.is_context()) && (motion || !c.is_motion()))
+            .collect()
     }
 }
 
@@ -362,6 +411,8 @@ impl Entry {
             Entry::Comment(_) => Some(Family::Comments),
             Entry::Collection(_) => Some(Family::Collections),
             Entry::Variable(_) => Some(Family::Variables),
+            Entry::Context(_) => Some(Family::Contexts),
+            Entry::Motion(_) => Some(Family::Motions),
             Entry::DevSnapshot(_) | Entry::Image(_) | Entry::Ballot(_) => None,
         }
     }
@@ -376,7 +427,7 @@ impl Entry {
             Entry::Style(id) => Some(id_space(id, STYLE_ID_PREFIX)),
             Entry::Variable(id) => Some(id_space(id, VARIABLE_ID_PREFIX)),
             Entry::Collection(id) => Some(id_space(id, COLLECTION_ID_PREFIX)),
-            Entry::Comment(id) => Some(space_of(*id)),
+            Entry::Comment(id) | Entry::Context(id) | Entry::Motion(id) => Some(space_of(*id)),
             Entry::DevSnapshot(_) | Entry::Image(_) | Entry::Ballot(_) => None,
         }
     }
@@ -386,6 +437,8 @@ impl Entry {
         match self {
             Entry::Style(id) => format!("style {id}"),
             Entry::Comment(id) => format!("comment thread {id}"),
+            Entry::Context(id) => format!("context entry {id}"),
+            Entry::Motion(id) => format!("motion clip {id}"),
             Entry::Collection(id) => format!("variable collection {id}"),
             Entry::Variable(id) => format!("variable {id}"),
             Entry::DevSnapshot(id) => format!("ready-for-dev snapshot of {id}"),
@@ -401,6 +454,8 @@ impl Entry {
             Entry::Comment(_) => Some(Family::Comments),
             Entry::Collection(_) => Some(Family::Collections),
             Entry::Variable(_) => Some(Family::Variables),
+            Entry::Context(_) => Some(Family::Contexts),
+            Entry::Motion(_) => Some(Family::Motions),
             Entry::DevSnapshot(_) | Entry::Image(_) | Entry::Ballot(_) => None,
         }
     }

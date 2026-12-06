@@ -173,6 +173,11 @@ pub fn grid_cell_at(doc: &Document, parent: NodeId, p: Point) -> Option<(u32, u3
     Some((u32::try_from(ci).ok()?, u32::try_from(ri).ok()?, [r.x0, r.y0, r.x1, r.y1]))
 }
 
+/// The `plugin_data` key `icons.insert` sets on the frame of an icon it placed. A drop on such a
+/// frame goes to what is under it (an icon is a picture, not a container: dropping one icon on
+/// another puts it beside it).
+pub const ICON_DATA: &str = "reissbrett.icon";
+
 /// The container a drop at page point `p` goes into (`None`: the page), skipping `exclude` (layers
 /// being dragged) and their descendants. Inside auto layout the deepest auto layout frame under the
 /// pointer wins: plain frames there are items of the flow, not destinations (dropping onto a card
@@ -191,7 +196,7 @@ pub fn drop_parent(doc: &Document, page: NodeId, p: Point, exclude: &[NodeId]) -
         if !n.visible || n.locked || n.is_board_atom() {
             return None;
         }
-        let container = n.kind.is_frame_like() || matches!(n.kind, NodeKind::Section { .. });
+        let container = (n.kind.is_frame_like() && !n.plugin_data.contains_key(ICON_DATA)) || matches!(n.kind, NodeKind::Section { .. });
         let kids_locked = crate::components::locks_children(doc, id, locked);
         if !container {
             // Groups: frames inside them can still take the drop.

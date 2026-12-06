@@ -16,7 +16,24 @@ impl FigApp {
         self.run_command(id, &params).map_err(|e| self.failed(id, &e)).ok()
     }
 
+    /// [`run`](Self::run) for a command whose failure `plain` can put in a sentence for the user
+    /// (`None`: the engine's text is shown as usual). The engine's own text still goes to the log.
+    pub fn run_plain(&mut self, id: &str, params: Value, plain: impl FnOnce(&reissbrett_engine::EngineError) -> Option<String>) -> Option<Value> {
+        self.run_command(id, &params)
+            .map_err(|e| match plain(&e) {
+                Some(msg) => {
+                    log::warn!("{id}: {}", e.to_string().escape_debug());
+                    self.show_error(msg);
+                }
+                None => self.failed(id, &e),
+            })
+            .ok()
+    }
+
     fn run_command(&mut self, id: &str, params: &Value) -> reissbrett_engine::Result<Value> {
+        // Typing waiting in the Context editor goes first: one undo step of its own, and a save or
+        // an undo sees it.
+        crate::context_panel::flush(self);
         let layers_generation = self.session.clipboard.layers_generation;
         let r = self.session.execute(id, params);
         self.clear_comment_draft_after_tool_set(id, r.is_ok());
@@ -82,15 +99,37 @@ impl FigApp {
 
     /// Show command `id`'s error.
     pub(crate) fn failed(&mut self, id: &str, e: &reissbrett_engine::EngineError) {
+        let origin = self.own_origin();
+        self.failed_from(origin, id, e);
+    }
+
+    /// [`failed`](Self::failed) for a command that came from `origin`.
+    pub(crate) fn failed_from(&mut self, origin: crate::notices::Origin, id: &str, e: &reissbrett_engine::EngineError) {
         let msg = e.to_string();
         // A plugin's failure text may carry CR or terminal controls: log it escaped.
         log::warn!("{id}: {}", msg.escape_debug());
-        self.show_error(msg);
+        // A person reads a sentence, not the command id; the id stays in `last_error`, which a
+        // control call gets back.
+        let said = match e {
+            reissbrett_engine::EngineError::Disabled(_, why) => {
+                let mut chars = why.chars();
+                chars.next().map_or_else(String::new, |c| c.to_uppercase().chain(chars).collect())
+            }
+            _ => msg.clone(),
+        };
+        self.toast_from(origin, said);
+        self.ui.last_error = Some(msg);
     }
 
     /// Show an error as a toast, kept as the last error.
     pub fn show_error(&mut self, msg: String) {
-        self.toast(msg.clone());
+        let origin = self.own_origin();
+        self.show_error_from(origin, msg);
+    }
+
+    /// [`show_error`](Self::show_error) for an error that came from `origin`.
+    pub fn show_error_from(&mut self, origin: crate::notices::Origin, msg: String) {
+        self.toast_from(origin, msg.clone());
         self.ui.last_error = Some(msg);
     }
 
@@ -105,7 +144,7 @@ impl FigApp {
         match r {
             Ok(Some(v)) => done(self, ctx, v),
             Ok(None) => self.waiting.push((id.to_string(), done)),
-            Err(e) => self.failed(id, &e),
+            Err(e) => self.failed_from(crate::notices::Origin::Server, id, &e),
         }
     }
 
@@ -123,7 +162,7 @@ impl FigApp {
             match (r, done) {
                 (Ok(v), Some(done)) => done(self, ctx, v),
                 (Ok(_), None) => {}
-                (Err(e), _) => self.failed(&id, &e),
+                (Err(e), _) => self.failed_from(crate::notices::Origin::Server, &id, &e),
             }
         }
     }
@@ -159,8 +198,10 @@ impl FigApp {
                     self.ui.account.requested(r.data.get("url").and_then(Value::as_str).unwrap_or_default());
                 }
                 "dialog.missingFonts" => missing_fonts::request(self),
+                "dialog.fonts" => dialogs::fonts::request(self, r.data.get("tab").and_then(Value::as_str).unwrap_or_default()),
                 "dialog.createFromColor" => crate::sampled_color::request(self, &r.data),
                 "panel.shortcuts" => self.ui.shortcuts_panel = !self.ui.shortcuts_panel,
+                "panel.motion" => self.ui.motion.request(&r.data),
                 "palette.actions" => menus::toggle_palette(&mut self.ui),
                 "panel.design" if self.session.doc().is_ok_and(reissbrett_engine::board::is_board) => self.ui.board_panel = !self.ui.board_panel,
                 "panel.design" => self.ui.right_tab = RightTab::Design,
@@ -198,6 +239,11 @@ impl FigApp {
                 }
                 "focus.region" => self.ui.nav.step(r.data.get("step").and_then(Value::as_i64).unwrap_or(1).clamp(-4, 4) as i32),
                 "panel.layers" => self.ui.left_tab = LeftTab::File,
+                "panel.context" => {
+                    self.ui.left_tab = LeftTab::Context;
+                    self.ui.open_left_panel();
+                    self.ui.versions = Default::default();
+                }
                 "panel.assets" => {
                     self.ui.left_tab = LeftTab::Assets;
                     self.ui.open_left_panel();
@@ -348,7 +394,7 @@ impl FigApp {
         // What happened in a live session (the network woke us for it).
         if self.session.live_poll() {
             if let Some(m) = self.session.message.take() {
-                self.toast(live::failure_text(&m));
+                self.toast_from(crate::notices::Origin::Server, live::failure_text(&m));
             }
             self.background_done(ctx);
         }
@@ -357,6 +403,7 @@ impl FigApp {
         let now = self.clock.now();
         self.autosave_tick(ctx, now);
         self.auto_save_tick(ctx, now);
+        self.file_refresh_tick(ctx, now);
         updates_ui::tick(self, ctx);
         crate::unified::tick(self, ctx, now);
         crate::assets_panel::refresh_libraries(self, ctx);

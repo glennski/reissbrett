@@ -38,6 +38,7 @@ pub mod board_bar;
 pub mod board_connect;
 pub mod board_facilitate;
 pub mod comments;
+pub mod context_cards;
 pub mod cursors;
 pub mod frame_labels;
 pub mod frame_stats;
@@ -49,6 +50,7 @@ pub mod measure_overlay;
 pub mod proto_canvas;
 pub mod render_worker;
 pub(crate) mod selection_spacing;
+pub(crate) mod text_size_handle;
 pub mod widget_bar;
 
 pub struct CanvasState {
@@ -396,13 +398,17 @@ impl FigApp {
         (Arc::ptr_eq(&p.key.0, &doc) && p.key.1 == pe && p.key.2 == caret).then_some(p)
     }
 
-    pub(crate) fn canvas_document(&self, ds: &reissbrett_engine::DocState) -> (Arc<Document>, Option<u64>) {
+    pub(crate) fn canvas_document(&self, ds: &reissbrett_engine::DocState) -> (Arc<Document>, Option<u64>, Option<u64>) {
         if let Some(preedit) = self.preedit_view() {
-            (preedit.doc.clone(), None)
+            (preedit.doc.clone(), None, None)
         } else if let Some((doc, generation)) = self.session.highlighter_preview_doc() {
-            (doc, Some(generation))
+            (doc, Some(generation), None)
+        } else if let Some((doc, copy)) = self.motion_preview_doc(&ds.doc) {
+            // The motion preview: a copy of the document as of the playhead; the file keeps its own
+            // values. Its number goes in the render job's key, since the copy's address is reused.
+            (doc, None, Some(copy))
         } else {
-            (ds.doc.clone(), None)
+            (ds.doc.clone(), None, None)
         }
     }
 }
@@ -585,6 +591,7 @@ pub fn show(app: &mut FigApp, ui: &mut Ui, worker: &mut Worker) {
     crate::dev_mode::refresh_measurements(app);
     app.session.tool.labels = overlays(app, &painter, &t);
     crate::frame_labels::rename_field(app, ui);
+    text_size_handle::show(app, ui);
     // The zoom tool's area.
     if let (Some(start), Some(p)) = (app.canvas.zoom_drag, ctx.input(|i| i.pointer.hover_pos())) {
         let area = Rect::from_two_pos(start, p);
@@ -613,8 +620,10 @@ pub fn show(app: &mut FigApp, ui: &mut Ui, worker: &mut Worker) {
     let banners = rect.with_min_y(rect.min.y + crate::live::connection_banner(app, &ctx, rect));
     crate::live::spotlight_banner(app, &ctx, banners);
     crate::comments::popovers(app, &ctx);
+    crate::context_cards::show(app, &ctx);
     crate::versions::preview_banner(app, &ctx, banners);
     crate::branch_ui::banner(app, &ctx, banners);
+    crate::file_conflict::banner(app, &ctx, banners);
     crate::dev_mode::focus_bar(app, &ctx, banners);
     // The cursor: the tool's, unless something on the canvas with its own has the pointer.
     app.canvas.cursor = None;

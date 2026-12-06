@@ -6,7 +6,8 @@
 //! - `engine.execute {command, params}` — run any command (no dialogs open)
 //! - `engine.commands {}` — every command with its params doc
 //! - `document.inspect {depth?, allPages?}` / `node.get {id, depth?}`
-//! - `ui.inspect {}` — panel/tab/tool state, canvas rect, timings
+//! - `ui.inspect {a11y?}` — panel/tab/tool state, canvas rect, timings; `a11y: true` adds the
+//!   screen-reader tree
 //! - `ui.pointer {kind: down|move|up|click|double|hover|drag, x, y (page) | sx, sy (screen), to?, shift?, alt?, cmd?}`
 //! - `ui.key {key, shift?, cmd?, alt?}` — a shortcut as if typed on the canvas
 //! - `ui.type {text}` — type into the text being edited
@@ -1149,6 +1150,19 @@ fn touch(events: &mut Vec<egui::Event>, e: &Value, at: egui::Pos2) -> Result<(),
     Ok(())
 }
 
+/// The modifiers `{alt?, shift?, cmd?, ctrl?}` of an input event as the window reports them: `cmd` is
+/// the Command key on macOS (egui's `mac_cmd`, with no Control) and Control elsewhere; `ctrl` is the
+/// separate Control key on macOS and the same as `cmd` elsewhere. Setting both for `cmd` made Cmd+Z
+/// arrive as Cmd+Control+Z on macOS, which no shortcut matches.
+fn input_modifiers(mac: bool, e: &Value) -> egui::Modifiers {
+    let (cmd, ctrl) = (b(e, "cmd"), b(e, "ctrl"));
+    if mac {
+        egui::Modifiers { alt: b(e, "alt"), shift: b(e, "shift"), ctrl, mac_cmd: cmd, command: cmd }
+    } else {
+        egui::Modifiers { alt: b(e, "alt"), shift: b(e, "shift"), ctrl: cmd || ctrl, mac_cmd: false, command: cmd || ctrl }
+    }
+}
+
 fn ui_input(app: &mut FigApp, ctx: &Context, p: &Value) -> Result<Value, String> {
     let list = p.get("events").and_then(Value::as_array).ok_or(
         "`events` required: [{move|down|up: [x, y]} | {touch: [x, y], phase, finger?} | {key, shift?, alt?, cmd?} | {text} | {leave: true}]",
@@ -1163,8 +1177,7 @@ fn ui_input(app: &mut FigApp, ctx: &Context, p: &Value) -> Result<Value, String>
     for e in list.iter().take(256) {
         let button =
             if e.get("button").and_then(Value::as_str) == Some("secondary") { egui::PointerButton::Secondary } else { egui::PointerButton::Primary };
-        let command = b(e, "cmd") || b(e, "ctrl");
-        let mods = egui::Modifiers { alt: b(e, "alt"), ctrl: command, shift: b(e, "shift"), mac_cmd: false, command };
+        let mods = input_modifiers(crate::shortcuts::platform() == reissbrett_engine::keymap::Platform::Mac, e);
         if let Some(p) = e.get("move").and_then(pos) {
             events.push(egui::Event::PointerMoved(p));
         } else if let Some((p, pressed)) = e.get("down").and_then(pos).map(|p| (p, true)).or_else(|| e.get("up").and_then(pos).map(|p| (p, false))) {
@@ -1194,13 +1207,7 @@ fn ui_input(app: &mut FigApp, ctx: &Context, p: &Value) -> Result<Value, String>
         } else if b(e, "leave") {
             events.push(egui::Event::PointerGone);
         } else if let Some(h) = e.get("hold") {
-            let held = egui::Modifiers {
-                alt: b(h, "alt"),
-                ctrl: b(h, "cmd") || b(h, "ctrl"),
-                shift: b(h, "shift"),
-                mac_cmd: false,
-                command: b(h, "cmd") || b(h, "ctrl"),
-            };
+            let held = input_modifiers(crate::shortcuts::platform() == reissbrett_engine::keymap::Platform::Mac, h);
             events.push(egui::Event::ModifiersChanged(held));
         } else {
             return Err(format!("unknown input event {e}"));
@@ -1231,8 +1238,11 @@ fn ui_set_view(app: &mut FigApp, ctx: &Context, p: &Value) -> Result<(), String>
         app.ui.left_tab = match t {
             "assets" => crate::LeftTab::Assets,
             "plugins" => crate::LeftTab::Plugins,
+            "context" => crate::LeftTab::Context,
             #[cfg(not(target_arch = "wasm32"))]
             "agent" => crate::LeftTab::Agent,
+            #[cfg(not(target_arch = "wasm32"))]
+            "icons" => crate::LeftTab::Icons,
             _ => crate::LeftTab::File,
         };
     }
@@ -1402,6 +1412,14 @@ fn ui_set_panels(app: &mut FigApp, ctx: &Context, p: &Value) -> Result<(), Strin
         }
         _ => {}
     }
+    // The notifications list: true opens it, false closes it (marking them read), "clear" empties it.
+    match p.get("notices") {
+        Some(Value::Bool(true)) if app.ui.view_only.is_some() => return Err("a view-only window has no notifications list".into()),
+        Some(Value::Bool(open)) => app.ui.notices.set_open(*open),
+        Some(Value::String(s)) if s == "clear" => app.ui.notices.clear(),
+        Some(v) => return Err(format!("`notices` takes true, false or \"clear\", not {v}")),
+        None => {}
+    }
     // Layers panel search: a string opens it with that filter, null closes it.
     if let Some(v) = p.get("layerFilter") {
         app.ui.layer_search = v.is_string();
@@ -1568,6 +1586,8 @@ fn handle_method(app: &mut FigApp, ctx: &Context, method: &str, p: &Value) -> Re
             let params = p.get("params").cloned().unwrap_or(json!({}));
             let layers_generation = app.session.clipboard.layers_generation;
             let agent = p.get("agent").and_then(Value::as_str);
+            // Typing waiting in the Context editor lands before this command, not over it.
+            crate::context_panel::flush(app);
             let selection_before = app.session.document_selection_revision();
             let r = in_document(app, p, |s| s.execute_as(agent, cmd, &params).map_err(|e| e.to_string()));
             // Like clicking a tab, explicitly selecting a file moves the presenter out of the foreground.
@@ -1616,6 +1636,10 @@ fn handle_method(app: &mut FigApp, ctx: &Context, method: &str, p: &Value) -> Re
             if let Some(f) = v.get_mut("focus") {
                 f["control"] = json!(crate::a11y::focused_name(ctx));
             }
+            // The screen-reader tree, beside what the screenshot shows (`{a11y: true}`).
+            if b(p, "a11y") {
+                v["a11y"] = crate::a11y::tree(ctx);
+            }
             Ok(v)
         }
         "ui.pointer" => pointer(app, p),
@@ -1628,8 +1652,12 @@ fn handle_method(app: &mut FigApp, ctx: &Context, method: &str, p: &Value) -> Re
         }
         "ui.menu.invoke" => {
             let id = p.get("id").and_then(Value::as_str).ok_or("`id` required")?;
+            // Only this call's error: one left by an earlier call is not this item's.
+            let earlier = app.ui.last_error.take();
             crate::menus::invoke(app, id);
-            Ok(json!({"ok": true, "lastError": app.ui.last_error}))
+            let error = app.ui.last_error.take();
+            app.ui.last_error = error.clone().or(earlier);
+            Ok(json!({"ok": true, "lastError": error}))
         }
         "ui.set" => {
             ui_set_view(app, ctx, p)?;
@@ -1730,3 +1758,28 @@ mod capture_tests;
 
 #[cfg(test)]
 mod document_tests;
+
+#[cfg(test)]
+mod input_modifier_tests {
+    use super::input_modifiers;
+    use reissbrett_engine::keymap::{Context, Platform, lookup};
+    use serde_json::json;
+
+    /// `cmd` in `ui.input` is the Command key on macOS and Control elsewhere, so a shortcut keyed to Cmd
+    /// (Undo) matches on each platform; it used to arrive with Control held too and match nothing on macOS.
+    #[test]
+    fn cmd_in_input_events_reaches_the_cmd_shortcuts_of_each_platform() {
+        for (mac, platform) in [(true, Platform::Mac), (false, Platform::Other)] {
+            let m = crate::shortcuts::mods(input_modifiers(mac, &json!({"cmd": true})));
+            assert_eq!(lookup(platform, Context::Canvas, "Z", m).map(|b| b.id), Some("edit.undo"), "Cmd+Z on {platform:?}");
+        }
+    }
+
+    /// On macOS `ctrl` stays the separate Control key; elsewhere it is the command key as `cmd` is.
+    #[test]
+    fn ctrl_in_input_events_is_the_control_key_only_on_macos() {
+        assert!(!input_modifiers(true, &json!({"ctrl": true})).command);
+        assert!(input_modifiers(true, &json!({"ctrl": true})).ctrl);
+        assert!(input_modifiers(false, &json!({"ctrl": true})).command);
+    }
+}

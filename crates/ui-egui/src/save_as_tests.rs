@@ -327,3 +327,28 @@ fn save_as_with_no_document_never_opens_a_dialog() {
     assert!(picks.lock().unwrap().is_empty());
     assert!(app.ui.toast.is_none());
 }
+
+#[test]
+fn a_fig_export_of_a_file_with_motion_clips_says_what_it_leaves_out() {
+    let temp = Temp::new();
+    let (mut app, _) = app(Some(temp.path("anim.fig")));
+    app.run("motion.clip.create", json!({"name": "Slide", "duration": 500})).unwrap();
+    app.save_as_dialog();
+    app.poll_dialog(&egui::Context::default());
+    assert!(toast(&app).starts_with("Exported anim.fig"));
+    assert!(toast(&app).contains("motion clip"), "the toast says the animation is left out: {}", toast(&app));
+}
+
+#[test]
+fn a_one_off_export_of_a_file_with_motion_clips_says_what_it_leaves_out() {
+    let temp = Temp::new();
+    let (mut app, _) = app(Some(temp.path("one.svg")));
+    app.run("motion.clip.create", json!({"name": "Slide", "duration": 500})).unwrap();
+    let ids: Vec<_> = app.session.doc().unwrap().nodes().filter(|n| n.kind.is_shape()).map(|n| n.id).collect();
+    let setting = reissbrett_doc::ExportSetting { format: reissbrett_doc::ExportFormat::Svg, ..Default::default() };
+    crate::export_panel::save_one(&mut app, &ids, &setting, "one.svg");
+    app.poll_dialog(&egui::Context::default());
+    assert!(temp.path("one.svg").is_file());
+    assert!(toast(&app).starts_with("Exported one.svg"));
+    assert!(toast(&app).contains("motion clip"), "an SVG says it too: {}", toast(&app));
+}

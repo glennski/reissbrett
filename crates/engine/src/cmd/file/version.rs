@@ -150,6 +150,8 @@ pub(super) fn restore_version(s: &mut Session, p: &Value) -> Result<Value> {
     d.name = ds.doc.name.clone();
     // What the file published belongs to the file, not to the version.
     d.published = ds.doc.published.clone();
+    // So do the fonts it embeds: they are not part of a snapshot (a version read from a file has none).
+    d.embedded_fonts = ds.doc.embedded_fonts.clone();
     // Comments are a conversation about the file, kept apart from its design history: they stay,
     // and those on layers the version doesn't have stay where they were.
     d.comments = ds.doc.comments.clone();

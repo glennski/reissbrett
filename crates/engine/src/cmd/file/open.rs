@@ -1,7 +1,5 @@
 use super::import_ids::Renames;
-use super::load::{
-    ext, file_stem, import_summary, load_path, load_path_with_budget, load_with, read, rest_images, sibling_variables, variables_param,
-};
+use super::load::{ext, file_stem, import_summary, load_path_with_budget, load_with, read, rest_images, sibling_variables, variables_param};
 use super::*;
 
 /// How many files File ▸ Open recent keeps.
@@ -68,7 +66,10 @@ pub(crate) fn open(s: &mut Session, p: &Value) -> Result<Value> {
     let path = req_string("file.open", p, "path")?;
     // Already open: switch to it, and say when the file changed on disk since this tab read or
     // saved it (`stale`), or read it again (`reload`).
-    if let Some(i) = s.docs.iter().position(|d| d.path.as_deref() == Some(path.as_str())) {
+    // A path that names the same file another way (a link, another spelling) is the same tab.
+    let exists = crate::file_access::exists(&path);
+    let tab = s.docs.iter().position(|d| d.path.as_deref().is_some_and(|own| own == path || (exists && crate::file_access::same_file(own, &path))));
+    if let Some(i) = tab {
         s.active = i;
         remember(s, &path);
         let stale = s.ds()?.on_disk.as_ref().is_some_and(|read| crate::library::stat(&path).ok().as_ref() != Some(read));
@@ -78,7 +79,7 @@ pub(crate) fn open(s: &mut Session, p: &Value) -> Result<Value> {
         if s.ds()?.is_dirty() {
             return Err(EngineError::Disabled(
                 "file.open".into(),
-                "the open copy has unsaved changes: save them, or Revert to saved to drop them".into(),
+                "the open copy has unsaved changes: save them, or Reload (`file.revert`) to drop them".into(),
             ));
         }
         if s.live().doc_uid.is_some() {
@@ -101,6 +102,7 @@ pub(crate) fn open(s: &mut Session, p: &Value) -> Result<Value> {
         });
     }
     let summary = import_summary(&loaded.doc);
+    let fonts = crate::fonts::missing_note(&loaded.doc);
     let images_left_out = if native { loaded.images_past_budget } else { 0 };
     let mut ds = DocState::new(loaded.doc, native.then(|| path.clone()))
         .with_versions(loaded.versions)
@@ -112,18 +114,27 @@ pub(crate) fn open(s: &mut Session, p: &Value) -> Result<Value> {
     s.restore_view();
     let mut out = json!({"index": s.active, "summary": summary});
     out[if warnings { "warnings" } else { "repairs" }] = json!(loaded.issues);
+    add_font_note(&mut out, fonts);
     if retryable {
         out["retryWithHigherFigLimits"] = json!(true);
     }
     Ok(out)
 }
 
+/// A file that names fonts this machine lacks says so in its result (`missingFonts`, `fontWarning`):
+/// a headless run goes on in a stand-in font and the caller should know (RSB-113).
+fn add_font_note(out: &mut Value, note: Option<(Vec<Value>, String)>) {
+    if let Some((families, hint)) = note {
+        out["missingFonts"] = json!(families);
+        out["fontWarning"] = json!(hint);
+    }
+}
+
 /// Replace the active tab's document with its file as saved (`file.revert`, `file.open {reload}`).
 pub(super) fn revert(s: &mut Session) -> Result<()> {
     let path = s.ds()?.path.clone().ok_or_else(|| EngineError::Disabled("file.revert".into(), "the file was never saved".into()))?;
     // Stamped before reading: a change made during the read makes the next save refuse.
-    let on_disk = crate::library::stat(&path).ok();
-    let (loaded, _) = load_path(&path, None)?;
+    let (loaded, on_disk) = super::refresh::load_stable(&path)?;
     let i = s.active;
     let uid = s.ds()?.uid;
     if let Some(slot) = s.docs.get_mut(i) {
@@ -148,10 +159,12 @@ fn open_data(s: &mut Session, data: &str, p: &Value, variables: Option<&Value>) 
         load_with(&bytes, &name, variables, &reissbrett_format::rest::no_images, boolean(p, "higherFigLimits").unwrap_or(false))?;
     let warnings = rest || matches!(ext(&name).as_str(), "svg" | "penpot");
     let summary = import_summary(&loaded.doc);
+    let fonts = crate::fonts::missing_note(&loaded.doc);
     s.docs.push(DocState::new(loaded.doc, None).with_versions(loaded.versions).with_branches(loaded.branches));
     s.active = s.docs.len() - 1;
     let mut out = json!({"index": s.active, "summary": summary});
     out[if warnings { "warnings" } else { "repairs" }] = json!(loaded.issues);
+    add_font_note(&mut out, fonts);
     if retryable {
         out["retryWithHigherFigLimits"] = json!(true);
     }
@@ -195,7 +208,7 @@ pub(super) fn import(s: &mut Session, p: &Value) -> Result<Value> {
             }
             Ok(out)
         }
-        "figcraft" | "json" | "fig" | "jam" | "sketch" | "penpot" => {
+        "figcraft" | "json" | "fig" | "jam" | "sketch" | "penpot" | "xd" => {
             let resolver = path.as_deref().map(rest_images);
             let images: reissbrett_format::rest::ImageResolver = match &resolver {
                 Some(r) => r,

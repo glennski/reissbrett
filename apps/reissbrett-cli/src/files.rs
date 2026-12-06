@@ -15,9 +15,17 @@ pub(crate) fn plain(text: &str) -> String {
     text.chars().map(|c| if c.is_control() { c.escape_default().to_string() } else { c.to_string() }).collect()
 }
 
+/// Say on stderr when `doc` names fonts this machine lacks: the run goes on, laying out and drawing
+/// their text in a stand-in font (RSB-113). `font.replace` in a script settles it.
+fn warn_missing_fonts(doc: &Document, io: &mut Io) {
+    if let Some((_, hint)) = reissbrett_engine::fonts::missing_note(doc) {
+        errln!(io, "warning: {}", plain(&hint));
+    }
+}
+
 pub fn load(path: &str, io: &mut Io) -> CliResult<Document> {
     let (doc, notes) = load_noted(path)?;
-    if ext(path) == "penpot" {
+    if is_noted_import(path) {
         for note in notes {
             errln!(io, "note: {note}");
         }
@@ -28,6 +36,11 @@ pub fn load(path: &str, io: &mut Io) -> CliResult<Document> {
 /// The document with the loader's notes (repairs of a damaged file, or import warnings).
 pub(crate) fn load_noted(path: &str) -> CliResult<(Document, Vec<String>)> {
     reissbrett_engine::cmd::file::load(path).map_err(|e| CliError::Failed(format!("can't open {path}: {e}")))
+}
+
+/// Whether the import of `path` says on stderr what it left out: `.penpot` and `.xd` files.
+fn is_noted_import(path: &str) -> bool {
+    matches!(ext(path).as_str(), "penpot" | "xd")
 }
 
 fn ext(path: &str) -> String {
@@ -154,6 +167,12 @@ pub fn write_doc(doc: &Document, page: NodeId, out: &str, strict: bool, io: &mut
         let thumb = reissbrett_engine::cmd::file::thumbnail(doc);
         reissbrett_engine::file_access::save_native_file(out, doc, thumb.as_deref(), &[], &[], &[]).map_err(|e| CliError::Failed(e.to_string()))?;
         return Ok(());
+    }
+    // Formats that hold no motion say so (`.fig` and `.penpot` do it with their own warnings).
+    if matches!(e.as_str(), "svg" | "png" | "jpg" | "jpeg" | "webp" | "pdf")
+        && let Some(note) = doc.motion_loss_note()
+    {
+        errln!(io, "note: {note}");
     }
     let bytes = match e.as_str() {
         "json" => {
@@ -293,6 +312,49 @@ pub struct Target {
     pub vd_compat: VdCompat,
     /// Fail, writing nothing, when the export would leave something out (`.fig`, `.penpot` and XML).
     pub strict: bool,
+    /// An app project's folder layout (`file.exportLayers {layout}`): flat, flutter, ios or android.
+    pub layout: Option<String>,
+    /// A still frame of a motion clip (`--motion-time`, `--motion-clip`).
+    pub motion_time: Option<f64>,
+    pub motion_clip: Option<String>,
+}
+
+/// The document as of `--motion-time` of the clip `--motion-clip` (else the file's only clip), for an
+/// export or render of a still frame; `None` when no frame was asked for, with a note when the file
+/// has motion that the output leaves out. `whole_file` is `.fig` or `.penpot`, which hold no motion
+/// and so no frame of it either.
+fn motion_frame(doc: &Document, clip: Option<&str>, time: Option<f64>, whole_file: bool, io: &mut Io) -> CliResult<Option<Document>> {
+    if clip.is_none() && time.is_none() {
+        // `.fig` and `.penpot` name the loss with their own warnings.
+        if !whole_file && let Some(note) = doc.motion_loss_note() {
+            errln!(io, "note: {note}");
+        }
+        return Ok(None);
+    }
+    if whole_file {
+        return Err(CliError::Usage("--motion-time and --motion-clip need an image, SVG, PDF or XML output: .fig and .penpot hold no motion".into()));
+    }
+    let mut p = json!({});
+    if let Some(c) = clip {
+        p["motionClip"] = json!(c);
+    }
+    if let Some(t) = time {
+        p["motionTime"] = json!(t);
+    }
+    let framed = reissbrett_engine::cmd::motion::frame_of("export", doc, &p).map_err(|e| CliError::Failed(e.to_string()))?;
+    let Some((at, info)) = framed else { return Ok(None) };
+    errln!(io, "note: still frame of motion clip {} at {} ms; the output has no animation", info["name"].as_str().unwrap_or("?"), info["time"]);
+    Ok(Some(at))
+}
+
+/// What a folder export writes: `target`, else the page's top-level frames, else its top-level layers.
+fn folder_ids(doc: &Document, page: NodeId, target: Option<NodeId>) -> Vec<NodeId> {
+    if let Some(t) = target {
+        return vec![t];
+    }
+    let kids = children(doc, page);
+    let frames: Vec<NodeId> = kids.iter().copied().filter(|i| doc.node(*i).is_some_and(|n| n.kind.is_frame_like())).collect();
+    if frames.is_empty() { kids } else { frames }
 }
 
 pub fn export(file: &str, out: &str, t: &Target, io: &mut Io) -> CliResult<i32> {
@@ -302,6 +364,20 @@ pub fn export(file: &str, out: &str, t: &Target, io: &mut Io) -> CliResult<i32> 
 
 /// [`export`] of a document that is already loaded (a file of the account, open live).
 pub fn export_doc(doc: &Document, out: &str, t: &Target, io: &mut Io) -> CliResult<i32> {
+    let whole = match t.format.as_deref() {
+        Some(f) => f.eq_ignore_ascii_case("fig") || f.eq_ignore_ascii_case("penpot"),
+        None => matches!(ext(out).as_str(), "fig" | "penpot"),
+    };
+    let framed = motion_frame(doc, t.motion_clip.as_deref(), t.motion_time, whole, io)?;
+    let doc = framed.as_ref().unwrap_or(doc);
+    warn_missing_fonts(doc, io);
+    let layout = t.layout.as_deref().filter(|l| *l != "flat");
+    // A layout writes a folder: an image, `.fig` or `.penpot` name would write something else.
+    if let Some(layout) = layout
+        && (image_format(&ext(out)).is_some() || matches!(ext(out).as_str(), "fig" | "penpot"))
+    {
+        return Err(CliError::Usage(format!("--layout {layout} writes a folder: give --out a folder, not {out}")));
+    }
     // `.fig`: the whole file.
     if t.format.as_deref().map_or(ext(out) == "fig", |f| f.eq_ignore_ascii_case("fig")) {
         write(out, &fig_bytes(doc, out, t.strict, io)?)?;
@@ -322,6 +398,9 @@ pub fn export_doc(doc: &Document, out: &str, t: &Target, io: &mut Io) -> CliResu
     };
     let target = node.map(|q| find_node(doc, page, q)).transpose()?;
     let single = image_format(&ext(out)).is_some();
+    if let Some(layout) = layout {
+        return export_layout(doc, folder_ids(doc, page, target), layout, out, io);
+    }
     // The bytes and what an Android Vector Drawable changed or left out, like the .fig notes.
     let bytes_of = |ids: &[NodeId]| {
         let setting = ExportSetting { format: fmt, print: *print, vd_compat: t.vd_compat, ..Default::default() };
@@ -342,14 +421,7 @@ pub fn export_doc(doc: &Document, out: &str, t: &Target, io: &mut Io) -> CliResu
     if !t.strict {
         reissbrett_engine::file_access::create_dir_all(out).map_err(|e| CliError::Failed(e.to_string()))?;
     }
-    let ids = match target {
-        Some(t) => vec![t],
-        None => {
-            let kids = children(doc, page);
-            let frames: Vec<NodeId> = kids.iter().copied().filter(|i| doc.node(*i).is_some_and(|n| n.kind.is_frame_like())).collect();
-            if frames.is_empty() { kids } else { frames }
-        }
-    };
+    let ids = folder_ids(doc, page, target);
     if ids.is_empty() {
         return Err(CliError::Failed("the page is empty: nothing to export".into()));
     }
@@ -394,6 +466,36 @@ pub fn export_doc(doc: &Document, out: &str, t: &Target, io: &mut Io) -> CliResu
     Ok(0)
 }
 
+/// `ids` in the app project `layout` (flutter, ios or android), through the engine's
+/// `file.exportLayers`: one line per file written, a note per renamed layer, and a failure when the
+/// engine's file limit left layers out.
+fn export_layout(doc: &Document, ids: Vec<NodeId>, layout: &str, out: &str, io: &mut Io) -> CliResult<i32> {
+    if ids.is_empty() {
+        return Err(CliError::Failed("the page is empty: nothing to export".into()));
+    }
+    let total = ids.len();
+    let mut s = Session::with_document(doc.clone());
+    let r = s.execute("file.exportLayers", &json!({"ids": ids, "layout": layout, "dir": out})).map_err(|e| CliError::Failed(e.to_string()))?;
+    for f in r["files"].as_array().into_iter().flatten() {
+        outln!(io, "{}", f["path"].as_str().unwrap_or_default());
+    }
+    for n in r["renamed"].as_array().into_iter().flatten() {
+        errln!(
+            io,
+            "note: layer `{}` shares its asset name `{}` with another layer: written as `{}`",
+            plain(n["layer"].as_str().unwrap_or("")),
+            n["asset"].as_str().unwrap_or(""),
+            n["as"].as_str().unwrap_or("")
+        );
+    }
+    // The engine stops at its file limit; the layers past it were not written.
+    let skipped = r["skipped"].as_u64().unwrap_or(0);
+    if skipped > 0 {
+        return Err(CliError::Failed(format!("{skipped} of {total} layers weren't written: too many files for one export (pick fewer with --node)")));
+    }
+    Ok(0)
+}
+
 fn refuse_dropping_images(input: &str, out: &str, images_left_out: usize) -> CliResult<()> {
     if images_left_out > 0 && reissbrett_engine::file_access::same_file(input, out) {
         return Err(CliError::Failed(format!(
@@ -416,7 +518,7 @@ fn refuse_dropping_images_from_script(input: Option<(&str, usize)>, active: &rei
 pub fn convert(input: &str, out: &str, strict: bool, io: &mut Io) -> CliResult<i32> {
     let (loaded, _) = reissbrett_engine::cmd::file::load_path(input, None).map_err(|e| CliError::Failed(format!("can't open {input}: {e}")))?;
     refuse_dropping_images(input, out, loaded.images_past_budget)?;
-    if ext(input) == "penpot" {
+    if is_noted_import(input) {
         for note in &loaded.issues {
             errln!(io, "note: {note}");
         }
@@ -432,13 +534,17 @@ pub fn convert(input: &str, out: &str, strict: bool, io: &mut Io) -> CliResult<i
     Ok(0)
 }
 
-pub fn render(file: &str, out: &str, scale: f64, page: Option<&str>, io: &mut Io) -> CliResult<i32> {
+pub fn render(file: &str, out: &str, scale: f64, page: Option<&str>, motion: (Option<&str>, Option<f64>), io: &mut Io) -> CliResult<i32> {
     let doc = load(file, io)?;
-    render_doc(&doc, out, scale, page, io)
+    render_doc(&doc, out, scale, page, motion, io)
 }
 
-/// [`render`] of a document that is already loaded (a file of the account, open live).
-pub fn render_doc(doc: &Document, out: &str, scale: f64, page: Option<&str>, io: &mut Io) -> CliResult<i32> {
+/// [`render`] of a document that is already loaded (a file of the account, open live). `motion` is
+/// the clip and the time of a still frame.
+pub fn render_doc(doc: &Document, out: &str, scale: f64, page: Option<&str>, motion: (Option<&str>, Option<f64>), io: &mut Io) -> CliResult<i32> {
+    let framed = motion_frame(doc, motion.0, motion.1, false, io)?;
+    let doc = framed.as_ref().unwrap_or(doc);
+    warn_missing_fonts(doc, io);
     let page = page_named(doc, page)?;
     let e = ext(out);
     if !matches!(e.as_str(), "png" | "jpg" | "jpeg" | "webp") {
@@ -499,7 +605,12 @@ pub fn run_script(script: &str, input: Option<&str>, out: Option<&str>, strict: 
     let (mut s, input_images_left_out) = match input {
         Some(path) => {
             let mut s = Session::empty();
-            s.execute("file.open", &json!({"path": path})).map_err(|e| CliError::Failed(format!("can't open {path}: {e}")))?;
+            let opened = s.execute("file.open", &json!({"path": path})).map_err(|e| CliError::Failed(format!("can't open {path}: {e}")))?;
+            if is_noted_import(path) {
+                for note in opened["warnings"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+                    errln!(io, "note: {}", plain(note));
+                }
+            }
             let left_out = s.ds().map_err(|e| CliError::Failed(e.to_string()))?.images_lost_saving_to(path).unwrap_or(0);
             (s, left_out)
         }
@@ -543,8 +654,21 @@ pub(crate) fn run_steps(
         errln!(io, "the script's document changes were rolled back");
         return Ok(1);
     }
+    // A document that still names a font this machine lacks was laid out in a stand-in font: the
+    // last line says which, and so does stderr.
+    let fonts = s.ds().ok().and_then(|ds| reissbrett_engine::fonts::missing_note(&ds.doc));
     for (i, (step, v)) in steps.iter().zip(scope.results()).enumerate() {
-        outln!(io, "{}", json!({"step": i, "command": step.command, "ok": true, "result": v}));
+        let mut line = json!({"step": i, "command": step.command, "ok": true, "result": v});
+        if i + 1 == steps.len()
+            && let Some((families, hint)) = &fonts
+        {
+            line["missingFonts"] = json!(families);
+            line["fontWarning"] = json!(hint);
+        }
+        outln!(io, "{line}");
+    }
+    if let Some((_, hint)) = &fonts {
+        errln!(io, "warning: {}", plain(hint));
     }
     if let Some(out) = out {
         let ds = s.ds().map_err(|e| CliError::Failed(e.to_string()))?;
@@ -701,6 +825,53 @@ mod tests {
             assert_eq!(std::fs::read(&path).unwrap(), b"previous export");
         }
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// A still frame is the file as of a time, the file at rest is left alone with a note that the
+    /// motion is not in the output, and `.fig` and `.penpot` refuse a frame they can't hold.
+    #[test]
+    fn a_still_frame_shows_the_motion_at_its_time_and_a_plain_export_says_it_left_it_out() {
+        use reissbrett_doc::{MotionClip, MotionProp, MotionTrack, MotionValue};
+        let mut doc = Document::new("motion");
+        let page = doc.first_page().unwrap();
+        let r = doc.create(page, reissbrett_doc::NodeKind::Rectangle, "Box", 0.0, 0.0, 10.0, 10.0).unwrap();
+        let mut track = MotionTrack::new(r, MotionProp::Width);
+        track.set_key(0, MotionValue::Number(10.0), None);
+        track.set_key(1000, MotionValue::Number(100.0), None);
+        let mut clip = MotionClip::new(doc.next_motion_id(), "Slide", 1000);
+        clip.tracks.push(track);
+        doc.motion.push(clip);
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let at = motion_frame(&doc, Some("Slide"), Some(1000.0), false, &mut Io { out: &mut out, err: &mut err }).unwrap().unwrap();
+        assert!(at.node(r).unwrap().width > doc.node(r).unwrap().width, "the frame is ahead of the layers at rest");
+        assert!(String::from_utf8_lossy(&err).contains("still frame"), "{}", String::from_utf8_lossy(&err));
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        assert!(motion_frame(&doc, None, None, false, &mut Io { out: &mut out, err: &mut err }).unwrap().is_none());
+        assert!(String::from_utf8_lossy(&err).contains("motion clip"), "a plain export says the motion is left out");
+        assert!(matches!(motion_frame(&doc, None, Some(0.0), true, io!()), Err(CliError::Usage(_))));
+        assert!(matches!(motion_frame(&doc, Some("Nope"), None, false, io!()), Err(CliError::Failed(_))));
+    }
+
+    /// A conversion to a format without motion says the clips are left out; one to a native file
+    /// keeps them and says nothing.
+    #[test]
+    fn convert_names_the_motion_a_format_leaves_out() {
+        use reissbrett_doc::{MotionClip, MotionProp, MotionTrack, MotionValue};
+        let mut doc = Document::new("motion");
+        let page = doc.first_page().unwrap();
+        let r = doc.create(page, reissbrett_doc::NodeKind::Rectangle, "Box", 0.0, 0.0, 10.0, 10.0).unwrap();
+        let mut track = MotionTrack::new(r, MotionProp::Width);
+        track.set_key(0, MotionValue::Number(10.0), None);
+        let mut clip = MotionClip::new(doc.next_motion_id(), "Slide", 1000);
+        clip.tracks.push(track);
+        doc.motion.push(clip);
+        let dir = temp_dir("convert-motion");
+        for (name, noted) in [("a.svg", true), ("a.png", true), ("a.pdf", true), ("a.figcraft", false)] {
+            let (mut out, mut err) = (Vec::new(), Vec::new());
+            write_doc(&doc, page, dir.join(name).to_str().unwrap(), false, &mut Io { out: &mut out, err: &mut err }).unwrap();
+            assert_eq!(String::from_utf8_lossy(&err).contains("motion clip"), noted, "{name}: {}", String::from_utf8_lossy(&err));
+        }
         std::fs::remove_dir_all(dir).unwrap();
     }
 

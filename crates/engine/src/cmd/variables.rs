@@ -798,7 +798,13 @@ pub fn has_field(doc: &Document, node: NodeId, field: &str) -> bool {
     }
     match super::lists::list_binding(field) {
         Some((BoundList::Effects, i, f)) => effect_field(doc, node, i, f).is_some(),
-        _ => field.split('/').next() != Some(BoundList::Effects.prefix()),
+        Some(_) => true,
+        // `fills/1` or `effects/x/radius` start like a list item's key but name no field: refuse them
+        // instead of storing a key nothing reads.
+        None => {
+            let first = field.split('/').next();
+            ![BoundList::Fills, BoundList::Strokes, BoundList::Effects, BoundList::Grids].iter().any(|l| first == Some(l.prefix()))
+        }
     }
 }
 

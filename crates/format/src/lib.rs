@@ -18,6 +18,7 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 
 pub mod dtcg;
+pub(crate) mod embedded_fonts;
 pub mod fig;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod image_store;
@@ -34,6 +35,7 @@ mod sketch_api;
 mod streaming_save;
 pub mod thumbnail;
 pub mod video;
+pub mod xd;
 
 pub use density::{pixel_density, placed_size};
 #[cfg(not(target_arch = "wasm32"))]
@@ -120,6 +122,26 @@ impl Version {
         }
     }
 
+    /// This version without the context entries of its snapshot (what a compatibility copy keeps);
+    /// itself, unread, when it has none.
+    pub fn without_context(&self) -> Result<Version, FormatError> {
+        let doc = self.document()?;
+        if doc.context.is_empty() {
+            return Ok(self.clone());
+        }
+        Ok(Version { snapshot: Snapshot::Doc(Arc::new(doc.without_context())), ..self.clone() })
+    }
+
+    /// This version without the motion clips of its snapshot (what a compatibility copy keeps);
+    /// itself, unread, when it has none.
+    pub fn without_motion(&self) -> Result<Version, FormatError> {
+        let doc = self.document()?;
+        if doc.motion.is_empty() {
+            return Ok(self.clone());
+        }
+        Ok(Version { snapshot: Snapshot::Doc(Arc::new(doc.without_motion())), ..self.clone() })
+    }
+
     /// The images the snapshot uses, by hash.
     pub fn images(&self) -> &BTreeMap<String, ImageData> {
         match &self.snapshot {
@@ -159,6 +181,30 @@ pub struct Branch {
     pub versions: Vec<Version>,
 }
 
+impl Branch {
+    /// This branch without the motion clips of its documents and versions.
+    pub fn without_motion(&self) -> Result<Branch, FormatError> {
+        let strip = |d: &Arc<Document>| if d.motion.is_empty() { d.clone() } else { Arc::new(d.without_motion()) };
+        Ok(Branch {
+            base: strip(&self.base),
+            head: strip(&self.head),
+            versions: self.versions.iter().map(Version::without_motion).collect::<Result<_, _>>()?,
+            ..self.clone()
+        })
+    }
+
+    /// This branch without the context entries of its documents and versions.
+    pub fn without_context(&self) -> Result<Branch, FormatError> {
+        let strip = |d: &Arc<Document>| if d.context.is_empty() { d.clone() } else { Arc::new(d.without_context()) };
+        Ok(Branch {
+            base: strip(&self.base),
+            head: strip(&self.head),
+            versions: self.versions.iter().map(Version::without_context).collect::<Result<_, _>>()?,
+            ..self.clone()
+        })
+    }
+}
+
 /// A file as read: the document, the repairs made (and versions skipped), and its version
 /// history, oldest first.
 #[derive(Debug)]
@@ -178,6 +224,12 @@ impl From<Document> for Loaded {
 
 /// Content hash used as an image's key.
 pub fn image_hash(bytes: &[u8]) -> String {
+    content_hash(bytes)
+}
+
+/// The SHA-256 of `bytes` in lower-case hex: the key of an image and the name of an embedded font
+/// file.
+pub fn content_hash(bytes: &[u8]) -> String {
     let d = sha2::Sha256::digest(bytes);
     d.iter().map(|b| format!("{b:02x}")).collect()
 }
@@ -613,7 +665,19 @@ pub fn save_bytes_with_history(
     if let Some(lib) = &doc.published {
         library::write(&mut z, lib, &written)?;
     }
+    put_embedded_fonts(&mut z, doc)?;
     z.finish().map_err(io_err)
+}
+
+/// Add the fonts the document embeds (`fonts/index.json` and the files); nothing when it embeds none.
+fn put_embedded_fonts(z: &mut craft_figcraft_format::ArchiveWriter, doc: &Document) -> Result<(), FormatError> {
+    embedded_fonts::check(&doc.embedded_fonts)?;
+    let Some(index) = embedded_fonts::index_bytes(&doc.embedded_fonts)? else { return Ok(()) };
+    put(z, embedded_fonts::INDEX, craft_figcraft_format::Compression::Level(3), &index)?;
+    for f in doc.embedded_fonts.iter() {
+        put(z, &embedded_fonts::member(&f.hash), craft_figcraft_format::Compression::Level(3), f.bytes.as_slice())?;
+    }
+    Ok(())
 }
 
 /// Write version history `versions` (oldest first) under `dir`: `<dir>/index.json` and one
@@ -711,6 +775,7 @@ fn load_archive(z: &mut impl craft_figcraft_format::NativeArchive, budget: Image
         Ok(lib) => doc.published = lib.map(Arc::new),
         Err(e) => issues.push(format!("the published library was skipped: {e}")),
     }
+    doc.embedded_fonts = Arc::new(embedded_fonts::read(z, &mut unpacked, &mut issues));
     let mut budget = MAX_VERSION_BYTES;
     let versions = read_versions(z, "versions", &images, &mut issues, &mut budget, &mut unpacked);
     let branches = read_branches(z, &images, &mut issues, &mut unpacked);
@@ -1223,6 +1288,7 @@ fn load_archive_lazy(path: &std::path::Path, mut z: LocalZipArchive, total: u64,
         Ok(lib) => doc.published = lib.map(Arc::new),
         Err(e) => issues.push(format!("the published library was skipped: {e}")),
     }
+    doc.embedded_fonts = Arc::new(embedded_fonts::read(&mut z, &mut unpacked, &mut issues));
 
     let mut ver_budget = MAX_VERSION_BYTES;
     let mut versions = read_versions(&mut z, "versions", &placeholder_keys, &mut issues, &mut ver_budget, &mut unpacked);
@@ -1292,7 +1358,11 @@ pub fn load_file(path: &std::path::Path) -> Result<(Document, Vec<String>), Form
 #[cfg(test)]
 mod branch_tests;
 #[cfg(test)]
+mod context_tests;
+#[cfg(test)]
 mod dtcg_tests;
+#[cfg(test)]
+mod embedded_fonts_tests;
 #[cfg(test)]
 mod guides_tests;
 #[cfg(test)]
@@ -1305,6 +1375,8 @@ mod jpeg_tests;
 mod large_tests;
 #[cfg(test)]
 mod lazy_image_tests;
+#[cfg(test)]
+mod motion_tests;
 #[cfg(test)]
 mod raw_gate_tests;
 #[cfg(test)]

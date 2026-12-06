@@ -115,8 +115,8 @@ Each may be given more than once, as `--flag DIR` or `--flag=DIR`:
   `variables` file it may name), `save_file`, `export {path}`, and through `run_command` / `batch`
   every command that names a file: `file.open`, `file.openRecent` (recent files outside the roots
   are never listed, opened, removed or named: `index` counts the files listed), `file.import`,
-  `file.placeImage`, `image.place`, `file.save`, `file.saveAs`, `file.revert`, `file.recover`,
-  `file.export`, `file.exportSvg`, `file.exportLayers` (and the folders it makes), `file.exportFramesPdf`, the images and variables JSON read next to an imported REST API
+  `file.placeImage`, `image.place`, `file.save`, `file.saveAs`, `file.revert`, `file.refresh`, `file.recover`,
+  `file.export`, `file.exportSvg`, `file.exportLayers` (and the folders it makes), `file.exportFramesPdf`, `file.exportPrototypeHtml`, the images and variables JSON read next to an imported REST API
   file, `library.add` and the library files open documents link to, `variable.import` /
   `variable.export`, `codeConnect.import` / `codeConnect.export`, `component.playground {path}`,
   `plugin.import {path}`, a development plugin's module read again from disk,
@@ -191,12 +191,17 @@ Each may be given more than once, as `--flag DIR` or `--flag=DIR`:
 
 ### Fonts
 
-The headless server lays text out with the same fonts as the app: the fonts built into Reißbrett
-plus the installed system fonts, indexed once, the first time text is laid out (a session that
+The headless server lays text out with the same fonts as the app: the fonts built into Reißbrett (a
+core; the other families are fetched from the font store when a document needs them and downloads are
+allowed, see [`fonts.md`](fonts.md)) plus the installed system fonts, indexed once, the first time text is laid out (a session that
 never touches text never pays for it). So text sizes, auto layout and exports match what users see
 in the app. For renders that come out the same on every machine (CI), start it with
 `reissbrett-cli mcp --no-system-fonts` or set `REISSBRETT_NO_SYSTEM_FONTS=1`: text then uses only the
-built-in fonts. Attached, the app's own fonts apply. The browser build has no system fonts.
+built-in fonts. Attached, the app's own fonts apply. The browser build has no system fonts; it has the same `font.*` commands for downloads and uploads kept in the browser ([`fonts.md`](fonts.md#in-the-browser-rsb-114)). A session
+without a connection to a machine that has a font doesn't fail on it: text is laid out in the stand-in
+font and `file.open` and `file.export` return `missingFonts` and `fontWarning` (a hint, not an error).
+With a connection, start the server with `--allow-font-downloads` (or `REISSBRETT_ALLOW_FONT_DOWNLOADS=1`,
+which a container also takes) and the agent can `font.download` the family; nothing is saved for the app.
 
 ## Configure a client
 
@@ -451,9 +456,11 @@ may be 1 MiB.
   `text.missingFonts` lists the families the document names that aren't installed
   (`{families: [{family, layers, source}]}`); their text draws in a fallback font. On the desktop,
   `font.download {family}` installs a family whose `source` isn't null (Google Fonts, Noto) from
-  the font store, in the background: pinned, checksum-verified files into the Craft apps' shared
-  font folder. It works only while the user has allowed downloading fonts, which only the user can
-  do, in the app's Missing fonts window; otherwise it is refused. Call it again for its progress
+  the font store, in the background: pinned, checksum-verified files into Reißbrett's font cache (a
+  `reissbrett/Fonts` folder in the system's cache folder). It works only while the user has allowed
+  downloading fonts, which only the user can do, in the app's Missing fonts or Fonts window, or the
+  operator of a headless server, who starts it with `reissbrett-cli mcp --allow-font-downloads` or
+  `REISSBRETT_ALLOW_FONT_DOWNLOADS=1` (no command or agent can); otherwise it is refused. Call it again for its progress
   (`{state: downloading, done, total}`); once installed, the call fits the open document's text to
   the font (`{state: installed, refitted}`). `font.downloads` lists the downloads and whether
   downloading is allowed (`{allowed, downloads: [{family, state, error?}]}`), and
@@ -464,6 +471,39 @@ may be 1 MiB.
   Text boxes keep the size they were measured at: both refit the open document's auto-sizing text
   in the new families (`refitted: [ids]`), and `text.refit {ids?}` does it for any text, e.g. a
   file saved while its fonts were missing.
+  The font manager (desktop; the Fonts window, Text ▸ Fonts, opens with `font.manager {tab?}`):
+  `font.installed {query?, source?}` lists the installed families and where each comes from
+  (`own`, `store`, `system`, `built-in`, `session`; `removable` for downloaded ones, `forgettable`
+  with their `paths` for added ones), `font.search {query?, limit?}` the font store's families
+  without a request, and `font.info {family}` a family's files, styles and what its licence flags
+  (OS/2 `fsType`) say about embedding it in PDF and SVG exports. `font.remove {family}` deletes a
+  downloaded family's files from the font cache; it is not undoable (the files are not kept, the result says `undoable: false`; `font.download` fetches the family again). `font.add {path}` uses a font file, or a folder of
+  them, as the user's own fonts: they are not copied, the path is kept in a list the font scan
+  reads (read through the automation roots like any file; for a folder every level below it is checked, and a link out of the roots refuses the folder); `font.forget {path}` takes it off the
+  list and never deletes the user's file.
+  `font.replace {family, with, ids?, edits?}` uses the installed family `with` wherever the text names
+  `family` (layers and their styled ranges; for the whole document also its text styles and font
+  family variables; with `ids` only those layers). It is undoable and returns the changed `layers`,
+  `styles`, `variables`, the `edits` (every place that changed) and what the document still `missing`. Sending a result's `edits` back with the two families swapped takes the replacement back exactly (layers, styled ranges, text styles and variables), leaving text that used `with` before alone. A headless run (CLI, MCP) that opens or
+  exports a file with a font this machine lacks does not stop: the text is laid out and drawn in a
+  stand-in font, and the result of `file.open` and `file.export` carries `missingFonts` and a
+  `fontWarning` (the same text as `reissbrett-cli` prints as `warning:` on stderr; its `run` also
+  adds both to its last result line). Start such a script with `font.replace` steps to settle them:
+  `[{"command": "font.replace", "params": {"family": "Roboto", "with": "Inter"}}, …]`, run as
+  `reissbrett-cli run script.json --in file.figcraft --out file.figcraft --in-place`. With a
+  connection and downloads allowed (see `font.download`) the real font can be fetched instead.
+  `font.embed {families | family}` optionally saves the font files of installed families in the
+  document, so a machine without them still draws its text (never the default; the file grows by
+  their size, the result says by how much: `addedBytes`, `totalBytes`). A font whose OS/2 `fsType`
+  forbids embedding (or allows it only to view and print, or as bitmaps), and one built into the app, is
+  refused with the reason in `refused`; when none could be embedded the call fails with the reasons.
+  `font.unembed {families | family}` takes them out again; `font.embedded {family?}` lists what the document
+  carries (`families` with `source`: `in document` when the machine has no other copy) and, with `family`, a
+  `candidate` (`allowed`, size, licence flags, or why not). Both are undoable. `file.save` writes the fonts
+  only while the document has any and reports `embeddedFonts`; `file.export` to `.fig` or Penpot and a `.fig`
+  `file.saveCopy` leave them out and report `embeddedFontsLoss` and a warning. On opening, an embedded
+  font stands in for a missing family (no download, no consent): `text.missingFonts` lists those under
+  `inDocument`, and they are not in `missingFonts` of `file.open`.
   OpenType features: `features {"liga": false, "tnum": true}`.
   Decorations: `textDecorationStyle` (`solid`, `dotted`, `wavy`), `textDecorationThickness` and
   `textDecorationOffset` (`auto`, px, or `"10%"` of the font size; the offset runs from the baseline
@@ -472,6 +512,31 @@ may be 1 MiB.
   `textPosition` (`none`, `superscript`, `subscript`) is one as well, so `text.style` with
   `start`/`end` raises or lowers only those chars; it wins over the layer's `sups` / `subs`
   features, which move onto the chars the first time a position is set.
+- **Icon libraries** (desktop): `icons.libraries` lists the openly licensed icon sets Reißbrett
+  can download (Phosphor Icons and Bootstrap Icons, both MIT) with their credit, whether each is
+  downloaded, which version, whether that is the version this build pins, and whether downloading
+  is allowed (`{allowed, libraries: [{id, name, licence, credit, homepage, variants, version,
+  bytes, installed, installedVersion?, upToDate?, state?}]}`). A library is downloaded once, then
+  works offline: `icons.search`, `icons.insert` and `icons.libraries` never touch the network.
+  **No agent can allow downloads.** `icons.download {library}` fetches a pinned npm archive,
+  checked against its size and sha256, and unpacks it into Reißbrett's icons folder, but only
+  after the person at the app clicked Download in the Icons tab (like `font.download`), and never
+  in a session confined to automation roots, which MCP always is. Without that, and without a
+  cached library, `icons.download`, `icons.search` and `icons.insert` answer with a `Disabled`
+  error that names who can turn downloads on and where. Tell the person to download the library
+  once in the app. `icons.update {library, force?}` fetches the pinned archive again under the
+  same permission, checks it and replaces the copy only when it passes (the old copy stays on a
+  failure); it does nothing when the copy already is the pinned version. `icons.remove {library}`
+  deletes a downloaded library (`{removed, undoable: false}`): Undo can't bring the files back,
+  icons already placed stay as ordinary layers. An agent started inside the app asks the person
+  before any of the three. `icons.search {query?, library?, variant?, limit?}` finds icons by name
+  (`{icons: [{library, variant, name}], total, notInstalled?, hint?}`), and `icons.insert {library,
+  name, variant?, size?, color?, x?, y?}` places one as a frame of editable vector layers centred
+  on the point (default: the middle of the view), in the frame or auto layout slot under it,
+  `size` px wide (default 24) and drawn in `color` (default black), and selects it (`{id,
+  parent}`). Variants: Phosphor `regular`, `thin`, `light`, `bold`, `fill`, `duotone`; Bootstrap
+  `regular`, `fill`. In the browser build the same ids answer that icon libraries are desktop
+  only.
 - **Wrap style** (`auto`, `balance`, `pretty`) works at three levels: `wrapStyle` on `node.set`
   sets the layer (every paragraph); with `start`/`end` it sets the paragraphs those chars touch,
   and a paragraph's own style beats the layer's. `text.wrapStyle` sets the selected paragraphs while
@@ -574,12 +639,12 @@ a later step can use `{"$step": 0, "field": "ids/0"}` to target the first match.
 | `select {ids}` | Replace the selection (`[]` deselects). |
 | `export {ids, format, scale \| size, path?, bleed?, cropMarks?, bleedMarks?, cmyk?, contentsOnly?, includeBoundingBox?, svgOutlineText?, svgIdAttribute?, svgSimplifyStroke?, vdCompat?, colorProfile?, quality?}` | png, jpg, svg, webp, pdf, xml (an Android Vector Drawable: `svgIdAttribute` writes `android:name`, `vdCompat` is `bestEffort` (default: approximated with a warning), `exact` (left out with a warning) or `ignore` (no warnings: overlapping layer opacity dropped, even-odd fills kept as `fillType="evenOdd"`, diamond gradients left out), and the result lists `warnings` for what was changed or left out), or `fig`: the whole file as `.fig`, experimental (see Exporting `.fig` files below); `size` is `2x`, `512w` or `512h`; `quality` is the JPG quality, 1 to 100 (default 90). The image covers what the layers paint (shadows towards their offset, strokes, unclipped children, a mask group's mask; hidden layers take no room; a slice is its area with everything under it, or only the frame or group it sits in while `contentsOnly` is on); `contentsOnly: false` also draws every other layer showing in that area, `includeBoundingBox` exports the layers' own boxes; SVG: `svgOutlineText: false` keeps `<text>`, `svgIdAttribute` writes unique ids from layer names, `svgSimplifyStroke: false` writes every stroke as an outline; png, jpg and webp: `colorProfile` is `sameAsFile` (default: the document's profile), `srgb` or `displayP3`, the pixels converted (out-of-gamut colors clip) and the file tagged for it (PNG: `sRGB` chunk, or ICC and `cICP` for Display P3; JPG: ICC profile; WebP: ICC profile for Display P3, none for sRGB) (SVG, XML and RGB PDF output are always sRGB; PDF with `cmyk` is DeviceCMYK). The same options go in export settings (`export.add` / `export.update`). PDF: frames one page each (sized in points), anything else together on one page; print options: `bleed` (points or a length like `"3mm"`, `"0.125in"`), crop and bleed marks, CMYK colour (see Exports below), also taken by `file.export`, `file.exportLayers`, `file.exportFramesPdf` and stored per export setting by `export.add` / `export.update`; `run_command` `file.exportFramesPdf {page?, path?}` writes every top-level frame of a page. Without `path`, images come back as MCP image content, SVG as text, XML as text followed by `{format, bytes, warnings}`. Layers' own export settings: `run_command` with `export.add` / `export.update {index, size?, suffix?, format?}` / `export.remove` and `file.exportLayers {ids?, dir?, assets?}` (every layer once per setting, named `<layer><suffix>.<format>`, a slash in a layer name making a folder; `assets: true` exports the Inspect tab's assets instead: icons as SVG, images as PNG; `layout: "flutter" | "ios" | "android"` exports the layers as PNGs in that app project's folders instead: `2.0x/` and `3.0x/` folders, an `.imageset` with `@2x`, `@3x` and `Contents.json`, or `drawable-mdpi` … `drawable-xxxhdpi`, names in lower snake case). |
 | `screenshot {ids?, scale?, maxSize?, path?, window?}` | PNG of the page (with background) or of layers, scaled to fit `maxSize` (default 1600). With `path` the PNG is written to that file (inside the write root) and the result is JSON text only (`path`, `width`, `height`, `scale`), for callers that cannot take an image block, such as programmatic tool calling. `window: true` captures the app window in front when attached, a window id (see Windows below) that window. |
-| `open_file {path, variables?, reload?}` / `save_file {path?}` | Open `.figcraft`, `.json` (Reißbrett JSON or REST API file JSON with its variables, see below), `.fig` or FigJam `.jam` (best effort, see below), `.sketch` (Sketch 48 and newer, best effort), `.svg` (see Importing SVG below) or an image; save as `.figcraft`. `open_file` returns `opened` (for a file opened anew, a `summary` of `name`, `pages`, `layers` and `images`, and `warnings` or `repairs`; a file that was already open gives its `index`, with `stale: true` when the file changed on disk since that tab read or saved it; `reload: true` reads it again into the tab, refused while the tab has unsaved changes) and the document's `document` outline. |
+| `open_file {path, variables?, reload?}` / `save_file {path?, overwrite?}` | Open `.figcraft`, `.json` (Reißbrett JSON or REST API file JSON with its variables, see below), `.fig` or FigJam `.jam` (best effort, see below), `.sketch` (Sketch 48 and newer, best effort), `.xd` (Adobe XD, best effort; `warnings` list what was left out, and a corrupt or oversized archive is an error), `.svg` (see Importing SVG below) or an image; save as `.figcraft`. `save_file` never replaces what another window or app wrote to the file since the document read or saved it: it is refused, the document keeps its changes and the call can be repeated; `run_command file.refresh` shows the state of the open files (`conflict`, `missing`, `failed`, and `server` / `unsaved` for files that are not compared), `file.revert` takes the file's version, `overwrite: true` replaces the file. Files kept on a server are not compared (the server merges every window's edits; no revision or ETag is checked), and the result of `file.refresh` says so. `open_file` returns `opened` (for a file opened anew, a `summary` of `name`, `pages`, `layers` and `images`, and `warnings` or `repairs`; a file that was already open gives its `index`, with `stale: true` when the file changed on disk since that tab read or saved it; `reload: true` reads it again into the tab, refused while the tab has unsaved changes) and the document's `document` outline. |
 | `undo` / `redo` | Step through history. |
 | `pointer {kind, x, y, to?, steps?, tool?, shift, alt, cmd, pressure?, pressureTo?}` | Mouse gestures in page coordinates with the current tool: `click`, `double`, `drag`, `down`, `move`, `up`, `hover`. A dragged layer drops into the frame or auto layout slot under the pointer, except one inside a group, a boolean group or an instance (outside its slots), which only moves. `pressure` (0–1) is pen pressure; a drag goes from `pressure` to `pressureTo` (see Brushes and pen pressure). |
 | `key {key, shift, alt, cmd}` | A shortcut or key as if typed on the canvas (every default shortcut, tool keys, Escape, Delete, arrows, number keys for opacity, arrows that pan the view when nothing is selected; while editing text, the text shortcuts and then text editing keys). Keys are names like `A`, `0`, `Enter`, `ArrowLeft`, `=`, `/`, or egui's (`Plus`, `Questionmark`); `cmd` is Cmd on macOS and Ctrl elsewhere. |
 | `type_text {text, id?}` | Type into the text being edited, or replace the contents of text layer `id`. |
-| `inspect_ui {}` | Tool, view and status (and panels, timings and the app's `windows` when attached). |
+| `inspect_ui {a11y?}` | Tool, view and status (and panels, timings and the app's `windows` when attached). With `a11y: true` and an attached app, also `a11y`: the screen-reader tree (see `ui.inspect` in [control-protocol.md](control-protocol.md)); headless has no window and no tree. |
 | `wait_for_changes {after?, timeoutMs?, topics?, limit?}` | Wait for new comment events in the attached app; returns pending events at once, else waits up to `timeoutMs` (default 20 s, max 25 s). Pass the returned `cursor` back to keep watching. Headless returns immediately. |
 
 ### Output schemas
@@ -1050,6 +1115,7 @@ on; `key` resolves keys the way the canvas does. Commands behind keys:
   with the file and opens it for everyone, whichever page the saver was on).
 - `component.list`: each component's `folder` (the Assets panel's folders: its page, the frames
   holding it, then its name's slash parts) and `label` (the name on its tile).
+- `view.context`: open the Context tab in the left panel (a UI request: a headless session ignores it). The entries are changed with the `context.*` commands, which the tab and the cards on the canvas call too; `ui.inspect` reports the tab as `context`.
 - `view.contextMenu` (`Shift+F10`): the selection's context menu, at its layer row when the layers
   panel has the keyboard (after F6 or a click on a row), else on the canvas below the selection; the
   menu takes the keyboard and gives it back when it closes (no-op headless).
@@ -1746,6 +1812,103 @@ rolls back reports none of its steps' events. The log keeps the newest 1024 even
 means the cursor is ahead (the app restarted), and `dropped` counts events older than the retained
 window. Headless returns immediately; the control method behind it is `events.poll` (see
 [control-protocol.md](control-protocol.md)).
+
+### Context entries
+
+A file carries Markdown notes for people and agents: design principles, tone, a hint on one frame.
+Each entry has a stable numeric `id`, an optional `title` (without one it is named "Context N" by its
+place in the list) and its Markdown `markdown`. An entry is in one of three places: **rail** (context
+for the whole document), **canvas** (a free card on a page at `x`, `y`) or **layer** (a card bound to
+a layer, which follows it and sits outside any layout flow). `x` and `y` are always page coordinates.
+
+`context.add {title?, markdown?, target? | page?, x?, y?}` makes one (`target`: bound; `page`, `x` or
+`y`: free; neither: rail) and returns `{id, entry}`. `context.edit {id, title?, markdown?}` (an
+empty or `null` title clears it), `context.remove {id}`, `context.place {id, page?, x?, y?}` (also
+frees a bound card), `context.bind {id, target, x?, y?}`, `context.unbind {id}` (the card stays where
+it is), `context.toRail {id}` and `context.move {id, x, y}` change them; placing, linking, releasing and
+returning keep `id`, title and text, and each is one undo step. When the page or the layer of a card is
+deleted the entry reads as `rail` with `detached: true` (and `boundTo`) and is kept; undoing the delete
+brings the card back. `context.show {id}` switches to the card's page and centres it.
+
+`context.get {id}` returns one entry with its whole Markdown text. `context.list {placement?, page?,
+node?, query?, full?}` returns `{entries}` with a text preview (the whole text with `full`): `page`
+lists a page's cards, free and bound; `node` answers "what applies to this layer": the document-wide
+entries, those bound to the layer and those bound to its ancestors, each with a `relation`
+(`document`, `target` or `ancestor`). The same data is the resources `figcraft://context`,
+`figcraft://context/{id}` and `figcraft://context/node/{id}`.
+
+Entries are saved in the file (`document.json`, key `context`, a block `{version, entries}`; absent
+when there are none) and reopen with the same ids, text and placement (see
+[file-format-parity.md](file-format-parity.md#context-entries)). In a live session they sync like
+comments, one entry at a time, and each change is one undo step; a peer of an older build that
+doesn't read them gets the rest of every batch.
+
+What a copy without context entries drops: `context.loss` lists the entries a `.fig` or Penpot
+export and a compatibility copy leave out (`file.saveCopy {compat: true}` writes the `.figcraft`
+without them, in its versions and branches too). `file.export` with `format: "fig"` or `"penpot"`
+and `file.saveCopy {compat: true}` report them in their result as `contextLoss` (and in
+`warnings`), like `missingFonts` for fonts; the file you have open keeps them.
+`context.export {dir?, ids?}` writes each text as a `.md` file (`<name>.md`, a repeated name gets
+a number), or returns the texts when no `dir` is given. The `.fig` and Penpot exports leave the
+entries out and say so in their `warnings`.
+
+### Motion
+
+A file carries keyframe animation as **motion clips**. A clip has a stable numeric `id`, a `name`
+(unique, ignoring case), a `duration` in ms (1 to 3600000) and a `loop` flag, and holds **tracks**: one
+per layer and property, each a list of **keyframes** `{time (ms), value, easing}`. The properties are
+`x`, `y`, `width`, `height`, `rotation`, `opacity` (0 to 1), `cornerRadius`, `fill` (the first solid
+fill, a colour) and `fontSize` (text layers). Between two keyframes the value is mixed (colours in
+OKLab, `rotation` as a plain number) after the **easing** of the keyframe the segment starts at:
+`linear`, `ease-in`, `ease-out`, `ease-in-out`, `cubic-bezier(x1, y1, x2, y2)` (`x1` and `x2` from 0
+to 1, `y` may overshoot), `steps(n[, start|end])`, or the object form `{kind, ...}` and the array form
+`[x1, y1, x2, y2]`. Before the first keyframe a track holds its first value and after the last its last
+value; a looping clip wraps. Wherever a command takes a `clip` it is the id or the name.
+
+`motion.clip.create {name?, duration?, loop?}` returns `{id}`; `motion.clip.rename {clip, name}`,
+`motion.clip.duration {clip, duration, trim?}` (a clip shorter than its last keyframe is refused unless
+`trim: true` deletes the keyframes past the new end), `motion.clip.loop {clip, loop}` and
+`motion.clip.delete {clip}` change them. `motion.keyframe.set {clip, node, property, time, value?,
+easing?}` makes the track when it is missing and replaces the keyframe at that time (without `value`
+the layer's own value is used; a `time` past the clip's duration is refused);
+`motion.keyframe.move {clip, node, property, from, to}`, `motion.keyframe.delete {clip, node,
+property, time}` (the last keyframe takes its track with it), `motion.easing.set {clip, node,
+property, time, easing}`, `motion.track.add` and `motion.track.remove {clip, node, property}` edit the
+rest. `motion.keyframe.duplicate {clip, node, property, time, to}` copies a keyframe, with its value and
+easing, to another time (a keyframe there is replaced). Each is one undo step; setting what is already
+there is no edit.
+
+`view.motion {on?, clip?, time?}` shows, hides or toggles the motion timeline of the window (the clip
+and playhead time it opens on are optional). Only a window draws it: in a headless session it does nothing
+and says so, and `motion.list` and `motion.evaluate` are the way to read a clip there.
+
+`motion.list {clip?, full?}` returns the clips (with tracks and keyframes for one `clip` or with
+`full`) and `orphanedTracks`. `motion.evaluate {clip, time?}` is the **overlay**: the clip as of a time
+as `{values: [{node, property, state, value, base}]}`, where `value` is what the clip says and `base`
+what the layer holds. It writes nothing: the layers keep their own values, and the engine
+(`reissbrett_engine::cmd::motion::document_at`) builds the document as of a time the same way, through
+the rules of `node.set`. `file.export`, `file.exportSvg` and `file.exportLayers` take `motionClip` (an
+id or name; the file's only clip when there is just one) and `motionTime` (ms, default 0) for a **still
+frame** of that moment and report it as `motion: {clip, name, time, still: true}`. The CLI has
+`--motion-time` and `--motion-clip` for `export` and `render`. Nothing here plays the animation.
+
+**Deleted layers.** A track whose layer is deleted is kept and reads `state: "orphaned"` (the other
+states are `live`, `unsupported` for a property or value this build doesn't know and `inapplicable`,
+for example `fontSize` on a layer that is not text); the overlay skips it, and undoing the delete
+brings the animation back. `motion.prune {}` deletes the orphaned tracks, one undo step.
+
+Clips are saved in the file (`document.json`, key `motion`, a block `{version, clips}`; absent when
+there are none), a file without them is unchanged, and they reopen with the same ids and keyframes (see
+[file-format-parity.md](file-format-parity.md#motion)). In a live session a clip syncs as one unit and
+each change is one undo step; a peer of an older build that doesn't read them gets the rest of every
+batch.
+
+What a format without motion drops: SVG, PDF, Android Vector Drawable, PNG, JPG, WebP, `.fig` and
+Penpot exports hold the layers at rest, and so does a compatibility copy
+(`file.saveCopy {compat: true}`, also in its versions and branches). `motion.loss` lists the clips
+they leave out, and the results of those exports and of the compatibility copy carry the same list as
+`motionLoss` and a `motionWarning` (and, for `.fig`, Penpot and the copy, an entry in `warnings`), like
+`missingFonts` for fonts; the file you have open keeps them.
 
 ### Version history
 
@@ -2606,6 +2769,16 @@ turned off 0°.
   corner's bisector sets `cornerRadius` (stopping where the corners meet); `alt: true` sets only that
   corner of a rectangle or frame (`topLeftRadius`…). Dragging the ratio handle sets `innerRadius`.
   One undo step per drag; `tool.overlay.shape` holds the readout (`{handle, value, at}`).
+- **Text size handle**: a single selected text that is unlocked (and not in a locked layer),
+  visible and at least 16 px tall on screen has a handle on the middle of its bottom edge with the
+  Move tool (`tool.shapeHandles`: `{handle: {kind: fontSize}, at}`). Dragging it scales the text about its
+  top-left corner like the Scale tool (font size, pixel line height and letter spacing together);
+  only the vertical travel counts, the font size lands on whole pixels from 1 to 5000, and a press
+  that moves less than 3 screen px changes nothing and records no undo step. One undo step per
+  drag; `tool.overlay.shape` holds the readout. Without a pointer, `text.sizeStep {delta?, ids?}` steps
+  the size the way the handle does (whole pixels from 1 to 5000, line height and runs in step; a
+  locked text or a layer that is no text is skipped and named in `warnings`, and a call with nothing
+  left to change is refused), and `transform.scale` and `node.set {fontSize}` do the same.
   `node.set {pointCount}` keeps stars to 3–60 points; `miterAngle` (degrees, the Design panel's
   Miter angle) sets the miter limit (`limit = 1 / sin(angle / 2)`); `get_node` reports a join
   other than miter (`strokeJoin`) or a miter angle other than the default ~28.96° (`miterAngle`).
@@ -2641,6 +2814,9 @@ A name a tool or command doesn't take (`run_command {args}` for `params`, a step
 | `figcraft://document` | The active document (like `inspect_document` at depth 8). |
 | `figcraft://commands` | The command catalog. |
 | `figcraft://comments` | Every open comment thread on every page, as JSON. |
+| `figcraft://context` | Every context entry with its whole Markdown text, as JSON. |
+| `figcraft://context/{id}` (template) | One context entry. |
+| `figcraft://context/node/{id}` (template) | The context that applies to a layer: document-wide entries plus those bound to it and its ancestors. |
 | `figcraft://node/{id}` (template) | One layer with children to depth 2; the link Copy link to selection copies. |
 | `figcraft://command/{id}` (template) | One command's docs, e.g. `figcraft://command/layout.add`. |
 

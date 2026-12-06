@@ -63,6 +63,30 @@ pub struct FileSnapshot {
 }
 
 impl FileSnapshot {
+    /// The snapshot of a compatibility copy: no context entries in the document, its versions or
+    /// its branches (they are what another app that doesn't know them would drop).
+    fn without_context(mut self) -> Result<Self> {
+        let other = |e: reissbrett_format::FormatError| EngineError::Other(e.to_string());
+        if !self.doc.context.is_empty() {
+            self.doc = Arc::new(self.doc.without_context());
+        }
+        self.versions = self.versions.iter().map(|v| v.without_context()).collect::<std::result::Result<_, _>>().map_err(other)?;
+        self.branches = self.branches.iter().map(|b| b.without_context()).collect::<std::result::Result<_, _>>().map_err(other)?;
+        Ok(self)
+    }
+
+    /// The snapshot of a compatibility copy without motion clips, in the document, its versions and
+    /// its branches.
+    fn without_motion(mut self) -> Result<Self> {
+        let other = |e: reissbrett_format::FormatError| EngineError::Other(e.to_string());
+        if !self.doc.motion.is_empty() {
+            self.doc = Arc::new(self.doc.without_motion());
+        }
+        self.versions = self.versions.iter().map(|v| v.without_motion()).collect::<std::result::Result<_, _>>().map_err(other)?;
+        self.branches = self.branches.iter().map(|b| b.without_motion()).collect::<std::result::Result<_, _>>().map_err(other)?;
+        Ok(self)
+    }
+
     pub fn of(ds: &DocState) -> Self {
         Self {
             uid: ds.uid,
@@ -111,9 +135,13 @@ impl FileSnapshot {
         };
         let path = self.path.as_deref().ok_or(EngineError::NoDocument)?;
         refuse_dropping_images(ds, path)?;
+        // Held from the comparison with the file to the stamp taken after the write: another
+        // window's save can't slip in between and be replaced without notice.
+        let lock = crate::file_access::lock_for_save(path)?;
         refuse_overwriting_changes(ds, path)?;
         write(path, bytes)?;
         ds.note_on_disk();
+        drop(lock);
         Ok(self.saved_as_of(s))
     }
 
@@ -156,14 +184,47 @@ fn refuse_dropping_images(ds: &DocState, path: &str) -> Result<()> {
     }
 }
 
-/// Saving over the tab's own file would lose what another app wrote to it since (#1330).
-fn refuse_overwriting_changes(ds: &DocState, path: &str) -> Result<()> {
+/// Saving over the tab's own file would lose what another app wrote to it since (#1330). The tab
+/// keeps its changes and remembers that its file changed or is gone ([`DocState::disk_change`]), so
+/// the window can offer to reload it, to save anyway or to save a copy; the save can be tried again.
+fn refuse_overwriting_changes(ds: &mut DocState, path: &str) -> Result<()> {
     match (&ds.on_disk, crate::library::stat(path)) {
-        (Some(was), Ok(now)) if now != *was => Err(EngineError::Other(format!(
-            "{} wasn't saved: the file changed on disk since it was opened or saved here (another app or reissbrett-cli wrote to it), and saving would replace those changes. Revert to saved to load them, or Save as to keep this version as well.",
-            file_stem(path)
-        ))),
+        (Some(was), Ok(now)) if now != *was => {
+            ds.disk_change = Some(crate::DiskChange::Changed);
+            Err(EngineError::Other(format!(
+                "{} wasn't saved: the file changed on disk since it was opened or saved here (another app or reissbrett-cli wrote to it), and saving would replace those changes. Nothing was lost: your changes are still open here. Reload (`file.revert`) to load the file's version and drop yours, Save anyway (`file.save` with `overwrite`) to replace the file, or Save as copy (`file.saveCopy`) to keep this version as well.",
+                file_stem(path)
+            )))
+        }
+        // Moved, renamed or deleted since: writing it again would leave two files and settle the
+        // banner without a choice, so it takes `overwrite` (the window's "Save here again").
+        (Some(_), Err(_)) => {
+            ds.disk_change = Some(crate::DiskChange::Missing);
+            Err(EngineError::Other(format!(
+                "{} wasn't saved: the file is gone from {path} (it was moved, renamed or deleted), and saving would write it there again. Nothing was lost: your changes are still open here. Save here again (`file.save` with `overwrite`) to write it there again, or Save as copy (`file.saveCopy`) to put this version somewhere else.",
+                file_stem(path)
+            )))
+        }
         _ => Ok(()),
+    }
+}
+
+/// Saving tab `i` to `path` must not replace the file another open tab holds: that tab would go on
+/// showing, and saving, a file that is no longer its own.
+fn refuse_replacing_open_file(s: &Session, i: usize, path: &str) -> Result<()> {
+    let Some(me) = s.docs.get(i) else { return Ok(()) };
+    let other = s.docs.iter().find(|d| {
+        d.uid != me.uid
+            && d.branch_of.as_ref().is_none_or(|(main, _)| *main != me.uid)
+            && d.path.as_deref().is_some_and(|p| crate::file_access::same_file(p, path))
+    });
+    match other {
+        Some(d) => Err(EngineError::Other(format!(
+            "{} wasn't saved: another open file ({}) is that file. Close it first, or save under another name.",
+            file_stem(path),
+            d.doc.name
+        ))),
+        None => Ok(()),
     }
 }
 
@@ -203,15 +264,26 @@ fn wants_data(p: &Value) -> bool {
 /// the active document as an experimental `.fig` copy without changing its native save state.
 /// Without a path the file comes back as base64 `data` for the caller to deliver (#969). Saved
 /// to another file, the document takes that file's name, as its tab does.
-fn save_to(s: &mut Session, path: Option<String>) -> Result<Value> {
+fn save_to(s: &mut Session, path: Option<String>, overwrite: bool) -> Result<Value> {
     if let Some(path) = path.as_deref().filter(|p| ext(p) == "fig") {
         return export_fig(s, &json!({"path": path}));
     }
     let i = crate::branches::file_tab(s);
+    if let Some(path) = path.as_deref() {
+        refuse_replacing_open_file(s, i, path)?;
+    }
     let ds = s.docs.get_mut(i).ok_or(EngineError::NoDocument)?;
     // A download (no path) writes over no file.
+    let mut lock = None;
     if let Some(path) = path.as_deref() {
         refuse_dropping_images(ds, path)?;
+        // Held until the file is stamped after the write (see `FileSnapshot::save`).
+        lock = Some(crate::file_access::lock_for_save(path)?);
+        // Every path that names the tab's own file is checked, however it is spelled (`file.save`
+        // with a `path`, Save as to the same file), not only a plain Save.
+        if !overwrite && ds.path.as_deref().is_some_and(|own| crate::file_access::same_file(own, path)) {
+            refuse_overwriting_changes(ds, path)?;
+        }
     }
     let mut snapshot = FileSnapshot::of(ds);
     if let Some(path) = path.as_deref()
@@ -225,6 +297,8 @@ fn save_to(s: &mut Session, path: Option<String>) -> Result<Value> {
         let name = format!("{}.figcraft", ds.doc.name);
         return Ok(json!({"name": name, "bytes": bytes.len(), "data": base64::engine::general_purpose::STANDARD.encode(&bytes)}));
     };
+    // The tab's own file is gone from its path (moved, renamed, deleted): the save puts it there again.
+    let recreated = ds.path.as_deref() == Some(path.as_str()) && ds.on_disk.is_some() && crate::library::stat(&path).is_err();
     #[cfg(not(target_arch = "wasm32"))]
     let bytes_len = {
         let (doc_to_save, thumb) = snapshot.prepared(Some(&path));
@@ -243,9 +317,20 @@ fn save_to(s: &mut Session, path: Option<String>) -> Result<Value> {
     ds.doc = snapshot.doc;
     ds.path = Some(path.clone());
     ds.note_on_disk();
+    let embedded = crate::fonts::embed::saved_note(&ds.doc.embedded_fonts);
+    drop(lock);
     mark_saved(s, &json!({}))?;
     remember(s, &path);
-    Ok(json!({"path": path, "bytes": bytes_len}))
+    let mut out = json!({"path": path, "bytes": bytes_len});
+    // Embedded fonts are written only while the document has any: say so when they were.
+    if let Some(note) = embedded {
+        out["embeddedFonts"] = note;
+    }
+    if recreated {
+        out["recreated"] = json!(true);
+        out["warnings"] = json!([format!("{path} was gone (moved, renamed or deleted), so it was written there again")]);
+    }
+    Ok(out)
 }
 
 /// The file of the active tab (with its branch tabs) now matches what was written or delivered.
@@ -259,9 +344,15 @@ pub(super) fn mark_saved(s: &mut Session, _: &Value) -> Result<Value> {
     Ok(json!({"saved": true}))
 }
 
+/// `overwrite: true`: replace what another app wrote to the file since this tab read or saved it.
+fn overwrite(p: &Value) -> bool {
+    p.get("overwrite").and_then(Value::as_bool) == Some(true)
+}
+
 pub(super) fn save(s: &mut Session, p: &Value) -> Result<Value> {
+    let overwrite = overwrite(p);
     if let Some(path) = string(p, "path") {
-        return save_to(s, Some(path));
+        return save_to(s, Some(path), overwrite);
     }
     let ds = s.docs.get(crate::branches::file_tab(s)).ok_or(EngineError::NoDocument)?;
     match ds.path.clone() {
@@ -270,12 +361,7 @@ pub(super) fn save(s: &mut Session, p: &Value) -> Result<Value> {
             s.request_ui("dialog.saveAs", json!({}));
             Err(EngineError::Disabled("file.save".into(), "the saved path ends in .fig: choose Save as or pass `path`".into()))
         }
-        Some(path) => {
-            if p.get("overwrite").and_then(Value::as_bool) != Some(true) {
-                refuse_overwriting_changes(ds, &path)?;
-            }
-            save_to(s, Some(path))
-        }
+        Some(path) => save_to(s, Some(path), overwrite),
         None => {
             s.request_ui("dialog.saveAs", json!({}));
             Err(EngineError::Disabled("file.save".into(), "the file has no path yet: pass `path`".into()))
@@ -289,9 +375,9 @@ pub(super) fn save_as(s: &mut Session, p: &Value) -> Result<Value> {
             if ext(&path).is_empty() {
                 path.push_str(".figcraft");
             }
-            save_to(s, Some(path))
+            save_to(s, Some(path), overwrite(p))
         }
-        None if wants_data(p) => save_to(s, None),
+        None if wants_data(p) => save_to(s, None, false),
         None => {
             s.request_ui("dialog.saveAs", json!({}));
             Err(EngineError::Disabled("file.saveAs".into(), "pass `path`".into()))
@@ -313,7 +399,12 @@ pub(super) fn save_copy(s: &mut Session, p: &Value) -> Result<Value> {
     let i = crate::branches::file_tab(s);
     let ds = s.docs.get_mut(i).ok_or(EngineError::NoDocument)?;
     refuse_dropping_images(ds, &path)?;
+    let compat = crate::params::boolean(p, "compat").unwrap_or(false);
+    let loss = crate::cmd::context::loss(&ds.doc);
+    let motion_loss = crate::cmd::motion::loss(&ds.doc);
     let snapshot = FileSnapshot::of(ds);
+    let snapshot = if compat { snapshot.without_context()?.without_motion()? } else { snapshot };
+    let snapshot_fonts = snapshot.doc.embedded_fonts.clone();
     #[cfg(not(target_arch = "wasm32"))]
     let bytes_len = {
         let (doc_to_save, thumb) = snapshot.prepared(Some(&path));
@@ -329,5 +420,25 @@ pub(super) fn save_copy(s: &mut Session, p: &Value) -> Result<Value> {
         write(&path, &bytes)?;
         bytes.len()
     };
-    Ok(json!({"path": path, "bytes": bytes_len, "copy": true}))
+    let mut out = json!({"path": path, "bytes": bytes_len, "copy": true});
+    if let Some(note) = crate::fonts::embed::saved_note(&snapshot_fonts) {
+        out["embeddedFonts"] = note;
+    }
+    if compat {
+        // The copy has no context entries: say which ones it leaves out, like a `.fig` export does.
+        out["compat"] = json!(true);
+        out["contextLoss"] = json!(loss);
+        let mut warnings = Vec::new();
+        if !loss.is_empty() {
+            warnings.push(format!("{} context entries were left out of the compatibility copy (the file you have open keeps them)", loss.len()));
+        }
+        if let Some(m) = &motion_loss {
+            warnings.push(format!("{} motion clips were left out of the compatibility copy (the file you have open keeps them)", m["count"]));
+            out["motionLoss"] = m.clone();
+        }
+        if !warnings.is_empty() {
+            out["warnings"] = json!(warnings);
+        }
+    }
+    Ok(out)
 }

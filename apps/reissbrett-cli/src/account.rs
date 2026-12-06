@@ -101,6 +101,9 @@ pub(crate) fn files(command: &FilesCommand, io: &mut Io) -> CliResult<i32> {
                 page: a.page.clone(),
                 node: a.node.clone(),
                 strict: a.strict,
+                layout: a.layout.clone(),
+                motion_time: a.motion.motion_time,
+                motion_clip: a.motion.motion_clip.clone(),
             };
             let remote = open_remote(&a.file, io)?;
             let doc = remote.doc().map_err(CliError::Failed)?;
@@ -109,7 +112,7 @@ pub(crate) fn files(command: &FilesCommand, io: &mut Io) -> CliResult<i32> {
         FilesCommand::Render(a) => confined(&a.roots, || {
             let remote = open_remote(&a.file, io)?;
             let doc = remote.doc().map_err(CliError::Failed)?;
-            docs::render_doc(&doc, &a.out, a.scale.scale, a.page.as_deref(), io)
+            docs::render_doc(&doc, &a.out, a.scale.scale, a.page.as_deref(), (a.motion.motion_clip.as_deref(), a.motion.motion_time), io)
         }),
         FilesCommand::Run(a) => run(a, io),
     }

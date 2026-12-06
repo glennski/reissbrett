@@ -73,3 +73,26 @@ fn an_installed_style_the_built_in_family_has_is_read_and_drawn() {
     assert!(!matches!(f.bytes, FontBytes::Static(_)), "the installed file draws, not the built-in face");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_font_a_document_embeds_is_listed_as_the_documents_and_never_beats_an_installed_face() {
+    let Some(bytes) = stand_in() else {
+        eprintln!("skipping: no font to stand in");
+        return;
+    };
+    let mut db = FontDb::default();
+    let embedded = db.add_document_bytes(bytes.to_vec());
+    let Some(first) = embedded.first() else { panic!("the stand-in is a font") };
+    let family = first.family.clone();
+    let files = db.files_of(&family);
+    assert!(files.document && !files.session, "{files:?}");
+    // The family is there for the document's text.
+    assert!(db.has_family(&family));
+    // An installed face of the same family and style draws first, as it did before the document.
+    let mut installed = Face::from_bytes(FontBytes::Shared(Arc::new(bytes.to_vec())), 0, Some(&family), Some(&first.style)).unwrap();
+    installed.postscript = Some("Installed-Face".into());
+    let mut db = FontDb::default();
+    db.add(installed);
+    db.add_document_bytes(bytes.to_vec());
+    assert_eq!(db.best(&family, &first.style).and_then(|f| f.postscript.clone()).as_deref(), Some("Installed-Face"));
+}

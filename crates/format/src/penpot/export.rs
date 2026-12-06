@@ -149,7 +149,11 @@ struct Exporter<'a> {
 pub fn export(doc: &Document) -> Result<(Vec<u8>, Vec<String>), FormatError> {
     let mut exporter = Exporter::new(doc);
     exporter.assign_ids();
-    exporter.write()
+    let (bytes, mut warnings) = exporter.write()?;
+    warnings.extend(doc.context_loss_note());
+    warnings.extend(doc.embedded_fonts_loss_note());
+    warnings.extend(doc.motion_loss_note());
+    Ok((bytes, warnings))
 }
 
 /// Derive a stable UUID-shaped identifier from a document-local seed.

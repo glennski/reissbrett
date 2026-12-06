@@ -511,6 +511,20 @@ fn create_collection_keeps_at_least_one_named_mode() {
 }
 
 #[test]
+fn a_field_that_only_starts_like_a_list_item_key_is_refused() {
+    // `fills/1` names no field (the colour is `fills/1/color`): binding it stored a key nothing reads.
+    let mut s = Session::new();
+    theme(&mut s);
+    let r = rect(&mut s, None);
+    for field in ["fills/1", "fills/x/color", "strokes/0", "effects/x/radius", "layoutGrids/0"] {
+        assert!(s.execute("variable.bind", &json!({"ids": [r], "field": field, "variable": "bg"})).is_err(), "{field} should be refused");
+    }
+    assert!(node(&s, r).bound.is_empty(), "a refused bind stores nothing");
+    run(&mut s, "variable.bind", json!({"ids": [r], "field": "fills/0/color", "variable": "bg"}));
+    assert_eq!(node(&s, r).bound.len(), 1);
+}
+
+#[test]
 fn explicit_edits_of_bound_fields_stick_and_detach_that_binding() {
     // #809: an edit of a bound field detaches its binding (as a paint edit does) instead of
     // the variable's value coming back; bindings whose value the edit kept stay.

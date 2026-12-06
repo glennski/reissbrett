@@ -7,7 +7,7 @@ use serde_json::json;
 
 use crate::FigApp;
 use crate::a11y;
-use crate::i18n::{self, tr, tr_noop, trf, trn};
+use crate::i18n::{self, tr, tr_noop, trn};
 use crate::icons::{self, Icon};
 use crate::theme::{Tokens, regular};
 use crate::toolbar::pretty_shortcut;
@@ -119,6 +119,8 @@ pub fn invoke(app: &mut FigApp, id: &str) {
             app.save_copy_dialog();
         }
         "file.open" => app.open_dialog(),
+        // A new entry opens in the Context tab with the keyboard in its text.
+        "context.add" => crate::context_panel::add(app, None),
         // From the keyboard, a menu or the Actions palette, typing goes on in what was made.
         "board.nextSticky" | "board.mindMapAdd" | "board.mindMap" | "board.codeBlock" => {
             app.run(id, json!({"edit": true}));
@@ -129,6 +131,9 @@ pub fn invoke(app: &mut FigApp, id: &str) {
         "file.placeImage" => app.import_dialog(true),
         "file.save" => app.save(),
         "file.saveAs" => app.save_as_dialog(),
+        // File ▸ Save a copy…: with context entries it first says what the copy leaves out. The
+        // command itself needs a path, so the menu never runs it bare.
+        "file.saveCopy" => app.save_copy_dialog(),
         "file.openRecent" => {
             app.ui.home = true;
             app.ui.home_view.section = crate::home::Section::Recents;
@@ -136,7 +141,8 @@ pub fn invoke(app: &mut FigApp, id: &str) {
         "file.saveVersion" => crate::versions::start_save(app),
         "branch.create" => crate::versions::start_branch(app),
         "file.export" | "file.exportSvg" => app.ui.export_preview = true,
-        "file.exportFramesPdf" => export_frames_pdf(app),
+        "file.exportFramesPdf" => export_page_file(app, id, "pdf"),
+        "file.exportPrototypeHtml" => export_page_file(app, id, "html"),
         "edit.copyAsCss" => {
             let ids = app.session.selection();
             if let (Some(first), Ok(doc)) = (ids.first(), app.session.doc()) {
@@ -252,6 +258,7 @@ pub fn invoke(app: &mut FigApp, id: &str) {
             }
         }
         "edit.paste" => paste(app, None, None),
+        "edit.pasteReplace" => clipboard::paste_replace(app),
         "file.close" if app.session.ds().is_ok_and(|d| d.is_dirty() && d.branch_of.is_none()) => {
             crate::windows::ask_close_tab(app, app.session.active);
         }
@@ -261,21 +268,25 @@ pub fn invoke(app: &mut FigApp, id: &str) {
     }
 }
 
-/// Every visible top-level frame of the page as one PDF page each, through a save dialog.
-fn export_frames_pdf(app: &mut FigApp) {
+/// Every visible top-level frame of the page in one file (`id` writes it, `ext` names it), through
+/// a save dialog or a browser download: a PDF page each, or the prototype as HTML. The toast counts
+/// what was left out.
+fn export_page_file(app: &mut FigApp, id: &str, ext: &str) {
     let name = app.session.doc().map(|d| d.name.clone()).unwrap_or_else(|_| "Untitled".into());
+    let file = format!("{name}.{ext}");
     if app.services.downloads() {
-        let file = format!("{name}.pdf");
-        if let Some(r) = app.run("file.exportFramesPdf", json!({}))
+        if let Some(mut r) = app.run(id, json!({}))
             && app.download(&file, &r)
         {
-            app.toast(trf("Exported {name}", &[("name", &file)]));
+            r["name"] = json!(file);
+            crate::dialogs::fig_exported(app, &r);
         }
         return;
     }
-    app.pick_save(tr("Export"), &format!("{name}.pdf"), &["pdf"], |app, p| {
-        if app.run("file.exportFramesPdf", json!({"path": p.to_string_lossy()})).is_some() {
-            app.toast(trf("Exported {name}", &[("name", &p.file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_default())]));
+    let id = id.to_string();
+    app.pick_save(tr("Export"), &file, &[ext], move |app, p| {
+        if let Some(r) = app.run(&id, json!({"path": p.to_string_lossy()})) {
+            crate::dialogs::fig_exported(app, &r);
         }
     });
 }

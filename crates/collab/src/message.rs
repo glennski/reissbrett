@@ -49,9 +49,21 @@ pub const DESIGN_REVIEW: &str = "design-review";
 /// compressed snapshot instead of `Vec<Change>` (#1819, #2041).
 pub const DELTA_SNAPSHOT: &str = "delta-snapshot";
 
+/// The word a client puts in its [`Hello::client_version`] when it reads context entries
+/// ([`Entry::Context`](crate::Entry::Context), [`DocProp::Contexts`](crate::DocProp::Contexts)): a
+/// server keeps context edits out of the batches, catch-up deltas and snapshots it sends to
+/// clients that don't say so (older ones couldn't decode the variants at all).
+pub const CONTEXT: &str = "context";
+
+/// The word a client puts in its [`Hello::client_version`] when it reads motion clips
+/// ([`Entry::Motion`](crate::Entry::Motion), [`DocProp::Motions`](crate::DocProp::Motions)): a server
+/// keeps motion edits out of the batches, catch-up deltas and snapshots it sends to clients that
+/// don't say so (older ones couldn't decode the variants at all).
+pub const MOTION: &str = "motion";
+
 /// The `client_version` this build announces: its version, then what it reads beyond the protocol.
 pub fn client_version() -> String {
-    format!("{} {SIGNALS} {HOSTING} {COMMENTS} {PACKED} {DESIGN_REVIEW} {BRANCHES} {DELTA_SNAPSHOT}", env!("CARGO_PKG_VERSION"))
+    format!("{} {SIGNALS} {HOSTING} {COMMENTS} {PACKED} {DESIGN_REVIEW} {BRANCHES} {DELTA_SNAPSHOT} {CONTEXT} {MOTION}", env!("CARGO_PKG_VERSION"))
 }
 
 /// Whether `client_version` announces `word`.
@@ -82,6 +94,16 @@ pub fn reads_packed(client_version: &str) -> bool {
 /// A [`Hello::client_version`] that announces [`DESIGN_REVIEW`].
 pub fn reads_design_review(client_version: &str) -> bool {
     announces(client_version, DESIGN_REVIEW)
+}
+
+/// A [`Hello::client_version`] that announces [`CONTEXT`].
+pub fn reads_context(client_version: &str) -> bool {
+    announces(client_version, CONTEXT)
+}
+
+/// A [`Hello::client_version`] that announces [`MOTION`].
+pub fn reads_motion(client_version: &str) -> bool {
+    announces(client_version, MOTION)
 }
 
 /// A [`Hello::client_version`] that announces [`BRANCHES`].

@@ -187,7 +187,7 @@ fn resources_and_templates() {
     assert!(uris.contains(&"figcraft://document") && uris.contains(&"figcraft://comments"));
     let t = c.rpc("resources/templates/list", json!({}));
     let tpl: Vec<&str> = t["result"]["resourceTemplates"].as_array().unwrap().iter().map(|r| r["uriTemplate"].as_str().unwrap()).collect();
-    assert_eq!(tpl, ["figcraft://node/{id}", "figcraft://command/{id}"]);
+    assert_eq!(tpl, ["figcraft://node/{id}", "figcraft://context/{id}", "figcraft://context/node/{id}", "figcraft://command/{id}"]);
 
     let id = c.create(json!({"type": "frame", "name": "Hero", "width": 200, "height": 100}));
     let r = c.rpc("resources/read", json!({"uri": "figcraft://document"}));

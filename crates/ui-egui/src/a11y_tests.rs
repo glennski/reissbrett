@@ -603,3 +603,27 @@ fn a_mixed_checkbox_paints_a_dash_and_a_checked_one_a_tick() {
     assert!(!checked.iter().any(|r| r.width() >= 5.0 && r.height() <= 2.5), "no dash on a checked box: {checked:?}");
     assert!(box_marks(Some(false)).is_empty(), "an empty box paints no mark");
 }
+
+#[test]
+fn ui_inspect_dumps_the_screen_reader_tree_beside_the_focus() {
+    let (mut u, ..) = setup();
+    let ctx = u.ctx.clone();
+    let inspect = |u: &mut Ui| crate::control::handle(&mut u.app, &ctx, "ui.inspect", &json!({"a11y": true})).unwrap();
+    assert!(crate::control::handle(&mut u.app, &ctx, "ui.inspect", &json!({})).unwrap().get("a11y").is_none(), "only asked for");
+    // The tree is built from the first ask on, so the first answer says to ask again.
+    assert_eq!(inspect(&mut u)["a11y"]["pending"], json!(true));
+    f6(&mut u, false);
+    f6(&mut u, false);
+    u.frame(vec![]);
+    let v = inspect(&mut u);
+    let nodes = v["a11y"]["nodes"].as_array().expect("the tree after a frame");
+    let named = |role: &str, name: &str| nodes.iter().find(|n| n["role"] == role && n["name"] == name);
+    assert!(named("Button", "Move").is_some(), "tools are listed by name");
+    assert!(named("Group", "Canvas").is_some_and(|c| c["description"].as_str().is_some_and(|d| d.contains("Rect A"))), "{nodes:?}");
+    assert!(nodes.iter().any(|n| n["name"].as_str().is_some_and(|n| n.starts_with("Notifications"))), "the bell is in the tree");
+    // The control with the keyboard is marked, and it is the one `focus.control` names.
+    let focused: Vec<_> = nodes.iter().filter(|n| n["focused"] == json!(true)).collect();
+    assert_eq!(focused.len(), 1, "{focused:?}");
+    assert_eq!(v["a11y"]["focus"]["name"], v["focus"]["control"]);
+    assert_eq!(v["focus"]["control"], json!("Move"));
+}

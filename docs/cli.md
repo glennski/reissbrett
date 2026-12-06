@@ -75,11 +75,36 @@ puts them under `/usr/local` (`man/man1`, `share/bash-completion`, `share/zsh/si
 ## Fonts
 
 Text lays out and renders with the same fonts as the desktop app: the fonts built into Reißbrett
-plus the installed system fonts. The system fonts are indexed once per run, the first time text is
+(a core of them: Inter, the UI languages' fonts and the glyph fallbacks, see [`fonts.md`](fonts.md);
+`REISSBRETT_EMBED_FONTS=all` at build time embeds every family) plus the installed system fonts. The system fonts are indexed once per run, the first time text is
 laid out (about 60 ms warm on a Windows machine with ~900 font files; a run without text skips it).
 Every subcommand takes `--no-system-fonts` (or set `REISSBRETT_NO_SYSTEM_FONTS=1`, which the desktop
 app honours too) to use only the built-in fonts, for renders that come out the same on every
 machine, e.g. in CI.
+
+A file that uses a font this machine doesn't have does not stop a run: its text is laid out and
+drawn in a stand-in font, and `run`, `export` and `render` print a `warning:` line on stderr naming
+the families (`run` also puts `missingFonts` and `fontWarning` on its last result line). Start a
+script with `{"command": "font.replace", "params": {"family": "Roboto", "with": "Inter"}}` to use an
+installed family instead (undoable in the app, saved with `--out`); `reissbrett-cli info` lists the
+missing families. Downloading a font (`font.download`) needs consent. In the app that is a click; a run has no
+window, so whoever starts it gives the consent: `--allow-font-downloads` (any subcommand) or
+`REISSBRETT_ALLOW_FONT_DOWNLOADS=1`. Then `font.download` in a script fetches a family from the
+font store (Google Fonts, Noto; checked against the store's pinned size and sha256) into the font
+cache, and nothing is saved for the app. A script, an agent or a command can't switch it on: without
+the flag or the variable the command is refused, and a run on a machine without the font (a container
+without a connection, say) goes on with the stand-in and says so in its result and on stderr: take its
+text sizes and exports as approximate. A container image can instead be built with the families
+embedded (`REISSBRETT_EMBED_FONTS=all`, `packaging/server/README.md`). Families the build left out of its core (Roboto, Open Sans, Lato and others) behave like
+any other missing family.
+
+Icon libraries work the same way. `reissbrett-cli run` takes `icons.libraries`, `icons.search` and
+`icons.insert`, and they use the libraries the desktop app already downloaded, offline: the Icons
+tab's Download click is the only thing that allows downloading, so `icons.download` and
+`icons.update` are refused here, and so is `icons.search` or `icons.insert` for a library this
+machine doesn't have. The refusal says so and where to turn downloads on (the Icons tab of the
+app); it is an error result, not an empty list. `icons.remove` deletes a downloaded library and
+cannot be undone.
 
 On Linux and other Unix systems except macOS, user fonts are read from
 `$XDG_DATA_HOME/fonts`, or `$HOME/.local/share/fonts` when `XDG_DATA_HOME` is unset,
@@ -114,8 +139,9 @@ Every subcommand that reads a file also takes the public REST API file JSON (the
 `GET /v1/files/:key` or of its nodes endpoint, written to a `.json` file): it is imported on the fly.
 Image fills come from `images/<imageRef>.png` (or `.jpg`, …) next to the JSON when present, else a
 missing-image placeholder (light grey with darker diagonal stripes). `.fig` files are read the same way (best effort, images from the file itself), and
-so are `.sketch` files saved by Sketch 48 or newer;
-`info` lists what wasn't imported as `note:` lines.
+so are `.sketch` files saved by Sketch 48 or newer and `.xd` files (Adobe XD, best effort);
+`info` lists what wasn't imported as `note:` lines. Every command that reads an `.xd` or `.penpot` file (`render`, `export`, `convert`, `run --in`)
+prints them on stderr too.
 
 ```text
 $ reissbrett-cli info app.figcraft
@@ -142,7 +168,7 @@ $ reissbrett-cli diff design.fig roundtrip.fig
 show what was dropped or added, not what changed inside a layer: equal counts don't prove the files
 are identical.
 
-### `export <file> -o <out> [--format png|jpg|svg|webp|pdf|xml|fig|penpot] [--scale N] [--page NAME] [--node ID|NAME] [--bleed LENGTH] [--crop-marks] [--bleed-marks] [--cmyk] [--vd-compat bestEffort|exact|ignore] [--strict]`
+### `export <file> -o <out> [--format png|jpg|svg|webp|pdf|xml|fig|penpot] [--scale N] [--page NAME] [--node ID|NAME] [--bleed LENGTH] [--crop-marks] [--bleed-marks] [--cmyk] [--vd-compat bestEffort|exact|ignore] [--strict] [--layout flat|flutter|ios|android] [--motion-time MS] [--motion-clip ID|NAME]`
 
 - `<out>` is a directory: one file per top-level frame of the selected page, named
   after the frame (`Home.png`, `Settings.png`…); with no frames, one file per top-level layer.
@@ -161,7 +187,7 @@ are identical.
   written from public format notes, including variables with their modes and bindings and shared
   styles with their layer links. Checked by opening it again in Reißbrett and, on the example
   documents and small test files, in other software; other apps may not open every file. What was
-  left out (comments, Developer Mode data, some bindings and settings…) is printed as `note:` lines;
+  left out (comments, context entries, Developer Mode data, some bindings and settings…) is printed as `note:` lines;
   `docs/file-format-parity.md` lists what was checked and what is unchecked.
 - `--format xml` (or an `<out>` ending in `.xml`) writes an Android Vector Drawable, e.g.
   `reissbrett-cli export app.figcraft --node Icon -o ic_icon.xml`. What the format can't draw is
@@ -182,8 +208,26 @@ are identical.
   drawables is written only when none of its files leaves anything out. With another format, or
   for xml with `--vd-compat ignore` (which drops content without notes), `--strict` is a usage error.
   Only what the writer reports counts: what an import of the input left out is not checked.
+- `--layout` writes the layers (the folder's usual frames or layers, or `--node`) as PNGs in the
+  folders an app project reads images from, at the scales it wants, named in lower snake case
+  (`Home Icon` → `home_icon`): `flutter` writes `name.png`, `2.0x/name.png` and `3.0x/name.png`;
+  `ios` an image set, `name.imageset/` with `name.png`, `name@2x.png`, `name@3x.png` and its
+  `Contents.json`; `android` `drawable-mdpi/` to `drawable-xxxhdpi/` at 1x, 1.5x, 2x, 3x and 4x.
+  `flat` (the default) is the usual export. `<out>` must be a folder (an image, `.fig` or `.penpot`
+  name is a usage error), and `--format`, `--scale` and `--strict` don't go with it. One line per
+  file written goes to stdout. Layers whose names give the same asset name get `_2`, `_3`…, and a
+  `note:` line on stderr says which. One export writes at most 1000 files: past that, the error says
+  how many layers were left out and the exit code is 1. It is `file.exportLayers {layout}` (see
+  `docs/mcp.md`), which also returns `renamed` for the numbered layers.
 - The format comes from `--format`, else `<out>`'s extension, else png. `--scale` (default 1, max 64)
   applies to raster formats.
+- A file with motion clips exports the layers at rest and prints a `note:` that the motion is left
+  out (`.fig` and `.penpot` name it in their own notes). `--motion-time MS` writes a still frame
+  instead: the file as of that many milliseconds into the clip `--motion-clip` (an id or name; the
+  file's only clip when there is just one), with a `note:` naming the clip and the time. A looping
+  clip wraps and any other holds its last values past its end. It is a usage error with `.fig` and
+  `.penpot`, which hold no motion, and an error for a file without that clip. `--strict` does not
+  treat motion as left-out content. See "Motion" in `docs/mcp.md`.
 - SVG/PDF/XML exports with visible descendants more than 256 levels below an exported root fail with
   an error instead of writing an incomplete file. Select an inner layer with `--node` or reduce
   nesting. An existing destination file is kept on this failure.
@@ -214,7 +258,7 @@ reissbrett-cli export app.figcraft -o handoff.fig
 ### `convert <in> <out> [--in-place] [--strict]`
 
 By extension. Inputs: `.figcraft`, `.json` (Reißbrett or REST API file JSON), `.fig` (best effort), `.sketch` (Sketch 48 or newer, best effort),
-`.penpot` (Penpot 2.x archive, best effort), `.svg` (an editable frame: groups,
+`.xd` (Adobe XD, best effort), `.penpot` (Penpot 2.x archive, best effort), `.svg` (an editable frame: groups,
 shapes, text, gradients, masks and effects; `info` lists what it left out as `note:` lines), `.png/.jpg/.webp/.gif/.tif/.bmp`
 (an image layer), camera raw files (`.rw2`, `.cr2`, `.cr3`, `.nef`, `.arw`, `.raf`, `.orf`, `.dng` and the other
 containers craft-raw reads: an image layer of the picture developed with the camera's as-shot white balance and a
@@ -227,10 +271,13 @@ When converting from a `.penpot` file, import warnings are printed to stderr as 
 `--strict` refuses to write a `.fig` or `.penpot` `<out>` that would leave out or change content,
 as for `export` (a `.figcraft` `<out>` keeps everything); with other outputs it is a usage error.
 
-### `render <file> -o <out.png> [--scale N] [--page NAME]`
+### `render <file> -o <out.png> [--scale N] [--page NAME] [--motion-time MS] [--motion-clip ID|NAME]`
 
 The whole page with its background, as png, jpg or webp. `--page` defaults to the first non-divider
 page, as for `export`. Large pages are scaled down to fit 16384 px.
+
+`--motion-time` and `--motion-clip` render a still frame of a motion clip, as for `export`; without
+them the page is rendered at rest and a `note:` says the file's motion is left out.
 
 ### `run <script.json|script.jsonl> [--in <file>] [--out <file>] [--in-place] [--strict]`
 
@@ -322,6 +369,28 @@ reissbrett-cli render in/doc.figcraft -o ./escaped.png \
 This is for driving the CLI from a script or an agent that should not reach the rest of the disk;
 the flags leave the output identical when nothing strays outside the roots.
 
+### Context entries
+
+A file's Markdown context entries (design principles, tone, notes bound to a frame) are read and
+changed with the `context.*` commands, so a script (`run`) or an agent (`mcp`) does what the app does:
+
+```json
+[
+  {"command": "context.add", "params": {"title": "Tone", "markdown": "Plain and friendly."}},
+  {"command": "context.list", "params": {"node": 12}},
+  {"command": "context.get", "params": {"id": 1}},
+  {"command": "context.export", "params": {"dir": "notes"}}
+]
+```
+
+`context.list {node}` answers "what applies to this layer": the document-wide entries and those
+bound to the layer and its ancestors; `context.list {page}` returns a page's cards. A `.fig` or
+`.penpot` export (`export --format fig|penpot`, `convert`) prints a `note:` line saying how many
+entries it leaves out; `file.saveCopy {path, compat: true}` writes a `.figcraft` without them
+and returns them as `contextLoss`. `context.loss` lists them beforehand and `context.export` writes
+each text as `.md`. The commands are listed by `commands --filter context`; see
+[mcp.md](mcp.md#context-entries) for their parameters.
+
 ### `commands [--json] [--filter TEXT]`
 
 Every command with its label, shortcut, undoable flag (`*`) and parameter docs; `--json` for
@@ -391,7 +460,7 @@ Exit status: 0 on success, 1 when the server refuses, can't be reached or you ar
 download, so `files render`, `files export` and `files run` open it the way the apps do and work on
 it there. `FILE` is the file's id or its exact name (a name two files share is refused: give the id).
 `files render` and `files export` take the options of `render` and `export` (`--out`, `--scale`,
-`--page`, `--node`, `--format`, the PDF and `--strict` options) and read the file as it is at that
+`--page`, `--node`, `--format`, `--motion-time`, `--motion-clip`, the PDF and `--strict` options) and read the file as it is at that
 moment; they change nothing. `files run FILE SCRIPT` runs a script of the `run` kind as one
 all-or-nothing step **on the file itself**: every edit is saved on the server as it is made, anyone
 with the file open sees it at once, and the command waits a moment before it ends so the last edits

@@ -13,6 +13,10 @@ pub enum LeftTab {
     Plugins,
     /// The agent's conversation, filling the panel (desktop builds).
     Agent,
+    /// The downloaded icon libraries (desktop builds).
+    Icons,
+    /// The file's Markdown context entries: the list and the editor they share.
+    Context,
 }
 
 /// The window's title bar.

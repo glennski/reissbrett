@@ -246,10 +246,10 @@ returns one level of children.
 {"id":6,"method":"node.get","params":{"id":3,"depth":2,"fields":["name","width","height"]}}
 ```
 
-### `ui.inspect {}`
+### `ui.inspect {a11y?}`
 
-UI state: panels and tabs (`panels`: the `left` and `right` panels' widths as asked for and whether the left one is closed, `leftCollapsed`), the navigation bar (`navBar`: `autoHide`, whether it hides itself, `view.autoHideNavBar`; `out`, whether it shows over the layers panel now), the cursor the canvas shows (`cursor`: a CSS cursor name such as `default`, `crosshair`, `ew-resize`, `grab`, `copy`, `not-allowed`, `zoom-in`, or one Reißbrett draws: `rotate <degrees>`, `pen`, `pen-close`, `pen-add`, `pen-bend`, `eyedropper`, `comment`; `null` while the pointer is elsewhere or over something with a cursor of its own, a ruler guide or a gradient handle; the engine's own hint is `tool.overlay.cursor`), current tool (`tool`: its id, overlay hints and, for a selected
-ellipse, its arc handles `arcHandles`, for a selected rectangle, frame, polygon or star, its corner radius and ratio handles `shapeHandles`; see [mcp.md](mcp.md#measuring-the-scale-tool-arc-handles-and-selecting)), canvas rect, dialogs, view, timings (`frameMs`,
+UI state (`context`: the Context tab, `{selected, query, preview, pending, text, title}`: the entry open in the editor, its search, whether the preview is on, whether typing is still waiting to be committed as one undo step, and the buffered text and title): panels and tabs (`panels`: the `left` and `right` panels' widths as asked for and whether the left one is closed, `leftCollapsed`), the navigation bar (`navBar`: `autoHide`, whether it hides itself, `view.autoHideNavBar`; `out`, whether it shows over the layers panel now), the cursor the canvas shows (`cursor`: a CSS cursor name such as `default`, `crosshair`, `ew-resize`, `grab`, `copy`, `not-allowed`, `zoom-in`, or one Reißbrett draws: `rotate <degrees>`, `pen`, `pen-close`, `pen-add`, `pen-bend`, `eyedropper`, `comment`; `null` while the pointer is elsewhere or over something with a cursor of its own, a ruler guide or a gradient handle; the engine's own hint is `tool.overlay.cursor`), current tool (`tool`: its id, overlay hints and, for a selected
+ellipse, its arc handles `arcHandles`, for a selected rectangle, frame, polygon or star, its corner radius and ratio handles, for a selected text its size handle, `shapeHandles`; see [mcp.md](mcp.md#measuring-the-scale-tool-arc-handles-and-selecting)), canvas rect, dialogs, view, timings (`frameMs`,
 `renderMs`), frames drawn since start or the last `ui.set {resetFrameStats: true}` (`framesDrawn`;
 an idle window draws none), how long building them took (`frameTimes`: `{frames, meanMs, maxMs}`, the
 UI pass before it is painted) and the most frequent repaint requests behind them (`repaintCauses`:
@@ -289,11 +289,27 @@ instance, a dragged axis slider; see `text.preview` in [mcp.md](mcp.md)).
 `focus` is keyboard navigation's state: the `region` with the keyboard (`toolbar`, `layers`,
 `canvas` or `properties`), whether `keyboard` mode is on (F6 or Tab moved the focus since the last
 pointer press, so the focus ring shows) and the name of the `control` with the keyboard (what a
-screen reader announces; empty when nothing has it). `reduceMotion` is true when the preference or
+screen reader announces; empty when nothing has it). With `a11y: true` the result also has `a11y`, the
+screen-reader tree of the last frame, to read beside a `ui.screenshot`: `focus` (`{role, name}` of the control with the
+keyboard, `null` when none), `count`, `truncated` (at most 3000 nodes) and `nodes`, a list in reading order of `{role, depth,
+name?, description?, value?, number?, key?, toggled?, expanded?, selected?, popup?, level?, disabled?, bounds?: [x, y, width,
+height], focused?}` (a node that says nothing is left out). The tree is only built while something asks for it, so the first
+call switches it on for the rest of the session (as a running screen reader does) and answers `{pending: true}`; ask again
+after a frame. It is also what `focus.control` falls back to for a control that did not name itself. A window that draws
+nothing (hidden) has no tree. `reduceMotion` is true when the preference or
 the system's accessibility setting turns the interface's animations off. `uiScale` is the interface
 size: the `choice` (relative to the system's display scale, `pref.uiScale`), the `zoom` drawn
 (relative too), what that is in physical pixels per point (`drawn`) and whether the window is too
-small for the choice (`limited`, so `zoom` is smaller). `live` is the live
+small for the choice (`limited`, so `zoom` is smaller). `fileConflict` is `null` while no tab has a
+file that changed under it and no window is open, else `{banner, dialog}`. `banner` (`null` when the
+active tab has none) is the notice over the canvas when the tab's file was changed by another window
+or app, or moved, renamed or deleted: its `tab` (the file's name), the `change` (`changed` or
+`missing`), its `role` (`status`: read out when it appears), the `name` a screen reader reads and the
+`button` that opens the window. `dialog` (`null` while it is closed) is that window: the `tab`, the
+`change`, its `title`, its `buttons` in Tab order (Reload, Save anyway or Save here again, Save as
+copy, Cancel; each runs `file.revert`, `file.save` with `overwrite` or `file.saveCopy`) and
+`keyboardInside`, whether the keyboard was moved into it when it opened. The window's buttons are
+named in `focus.control` while they have the keyboard. `live` is the live
 session of the window's active file as the window shows it (sessions are per file: another tab
 shows its own, or `status: "off"`): `session` (its id, null when the file isn't in one),
 `sessions` (how many the app has running), `status`, `role`, the number of `peers`, who you `follow`, the
@@ -355,6 +371,11 @@ size steps, Save…) run and other keys go to the text editor. Shortcuts follow 
 runs on (`cmd` is Cmd on macOS and Ctrl elsewhere; on macOS `ctrl` is the separate Control key).
 Returns `{"command": id}` for shortcuts.
 
+`ui.key` is the canvas's key path, not the window's: with the keyboard on a control (the Font size
+slider, a field, a list row) it still runs the canvas meaning of the key, so `ArrowUp` nudges the
+selected layer (the history shows "Nudge") even while the slider has focus. To press a key on the
+focused control, as a real keyboard does, send it with `ui.input` (`{"key": "ArrowUp"}`).
+
 ### `ui.type {text}`
 
 Type into the text being edited (start editing with a double-click, `text.edit.begin {id}`, or the
@@ -368,7 +389,7 @@ popovers and fields (`ui.pointer` and `ui.key` drive the canvas tools and shortc
 `{up: [x, y], button?}`, `{touch: [x, y], phase: "start" | "move" | "end", finger?}` (a finger on
 a touch screen, 0 by default; finger 0 also moves, presses and lifts the pointer, which then goes
 away, as a touch screen does), `{key, shift?, alt?, cmd?}` (pressed and released; egui key names such as
-`ArrowLeft`, `Escape`, `A`), `{text}` (typed text), `{scroll: [dx, dy], shift?, alt?, cmd?}` (a
+`ArrowLeft`, `Escape`, `A`; `cmd` is the Command key on macOS and Control elsewhere, so `{key: "Z", cmd: true}` undoes), `{text}` (typed text), `{scroll: [dx, dy], shift?, alt?, cmd?}` (a
 mouse wheel at the pointer: the content moves by that many points, so a negative `dy` scrolls down)
 `{leave: true}` (the pointer left the window), `{hold: {alt?, shift?, cmd?}}` (keep those modifier
 keys down for the frames that follow, e.g. Alt while dragging a component from the Assets panel onto
@@ -391,9 +412,9 @@ file; a batch whose file changed before a frame took it is not applied, and its 
 
 Invoke a menu item exactly like clicking it (this may open a dialog). Returns `{ok, lastError}`.
 
-### `ui.set {rightTab?, leftTab?, theme?, home?, homeSection?, homeSearch?, homeRecentsView?, homeRecentsSort?, homeRecentsOrder?, palette?, mainMenu?, focusRegion?, colorPicker?, variables?, layerFilter?, collapseLayers?, exportPreview?, preview?, previewWindow?, presentScroll?, colorProfileDialog?, stylePicker?, stylePickerEdit?, stylePickerView?, iconGallery?, protoEditor?, contextMenu?, contextSelectLayer?, commentOpen?, commentDraft?, commentFilter?, commentSort?, commentSearch?, commentReply?, commentEdit?, presentComments?, devCompare?, devCompareMode?, devCompareSplit?, annotationFilter?, resetFrameStats?, pluginsWindow?, pluginsTab?, pluginConfirm?, pluginForm?, devCompareVersion?}`
+### `ui.set {rightTab?, leftTab?, theme?, home?, homeSection?, homeSearch?, homeRecentsView?, homeRecentsSort?, homeRecentsOrder?, palette?, mainMenu?, focusRegion?, colorPicker?, variables?, layerFilter?, collapseLayers?, exportPreview?, preview?, previewWindow?, presentScroll?, colorProfileDialog?, stylePicker?, stylePickerEdit?, stylePickerView?, iconGallery?, protoEditor?, contextMenu?, contextSelectLayer?, commentOpen?, commentDraft?, commentFilter?, commentSort?, commentSearch?, commentReply?, commentEdit?, presentComments?, devCompare?, devCompareMode?, devCompareSplit?, annotationFilter?, resetFrameStats?, pluginsWindow?, pluginsTab?, pluginConfirm?, pluginForm?, devCompareVersion?, notices?}`
 
-Switch panels and modes: `rightTab` `design|prototype|inspect`, `leftTab` `file|assets|plugins`, `theme`,
+Switch panels and modes: `rightTab` `design|prototype|inspect`, `leftTab` `file|assets|plugins|context`, `theme`,
 `home` (bool), `homeSection` (`recents`, `online` or `templates`: which section the home screen shows, as `ui.inspect` reports it; opening
 `online` asks each server once what became of your online files), `homeRecentsView` (`grid|list`), `homeRecentsSort` (`modified|name|created`) and `homeRecentsOrder` (`desc|asc`): how the home screen shows its recent files (kept in the preferences; `ui.inspect` reports them under `homeRecents` with each file and whether its picture is in), `palette` (bool: the Actions palette), `mainMenu` (bool, or a top-level menu such
 as `"Plugins"` to open the main menu with it open), `homeSearch` (text, at most 256 characters: filters locally known open, recent and online files plus starter templates in Home; an empty string returns to the selected section),
@@ -435,10 +456,17 @@ true}`; `null` closes it) with `devCompareVersion` (a version id to compare with
 was marked ready for dev), `devCompareMode` (`sideBySide|overlay`) and `devCompareSplit` (the
 overlay slider, 0–1), `annotationFilter` (`all`, `none` for uncategorised, or a category id or name:
 the annotations the canvas shows). `resetFrameStats` (true: start `framesDrawn`,
-`frameTimes` and `repaintCauses` over). Returns `ui.inspect` (which reports `stylePicker`,
+`frameTimes` and `repaintCauses` over). `notices` (true opens the tab bar's notifications list,
+refused in a view-only window, which has no tab bar; false closes it and marks every message read,
+`"clear"` empties it). Returns `ui.inspect` (which reports `stylePicker`,
 `stylePickerView`, `comments`: `open`, `draft`, `filter`, `sort`, `search`, `editing` and the
 `mentions` the picker offers, `devCompare` (`{id, mode, split, version}` or `null`), `devFocus` (the frame the
-focus view shows, or `null`) and `annotationFilter`).
+focus view shows, or `null`), `annotationFilter` and `notices`: `{open, unread, items}`, the
+session's messages newest first, each `{text, at, read, origin, count}` with `at` in Unix seconds, `origin` one of
+`app` (the person's own actions), `automation` (raised while a control-channel call ran: the agent's and MCP's tool calls,
+and scripts) or `server` (account, sync, sharing), and `count` how often that message from that origin showed: the same
+message again is one entry, moved to the top and unread again. An error a control call returns stays that call's
+answer; it is not added to the list).
 
 ### `ui.screenshot {path?}`
 

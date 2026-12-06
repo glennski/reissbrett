@@ -341,6 +341,9 @@ fn design(app: &mut FigApp, ui: &mut Ui) {
     widgets::separator(ui);
     effects(app, ui, &shown, &sel);
     widgets::separator(ui);
+    if crate::motion_inspector::section(app, ui, &shown, &sel) {
+        widgets::separator(ui);
+    }
     crate::selection_colors::section(app, ui, &shown, &sel);
     if crate::selection_cache::every(&shown, &sel, |n| n.kind.is_frame_like()) {
         grids(app, ui, &shown, &sel);
@@ -368,7 +371,10 @@ fn page_section(app: &mut FigApp, ui: &mut Ui, doc: &Document) {
         let (sw, opacity) =
             widgets::paint_field(ui, Id::unique("pagebg_swatch"), Id::unique("pagebg_a"), &p, ui.available_width(), |child, text_r| {
                 if let Some(name) = &bound {
-                    crate::variable_ui::paint_chip(app, child, &[page], "background", name, text_r, Id::unique("pagebg_bound"));
+                    let open = crate::variable_ui::picker_open(child.ctx());
+                    if crate::variable_ui::paint_chip(app, child, &[page], "background", name, text_r, Id::unique("pagebg_bound"), open) {
+                        crate::variable_ui::open(child, &[page], "background", VariableType::Color, text_r.left_bottom());
+                    }
                     return;
                 }
                 hex_area = Some(text_r);

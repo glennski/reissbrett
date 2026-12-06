@@ -463,31 +463,58 @@ pub(crate) fn export_layers(app: &mut FigApp, ids: &[NodeId], assets: bool) {
         [] => {}
         // The suggested name keeps only the file's own name (a layer's folders apply to folders).
         [one] => save_one(app, &[one.id], &one.setting, one.file.rsplit('/').next().unwrap_or(&one.file)),
-        // No folders in the browser, and it lets a page start one download at a time: the files
-        // arrive together as one zip (#969).
-        _ if app.services.downloads() => {
-            let name = format!("{}.zip", app.session.doc().map_or("Export", |d| d.name.as_str()));
-            if let Some(r) = app.run("file.exportLayers", json!({"ids": ids, "assets": assets, "zip": true}))
-                && app.download(&name, &r)
-            {
-                app.toast(trn("Exported {n} files", r["files"].as_array().map_or(0, Vec::len), &[]));
-            }
+        _ => export_files(app, json!({"ids": ids, "assets": assets})),
+    }
+}
+
+/// Run `file.exportLayers` with `params` into a folder the user picks. No folders in the browser,
+/// and it lets a page start one download at a time: the files arrive together as one zip (#969).
+pub(crate) fn export_files(app: &mut FigApp, mut params: Value) {
+    let layout = params.get("layout").is_some();
+    if app.services.downloads() {
+        let name = format!("{}.zip", app.session.doc().map_or("Export", |d| d.name.as_str()));
+        params["zip"] = json!(true);
+        if let Some(r) = app.run("file.exportLayers", params)
+            && app.download(&name, &r)
+        {
+            exported_toast(app, &r, layout);
         }
-        _ => {
-            let ids = ids.to_vec();
-            app.pick_folder(tr("Export"), move |app, dir| {
-                if let Some(r) = app.run("file.exportLayers", json!({"ids": ids, "dir": dir.to_string_lossy(), "assets": assets})) {
-                    let files = r["files"].as_array().cloned().unwrap_or_default();
-                    // Android Vector Drawables say what they changed or left out.
-                    let changed = files.iter().any(|f| f["warnings"].as_array().is_some_and(|w| !w.is_empty()));
-                    app.toast(if changed {
-                        trn("Exported {n} files; some content was changed or left out", files.len(), &[])
-                    } else {
-                        trn("Exported {n} files", files.len(), &[])
-                    });
-                }
-            });
+        return;
+    }
+    app.pick_folder(tr("Export"), move |app, dir| {
+        params["dir"] = json!(dir.to_string_lossy());
+        if let Some(r) = app.run("file.exportLayers", params) {
+            exported_toast(app, &r, layout);
         }
+    });
+}
+
+/// What a `file.exportLayers` result `r` wrote. With a `layout`, the layers the engine's file
+/// limit left out come first, then the layers whose names clashed; Android Vector Drawables say
+/// what they changed or left out.
+fn exported_toast(app: &mut FigApp, r: &Value, layout: bool) {
+    let files = r["files"].as_array().map_or(&[][..], Vec::as_slice);
+    let left_out = if layout { r["skipped"].as_u64().unwrap_or(0) as usize } else { 0 };
+    let renamed = r["renamed"].as_array().map_or(0, Vec::len);
+    let changed = files.iter().any(|f| f["warnings"].as_array().is_some_and(|w| !w.is_empty()));
+    let message = if left_out > 0 {
+        trn("{n} layers were left out: too many files for one export", left_out, &[])
+    } else if changed {
+        trn("Exported {n} files; some content was changed or left out", files.len(), &[])
+    } else if renamed > 0 {
+        trn("{n} layers share an asset name with another layer: their files were numbered", renamed, &[])
+    } else {
+        trn("Exported {n} files", files.len(), &[])
+    };
+    app.toast(with_motion_note(message, r));
+}
+
+/// `message` with what the export leaves out of the file's motion clips, when its result `r` says
+/// (`motionLoss`): a still image, SVG, PDF or `.fig` holds the layers at rest.
+pub(crate) fn with_motion_note(message: String, r: &Value) -> String {
+    match r["motionLoss"]["note"].as_str() {
+        Some(note) => trf("{message}. {note}", &[("message", &message), ("note", &note)]),
+        None => message,
     }
 }
 
@@ -500,7 +527,7 @@ pub(crate) fn save_one(app: &mut FigApp, ids: &[NodeId], setting: &ExportSetting
         if let Some(r) = app.run("file.export", params)
             && app.download(file, &r)
         {
-            app.toast(trf("Exported {name}", &[("name", &file)]));
+            app.toast(with_motion_note(trf("Exported {name}", &[("name", &file)]), &r));
         }
         return;
     }
@@ -509,10 +536,11 @@ pub(crate) fn save_one(app: &mut FigApp, ids: &[NodeId], setting: &ExportSetting
         if let Some(r) = app.run("file.export", params) {
             let name = p.file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_default();
             // Android Vector Drawables say what they changed or left out.
-            app.toast(match r["warnings"].as_array().map_or(0, Vec::len) {
+            let message = match r["warnings"].as_array().map_or(0, Vec::len) {
                 0 => trf("Exported {name}", &[("name", &name)]),
                 n => trn("Exported {name}; {n} kinds of content were changed or left out", n, &[("name", &name)]),
-            });
+            };
+            app.toast(with_motion_note(message, &r));
         }
     });
 }

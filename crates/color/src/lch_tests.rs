@@ -106,3 +106,19 @@ fn css_lch_and_oklch_junk_is_refused_or_in_range() {
         assert!(Color::parse_css(j).is_none(), "{j}");
     }
 }
+
+#[test]
+fn oklab_mixing_is_exact_at_the_ends_and_stays_between_in_lightness() {
+    let (a, b) = (Color::from_hex("FF0000").unwrap(), Color::from_hex("0000FF").unwrap().with_alpha(0.5));
+    assert_eq!(a.lerp_oklab(b, 0.0), a);
+    assert_eq!(a.lerp_oklab(b, 1.0), b);
+    let mid = a.lerp_oklab(b, 0.5);
+    assert!(close(mid.a, 0.75, 1e-6), "alpha mixes linearly: {mid:?}");
+    let (la, lb, lm) = (Oklch::from_color(a).l, Oklch::from_color(b).l, Oklch::from_color(mid).l);
+    assert!(lm >= la.min(lb) - 1e-3 && lm <= la.max(lb) + 1e-3, "{la} {lm} {lb}");
+    // Equal colours stay put, and an overshoot stays a valid colour.
+    let same = Color::from_hex("336699").unwrap();
+    assert!(close(same.lerp_oklab(same, 0.37).r, same.r, 1e-4));
+    let over = a.lerp_oklab(b, 1.6);
+    assert!((0.0..=1.0).contains(&over.r) && (0.0..=1.0).contains(&over.g) && (0.0..=1.0).contains(&over.b));
+}

@@ -1000,7 +1000,7 @@ fn publish_form(app: &mut FigApp, ui: &mut Ui, w: f32, doc: &Document) {
     if to_server && let Some(params) = params {
         let done: crate::Done = Box::new(move |app, ctx, r| {
             ctx.data_mut(|d| d.remove::<PublishForm>(form_id));
-            app.toast(trf("Published version {v} to the server", &[("v", &r["version"].as_u64().unwrap_or(0))]));
+            app.toast_from(crate::notices::Origin::Server, trf("Published version {v} to the server", &[("v", &r["version"].as_u64().unwrap_or(0))]));
         });
         app.run_background(&ui.ctx().clone(), TO_SERVER, params, done);
     }

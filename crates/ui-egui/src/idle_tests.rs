@@ -592,3 +592,18 @@ fn a_rename_started_while_minimized_waits_for_the_layers_panel_quietly() {
     }
     assert!(h.app.ui.rename.is_some_and(|r| !r.start), "the field opened once the interface expanded");
 }
+
+#[test]
+fn a_file_with_a_place_wakes_an_idle_window_to_look_for_another_window_saving_it() {
+    let dir = std::env::temp_dir().join(format!("reissbrett-idle-watch-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("a.figcraft").to_string_lossy().into_owned();
+    let mut s = Session::new();
+    s.execute("shape.rectangle", &json!({"x": 10, "y": 10, "width": 20, "height": 20})).unwrap();
+    s.execute("file.save", &json!({"path": path})).unwrap();
+    let mut h = Harness::new(s);
+    h.frame(vec![]);
+    let delay = h.frame(vec![]);
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(delay <= Duration::from_secs_f64(crate::clock::REFRESH_POLL_SECS), "no frame is asked for in time: {delay:?}");
+}

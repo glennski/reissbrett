@@ -23,6 +23,10 @@ pub mod events;
 mod extensions;
 pub mod fonts;
 pub mod guard;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod icons;
+#[cfg(target_arch = "wasm32")]
+mod icons_web;
 pub mod keymap;
 pub mod measure;
 pub mod proto_run;
@@ -122,7 +126,7 @@ mod session;
 mod view_state;
 
 pub use derived::{changed_nodes, normalize};
-pub use doc_state::{DocState, History, HistoryEntry, Interaction, PREVIEW_READ_ONLY, Preedit, TextEdit, VersionPreview};
+pub use doc_state::{DiskChange, DocState, History, HistoryEntry, Interaction, PREVIEW_READ_ONLY, Preedit, TextEdit, VersionPreview};
 pub use error::{EngineError, Result, bad};
 pub use file_views::{FileView, MAX_FILE_VIEWS, PageView};
 pub use prefs::{Clipboard, DefaultProps, MAX_RECENT_ACTIONS, Prefs, UI_SCALE_MAX, UI_SCALE_MIN, UI_SCALE_SIZES, UiRequest, clamp_ui_scale};
@@ -325,6 +329,8 @@ mod components_scale_tests;
 #[cfg(test)]
 mod connector_anywhere_tests;
 #[cfg(test)]
+mod context_tests;
+#[cfg(test)]
 mod convert_container_tests;
 #[cfg(test)]
 mod cursor_tests;
@@ -408,6 +414,8 @@ mod fig_font_names_tests;
 mod fig_import_tests;
 #[cfg(test)]
 mod fig_optical_size_tests;
+#[cfg(test)]
+mod file_conflict_tests;
 #[cfg(test)]
 mod fill_none_tests;
 #[cfg(test)]
@@ -529,6 +537,8 @@ mod measure_tests;
 #[cfg(test)]
 mod menu_gaps_tests;
 #[cfg(test)]
+mod motion_tests;
+#[cfg(test)]
 mod move_shortcut_tests;
 #[cfg(test)]
 mod moved_by_tests;
@@ -574,6 +584,8 @@ mod panels_behaviour_tests;
 mod paste_missing_image_tests;
 #[cfg(test)]
 mod paste_over_tests;
+#[cfg(test)]
+mod paste_place_tests;
 #[cfg(test)]
 mod paste_sibling_tests;
 #[cfg(test)]
@@ -623,6 +635,8 @@ mod proto_conditional_tests;
 #[cfg(test)]
 mod proto_delay_tests;
 #[cfg(test)]
+mod proto_html_tests;
+#[cfg(test)]
 mod proto_link_tests;
 #[cfg(test)]
 mod proto_multi_tests;
@@ -640,6 +654,8 @@ mod proto_run_tests;
 mod proto_tail_tests;
 #[cfg(test)]
 mod raw_tests;
+#[cfg(test)]
+mod refresh_tests;
 #[cfg(test)]
 mod reopen_tests;
 #[cfg(test)]
@@ -810,6 +826,8 @@ mod widget_panel_tests;
 mod widget_shapes_tests;
 #[cfg(test)]
 mod widgets_tests;
+#[cfg(test)]
+mod xd_import_tests;
 
 #[cfg(test)]
 mod export_bounds_tests;

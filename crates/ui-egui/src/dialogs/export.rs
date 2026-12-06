@@ -1,6 +1,6 @@
 use super::{
-    Align2, Context, CornerRadius, ExportFormat, ExportSetting, ExportSize, FigApp, Path, RichText, Sense, Stroke, Tokens, Value, export_jobs,
-    export_layers, exportable_layers, json, regular, save_one, suggested_name, tr, trf, trn, vec2, window,
+    Align2, Context, CornerRadius, ExportFormat, ExportSetting, ExportSize, FigApp, Path, RichText, Sense, Stroke, Tokens, Value, export_files,
+    export_jobs, export_layers, exportable_layers, json, regular, save_one, suggested_name, tr, tr_noop, trf, trn, vec2, window,
 };
 
 /// A `.fig` Save as result is an export; only native saves report that the document was saved.
@@ -24,10 +24,42 @@ fn result_file_name(result: &Value) -> String {
 pub(crate) fn fig_exported(app: &mut FigApp, result: &Value) {
     let file = result_file_name(result);
     let left_out = result["warnings"].as_array().map_or(0, Vec::len);
-    app.toast(match left_out {
+    let message = match left_out {
         0 => trf("Exported {name}", &[("name", &file)]),
         n => trn("Exported {name}; {n} kinds of content were left out", n, &[("name", &file)]),
-    });
+    };
+    app.toast(with_fonts_note(crate::export_panel::with_motion_note(message, result), result));
+}
+
+/// The families of the embedded fonts a whole-file export left out (`embeddedFontsLoss`), by name.
+fn fonts_left_out(result: &Value) -> Vec<&str> {
+    result["embeddedFontsLoss"].as_array().into_iter().flatten().filter_map(|f| f["family"].as_str()).collect()
+}
+
+/// `message` with the fonts the file embeds that the export left out, named: the family must be
+/// installed where the exported file is opened.
+fn with_fonts_note(message: String, result: &Value) -> String {
+    let families = fonts_left_out(result);
+    if families.is_empty() {
+        return message;
+    }
+    let list = families.join(", ");
+    let note = trn("The embedded font {families} was left out: install it where the file is opened", families.len(), &[("families", &list)]);
+    trf("{message}. {note}", &[("message", &message), ("note", &note)])
+}
+
+/// What the Export dialog says next to the `.fig` row about the fonts the file embeds, which that
+/// format cannot carry (`None`: the file embeds none).
+fn embedded_fonts_notice(doc: &reissbrett_doc::Document) -> Option<String> {
+    let families = doc.embedded_fonts.families();
+    (!families.is_empty()).then(|| {
+        let list = families.join(", ");
+        trn(
+            "A .fig export leaves out the font this file embeds: {families}. Install it where the file is opened.",
+            families.len(),
+            &[("families", &list)],
+        )
+    })
 }
 
 /// Save the whole file as `.fig`; the toast says how much was left out.
@@ -45,8 +77,18 @@ fn save_fig(app: &mut FigApp, name: &str) {
     app.pick_save(tr("Export"), &filename, &["fig"], |app, p| {
         if let Some(r) = app.run("file.export", json!({"format": "fig", "path": p.to_string_lossy()})) {
             fig_exported(app, &r);
+            // The optional separate Markdown export: each context text as a .md file beside it.
+            if app.ui.context.markdown_copy && r["contextLoss"].as_array().is_some_and(|a| !a.is_empty()) {
+                crate::context_panel::write_markdown_beside(app, &p.to_string_lossy());
+            }
         }
     });
+}
+
+/// The words that tell an export of a file with motion clips that it holds the layers at rest
+/// (images, SVG, PDF and XML have no animation); `None` when the file has no clip.
+fn motion_notice_text(doc: &reissbrett_doc::Document) -> Option<&'static str> {
+    (!doc.motion.is_empty()).then(|| tr("This file's motion clips are left out of these exports, which show the layers as they are at rest."))
 }
 
 /// What the Export dialog was asked to do.
@@ -55,9 +97,18 @@ enum ExportChoice {
     Layers,
     /// The layers together as one file.
     Once(ExportSetting),
+    /// The layers as PNGs in an app project's folders (`file.exportLayers {layout}`).
+    App(&'static str),
     /// The whole file as `.fig` (experimental).
     Fig,
 }
+
+/// The app project layouts the Export dialog offers: `layout`, its row and the files it writes.
+const APP_LAYOUTS: [(&str, &str, &str); 3] = [
+    ("flutter", tr_noop("Flutter: 1x, 2x and 3x"), tr_noop("name.png, 2.0x/name.png and 3.0x/name.png")),
+    ("ios", tr_noop("iOS image set: 1x, 2x and 3x"), tr_noop("name.imageset/ with name.png, name@2x.png, name@3x.png and Contents.json")),
+    ("android", tr_noop("Android: mdpi to xxxhdpi"), tr_noop("drawable-mdpi/ to drawable-xxxhdpi/, at 1x, 1.5x, 2x, 3x and 4x")),
+];
 
 /// The Export dialog: the layers' own export settings when they have some, and one-off presets for
 /// the selection (or the page) as one file.
@@ -87,77 +138,162 @@ pub(super) fn export_dialog(app: &mut FigApp, ctx: &Context) {
         preset(1.0, ExportFormat::VectorDrawable),
     ];
     let mut choice = None;
+    // The dialog grows with the file (layers with settings, context entries): it scrolls inside the
+    // screen, so its last lines (the context notice and the Markdown option) stay reachable.
+    let max_height = (ctx.content_rect().height() - 120.0).max(160.0);
     window(tr("Export"), ctx).open(&mut open).show(ctx, |ui| {
         ui.set_width(320.0);
-        let caption = |ui: &mut egui::Ui, s: &str| {
-            ui.label(RichText::new(s).font(regular(11.0)).color(t.text_secondary));
-        };
-        let divider = |ui: &mut egui::Ui| {
-            ui.add_space(10.0);
-            let (r, _) = ui.allocate_exact_size(vec2(320.0, 1.0), Sense::hover());
-            ui.painter().line_segment([r.left_center(), r.right_center()], Stroke::new(1.0, t.border));
-            ui.add_space(10.0);
-        };
-        let row_tip = |ui: &mut egui::Ui, label: &str, tip: Option<&str>| {
-            let (r, resp) = ui.allocate_exact_size(vec2(320.0, 30.0), Sense::click());
-            if resp.hovered() {
-                ui.painter().rect_filled(r, CornerRadius::same(5), t.hover);
+        egui::ScrollArea::vertical().id_salt("export_dialog_scroll").max_height(max_height).auto_shrink([false, true]).show(ui, |ui| {
+            let caption = |ui: &mut egui::Ui, s: &str| {
+                ui.label(RichText::new(s).font(regular(11.0)).color(t.text_secondary));
+            };
+            let divider = |ui: &mut egui::Ui| {
+                ui.add_space(10.0);
+                let (r, _) = ui.allocate_exact_size(vec2(320.0, 1.0), Sense::hover());
+                ui.painter().line_segment([r.left_center(), r.right_center()], Stroke::new(1.0, t.border));
+                ui.add_space(10.0);
+            };
+            let row_tip = |ui: &mut egui::Ui, label: &str, tip: Option<&str>| {
+                let (r, resp) = ui.allocate_exact_size(vec2(320.0, 30.0), Sense::click());
+                resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
+                if resp.hovered() {
+                    ui.painter().rect_filled(r, CornerRadius::same(5), t.hover);
+                }
+                ui.painter().text(r.left_center() + vec2(10.0, 0.0), Align2::LEFT_CENTER, label, regular(12.0), t.text);
+                match tip {
+                    Some(tip) => resp.on_hover_text(tip).clicked(),
+                    None => resp.clicked(),
+                }
+            };
+            let row = |ui: &mut egui::Ui, label: &str| row_tip(ui, label, None);
+            // A .fig export leaves the context entries out: said here, the list is below the formats.
+            crate::context_panel::loss_hint(ui, &t, &doc);
+            if let Some(text) = motion_notice_text(&doc) {
+                let resp = ui.add(egui::Label::new(RichText::new(text).font(regular(11.0)).color(t.text)).wrap());
+                crate::a11y::label(&resp, text);
+                ui.add_space(6.0);
             }
-            ui.painter().text(r.left_center() + vec2(10.0, 0.0), Align2::LEFT_CENTER, label, regular(12.0), t.text);
-            match tip {
-                Some(tip) => resp.on_hover_text(tip).clicked(),
-                None => resp.clicked(),
+            if !jobs.is_empty() {
+                caption(ui, tr("With the layers' export settings"));
+                const SHOWN: usize = 6;
+                for j in jobs.iter().take(SHOWN) {
+                    ui.label(RichText::new(&j.file).font(regular(12.0)).color(t.text));
+                }
+                if jobs.len() > SHOWN {
+                    caption(ui, &trn("and {n} more", jobs.len() - SHOWN, &[]));
+                }
+                ui.add_space(6.0);
+                let layers = jobs.iter().map(|j| j.id).collect::<std::collections::BTreeSet<_>>().len();
+                let label = trn("Export {n} layers", layers, &[]);
+                if crate::widgets::button(ui, &label, true, true).clicked() {
+                    choice = Some(ExportChoice::Layers);
+                }
+                divider(ui);
             }
-        };
-        let row = |ui: &mut egui::Ui, label: &str| row_tip(ui, label, None);
-        if !jobs.is_empty() {
-            caption(ui, tr("With the layers' export settings"));
-            const SHOWN: usize = 6;
-            for j in jobs.iter().take(SHOWN) {
-                ui.label(RichText::new(&j.file).font(regular(12.0)).color(t.text));
+            caption(ui, &trn("{n} layers as one file", ids.len(), &[]));
+            ui.add_space(4.0);
+            for p in &presets {
+                let label = if p.format.is_raster() { format!("{} @{}", p.format.label(), p.size.label()) } else { p.format.label().to_string() };
+                if row_tip(ui, &label, crate::export_panel::format_tip(p.format)) {
+                    choice = Some(ExportChoice::Once(p.clone()));
+                }
             }
-            if jobs.len() > SHOWN {
-                caption(ui, &trn("and {n} more", jobs.len() - SHOWN, &[]));
-            }
+            // The PDF preset's print options.
             ui.add_space(6.0);
-            let layers = jobs.iter().map(|j| j.id).collect::<std::collections::BTreeSet<_>>().len();
-            let label = trn("Export {n} layers", layers, &[]);
-            if crate::widgets::button(ui, &label, true, true).clicked() {
-                choice = Some(ExportChoice::Layers);
+            caption(ui, tr("PDF print options"));
+            if let Some(next) = crate::export_panel::print_options(ui, egui::Id::unique("export_dialog_print"), &print) {
+                app.ui.pdf_print = next;
             }
             divider(ui);
-        }
-        caption(ui, &trn("{n} layers as one file", ids.len(), &[]));
-        ui.add_space(4.0);
-        for p in &presets {
-            let label = if p.format.is_raster() { format!("{} @{}", p.format.label(), p.size.label()) } else { p.format.label().to_string() };
-            if row_tip(ui, &label, crate::export_panel::format_tip(p.format)) {
-                choice = Some(ExportChoice::Once(p.clone()));
+            caption(ui, &trn("{n} layers as PNGs in an app project's folders", ids.len(), &[]));
+            ui.add_space(4.0);
+            for (layout, label, tip) in APP_LAYOUTS {
+                if row_tip(ui, tr(label), Some(tr(tip))) {
+                    choice = Some(ExportChoice::App(layout));
+                }
             }
-        }
-        // The PDF preset's print options.
-        ui.add_space(6.0);
-        caption(ui, tr("PDF print options"));
-        if let Some(next) = crate::export_panel::print_options(ui, egui::Id::unique("export_dialog_print"), &print) {
-            app.ui.pdf_print = next;
-        }
-        divider(ui);
-        caption(ui, tr("The whole file"));
-        ui.add_space(4.0);
-        if row(ui, tr(".fig (experimental)")) {
-            choice = Some(ExportChoice::Fig);
-        }
-        caption(ui, tr("Other apps may not open every .fig file exported here."));
+            divider(ui);
+            caption(ui, tr("The whole file"));
+            ui.add_space(4.0);
+            if row(ui, tr(".fig (experimental)")) {
+                choice = Some(ExportChoice::Fig);
+            }
+            caption(ui, tr("Other apps may not open every .fig file exported here."));
+            if let Some(text) = embedded_fonts_notice(&doc) {
+                let resp = ui.add(egui::Label::new(RichText::new(&text).font(regular(11.0)).color(t.text)).wrap());
+                crate::a11y::label(&resp, &text);
+            }
+            // A .fig file has no place for the file's context entries: which ones are left out.
+            let downloads = app.services.downloads();
+            crate::context_panel::loss_notice(ui, &t, &doc, (!downloads).then_some(&mut app.ui.context.markdown_copy));
+        });
     });
     let close = choice.is_some() || !open;
     match choice {
         Some(ExportChoice::Layers) => export_layers(app, &with_settings, false),
         Some(ExportChoice::Once(s)) if !ids.is_empty() => save_one(app, &ids, &s, &suggested_name(&doc, &ids, &s, "Export")),
-        Some(ExportChoice::Once(_)) => app.toast(tr("Nothing to export")),
+        Some(ExportChoice::App(layout)) if !ids.is_empty() => export_files(app, json!({"ids": ids, "layout": layout})),
+        Some(ExportChoice::Once(_) | ExportChoice::App(_)) => app.toast(tr("Nothing to export")),
         Some(ExportChoice::Fig) => save_fig(app, &doc.name),
         None => {}
     }
     if close {
         app.ui.export_preview = false;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_file_with_motion_clips_tells_its_exports_leave_them_out() {
+        let mut doc = reissbrett_doc::Document::new("motion");
+        assert!(motion_notice_text(&doc).is_none(), "a file without clips has nothing to say");
+        doc.motion.push(reissbrett_doc::MotionClip::new(doc.next_motion_id(), "Intro", 1000));
+        assert!(motion_notice_text(&doc).is_some_and(|t| t.contains("motion clips")));
+    }
+
+    fn doc_embedding(family: &str) -> reissbrett_doc::Document {
+        let bytes = reissbrett_text::synthetic::font(family, Some(0));
+        let mut list = reissbrett_doc::EmbeddedFonts::default();
+        let font = reissbrett_doc::EmbeddedFont {
+            hash: reissbrett_format::content_hash(&bytes),
+            families: vec![family.to_string()],
+            name: family.to_string(),
+            bytes: std::sync::Arc::new(bytes),
+        };
+        list.insert(font).expect("a small font fits");
+        let mut doc = reissbrett_doc::Document::new("fonts");
+        doc.embedded_fonts = std::sync::Arc::new(list);
+        doc
+    }
+
+    #[test]
+    fn a_file_with_embedded_fonts_names_them_beside_the_fig_row_and_in_the_toast() {
+        let plain = reissbrett_doc::Document::new("plain");
+        assert!(embedded_fonts_notice(&plain).is_none(), "a file without embedded fonts has nothing to say");
+        let doc = doc_embedding("Reissbrett Export Hint");
+        assert!(embedded_fonts_notice(&doc).is_some_and(|t| t.contains("Reissbrett Export Hint") && t.contains(".fig")));
+
+        let result = json!({"warnings": ["x"], "embeddedFontsLoss": [{"family": "Reissbrett Export Hint", "bytes": 10}]});
+        let toast = with_fonts_note("Exported a.fig".to_string(), &result);
+        assert!(toast.starts_with("Exported a.fig") && toast.contains("Reissbrett Export Hint"), "{toast}");
+        assert_eq!(with_fonts_note("Exported a.fig".to_string(), &json!({"warnings": []})), "Exported a.fig");
+    }
+
+    #[test]
+    fn the_export_dialog_shows_the_embedded_fonts_hint_for_a_file_that_embeds_fonts() {
+        let mut u = crate::layers_drag_tests::Ui::new(reissbrett_engine::Session::new());
+        u.app.session.doc_mut().unwrap().embedded_fonts = doc_embedding("Reissbrett Export Dialog").embedded_fonts;
+        u.ctx.enable_accesskit();
+        u.app.ui.export_preview = true;
+        let mut nodes = Vec::new();
+        for _ in 0..3 {
+            nodes = u.frame_output(vec![]).platform_output.accesskit_update.expect("an AccessKit update").nodes;
+        }
+        let hint =
+            nodes.iter().filter_map(|(_, n)| n.label()).find(|l| l.contains("Reissbrett Export Dialog") && l.contains(".fig export leaves out"));
+        assert!(hint.is_some(), "the hint is in the dialog and named for screen readers");
     }
 }

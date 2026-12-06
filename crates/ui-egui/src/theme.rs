@@ -43,6 +43,9 @@ pub struct Tokens {
     /// selection's).
     pub component_row_child: Color32,
     pub danger: Color32,
+    /// Red lettering (a licence warning, an error line): at least 4.5:1 on the panel and on a
+    /// field. [`DANGER`] stays for fills, outlines and the canvas guides.
+    pub danger_text: Color32,
     pub success: Color32,
     pub warning: Color32,
     pub guide: Color32,
@@ -71,12 +74,29 @@ pub const ACCENT: Color32 = palette::CYAN_675;
 pub const ACCENT_ON: Color32 = palette::GRAY_950;
 /// Id of the canvas overlays' cyan for this frame ([`set_canvas_page`]).
 const CANVAS_ACCENT: &str = "reissbrett-canvas-accent";
+/// Id of the page colour the canvas shows this frame ([`set_canvas_page`]).
+const CANVAS_PAGE: &str = "reissbrett-canvas-page";
 
 /// Remember the page colour the canvas shows. Its overlays (outlines, handles, arrows) take
 /// whichever cyan contrasts more with it: the bright one on a dark page, the darker on a light one.
 pub fn set_canvas_page(ctx: &Context, page: Color32) {
     let pick = if c(BRAND).contrast(c(page)) > c(ACCENT).contrast(c(page)) { BRAND } else { ACCENT };
-    ctx.data_mut(|d| d.insert_temp(egui::Id::unique(CANVAS_ACCENT), pick));
+    ctx.data_mut(|d| {
+        d.insert_temp(egui::Id::unique(CANVAS_ACCENT), pick);
+        d.insert_temp(egui::Id::unique(CANVAS_PAGE), page);
+    });
+}
+
+/// `text` for lettering drawn straight on the page (frame names): the page's colour is part of the
+/// file, so a light interface over a dark page (or the reverse) would leave it unreadable. When
+/// `text` reaches 4.5:1 on the page it stays, else the other theme's `pick` of it is used.
+pub fn on_canvas_page(ctx: &Context, text: Color32, pick: impl Fn(&Tokens) -> Color32) -> Color32 {
+    let Some(page) = ctx.data(|d| d.get_temp::<Color32>(egui::Id::unique(CANVAS_PAGE))) else { return text };
+    if c(text).contrast(c(page)) >= 4.5 {
+        return text;
+    }
+    let other = pick(&if Tokens::get(ctx).dark { Tokens::light() } else { Tokens::dark() });
+    if c(other).contrast(c(page)) > c(text).contrast(c(page)) { other } else { text }
 }
 
 /// `x` (opaque) as a document colour, for its contrast with another.
@@ -103,6 +123,10 @@ pub const COMPONENT: Color32 = Color32::from_rgb(0x97, 0x47, 0xFF);
 // accent (`theme_contrast_tests`).
 /// Errors, destructive actions and the canvas guides.
 pub const DANGER: Color32 = Color32::from_rgb(0xF2, 0x48, 0x22);
+/// Red lettering in the light theme (5.5:1 on white, 4.7:1 on the page grey).
+const DANGER_TEXT_LIGHT: Color32 = Color32::from_rgb(0xC5, 0x30, 0x0E);
+/// The same in the dark theme (5.7:1 on the panel, 4.8:1 on a field).
+const DANGER_TEXT_DARK: Color32 = Color32::from_rgb(0xFF, 0x7A, 0x5C);
 pub const WARNING: Color32 = Color32::from_rgb(0xFF, 0xCD, 0x29);
 /// Auto layout padding grips on the canvas.
 pub const PADDING_GRIP: Color32 = Color32::from_rgb(0xF2, 0x48, 0x8C);
@@ -155,6 +179,7 @@ impl Tokens {
             component_row: COMPONENT_ROW_LIGHT,
             component_row_child: COMPONENT_ROW_CHILD_LIGHT,
             danger: DANGER,
+            danger_text: DANGER_TEXT_LIGHT,
             success: DEV_READY,
             warning: WARNING,
             guide: DANGER,
@@ -200,6 +225,7 @@ impl Tokens {
             component_row: COMPONENT_ROW_DARK,
             component_row_child: COMPONENT_ROW_CHILD_DARK,
             danger: DANGER,
+            danger_text: DANGER_TEXT_DARK,
             success: DEV_READY,
             warning: WARNING,
             guide: DANGER,
@@ -572,6 +598,21 @@ mod tests {
     }
 
     #[test]
+    fn lettering_on_the_page_stays_readable_whichever_theme_and_page_colour() {
+        let page = Color32::from_rgb(0x1E, 0x1E, 0x1E);
+        for (themed, tokens) in [("light", Tokens::light()), ("dark", Tokens::dark())] {
+            let ctx = Context::default();
+            apply(&ctx, tokens);
+            assert_eq!(on_canvas_page(&ctx, tokens.text_secondary, |t| t.text_secondary), tokens.text_secondary, "no page shown yet");
+            for page in [page, Color32::WHITE] {
+                set_canvas_page(&ctx, page);
+                let ink = on_canvas_page(&ctx, tokens.text_secondary, |t| t.text_secondary);
+                assert!(c(ink).contrast(c(page)) >= 4.5, "{themed} theme on page {page:?}: {ink:?}");
+            }
+        }
+    }
+
+    #[test]
     fn disabled_and_selected_text_stay_readable_in_both_themes() {
         for t in [Tokens::light(), Tokens::dark()] {
             let theme = if t.dark { "dark" } else { "light" };
@@ -588,6 +629,17 @@ mod tests {
                 let highlight = over(v.selection.bg_fill, bg);
                 let ratio = c(v.selection.stroke.color).contrast(c(highlight));
                 assert!(ratio >= 3.0, "{theme}: selected text on {highlight:?} is {ratio:.2}:1");
+            }
+        }
+    }
+
+    #[test]
+    fn red_lettering_reads_on_every_surface_in_both_themes() {
+        for t in [Tokens::light(), Tokens::dark()] {
+            let theme = if t.dark { "dark" } else { "light" };
+            for bg in [t.panel, t.field, t.hover, t.canvas] {
+                let ratio = c(t.danger_text).contrast(c(bg));
+                assert!(ratio >= 4.5, "{theme}: red text on {bg:?} is {ratio:.2}:1");
             }
         }
     }

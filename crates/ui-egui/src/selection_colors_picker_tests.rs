@@ -14,12 +14,17 @@ use crate::live_tests::{flat, text_center, texts};
 /// A library file publishing the colour style "Ocean" and the colour variable "Sea" (collection
 /// "Palette"), with the private style "_Draft" left unpublished, saved in `dir`; its path.
 fn library_file(dir: &std::path::Path) -> String {
+    library_file_with_variable(dir, "Sea")
+}
+
+/// [`library_file`] with the colour variable named `variable`.
+fn library_file_with_variable(dir: &std::path::Path, variable: &str) -> String {
     let path = dir.join("kit.figcraft").to_string_lossy().into_owned();
     let mut s = Session::new();
     s.execute("style.create", &json!({"type": "paint", "name": "Ocean", "value": "#00ffff"})).unwrap();
     s.execute("style.create", &json!({"type": "paint", "name": "_Draft", "value": "#ffff00"})).unwrap();
     s.execute("variable.createCollection", &json!({"name": "Palette"})).unwrap();
-    s.execute("variable.create", &json!({"collection": "Palette", "name": "Sea", "type": "color", "value": "#008080"})).unwrap();
+    s.execute("variable.create", &json!({"collection": "Palette", "name": variable, "type": "color", "value": "#008080"})).unwrap();
     s.execute("library.publish", &json!({})).unwrap();
     s.execute("file.saveAs", &json!({"path": path})).unwrap();
     path
@@ -158,4 +163,46 @@ fn a_linked_rows_picker_switches_its_style() {
     let doc = u.app.session.doc().unwrap();
     assert_eq!(doc.node(a).unwrap().styles.fill.as_deref(), doc.style("Accent").map(|s| s.id.as_str()));
     assert!(u.app.ui.last_error.is_none());
+}
+
+#[test]
+fn a_rows_variable_from_a_library_is_the_one_marked_in_use_by_its_local_copy() {
+    use egui::accesskit::Toggled;
+    let dir = std::env::temp_dir().join(format!("reissbrett-selection-colors-copy-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = library_file(&dir);
+    let (mut u, _, _) = two_colors();
+    u.app.run("library.add", json!({"path": path}));
+    open_picker(&mut u, "0000FF");
+    let sea = text_center(&shapes(&mut u), "Sea");
+    click(&mut u, sea);
+    // The row now shows the local copy "Sea"; its chip opens the picker with that variable in use.
+    let chip = controls(&mut u, Role::ComboBox, "Sea").into_iter().next().expect("the row's variable chip");
+    click(&mut u, chip);
+    assert!(u.app.ui.style_picker.is_some(), "the chip opens the picker");
+    let nodes = u.frame_output(vec![]).platform_output.accesskit_update.expect("an AccessKit update").nodes;
+    let rows: Vec<_> = nodes.iter().map(|(_, n)| n).filter(|n| n.role() == Role::RadioButton && n.label() == Some("Sea")).collect();
+    assert!(!rows.is_empty(), "the picker lists the variable");
+    assert_eq!(rows.iter().filter(|n| n.toggled() == Some(Toggled::True)).count(), 1, "exactly one row of it is the one in use");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_variable_chip_is_named_by_the_text_it_draws() {
+    let dir = std::env::temp_dir().join(format!("reissbrett-selection-colors-chip-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = library_file_with_variable(&dir, "text/secondary");
+    let (mut u, _, _) = two_colors();
+    u.app.run("library.add", json!({"path": path}));
+    open_picker(&mut u, "0000FF");
+    let pick = text_center(&shapes(&mut u), "text/secondary");
+    click(&mut u, pick);
+    assert!(u.app.ui.last_error.is_none());
+    // The row draws the part of the variable's name after its last `/` (shortened in the middle when
+    // the field is too narrow for even that); the chip's accessible name is the whole name.
+    let drawn: Vec<_> = texts(&shapes(&mut u)).into_iter().map(|(t, _, _)| t).filter(|t| t.ends_with("ary")).collect();
+    assert!(drawn.iter().any(|t| t == "secondary" || t.contains('…')), "the row draws the name, ends kept: {drawn:?}");
+    assert_eq!(controls(&mut u, Role::ComboBox, "text/secondary").len(), 1, "the chip is named by the whole name");
+    assert!(controls(&mut u, Role::ComboBox, "secondary").is_empty(), "not by the last path segment");
+    let _ = std::fs::remove_dir_all(&dir);
 }
