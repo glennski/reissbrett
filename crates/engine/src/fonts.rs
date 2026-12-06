@@ -85,11 +85,13 @@ pub enum Download {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub use download::{ALLOW_DOWNLOADS_ENV, allow_downloads, allow_downloads_for_process, downloadable, downloads, downloads_allowed, source};
+pub use download::{
+    ALLOW_DOWNLOADS_ENV, allow_downloads, allow_downloads_for_process, disallow_downloads, downloadable, downloads, downloads_allowed, source,
+};
 
 /// The browser downloads into its own storage, on request ([`web_manager`]).
 #[cfg(target_arch = "wasm32")]
-pub use web_manager::{allow_downloads, downloadable, downloads, downloads_allowed, source};
+pub use web_manager::{allow_downloads, disallow_downloads, downloadable, downloads, downloads_allowed, source};
 
 /// Every string value of variable `id` in any mode, following aliases (each variable once).
 fn string_values(vars: &Variables, id: &str) -> Vec<String> {

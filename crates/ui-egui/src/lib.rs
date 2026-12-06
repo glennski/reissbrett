@@ -43,6 +43,7 @@ pub mod palette;
 pub mod pending_open;
 pub mod popover;
 pub mod present;
+pub mod privacy_prefs;
 pub mod server_account;
 pub mod shortcuts;
 pub mod tabs;
@@ -339,6 +340,8 @@ mod present_tests;
 mod present_view_tests;
 #[cfg(test)]
 mod preview_window_tests;
+#[cfg(test)]
+mod privacy_prefs_tests;
 #[cfg(test)]
 mod property_menu_tests;
 mod property_rows;

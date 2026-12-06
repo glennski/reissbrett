@@ -304,6 +304,16 @@ impl WebFonts {
         }
     }
 
+    /// The user took the permission back (Preferences ▸ Privacy): downloading fonts is off, and the
+    /// browser keeps that choice. Fonts already kept stay. Not a command.
+    pub fn disallow_downloads(&self) {
+        let mut st = self.lock();
+        if st.allowed {
+            st.allowed = false;
+            st.queue.push_back(Task::Consent(false));
+        }
+    }
+
     /// This page's downloads: (family, state).
     pub fn downloads(&self) -> Vec<(String, Download)> {
         self.lock().jobs.values().cloned().collect()

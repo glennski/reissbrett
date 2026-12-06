@@ -47,6 +47,12 @@ pub fn allow_downloads() -> std::result::Result<(), String> {
     Ok(())
 }
 
+/// Turn downloading fonts off again, from the user's own click in Preferences, never from a command.
+pub fn disallow_downloads() -> std::result::Result<(), String> {
+    global().disallow_downloads();
+    Ok(())
+}
+
 /// This page's downloads: (family, state).
 pub fn downloads() -> Vec<(String, Download)> {
     global().downloads()

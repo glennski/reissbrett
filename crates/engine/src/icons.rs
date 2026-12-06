@@ -228,6 +228,23 @@ pub fn allow_downloads() -> std::result::Result<(), String> {
     fa::app_owned(|| fa::create_dir_all(&dir).and_then(|()| fa::write(dir.join(ALLOWED), b""))).map_err(|e| e.to_string())
 }
 
+/// Take the permission back: downloading icon libraries is off again, as before the first click.
+/// The libraries already on the computer stay and keep working offline. Like [`allow_downloads`] it
+/// is for the app's own interface; a command cannot call it, so an agent can neither allow nor
+/// revoke.
+pub fn disallow_downloads() -> std::result::Result<(), String> {
+    dir().map_or(Ok(()), |d| disallow_in(&d))
+}
+
+/// [`disallow_downloads`] for the icons folder `dir`: the marker goes, nothing else.
+pub(crate) fn disallow_in(dir: &Path) -> std::result::Result<(), String> {
+    let marker = dir.join(ALLOWED);
+    if !fa::app_owned(|| fa::exists(&marker)) {
+        return Ok(());
+    }
+    fa::app_owned(|| fa::remove_file(&marker)).map_err(|e| e.to_string())
+}
+
 /// `lib`'s download in this process, if one ran.
 pub fn download_state(lib: &Library) -> Option<Download> {
     JOBS.lock().unwrap_or_else(PoisonError::into_inner).get(lib.id).cloned()

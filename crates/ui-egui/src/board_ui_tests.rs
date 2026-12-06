@@ -422,6 +422,8 @@ fn preferences_set_the_board_grid_and_the_default_dots_keep_their_size() {
         assert!((size * zoom - on_screen).abs() < 1e-9, "at {zoom}: {size}");
     }
     u.app.session.ds_mut().unwrap().view.zoom = 1.0;
+    // Tall enough for the whole of Preferences, which scrolls inside a shorter screen.
+    u.screen = egui::vec2(1440.0, 1400.0);
     u.app.ui.preferences = true;
     u.frame(vec![]);
     let shapes = flat(&u.frame_output(vec![]).shapes);

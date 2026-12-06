@@ -24,7 +24,7 @@ fn stand_in(name: &str) -> Option<std::path::PathBuf> {
 
 #[test]
 fn the_fonts_window_opens_on_its_tab_and_lists_added_fonts_as_the_users_own() {
-    reissbrett_engine::fonts::download::use_store_dir(std::env::temp_dir().join(format!("reissbrett-ui-font-store-{}", std::process::id())));
+    let _store = crate::privacy_prefs_tests::font_store();
     let Some(file) = stand_in("own") else { return eprintln!("skipped: no font file on this machine") };
     let mut u = Ui::new(Session::new());
     assert_eq!(state(&u), Value::Null);
