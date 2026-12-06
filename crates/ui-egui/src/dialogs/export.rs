@@ -135,6 +135,8 @@ pub(super) fn export_dialog(app: &mut FigApp, ctx: &Context) {
                 }
             };
             let row = |ui: &mut egui::Ui, label: &str| row_tip(ui, label, None);
+            // A .fig export leaves the context entries out: said here, the list is below the formats.
+            crate::context_panel::loss_hint(ui, &t, &doc);
             if let Some(text) = motion_notice_text(&doc) {
                 let resp = ui.add(egui::Label::new(RichText::new(text).font(regular(11.0)).color(t.text)).wrap());
                 crate::a11y::label(&resp, text);

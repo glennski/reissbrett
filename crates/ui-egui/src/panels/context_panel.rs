@@ -123,11 +123,12 @@ pub fn inspect(app: &FigApp) -> Value {
 // ---------------------------------------------------------------------------------------------
 // What an entry is called and where it sits.
 
-/// The name an entry shows: its title, else "Context N" by its place in the list.
+/// The name an entry shows: its title, else "Context N" with N its running number among the
+/// entries without a title.
 pub fn name(doc: &Document, e: &ContextEntry) -> String {
     match e.title.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
         Some(t) => t.to_string(),
-        None => trf("Context {n}", &[("n", &(doc.context.iter().position(|x| x.id == e.id).unwrap_or(0) + 1))]),
+        None => trf("Context {n}", &[("n", &doc.context_untitled_number(e.id).unwrap_or(1))]),
     }
 }
 
@@ -441,6 +442,12 @@ pub fn export_markdown(app: &mut FigApp, ids: Vec<u64>, all: bool) {
     });
 }
 
+/// Where a row's name is centred: above the start of the text, or in the row's middle (beside the
+/// icon) when there is no text, so a row without one has no empty line.
+fn name_y(row: Rect, has_preview: bool) -> f32 {
+    if has_preview { row.min.y + 15.0 } else { row.center().y }
+}
+
 /// One entry of the list: its state icon (with the state as a tooltip), its name and the start of
 /// its text. Up and Down move between rows, Enter opens or closes the editor.
 fn list_row(ui: &mut Ui, t: &Tokens, row: &Row, open: bool, ids: &[Id], index: usize) -> egui::Response {
@@ -457,7 +464,7 @@ fn list_row(ui: &mut Ui, t: &Tokens, row: &Row, open: bool, ids: &[Id], index: u
     let x = rect.min.x + PAD + 28.0;
     let room = (rect.max.x - x - PAD).max(20.0);
     let shown = widgets::elide_font(ui, &row.name, room, semibold(12.0));
-    ui.painter().text(pos2(x, rect.min.y + 15.0), egui::Align2::LEFT_CENTER, shown, semibold(12.0), t.text);
+    ui.painter().text(pos2(x, name_y(rect, !row.preview.is_empty())), egui::Align2::LEFT_CENTER, shown, semibold(12.0), t.text);
     if !row.preview.is_empty() {
         let shown = widgets::elide_font(ui, &row.preview, room, regular(11.0));
         ui.painter().text(pos2(x, rect.min.y + 31.0), egui::Align2::LEFT_CENTER, shown, regular(11.0), t.text_secondary);
@@ -817,6 +824,19 @@ fn short_state(doc: &Document, e: &ContextEntry) -> String {
     }
 }
 
+/// One line at the top of the Export dialog: a `.fig` export leaves out the file's context entries
+/// (the list is at the dialog's end, past the formats). Nothing when the file has none.
+pub fn loss_hint(ui: &mut Ui, t: &Tokens, doc: &Document) {
+    let n = doc.context.len();
+    if n == 0 {
+        return;
+    }
+    let text = trn("A .fig export leaves out {n} context entries of this file. Which ones is listed at the end of this dialog.", n, &[]);
+    let resp = ui.add(egui::Label::new(egui::RichText::new(&text).font(regular(11.0)).color(t.text)).wrap());
+    a11y::label(&resp, &text);
+    ui.add_space(6.0);
+}
+
 /// What a copy in a format with no place for context entries leaves out: how many, which ones and
 /// where they sat, and that the open file keeps them. `markdown`, when the platform can write
 /// files, is the choice to write each text as `.md` beside the copy.
@@ -859,7 +879,14 @@ mod tests {
     use reissbrett_engine::Session;
 
     #[test]
-    fn an_entry_without_a_title_is_named_by_its_place_and_a_title_replaces_it() {
+    fn a_row_without_text_centres_its_name_beside_the_icon() {
+        let row = Rect::from_min_size(pos2(0.0, 100.0), vec2(200.0, ROW_H));
+        assert!(name_y(row, true) < row.center().y, "with a text line below, the name sits in the upper half");
+        assert_eq!(name_y(row, false), row.center().y, "alone, the name shares the icon's line");
+    }
+
+    #[test]
+    fn an_entry_without_a_title_is_numbered_among_the_untitled_and_a_title_replaces_it() {
         let mut s = Session::new();
         for p in [json!({}), json!({"title": "Tone"}), json!({"title": "   "})] {
             s.execute("context.add", &p).unwrap();
@@ -868,7 +895,7 @@ mod tests {
         let names: Vec<String> = doc.context.iter().map(|e| name(doc, e)).collect();
         assert_eq!(names[1], "Tone");
         assert!(names[0] != names[2], "untitled entries are told apart: {names:?}");
-        assert!(names[0].contains('1') && names[2].contains('3'), "by place in the list: {names:?}");
+        assert!(names[0].contains('1') && names[2].contains('2'), "by running number among the untitled: {names:?}");
     }
 
     #[test]

@@ -28,8 +28,8 @@ fn entries_of_all_three_placements_keep_their_text_and_name() {
     assert_eq!((r["placement"].as_str(), c["placement"].as_str(), b["placement"].as_str()), (Some("rail"), Some("canvas"), Some("layer")));
     assert_eq!(r["markdown"], "# Calm\n\n- **Few** colours");
     assert_eq!(r["name"], "Design principles");
-    // Without a title the entry is named by its place in the list.
-    assert_eq!(c["name"], "Context 2");
+    // Without a title the entry is named by its running number among the untitled ones.
+    assert_eq!(c["name"], "Context 1");
     assert!(c["title"].is_null());
     assert_eq!(b["target"], f.0);
     assert_eq!(b["targetName"], "Tour details");
@@ -37,7 +37,7 @@ fn entries_of_all_three_placements_keep_their_text_and_name() {
     ex(&mut s, "context.edit", json!({"id": free, "title": "Tonality"}));
     assert_eq!(get(&mut s, free)["name"], "Tonality");
     ex(&mut s, "context.edit", json!({"id": free, "title": ""}));
-    assert_eq!(get(&mut s, free)["name"], "Context 2");
+    assert_eq!(get(&mut s, free)["name"], "Context 1");
     ex(&mut s, "context.edit", json!({"id": free, "markdown": "Tone: *warm*"}));
     ex(&mut s, "edit.undo", json!({}));
     assert_eq!(get(&mut s, free)["markdown"], "Tone: *friendly*", "an edit is one undo step");
@@ -279,6 +279,20 @@ fn copies_without_context_name_what_they_drop_and_markdown_export_keeps_the_text
     assert_eq!(one["files"][0]["markdown"], "Tone: *warm*");
     assert!(s.execute("context.export", &json!({"ids": [9_999_999]})).is_err());
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn untitled_entries_are_numbered_in_order_whatever_sits_between_them() {
+    let mut s = Session::new();
+    let a = add(&mut s, json!({"markdown": "a"}));
+    add(&mut s, json!({"title": "Named", "markdown": "n"}));
+    let b = add(&mut s, json!({"markdown": "b"}));
+    let c = add(&mut s, json!({"markdown": "c"}));
+    let names: Vec<_> = [a, b, c].iter().map(|id| get(&mut s, *id)["name"].as_str().unwrap().to_string()).collect();
+    assert_eq!(names, ["Context 1", "Context 2", "Context 3"]);
+    // Deleting the first moves the others up: the number is a count, not an id.
+    ex(&mut s, "context.remove", json!({"id": a}));
+    assert_eq!(get(&mut s, b)["name"], "Context 1");
 }
 
 #[test]

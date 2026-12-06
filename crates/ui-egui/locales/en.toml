@@ -27,6 +27,7 @@ name = "English"
 "@{login}: {prs} PRs, {commits} commits, +{added} / −{deleted} lines (Δ {delta}), +{bin_added} / −{bin_deleted} binary assets, {first} – {last}" = "@{login}: {prs} PRs, {commits} commits, +{added} / −{deleted} lines (Δ {delta}), +{bin_added} / −{bin_deleted} binary assets, {first} – {last}"
 "A built-in skill. Make a copy to change it; your copy replaces it." = "A built-in skill. Make a copy to change it; your copy replaces it."
 "A collection of this file with these modes and variables: override their values per mode and add variables of its own" = "A collection of this file with these modes and variables: override their values per mode and add variables of its own"
+"A .fig export leaves out {n} context entries of this file. Which ones is listed at the end of this dialog." = { one = "A .fig export leaves out the context entry of this file. It is named at the end of this dialog.", other = "A .fig export leaves out {n} context entries of this file. Which ones is listed at the end of this dialog." }
 "A .figcraft file with this name already exists. Choose its full name to confirm replacement." = "A .figcraft file with this name already exists. Choose its full name to confirm replacement."
 "A later vote" = "A later vote"
 "A layer in an auto layout frame is placed by its frame" = "A layer in an auto layout frame is placed by its frame"

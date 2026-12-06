@@ -102,12 +102,23 @@ impl Document {
         self.context.iter().map(|e| e.id).max().unwrap_or(0).saturating_add(1)
     }
 
-    /// The name an entry shows: its title, else "Context N" with N its place in the list.
+    /// The number in the name of an entry without a title: the count of entries without one up to
+    /// and including it, so untitled entries read "Context 1", "Context 2", ... in list order
+    /// whether or not titled entries sit between them. `None` when the entry has a title or does
+    /// not exist.
+    pub fn context_untitled_number(&self, id: u64) -> Option<usize> {
+        let untitled = |e: &ContextEntry| e.title.as_deref().map(str::trim).is_none_or(str::is_empty);
+        let i = self.context.iter().position(|e| e.id == id).filter(|i| untitled(&self.context[*i]))?;
+        Some(self.context[..=i].iter().filter(|e| untitled(e)).count())
+    }
+
+    /// The name an entry shows: its title, else "Context N" with N its running number among the
+    /// entries without a title (see [`Self::context_untitled_number`]).
     pub fn context_name(&self, id: u64) -> String {
-        let Some(i) = self.context.iter().position(|e| e.id == id) else { return String::new() };
-        match self.context[i].title.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
-            Some(t) => t.to_string(),
-            None => format!("Context {}", i + 1),
+        let Some(e) = self.context_entry(id) else { return String::new() };
+        match (e.title.as_deref().map(str::trim).filter(|t| !t.is_empty()), self.context_untitled_number(id)) {
+            (Some(t), _) => t.to_string(),
+            (None, n) => format!("Context {}", n.unwrap_or(1)),
         }
     }
 
