@@ -107,84 +107,89 @@ pub(super) fn export_dialog(app: &mut FigApp, ctx: &Context) {
         preset(1.0, ExportFormat::VectorDrawable),
     ];
     let mut choice = None;
+    // The dialog grows with the file (layers with settings, context entries): it scrolls inside the
+    // screen, so its last lines (the context notice and the Markdown option) stay reachable.
+    let max_height = (ctx.content_rect().height() - 120.0).max(160.0);
     window(tr("Export"), ctx).open(&mut open).show(ctx, |ui| {
         ui.set_width(320.0);
-        let caption = |ui: &mut egui::Ui, s: &str| {
-            ui.label(RichText::new(s).font(regular(11.0)).color(t.text_secondary));
-        };
-        let divider = |ui: &mut egui::Ui| {
-            ui.add_space(10.0);
-            let (r, _) = ui.allocate_exact_size(vec2(320.0, 1.0), Sense::hover());
-            ui.painter().line_segment([r.left_center(), r.right_center()], Stroke::new(1.0, t.border));
-            ui.add_space(10.0);
-        };
-        let row_tip = |ui: &mut egui::Ui, label: &str, tip: Option<&str>| {
-            let (r, resp) = ui.allocate_exact_size(vec2(320.0, 30.0), Sense::click());
-            resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
-            if resp.hovered() {
-                ui.painter().rect_filled(r, CornerRadius::same(5), t.hover);
+        egui::ScrollArea::vertical().id_salt("export_dialog_scroll").max_height(max_height).auto_shrink([false, true]).show(ui, |ui| {
+            let caption = |ui: &mut egui::Ui, s: &str| {
+                ui.label(RichText::new(s).font(regular(11.0)).color(t.text_secondary));
+            };
+            let divider = |ui: &mut egui::Ui| {
+                ui.add_space(10.0);
+                let (r, _) = ui.allocate_exact_size(vec2(320.0, 1.0), Sense::hover());
+                ui.painter().line_segment([r.left_center(), r.right_center()], Stroke::new(1.0, t.border));
+                ui.add_space(10.0);
+            };
+            let row_tip = |ui: &mut egui::Ui, label: &str, tip: Option<&str>| {
+                let (r, resp) = ui.allocate_exact_size(vec2(320.0, 30.0), Sense::click());
+                resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
+                if resp.hovered() {
+                    ui.painter().rect_filled(r, CornerRadius::same(5), t.hover);
+                }
+                ui.painter().text(r.left_center() + vec2(10.0, 0.0), Align2::LEFT_CENTER, label, regular(12.0), t.text);
+                match tip {
+                    Some(tip) => resp.on_hover_text(tip).clicked(),
+                    None => resp.clicked(),
+                }
+            };
+            let row = |ui: &mut egui::Ui, label: &str| row_tip(ui, label, None);
+            if let Some(text) = motion_notice_text(&doc) {
+                let resp = ui.add(egui::Label::new(RichText::new(text).font(regular(11.0)).color(t.text)).wrap());
+                crate::a11y::label(&resp, text);
+                ui.add_space(6.0);
             }
-            ui.painter().text(r.left_center() + vec2(10.0, 0.0), Align2::LEFT_CENTER, label, regular(12.0), t.text);
-            match tip {
-                Some(tip) => resp.on_hover_text(tip).clicked(),
-                None => resp.clicked(),
+            if !jobs.is_empty() {
+                caption(ui, tr("With the layers' export settings"));
+                const SHOWN: usize = 6;
+                for j in jobs.iter().take(SHOWN) {
+                    ui.label(RichText::new(&j.file).font(regular(12.0)).color(t.text));
+                }
+                if jobs.len() > SHOWN {
+                    caption(ui, &trn("and {n} more", jobs.len() - SHOWN, &[]));
+                }
+                ui.add_space(6.0);
+                let layers = jobs.iter().map(|j| j.id).collect::<std::collections::BTreeSet<_>>().len();
+                let label = trn("Export {n} layers", layers, &[]);
+                if crate::widgets::button(ui, &label, true, true).clicked() {
+                    choice = Some(ExportChoice::Layers);
+                }
+                divider(ui);
             }
-        };
-        let row = |ui: &mut egui::Ui, label: &str| row_tip(ui, label, None);
-        if let Some(text) = motion_notice_text(&doc) {
-            let resp = ui.add(egui::Label::new(RichText::new(text).font(regular(11.0)).color(t.text)).wrap());
-            crate::a11y::label(&resp, text);
+            caption(ui, &trn("{n} layers as one file", ids.len(), &[]));
+            ui.add_space(4.0);
+            for p in &presets {
+                let label = if p.format.is_raster() { format!("{} @{}", p.format.label(), p.size.label()) } else { p.format.label().to_string() };
+                if row_tip(ui, &label, crate::export_panel::format_tip(p.format)) {
+                    choice = Some(ExportChoice::Once(p.clone()));
+                }
+            }
+            // The PDF preset's print options.
             ui.add_space(6.0);
-        }
-        if !jobs.is_empty() {
-            caption(ui, tr("With the layers' export settings"));
-            const SHOWN: usize = 6;
-            for j in jobs.iter().take(SHOWN) {
-                ui.label(RichText::new(&j.file).font(regular(12.0)).color(t.text));
-            }
-            if jobs.len() > SHOWN {
-                caption(ui, &trn("and {n} more", jobs.len() - SHOWN, &[]));
-            }
-            ui.add_space(6.0);
-            let layers = jobs.iter().map(|j| j.id).collect::<std::collections::BTreeSet<_>>().len();
-            let label = trn("Export {n} layers", layers, &[]);
-            if crate::widgets::button(ui, &label, true, true).clicked() {
-                choice = Some(ExportChoice::Layers);
+            caption(ui, tr("PDF print options"));
+            if let Some(next) = crate::export_panel::print_options(ui, egui::Id::unique("export_dialog_print"), &print) {
+                app.ui.pdf_print = next;
             }
             divider(ui);
-        }
-        caption(ui, &trn("{n} layers as one file", ids.len(), &[]));
-        ui.add_space(4.0);
-        for p in &presets {
-            let label = if p.format.is_raster() { format!("{} @{}", p.format.label(), p.size.label()) } else { p.format.label().to_string() };
-            if row_tip(ui, &label, crate::export_panel::format_tip(p.format)) {
-                choice = Some(ExportChoice::Once(p.clone()));
+            caption(ui, &trn("{n} layers as PNGs in an app project's folders", ids.len(), &[]));
+            ui.add_space(4.0);
+            for (layout, label, tip) in APP_LAYOUTS {
+                if row_tip(ui, tr(label), Some(tr(tip))) {
+                    choice = Some(ExportChoice::App(layout));
+                }
             }
-        }
-        // The PDF preset's print options.
-        ui.add_space(6.0);
-        caption(ui, tr("PDF print options"));
-        if let Some(next) = crate::export_panel::print_options(ui, egui::Id::unique("export_dialog_print"), &print) {
-            app.ui.pdf_print = next;
-        }
-        divider(ui);
-        caption(ui, &trn("{n} layers as PNGs in an app project's folders", ids.len(), &[]));
-        ui.add_space(4.0);
-        for (layout, label, tip) in APP_LAYOUTS {
-            if row_tip(ui, tr(label), Some(tr(tip))) {
-                choice = Some(ExportChoice::App(layout));
+            divider(ui);
+            caption(ui, tr("The whole file"));
+            ui.add_space(4.0);
+            if row(ui, tr(".fig (experimental)")) {
+                choice = Some(ExportChoice::Fig);
             }
-        }
-        divider(ui);
-        caption(ui, tr("The whole file"));
-        ui.add_space(4.0);
-        if row(ui, tr(".fig (experimental)")) {
-            choice = Some(ExportChoice::Fig);
-        }
-        caption(ui, tr("Other apps may not open every .fig file exported here."));
-        // A .fig file has no place for the file's context entries: which ones are left out.
-        let downloads = app.services.downloads();
-        crate::context_panel::loss_notice(ui, &t, &doc, (!downloads).then_some(&mut app.ui.context.markdown_copy));
+            caption(ui, tr("Other apps may not open every .fig file exported here."));
+            // A .fig file has no place for the file's context entries: which ones are left out.
+            let downloads = app.services.downloads();
+            crate::context_panel::loss_notice(ui, &t, &doc, (!downloads).then_some(&mut app.ui.context.markdown_copy));
+        });
     });
     let close = choice.is_some() || !open;
     match choice {
