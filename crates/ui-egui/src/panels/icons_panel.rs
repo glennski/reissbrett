@@ -757,7 +757,7 @@ mod tests {
         let placed = *ds.selection.last().expect("the placed icon is selected");
         let b = ds.doc.world_bounds(placed).unwrap();
         let at = u.app.to_page(to);
-        let middle = (b.x0 + b.x1) / 2.0 - f64::from(at.x);
+        let middle = (b.x0 + b.x1) / 2.0 - at.x;
         assert!(middle.abs() < 30.0, "placed at the pointer: {b:?} vs {at:?}");
     }
 
