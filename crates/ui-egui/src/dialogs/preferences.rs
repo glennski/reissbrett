@@ -394,6 +394,8 @@ fn agents(app: &mut FigApp, ui: &mut Ui) {
             app.session.prefs_unsaved = true;
         }
     }
+    let preview = app.session.prefs.agent_preview;
+    toggles(app, ui, &[(tr("Preview agent changes"), preview, "pref.agentPreview")]);
 }
 
 #[cfg(test)]
