@@ -4,6 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no, viewport-fit=cover">
   <title>Reißbrett</title>
+  <!-- The app icon: trunk copies it into dist/ with a content hash and links it relative to the page, so it also works under a sub-path or when this build is hosted without reissbrett-server. -->
+  <link data-trunk rel="icon" href="../../assets/app-icon/reissbrett.svg" />
   <link data-trunk rel="rust" data-bin="reissbrett-web" data-cargo-profile="web-release" data-wasm-opt="z" data-wasm-opt-params="--enable-bulk-memory --enable-bulk-memory-opt --enable-nontrapping-float-to-int --enable-sign-ext --enable-reference-types --enable-multivalue --enable-simd" data-weak-refs />
   <style>
     html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; overscroll-behavior: none; background: #f3f4f6; }
