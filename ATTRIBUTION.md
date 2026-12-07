@@ -68,7 +68,7 @@ redistribute them as a set.
 
 | Path | Author | Source | Licence | Use |
 |---|---|---|---|---|
-| `crates/ui-egui/src/palette.rs` (the whole steps of the `gray` and `cyan` scales) | Tailwind Labs, Inc. | [Tailwind CSS v3.4.17](https://github.com/tailwindlabs/tailwindcss/blob/v3.4.17/src/public/colors.js) (`src/public/colors.js`) | MIT (Copyright (c) Tailwind Labs, Inc.; full text in `NOTICE`) | The sRGB values of steps 50 to 950, as published. The steps between them (75, 150 … 925) are Reißbrett's own OKLab midpoints of two neighbours. No Tailwind code is included. |
+| `crates/ui-egui/src/palette.rs` (the `zinc` scale and the whole steps of the `cyan` scale) | Tailwind Labs, Inc. | [Tailwind CSS v4 `theme.css`](https://github.com/tailwindlabs/tailwindcss/blob/main/packages/tailwindcss/theme.css) (`zinc`, given in OKLCH, rounded to sRGB) and [Tailwind CSS v3.4.17](https://github.com/tailwindlabs/tailwindcss/blob/v3.4.17/src/public/colors.js) (`src/public/colors.js`, `cyan`) | MIT (Copyright (c) Tailwind Labs, Inc.; full text in `NOTICE`) | The colour values of `zinc` 50 to 950 and `cyan` 50 to 950, as published. The `cyan` steps between them (75, 150 … 925) are Reißbrett's own OKLab midpoints of two neighbours. No Tailwind code is included. |
 
 ## Arabic interface catalog
 

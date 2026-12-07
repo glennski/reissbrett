@@ -3,8 +3,8 @@
 use std::sync::{Arc, OnceLock};
 
 use crate::palette::{
-    self, CYAN_50, CYAN_100, CYAN_300, CYAN_600, CYAN_650, CYAN_700, CYAN_900, CYAN_950, GRAY_50, GRAY_100, GRAY_200, GRAY_300, GRAY_400, GRAY_500,
-    GRAY_600, GRAY_650, GRAY_700, GRAY_750, GRAY_800, GRAY_900, GRAY_950,
+    self, CYAN_50, CYAN_100, CYAN_300, CYAN_600, CYAN_650, CYAN_700, CYAN_900, CYAN_950, ZINC_50, ZINC_100, ZINC_200, ZINC_300, ZINC_400, ZINC_500,
+    ZINC_600, ZINC_700, ZINC_800, ZINC_900, ZINC_950,
 };
 use egui::{Color32, Context, FontData, FontDefinitions, FontFamily, FontId, Stroke, TextStyle, Visuals};
 
@@ -71,7 +71,7 @@ pub const BRAND: Color32 = palette::CYAN_400;
 /// It reaches 4.5:1 on white and 3:1 on the dark theme's panels and canvas.
 pub const ACCENT: Color32 = palette::CYAN_675;
 /// Ink on the bright cyan surfaces (white would not have enough contrast).
-pub const ACCENT_ON: Color32 = palette::GRAY_950;
+pub const ACCENT_ON: Color32 = palette::ZINC_950;
 /// Id of the canvas overlays' cyan for this frame ([`set_canvas_page`]).
 const CANVAS_ACCENT: &str = "reissbrett-canvas-accent";
 /// Id of the page colour the canvas shows this frame ([`set_canvas_page`]).
@@ -119,7 +119,7 @@ pub fn under_white(c: Color32) -> Color32 {
 pub const AGENT: Color32 = Color32::from_rgb(0xF5, 0x9E, 0x0B);
 
 pub const COMPONENT: Color32 = Color32::from_rgb(0x97, 0x47, 0xFF);
-// Status and component hues, kept outside the gray and cyan scales so they stay apart from the
+// Status and component hues, kept outside the zinc and cyan scales so they stay apart from the
 // accent (`theme_contrast_tests`).
 /// Errors, destructive actions and the canvas guides.
 pub const DANGER: Color32 = Color32::from_rgb(0xF2, 0x48, 0x22);
@@ -147,23 +147,23 @@ impl Tokens {
     pub fn light() -> Self {
         Self {
             dark: false,
-            bg: Color32::WHITE,
-            panel: Color32::WHITE,
-            canvas: GRAY_100,
-            border: GRAY_200,
-            border_strong: GRAY_300,
-            text: GRAY_900,
+            bg: ZINC_50,
+            panel: ZINC_50,
+            canvas: ZINC_100,
+            border: ZINC_200,
+            border_strong: ZINC_300,
+            text: ZINC_900,
             // 6.9:1 on fields and hovered rows, 6.4:1 on a selected component row: WCAG AA.
-            text_secondary: GRAY_600,
+            text_secondary: ZINC_600,
             // Dim text: 4.1:1 on the selected component row (the tightest of the rows it
             // lands on), still dimmer than secondary text.
-            text_tertiary: GRAY_500,
-            icon: GRAY_900,
-            icon_secondary: GRAY_500,
-            hover: GRAY_100,
-            pressed: GRAY_200,
-            field: GRAY_100,
-            field_hover_border: GRAY_300,
+            text_tertiary: ZINC_500,
+            icon: ZINC_900,
+            icon_secondary: ZINC_500,
+            hover: ZINC_100,
+            pressed: ZINC_200,
+            field: ZINC_100,
+            field_hover_border: ZINC_300,
             // 3.7:1 on white, so a filled control shows against the panel; ink on it 5.5:1.
             accent: CYAN_600,
             // A shade darker under the pointer; its ink stays above 4.5:1.
@@ -185,13 +185,13 @@ impl Tokens {
             guide: DANGER,
             padding_grip: PADDING_GRIP,
             padding_grip_border: Color32::WHITE,
-            tab_bar: GRAY_200,
-            tab_active: Color32::WHITE,
+            tab_bar: ZINC_200,
+            tab_active: ZINC_50,
             shadow: Color32::from_black_alpha(40),
-            menu: GRAY_900,
-            menu_text: Color32::WHITE,
+            menu: ZINC_900,
+            menu_text: ZINC_50,
             menu_hover: ACCENT,
-            menu_dim: GRAY_400,
+            menu_dim: ZINC_400,
             focus: CYAN_700,
         }
     }
@@ -199,20 +199,20 @@ impl Tokens {
     pub fn dark() -> Self {
         Self {
             dark: true,
-            bg: GRAY_800,
-            panel: GRAY_800,
-            canvas: GRAY_900,
-            border: GRAY_700,
-            border_strong: GRAY_600,
-            text: GRAY_50,
-            text_secondary: GRAY_300,
-            text_tertiary: GRAY_400,
-            icon: GRAY_100,
-            icon_secondary: GRAY_300,
-            hover: GRAY_750,
-            pressed: GRAY_700,
-            field: GRAY_750,
-            field_hover_border: GRAY_650,
+            bg: ZINC_800,
+            panel: ZINC_800,
+            canvas: ZINC_900,
+            border: ZINC_700,
+            border_strong: ZINC_600,
+            text: ZINC_50,
+            text_secondary: ZINC_300,
+            text_tertiary: ZINC_400,
+            icon: ZINC_100,
+            icon_secondary: ZINC_300,
+            hover: ZINC_700,
+            pressed: ZINC_600,
+            field: ZINC_700,
+            field_hover_border: ZINC_600,
             accent: BRAND,
             accent_hover: CYAN_300,
             accent_on: ACCENT_ON,
@@ -231,13 +231,13 @@ impl Tokens {
             guide: DANGER,
             padding_grip: PADDING_GRIP,
             padding_grip_border: Color32::WHITE,
-            tab_bar: GRAY_950,
-            tab_active: GRAY_800,
+            tab_bar: ZINC_950,
+            tab_active: ZINC_800,
             shadow: Color32::from_black_alpha(90),
-            menu: GRAY_950,
-            menu_text: Color32::WHITE,
+            menu: ZINC_950,
+            menu_text: ZINC_50,
             menu_hover: ACCENT,
-            menu_dim: GRAY_400,
+            menu_dim: ZINC_400,
             focus: BRAND,
         }
     }

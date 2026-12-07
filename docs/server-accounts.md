@@ -44,10 +44,10 @@ embedding is wanted), `Referrer-Policy: no-referrer` and, unless a handler says 
 absolute paths (`/login`), so it can't live under a path prefix of another site.
 
 **The look.** Every page is one card on a page-coloured background, the wordmark above its title, in
-the app's colours: Tailwind gray neutrals and the cyan signature colour, mapped as the app maps them
-(`crates/ui-egui/src/theme.rs`): light is white and gray-100 with gray-900 text, cyan-600 buttons under
-gray-950 ink and cyan-700 links and focus ring; dark is gray-800 and gray-900 with gray-50 text and cyan-400
-buttons under gray-950 ink. The page follows `prefers-color-scheme`. The values live in one place,
+the app's colours: Tailwind zinc neutrals and the cyan signature colour, mapped as the app maps them
+(`crates/ui-egui/src/theme.rs`): light is a zinc-50 card on a zinc-100 page with zinc-900 text, cyan-600
+buttons under zinc-950 ink and cyan-700 links and focus ring; dark is a zinc-800 card on a zinc-900 page with
+zinc-50 text and cyan-400 buttons under zinc-950 ink. The page follows `prefers-color-scheme`. The values live in one place,
 `apps/reissbrett-server/src/web/theme.rs` (`LIGHT` and `DARK`), which generates the CSS custom
 properties; the rules only ever say `var(--name)`. A test measures the pairs (text 4.5:1, outlines,
 focus ring and logo 3:1) so a changed value that stops reading fails there. The style sheet is

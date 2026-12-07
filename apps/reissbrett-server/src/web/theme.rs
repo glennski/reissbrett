@@ -91,26 +91,26 @@ impl Colours {
     }
 }
 
-/// Tailwind gray: 50 `#f9fafb`, 100 `#f3f4f6`, 200 `#e5e7eb`, 300 `#d1d5db`, 400 `#9ca3af`,
-/// 500 `#6b7280`, 600 `#4b5563`, 700 `#374151`, 800 `#1f2937`, 900 `#111827`, 950 `#030712`;
-/// cyan 50 `#ecfeff`, 100 `#cffafe`, 300 `#67e8f9`, 400 `#22d3ee`, 600 `#0891b2`, 650 (the app's
-/// midpoint) `#0c82a1`, 700 `#0e7490`, 900 `#164e63`, 950 `#083344`; red 50 `#fef2f2`, 200 `#fecaca`,
-/// 700 `#b91c1c`, 950 `#450a0a`. Tailwind CSS v3.4.17, MIT, Copyright (c) Tailwind Labs, Inc.
+/// Tailwind zinc (v4): 50 `#fafafa`, 100 `#f4f4f5`, 200 `#e4e4e7`, 300 `#d4d4d8`, 400 `#9f9fa9`,
+/// 500 `#71717b`, 600 `#52525c`, 700 `#3f3f46`, 800 `#27272a`, 900 `#18181b`, 950 `#09090b`;
+/// Tailwind v3.4.17: cyan 50 `#ecfeff`, 100 `#cffafe`, 300 `#67e8f9`, 400 `#22d3ee`, 600 `#0891b2`,
+/// 650 (the app's midpoint) `#0c82a1`, 700 `#0e7490`, 900 `#164e63`, 950 `#083344`; red 50 `#fef2f2`,
+/// 200 `#fecaca`, 700 `#b91c1c`, 950 `#450a0a`. MIT, Copyright (c) Tailwind Labs, Inc.
 pub const LIGHT: Colours = Colours {
-    page: "#f3f4f6",
-    card: "#ffffff",
-    fg: "#111827",
-    muted: "#4b5563",
-    edge: "#e5e7eb",
-    control: "#6b7280",
-    field: "#f9fafb",
-    hover: "#f3f4f6",
+    page: "#f4f4f5",
+    card: "#fafafa",
+    fg: "#18181b",
+    muted: "#52525c",
+    edge: "#e4e4e7",
+    control: "#71717b",
+    field: "#f4f4f5",
+    hover: "#f4f4f5",
     accent: "#0891b2",
     accent_hover: "#0c82a1",
-    on_accent: "#030712",
+    on_accent: "#09090b",
     link: "#0e7490",
     focus: "#0e7490",
-    logo: "#030712",
+    logo: "#09090b",
     err_fg: "#b91c1c",
     err_bg: "#fef2f2",
     info_fg: "#164e63",
@@ -118,20 +118,20 @@ pub const LIGHT: Colours = Colours {
 };
 
 pub const DARK: Colours = Colours {
-    page: "#111827",
-    card: "#1f2937",
-    fg: "#f9fafb",
-    muted: "#d1d5db",
-    edge: "#374151",
-    control: "#9ca3af",
-    field: "#111827",
-    hover: "#374151",
+    page: "#18181b",
+    card: "#27272a",
+    fg: "#fafafa",
+    muted: "#d4d4d8",
+    edge: "#3f3f46",
+    control: "#9f9fa9",
+    field: "#18181b",
+    hover: "#3f3f46",
     accent: "#22d3ee",
     accent_hover: "#67e8f9",
-    on_accent: "#030712",
+    on_accent: "#09090b",
     link: "#67e8f9",
     focus: "#22d3ee",
-    logo: "#f9fafb",
+    logo: "#fafafa",
     err_fg: "#fecaca",
     err_bg: "#450a0a",
     info_fg: "#cffafe",
