@@ -785,6 +785,7 @@ pub(crate) fn blocked(app: &FigApp) -> bool {
         || u.preferences
         || u.variables.is_some()
         || u.export_preview
+        || u.html_export
         || u.color_profile.is_some()
         || u.present.is_some()
         || u.home

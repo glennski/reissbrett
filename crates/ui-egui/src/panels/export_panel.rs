@@ -15,6 +15,7 @@ use serde_json::{Value, json};
 use crate::FigApp;
 use crate::i18n::{tr, tr_noop, trf, trn};
 use crate::icons::{self, Icon};
+use crate::panels::quality_field::quality_field;
 use crate::right::{common, menu_popup, menu_row, row};
 use crate::theme::{Tokens, regular};
 use crate::widgets::{self, FIELD_H};
@@ -154,10 +155,29 @@ fn setting_row(app: &mut FigApp, ui: &mut Ui, ids: &[NodeId], i: usize, e: &Expo
             app.run("export.remove", json!({"ids": ids, "index": i}));
         }
     });
+    // The quality belongs to JPG only: PNG and the others have no such field, and the value stays
+    // in the setting while another format is chosen.
+    if e.format == ExportFormat::Jpg {
+        active |= quality_row(app, ui, ids, i, e.quality());
+    }
     if e.format == ExportFormat::Pdf {
         print_row(app, ui, ids, i, &e.print);
     }
     active
+}
+
+/// A JPG setting's quality: its label, then the slider and the number field (1 to 100). A change
+/// runs `export.update {quality}`; it exports nothing. True when the user changed it.
+fn quality_row(app: &mut FigApp, ui: &mut Ui, ids: &[NodeId], i: usize, quality: u8) -> bool {
+    widgets::sublabels(ui, tr("Quality"), None);
+    let mut changed = false;
+    row(ui, 32.0, |ui| {
+        if let Some(q) = quality_field(ui, Id::unique(("export_quality", i)), quality, tr("Quality")) {
+            app.run("export.update", json!({"ids": ids, "index": i, "quality": q}));
+            changed = true;
+        }
+    });
+    changed
 }
 
 /// What a format's short label doesn't say ("XML" is an Android Vector Drawable), for its tooltip.
@@ -299,6 +319,15 @@ pub(crate) fn print_options(ui: &mut Ui, id: Id, p: &PrintSettings) -> Option<Pr
     }
     if p.bleed_marks && p.bleed() <= 0.0 {
         widgets::label(ui, tr("Bleed marks need a bleed"), t.text_secondary);
+    }
+    // What CMYK does and does not do: the PDF writer has no profile to embed, so there is no switch
+    // for one; the note says how the colours are made.
+    if p.cmyk {
+        let note = tr(
+            "Colours are converted with a fixed formula and written as DeviceCMYK. No CMYK profile is embedded: proof against your print shop's own profile.",
+        );
+        let resp = ui.add(egui::Label::new(egui::RichText::new(note).font(regular(11.0)).color(t.text_secondary)).wrap());
+        crate::a11y::label(&resp, note);
     }
     (next != *p).then_some(next)
 }

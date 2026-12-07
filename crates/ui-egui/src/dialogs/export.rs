@@ -1,3 +1,5 @@
+use crate::panels::quality_field::quality_field;
+
 use super::{
     Align2, Context, CornerRadius, ExportFormat, ExportSetting, ExportSize, FigApp, Path, RichText, Sense, Stroke, Tokens, Value, export_files,
     export_jobs, export_layers, exportable_layers, json, regular, save_one, suggested_name, tr, tr_noop, trf, trn, vec2, window,
@@ -126,7 +128,17 @@ pub(super) fn export_dialog(app: &mut FigApp, ctx: &Context) {
     let with_settings = if sel.is_empty() { exportable_layers(&doc, page) } else { sel };
     let jobs = export_jobs(&doc, &with_settings);
     let print = app.ui.pdf_print;
-    let preset = |size: f64, format| ExportSetting { size: ExportSize::Scale { value: size }, format, print, ..Default::default() };
+    // The JPG quality the one-off JPG export takes (kept while the app runs; PNG and the other
+    // formats have no quality, so the others keep the default, which is not written).
+    let quality_id = egui::Id::new("export_dialog_jpg_quality");
+    let quality: u8 = ctx.data(|d| d.get_temp(quality_id)).unwrap_or(ExportSetting::DEFAULT_QUALITY);
+    let preset = |size: f64, format| ExportSetting {
+        size: ExportSize::Scale { value: size },
+        format,
+        print,
+        quality: if format == ExportFormat::Jpg { quality } else { ExportSetting::DEFAULT_QUALITY },
+        ..Default::default()
+    };
     let presets = [
         preset(1.0, ExportFormat::Png),
         preset(2.0, ExportFormat::Png),
@@ -197,12 +209,24 @@ pub(super) fn export_dialog(app: &mut FigApp, ctx: &Context) {
                 if row_tip(ui, &label, crate::export_panel::format_tip(p.format)) {
                     choice = Some(ExportChoice::Once(p.clone()));
                 }
-            }
-            // The PDF preset's print options.
-            ui.add_space(6.0);
-            caption(ui, tr("PDF print options"));
-            if let Some(next) = crate::export_panel::print_options(ui, egui::Id::unique("export_dialog_print"), &print) {
-                app.ui.pdf_print = next;
+                // The fields of a format sit under its own row, not under all of them.
+                match p.format {
+                    ExportFormat::Jpg => {
+                        caption(ui, tr("JPG quality"));
+                        if let Some(q) = quality_field(ui, egui::Id::new("export_dialog_jpg_quality_field"), quality, tr("Quality")) {
+                            ctx.data_mut(|d| d.insert_temp(quality_id, q));
+                        }
+                        ui.add_space(6.0);
+                    }
+                    ExportFormat::Pdf => {
+                        caption(ui, tr("PDF print options"));
+                        if let Some(next) = crate::export_panel::print_options(ui, egui::Id::unique("export_dialog_print"), &print) {
+                            app.ui.pdf_print = next;
+                        }
+                        ui.add_space(6.0);
+                    }
+                    _ => {}
+                }
             }
             divider(ui);
             caption(ui, &trn("{n} layers as PNGs in an app project's folders", ids.len(), &[]));

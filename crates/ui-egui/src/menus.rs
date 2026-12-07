@@ -142,7 +142,8 @@ pub fn invoke(app: &mut FigApp, id: &str) {
         "branch.create" => crate::versions::start_branch(app),
         "file.export" | "file.exportSvg" => app.ui.export_preview = true,
         "file.exportFramesPdf" => export_page_file(app, id, "pdf"),
-        "file.exportPrototypeHtml" => export_page_file(app, id, "html"),
+        // The dialog says what the HTML leaves out first; its button runs the command.
+        "file.exportPrototypeHtml" => app.ui.html_export = true,
         "edit.copyAsCss" => {
             let ids = app.session.selection();
             if let (Some(first), Ok(doc)) = (ids.first(), app.session.doc()) {
@@ -289,6 +290,12 @@ fn export_page_file(app: &mut FigApp, id: &str, ext: &str) {
             crate::dialogs::fig_exported(app, &r);
         }
     });
+}
+
+/// Write the page's prototype as HTML through a save dialog or download: what the Export prototype
+/// as HTML dialog's button does.
+pub fn export_prototype_html(app: &mut FigApp) {
+    export_page_file(app, "file.exportPrototypeHtml", "html");
 }
 
 /// Whether a menu id is available (registered in the engine or handled by the UI).

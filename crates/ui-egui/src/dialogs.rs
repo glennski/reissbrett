@@ -18,6 +18,7 @@ mod batch_rename;
 mod color_profile;
 mod context_copy;
 mod export;
+mod html_export;
 mod menu_input;
 mod preferences;
 
@@ -30,6 +31,7 @@ use color_profile::color_profile_dialog;
 use context_copy::copy_dialog;
 use export::export_dialog;
 pub(crate) use export::{fig_exported, file_saved};
+use html_export::html_export_dialog;
 pub use menu_input::MenuInput;
 use menu_input::menu_input_dialog;
 pub use preferences::PrefsTab;
@@ -268,7 +270,7 @@ pub fn keys(app: &mut FigApp, ctx: &Context) {
         u.close_tab = None;
         return;
     }
-    for flag in [&mut u.confirm_close, &mut u.export_preview, &mut u.shortcuts_panel, &mut u.preferences, &mut u.about] {
+    for flag in [&mut u.confirm_close, &mut u.export_preview, &mut u.html_export, &mut u.shortcuts_panel, &mut u.preferences, &mut u.about] {
         if std::mem::take(flag) {
             return;
         }
@@ -298,6 +300,7 @@ pub(crate) fn open(u: &crate::UiState) -> bool {
         || u.confirm_close
         || matches!(u.close_tab, Some(crate::windows::TabClose::Ask(_)))
         || u.export_preview
+        || u.html_export
         || u.shortcuts_panel
         || u.preferences
         || u.about
@@ -380,6 +383,9 @@ pub fn show(app: &mut FigApp, ctx: &Context) {
     crate::file_conflict::show(app, ctx);
     if app.ui.export_preview {
         export_dialog(app, ctx);
+    }
+    if app.ui.html_export {
+        html_export_dialog(app, ctx);
     }
     copy_dialog(app, ctx);
     color_profile_dialog(app, ctx);

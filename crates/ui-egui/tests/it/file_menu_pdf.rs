@@ -18,6 +18,11 @@ impl Services for SaveTo {
 /// The menu item, then a frame: the save dialog answers asynchronously and the frame takes its answer.
 fn invoke(app: &mut FigApp, id: &str) {
     menus::invoke(app, id);
+    frames(app);
+}
+
+/// Two frames, so an asynchronous save dialog's answer is taken.
+fn frames(app: &mut FigApp) {
     let ctx = reissbrett_ui_egui::framework::headless_context();
     for _ in 0..2 {
         let input =
@@ -84,7 +89,13 @@ fn prototype_html_menu_saves_the_page_where_the_user_chose() {
     let _ = std::fs::remove_file(&path);
     let mut app = FigApp::new(Session::new(), Box::new(SaveTo(path.clone())));
     frame(&mut app, 0, 0);
+    // The menu opens the dialog that says what the file leaves out; nothing is written yet.
     invoke(&mut app, "file.exportPrototypeHtml");
+    assert!(app.ui.html_export, "the menu item opens the Export prototype as HTML dialog");
+    assert!(!path.exists(), "nothing is written before the dialog's button");
+    // Its button writes the file where the user chose.
+    menus::export_prototype_html(&mut app);
+    frames(&mut app);
     assert!(app.ui.last_error.is_none(), "{:?}", app.ui.last_error);
     let html = std::fs::read_to_string(&path).expect("the menu writes the HTML where the user chose");
     let _ = std::fs::remove_file(&path);
