@@ -26,6 +26,31 @@ use crate::theme::{Tokens, regular, semibold};
 use crate::widgets::{self, PAD};
 use crate::{FigApp, a11y, icons};
 
+/// The Agent pane (design page 16): 360 pt wide where the other panels are 240, a 24 pt inset for
+/// the text (312 pt of it), an 88 pt header.
+pub const PANE_WIDTH: f32 = 360.0;
+const INSET: f32 = 24.0;
+const HEADER_H: f32 = 88.0;
+/// A request's bubble is at most this wide.
+const BUBBLE_MAX: f32 = 288.0;
+/// The request box: R20 with 12 pt of padding, the send button 32 pt with R8 (20 - 12 = 8, so the
+/// two corners share a centre), and how tall the box grows before its text scrolls inside.
+const COMPOSER_R: u8 = 20;
+const COMPOSER_PAD: i8 = 12;
+const SEND: f32 = 32.0;
+const SEND_R: u8 = 8;
+const DRAFT_MAX_H: f32 = 160.0;
+/// A result card's corner radius.
+const CARD_R: u8 = 16;
+/// The name over the agent's answers: the product's, not translated.
+const SENDER: &str = "Reißbrett";
+
+/// The width the left panel is drawn at while it shows the Agent: the panel's own (as dragged),
+/// but never narrower than the chat needs.
+pub fn pane_width(asked: f32) -> f32 {
+    asked.max(PANE_WIDTH)
+}
+
 /// One line of the conversation.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum Entry {
@@ -195,6 +220,8 @@ pub enum Action {
     Unqueue(usize),
     OpenChat(String),
     DeleteChat(String),
+    /// Start a layer name (`@`) or a skill (`/`) in the request box.
+    InsertToken(char),
 }
 
 struct Approval {
@@ -869,6 +896,24 @@ impl Chat {
         self.focus_composer = true;
     }
 
+    /// Start a layer name (`@`) or a skill (`/`) at the end of the request, the cursor after it: the
+    /// list of matches opens as if it was typed.
+    pub(crate) fn insert_token(&mut self, ctx: &egui::Context, token: char) {
+        if !self.draft.is_empty() && !self.draft.ends_with(char::is_whitespace) {
+            self.draft.push(' ');
+        }
+        self.draft.push(token);
+        self.mention_closed = None;
+        self.focus_composer = true;
+        if let Some(id) = self.composer_id
+            && let Some(mut state) = egui::TextEdit::load_state(ctx, id)
+        {
+            let end = self.draft.chars().count();
+            state.cursor.set_char_range(Some(egui::text::CCursorRange::one(egui::text::CCursor::new(end))));
+            state.store(ctx, id);
+        }
+    }
+
     /// Attach the skill offered at `i` for the `/` being typed; what was typed after the / goes.
     pub(crate) fn pick_skill(&mut self, ctx: &egui::Context, i: usize) {
         let (Some((at, query)), Some(name)) = (self.slash.take(), self.slash_hits.get(i).and_then(|i| self.skills.get(*i)).map(|s| s.name.clone()))
@@ -1312,69 +1357,84 @@ impl Chat {
 
     fn header(&mut self, ui: &mut Ui, action: &mut Option<Action>) {
         let t = Tokens::get(ui.ctx());
-        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 48.0), Sense::hover());
-        let mut row = ui.new_child(egui::UiBuilder::new().max_rect(rect.shrink2(vec2(PAD - 4.0, 0.0))).layout(Layout::left_to_right(Align::Center)));
-        if self.skills_open {
-            if icon_button(&mut row, icons::Icon::ChevronLeft, tr("Back")) {
-                if self.skill_edit.is_some() {
-                    self.skill_edit = None;
-                } else {
-                    self.skills_open = false;
-                    self.focus_composer = true;
-                }
-            }
-            row.label(RichText::new(tr("Skills")).font(semibold(13.0)).color(t.text));
-        } else if self.settings_open {
-            if icon_button(&mut row, icons::Icon::ChevronLeft, tr("Back")) {
-                *action = Some(Action::CloseSettings);
-            }
-            row.label(RichText::new(tr("Connections")).font(semibold(13.0)).color(t.text));
-        } else {
-            row.add_space(4.0);
-            row.label(RichText::new(tr("Agent")).font(semibold(13.0)).color(t.text));
-            row.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if icon_button(ui, icons::Icon::Dots, tr("Connections")) {
-                    *action = Some(Action::OpenSettings);
-                }
-                if icon_button(ui, icons::Icon::Library, tr("Skills")) {
-                    *action = Some(Action::OpenSkills);
-                }
-                let history = icon_response(ui, icons::Icon::Clock, tr("Chat history"));
-                if history.clicked() {
-                    self.list_conversations();
-                }
-                crate::right::menu_popup(&history).show(|ui| {
-                    ui.set_min_width(220.0);
-                    if self.past.is_empty() {
-                        ui.label(RichText::new(tr("No earlier chats for this file")).font(regular(10.5)).color(t.text_secondary));
+        if self.skills_open || self.settings_open {
+            // A sub-screen: a back arrow and its title.
+            let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 56.0), Sense::hover());
+            let mut row =
+                ui.new_child(egui::UiBuilder::new().max_rect(rect.shrink2(vec2(INSET - 4.0, 0.0))).layout(Layout::left_to_right(Align::Center)));
+            if self.skills_open {
+                if icon_button(&mut row, icons::Icon::ChevronLeft, tr("Back")) {
+                    if self.skill_edit.is_some() {
+                        self.skill_edit = None;
+                    } else {
+                        self.skills_open = false;
+                        self.focus_composer = true;
                     }
-                    egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
-                        for p in &self.past {
-                            ui.horizontal(|ui| {
-                                let label = check_mark(p.current, &p.title);
-                                if crate::right::menu_item(ui, &label, "") {
-                                    *action = Some(Action::OpenChat(p.key.clone()));
-                                    ui.close();
-                                }
-                            });
-                        }
-                    });
-                    if self.past.iter().any(|p| p.current) {
-                        ui.separator();
-                        if crate::right::menu_item(ui, tr("Delete this chat"), "") {
-                            if let Some(p) = self.past.iter().find(|p| p.current) {
-                                *action = Some(Action::DeleteChat(p.key.clone()));
-                            }
+                }
+                row.label(RichText::new(tr("Skills")).font(semibold(13.0)).color(t.text));
+            } else {
+                if icon_button(&mut row, icons::Icon::ChevronLeft, tr("Back")) {
+                    *action = Some(Action::CloseSettings);
+                }
+                row.label(RichText::new(tr("Connections")).font(semibold(13.0)).color(t.text));
+            }
+            ui.painter().line_segment([rect.left_bottom(), rect.right_bottom()], Stroke::new(1.0, t.border));
+            return;
+        }
+        // The title and the conversation on the left, the buttons on the title's line on the right.
+        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), HEADER_H), Sense::hover());
+        let buttons = egui::Rect::from_min_max(pos2(rect.min.x + INSET - 4.0, rect.min.y + 20.0), pos2(rect.max.x - INSET + 4.0, rect.min.y + 44.0));
+        let text = egui::Rect::from_min_max(
+            pos2(rect.min.x + INSET, rect.min.y + 20.0),
+            pos2((rect.max.x - INSET - 4.0 * 26.0).max(rect.min.x + INSET + 40.0), rect.max.y - 8.0),
+        );
+        let mut left = ui.new_child(egui::UiBuilder::new().max_rect(text).layout(Layout::top_down(Align::Min)));
+        let title = tr("Design agent");
+        let resp = left.add(egui::Label::new(RichText::new(title).font(semibold(16.0)).color(t.text)).truncate());
+        a11y::heading(&resp, title, 2);
+        let session = session_label(&self.entries).unwrap_or_else(|| tr("New chat").to_string());
+        left.add(egui::Label::new(RichText::new(session).font(regular(11.0)).color(t.text_secondary)).truncate());
+
+        let mut row = ui.new_child(egui::UiBuilder::new().max_rect(buttons).layout(Layout::right_to_left(Align::Center)));
+        if icon_button(&mut row, icons::Icon::Dots, tr("Connections")) {
+            *action = Some(Action::OpenSettings);
+        }
+        if icon_button(&mut row, icons::Icon::Library, tr("Skills")) {
+            *action = Some(Action::OpenSkills);
+        }
+        let history = icon_response(&mut row, icons::Icon::Clock, tr("Chat history"));
+        if history.clicked() {
+            self.list_conversations();
+        }
+        crate::right::menu_popup(&history).show(|ui| {
+            ui.set_min_width(220.0);
+            if self.past.is_empty() {
+                ui.label(RichText::new(tr("No earlier chats for this file")).font(regular(10.5)).color(t.text_secondary));
+            }
+            egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
+                for p in &self.past {
+                    ui.horizontal(|ui| {
+                        let label = check_mark(p.current, &p.title);
+                        if crate::right::menu_item(ui, &label, "") {
+                            *action = Some(Action::OpenChat(p.key.clone()));
                             ui.close();
                         }
-                    }
-                });
-                if !self.entries.is_empty() && icon_button(ui, icons::Icon::Plus, tr("New chat")) {
-                    *action = Some(Action::NewChat);
+                    });
                 }
             });
+            if self.past.iter().any(|p| p.current) {
+                ui.separator();
+                if crate::right::menu_item(ui, tr("Delete this chat"), "") {
+                    if let Some(p) = self.past.iter().find(|p| p.current) {
+                        *action = Some(Action::DeleteChat(p.key.clone()));
+                    }
+                    ui.close();
+                }
+            }
+        });
+        if !self.entries.is_empty() && icon_button(&mut row, icons::Icon::Plus, tr("New chat")) {
+            *action = Some(Action::NewChat);
         }
-        ui.painter().line_segment([rect.left_bottom(), rect.right_bottom()], Stroke::new(1.0, t.border));
     }
 
     /// The conversation tab: the messages above, the composer pinned below.
@@ -1400,13 +1460,51 @@ impl Chat {
                 }
                 return;
             }
-            egui::ScrollArea::vertical().stick_to_bottom(true).auto_shrink([false, false]).show(ui, |ui| {
-                ui.add_space(10.0);
-                self.messages(ui, &t, &mut action);
-                ui.add_space(10.0);
-            });
+            self.history(ui, &t, &mut action);
         });
         action
+    }
+
+    /// The conversation, scrolling on its own above the footer. It follows new messages only while
+    /// the person is at its end; reading an older one keeps the position, and a button offers the
+    /// way down once something new arrived.
+    fn history(&mut self, ui: &mut Ui, t: &Tokens, action: &mut Option<Action>) {
+        let jump_id = ui.id().with("agent-jump");
+        let seen_id = ui.id().with("agent-seen");
+        let jump = ui.data_mut(|d| d.remove_temp::<bool>(jump_id)).unwrap_or(false);
+        let out = egui::ScrollArea::vertical().id_salt("agent-history").stick_to_bottom(true).auto_shrink([false, false]).show(ui, |ui| {
+            ui.add_space(10.0);
+            self.messages(ui, t, action);
+            ui.add_space(10.0);
+            if jump {
+                ui.scroll_to_cursor(Some(Align::BOTTOM));
+            }
+        });
+        let bottom = at_bottom(out.state.offset.y, out.inner_rect.height(), out.content_size.y);
+        if bottom {
+            ui.data_mut(|d| d.insert_temp(seen_id, out.content_size.y));
+        }
+        let seen = ui.data(|d| d.get_temp::<f32>(seen_id)).unwrap_or(0.0);
+        if !bottom && out.content_size.y > seen + 4.0 {
+            let label = tr("New messages");
+            let galley = ui.painter().layout_no_wrap(label.to_string(), regular(11.0), t.text);
+            let r = egui::Rect::from_center_size(pos2(out.inner_rect.center().x, out.inner_rect.max.y - 20.0), vec2(galley.size().x + 28.0, 28.0));
+            let resp = ui.interact(r, jump_id.with("pill"), Sense::click());
+            ui.painter().rect(
+                r,
+                CornerRadius::same(14),
+                if resp.hovered() { t.hover } else { t.selected_row },
+                Stroke::new(1.0, t.border_strong),
+                egui::StrokeKind::Inside,
+            );
+            ui.painter().galley(pos2(r.min.x + 14.0, r.center().y - galley.size().y / 2.0), galley, t.text);
+            a11y::named_button(&resp, label);
+            a11y::ring_around(ui, r, &resp);
+            if resp.on_hover_text(tr("Jump to the newest message")).clicked() {
+                ui.data_mut(|d| d.insert_temp(jump_id, true));
+                ui.ctx().request_repaint();
+            }
+        }
     }
 
     fn suggestions(&mut self, ui: &mut Ui, t: &Tokens, action: &mut Option<Action>) {
@@ -1440,14 +1538,33 @@ impl Chat {
 
     fn messages(&mut self, ui: &mut Ui, t: &Tokens, action: &mut Option<Action>) {
         let last_user = self.entries.iter().rposition(|e| matches!(e, Entry::User(_)));
+        // The line "Changed 3 layers" of an answer is part of its result card, not a second row.
+        let mut absorbed: Vec<usize> = Vec::new();
         let mut i = 0;
         while i < self.entries.len() {
+            if absorbed.contains(&i) {
+                i += 1;
+                continue;
+            }
             match &self.entries[i] {
                 Entry::Tool { .. } => {
-                    // Consecutive tool calls read as one line of work, opened on demand.
+                    // Consecutive tool calls read as one result, opened on demand.
                     let end = self.entries[i..].iter().position(|e| !matches!(e, Entry::Tool { .. })).map_or(self.entries.len(), |n| i + n);
-                    if let Some(layers) = tool_group(ui, t, i, &self.entries[i..end]) {
-                        *action = Some(Action::ShowLayers(layers));
+                    let merged = changes_for_group(&self.entries, end);
+                    absorbed.extend(merged);
+                    let view = merged.and_then(|ci| match &self.entries[ci] {
+                        Entry::Changes { layers, steps, undone, .. } => Some(ChangesView {
+                            index: ci,
+                            layers,
+                            steps: *steps,
+                            undone: *undone,
+                            can_undo: self.can_undo(ci),
+                            can_redo: self.can_redo(ci),
+                        }),
+                        _ => None,
+                    });
+                    if let Some(a) = result_card(ui, t, i, &self.entries[i..end], view) {
+                        *action = Some(a);
                     }
                     i = end;
                     continue;
@@ -1472,6 +1589,7 @@ impl Chat {
                 }
                 Entry::Assistant(text) => {
                     if !text.trim().is_empty() {
+                        sender_row(ui, t);
                         if let Some(code) = assistant_text(ui, t, text) {
                             *action = Some(Action::CopyText(code));
                         }
@@ -1490,7 +1608,7 @@ impl Chat {
                 Entry::Stats { secs, tokens } => {
                     inset(ui, |ui| {
                         let text = stats_line(*secs, *tokens);
-                        let resp = ui.label(RichText::new(&text).font(regular(9.5)).color(t.text_tertiary));
+                        let resp = ui.label(RichText::new(&text).font(regular(11.0)).color(t.text_tertiary));
                         a11y::label(&resp, &text);
                     });
                     ui.add_space(6.0);
@@ -1511,7 +1629,8 @@ impl Chat {
         for (i, a) in self.approvals.iter().enumerate() {
             approval_ui(ui, t, i, a, action);
         }
-        if self.running {
+        // The agent is working, and nothing on screen says so yet (no result card is running).
+        if self.running && !matches!(self.entries.last(), Some(Entry::Tool { state: ToolState::Running, .. })) {
             inset(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.spinner();
@@ -1547,72 +1666,80 @@ impl Chat {
         if !self.queue.is_empty() {
             ui.add_space(4.0);
         }
+        let ready = self.ready();
+        // What goes with the request, above the box: the selected layers and attached images, or the
+        // whole canvas when nothing is selected.
+        let layers: Vec<&(LayerRef, icons::Icon)> = self.selection.iter().filter(|(l, _)| !self.excluded.contains(&l.id)).collect();
+        let mentioned: Vec<&(LayerRef, icons::Icon)> = self.mentioned.iter().filter(|(m, _)| !layers.iter().any(|(l, _)| l.id == m.id)).collect();
+        inset(ui, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
+                if layers.is_empty() && mentioned.is_empty() && self.images.is_empty() && self.picked_skills.is_empty() {
+                    static_chip(ui, t, tr("Whole canvas"), icons::Icon::Frame);
+                }
+                for (l, icon) in layers.iter().take(4) {
+                    match layer_chip(ui, t, &l.name, *icon, true) {
+                        ChipClick::Body => *action = Some(Action::SelectLayer(l.id)),
+                        ChipClick::Remove => *action = Some(Action::Exclude(l.id)),
+                        ChipClick::None => {}
+                    }
+                }
+                if layers.len() > 4 {
+                    let more = trf("+{count} more", &[("count", &(layers.len() - 4))]);
+                    ui.label(RichText::new(more).font(regular(10.0)).color(t.text_secondary));
+                }
+                for name in &self.picked_skills {
+                    match layer_chip(ui, t, &format!("/{name}"), icons::Icon::Library, true) {
+                        ChipClick::Remove => *action = Some(Action::Unskill(name.clone())),
+                        ChipClick::Body | ChipClick::None => {}
+                    }
+                }
+                for (l, icon) in &mentioned {
+                    match layer_chip(ui, t, &format!("@{}", l.name), *icon, true) {
+                        ChipClick::Body => *action = Some(Action::SelectLayer(l.id)),
+                        ChipClick::Remove => *action = Some(Action::Unmention(l.id)),
+                        ChipClick::None => {}
+                    }
+                }
+                for (i, img) in self.images.iter().enumerate() {
+                    if image_chip(ui, t, img) {
+                        *action = Some(Action::RemoveImage(i));
+                    }
+                }
+            });
+        });
+        ui.add_space(6.0);
+        // Requests for what is selected, and for an attached screenshot.
+        if ready && !self.running && self.draft.trim().is_empty() {
+            let asks: &[&str] = if self.images.is_empty() && !layers.is_empty() { selection_asks(self.sel_kind) } else { &[] };
+            if !self.images.is_empty() || !asks.is_empty() {
+                inset(ui, |ui| {
+                    if !self.images.is_empty() {
+                        let label = tr("Rebuild as editable layers");
+                        let resp = pill(ui, t, label, true);
+                        a11y::named_button(&resp, label);
+                        if resp.on_hover_text(tr("Recreate the attached screenshot as layers with auto layout")).clicked() {
+                            *action = Some(Action::Rebuild);
+                        }
+                    }
+                    for ask in asks {
+                        if ask_row(ui, t, tr(ask)) {
+                            *action = Some(Action::SendText(tr(ask).to_string()));
+                        }
+                    }
+                });
+                ui.add_space(4.0);
+            }
+        }
+        let ring = if self.composer_focused { t.focus } else { t.border };
         inset(ui, |ui| {
             egui::Frame::NONE
                 .fill(t.field)
-                .stroke(Stroke::new(1.0, t.border))
-                .corner_radius(CornerRadius::same(10))
-                .inner_margin(Margin { left: 10, right: 8, top: 8, bottom: 6 })
+                .stroke(Stroke::new(1.0, ring))
+                .corner_radius(CornerRadius::same(COMPOSER_R))
+                .inner_margin(Margin::same(COMPOSER_PAD))
                 .show(ui, |ui| {
-                    // What goes with the request: the selected layers and attached images.
-                    let layers: Vec<&(LayerRef, icons::Icon)> = self.selection.iter().filter(|(l, _)| !self.excluded.contains(&l.id)).collect();
-                    let mentioned: Vec<&(LayerRef, icons::Icon)> =
-                        self.mentioned.iter().filter(|(m, _)| !layers.iter().any(|(l, _)| l.id == m.id)).collect();
-                    if !layers.is_empty() || !mentioned.is_empty() || !self.images.is_empty() || !self.picked_skills.is_empty() {
-                        ui.horizontal_wrapped(|ui| {
-                            ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
-                            for (l, icon) in layers.iter().take(4) {
-                                match layer_chip(ui, t, &l.name, *icon, true) {
-                                    ChipClick::Body => *action = Some(Action::SelectLayer(l.id)),
-                                    ChipClick::Remove => *action = Some(Action::Exclude(l.id)),
-                                    ChipClick::None => {}
-                                }
-                            }
-                            if layers.len() > 4 {
-                                let more = trf("+{count} more", &[("count", &(layers.len() - 4))]);
-                                ui.label(RichText::new(more).font(regular(10.0)).color(t.text_secondary));
-                            }
-                            for name in &self.picked_skills {
-                                match layer_chip(ui, t, &format!("/{name}"), icons::Icon::Library, true) {
-                                    ChipClick::Remove => *action = Some(Action::Unskill(name.clone())),
-                                    ChipClick::Body | ChipClick::None => {}
-                                }
-                            }
-                            for (l, icon) in &mentioned {
-                                match layer_chip(ui, t, &format!("@{}", l.name), *icon, true) {
-                                    ChipClick::Body => *action = Some(Action::SelectLayer(l.id)),
-                                    ChipClick::Remove => *action = Some(Action::Unmention(l.id)),
-                                    ChipClick::None => {}
-                                }
-                            }
-                            for (i, img) in self.images.iter().enumerate() {
-                                if image_chip(ui, t, img) {
-                                    *action = Some(Action::RemoveImage(i));
-                                }
-                            }
-                        });
-                        ui.add_space(4.0);
-                    }
-                    // Requests for what is selected, and for an attached screenshot.
-                    if self.ready() && !self.running && self.draft.trim().is_empty() {
-                        let asks: &[&str] = if self.images.is_empty() && !layers.is_empty() { selection_asks(self.sel_kind) } else { &[] };
-                        if !self.images.is_empty() || !asks.is_empty() {
-                            if !self.images.is_empty() {
-                                let label = tr("Rebuild as editable layers");
-                                let resp = pill(ui, t, label, true);
-                                a11y::named_button(&resp, label);
-                                if resp.on_hover_text(tr("Recreate the attached screenshot as layers with auto layout")).clicked() {
-                                    *action = Some(Action::Rebuild);
-                                }
-                            }
-                            for ask in asks {
-                                if ask_row(ui, t, tr(ask)) {
-                                    *action = Some(Action::SendText(tr(ask).to_string()));
-                                }
-                            }
-                            ui.add_space(4.0);
-                        }
-                    }
+                    ui.set_width(ui.available_width());
                     let id = ui.scope_id().with("agent-composer");
                     self.composer_id = Some(id);
                     // The layers an @ names, or the skills a / names: arrows move, Enter or Tab
@@ -1652,18 +1779,27 @@ impl Chat {
                         }
                         ui.add_space(4.0);
                     }
-                    let hint =
-                        if self.ready() { tr("Describe what to design… @ names a layer, / adds a skill") } else { tr("Connect a model to start") };
-                    let response = ui.add_enabled(
-                        self.ready(),
-                        egui::TextEdit::multiline(&mut self.draft)
-                            .id(id)
-                            .frame(egui::Frame::NONE)
-                            .desired_rows(2)
-                            .desired_width(ui.available_width())
-                            .hint_text(hint)
-                            .font(regular(12.0)),
-                    );
+                    let hint = if ready { tr("Describe your next change …") } else { tr("Connect a model to start") };
+                    // The box grows with its text up to a height, then the text scrolls inside it.
+                    let response = egui::ScrollArea::vertical()
+                        .id_salt("agent-draft")
+                        .max_height(DRAFT_MAX_H)
+                        .auto_shrink([false, true])
+                        .show(ui, |ui| {
+                            ui.add_enabled(
+                                ready,
+                                egui::TextEdit::multiline(&mut self.draft)
+                                    .id(id)
+                                    .frame(egui::Frame::NONE)
+                                    .margin(Margin::same(0))
+                                    .desired_rows(2)
+                                    .desired_width(ui.available_width())
+                                    .hint_text(hint)
+                                    .font(regular(13.0)),
+                            )
+                        })
+                        .inner;
+                    a11y::multiline(&response, tr("Request for the agent"), &self.draft);
                     crate::shortcuts::release_field_for_save(&response);
                     self.composer_focused = response.has_focus();
                     // Which @ is being typed, from the cursor.
@@ -1680,9 +1816,10 @@ impl Chat {
                     if self.mention.is_none() && self.slash.is_none() && typed_closed_gone(&self.draft, self.mention_closed) {
                         self.mention_closed = None;
                     }
-                    if std::mem::take(&mut self.focus_composer) && self.ready() {
+                    if std::mem::take(&mut self.focus_composer) && ready {
                         response.request_focus();
                     }
+                    // Enter sends, Shift+Enter breaks the line.
                     if !listing && response.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter) && !i.modifiers.shift) {
                         // The newline the key typed is not part of the request.
                         self.draft = self.draft.trim_end_matches('\n').to_string();
@@ -1717,33 +1854,52 @@ impl Chat {
                                 ui.close();
                             }
                         });
-                        self.model_chip(ui, t, action);
+                        if self.running {
+                            let resp = ui.label(RichText::new(tr("Agent is working …")).font(regular(10.5)).color(t.text_secondary));
+                            a11y::status(&resp, tr("Agent is working …"), tr("The agent is working on the canvas"));
+                        } else {
+                            for (label, hover, token) in [(tr("@ Layer"), tr("Name a layer in the request"), '@'), (tr("/ Skill"), tr("Add a skill to the request"), '/')] {
+                                let resp = pill(ui, t, label, false);
+                                a11y::named_button(&resp, label);
+                                if !ready {
+                                    a11y::disabled(&resp);
+                                }
+                                if resp.on_hover_text(hover).clicked() && ready {
+                                    *action = Some(Action::InsertToken(token));
+                                }
+                            }
+                        }
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             // While the agent works, Enter queues the request; the button stops it.
-                            let can_send = self.running || (!self.draft.trim().is_empty() && self.ready());
+                            let can_send = self.running || (!self.draft.trim().is_empty() && ready);
                             if send_button(ui, t, self.running, can_send) {
                                 *action = Some(if self.running { Action::Stop } else { Action::Send });
-                            }
-                            ui.add_space(2.0);
-                            let v = self.agents.variants.clamp(1, 3);
-                            let resp = pill(ui, t, &format!("×{v}"), v > 1);
-                            a11y::button(&resp, &trf("Versions: {count}", &[("count", &v)]));
-                            if resp.on_hover_text(tr("How many versions of the design to build")).clicked() {
-                                *action = Some(Action::CycleVariants);
-                            }
-                            let (label, hint) = if self.auto {
-                                (tr("Auto"), tr("Everything runs without asking"))
-                            } else {
-                                (tr("Ask"), tr("Files and network ask first"))
-                            };
-                            let resp = pill(ui, t, label, self.auto);
-                            a11y::toggle(&resp, tr("Run everything without asking"), self.auto);
-                            if resp.on_hover_text(hint).clicked() {
-                                *action = Some(Action::ToggleAuto);
                             }
                         });
                     });
                 });
+        });
+        // Under the box: the model in use (its menu switches it), and how requests run.
+        inset(ui, |ui| {
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                self.model_chip(ui, t, action);
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    let v = self.agents.variants.clamp(1, 3);
+                    let resp = pill(ui, t, &format!("×{v}"), v > 1);
+                    a11y::button(&resp, &trf("Versions: {count}", &[("count", &v)]));
+                    if resp.on_hover_text(tr("How many versions of the design to build")).clicked() {
+                        *action = Some(Action::CycleVariants);
+                    }
+                    let (label, hint) =
+                        if self.auto { (tr("Auto"), tr("Everything runs without asking")) } else { (tr("Ask"), tr("Files and network ask first")) };
+                    let resp = pill(ui, t, label, self.auto);
+                    a11y::toggle(&resp, tr("Run everything without asking"), self.auto);
+                    if resp.on_hover_text(hint).clicked() {
+                        *action = Some(Action::ToggleAuto);
+                    }
+                });
+            });
         });
         if self.usage.input + self.usage.output > 0 {
             inset(ui, |ui| {
@@ -2087,9 +2243,9 @@ impl Chat {
 
 /// Lay `add` out between the panel's side margins.
 fn inset<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
-    let w = (ui.available_width() - PAD * 2.0 + 4.0).max(40.0);
+    let w = (ui.available_width() - INSET * 2.0 + 4.0).max(40.0);
     ui.horizontal(|ui| {
-        ui.add_space(PAD - 4.0);
+        ui.add_space(INSET - 4.0);
         ui.vertical(|ui| {
             ui.set_width(w);
             add(ui)
@@ -2188,26 +2344,30 @@ fn pill(ui: &mut Ui, t: &Tokens, label: &str, on: bool) -> egui::Response {
     resp
 }
 
-/// The round Send (or Stop) button.
+/// The Send button, which is Stop while the agent works: 32 pt with R8. Without text it is not
+/// there to press (an outline, no fill, and not focusable), so it does not rely on colour alone.
 fn send_button(ui: &mut Ui, t: &Tokens, running: bool, enabled: bool) -> bool {
-    let (rect, resp) = ui.allocate_exact_size(vec2(26.0, 26.0), if enabled { Sense::click() } else { Sense::hover() });
-    let fill = if !enabled {
-        t.border
-    } else if resp.hovered() {
-        t.accent_hover
+    let (rect, resp) = ui.allocate_exact_size(vec2(SEND, SEND), if enabled { Sense::click() } else { Sense::hover() });
+    let radius = CornerRadius::same(SEND_R);
+    let ink = if enabled {
+        ui.painter().rect_filled(rect, radius, if resp.hovered() { t.text_secondary } else { t.text });
+        t.bg
     } else {
-        t.accent
+        ui.painter().rect_filled(rect, radius, t.selected_row);
+        ui.painter().rect_stroke(rect, radius, Stroke::new(1.0, t.border), egui::StrokeKind::Inside);
+        t.text_tertiary
     };
-    ui.painter().circle_filled(rect.center(), 13.0, fill);
     if running {
-        ui.painter().rect_filled(egui::Rect::from_center_size(rect.center(), vec2(8.0, 8.0)), CornerRadius::same(1), t.accent_on);
+        ui.painter().rect_filled(egui::Rect::from_center_size(rect.center(), vec2(10.0, 10.0)), CornerRadius::same(2), ink);
     } else {
-        icons::paint(ui.painter(), egui::Rect::from_center_size(rect.center(), vec2(14.0, 14.0)), icons::Icon::ChevronUp, t.accent_on);
+        icons::paint(ui.painter(), egui::Rect::from_center_size(rect.center(), vec2(16.0, 16.0)), icons::Icon::ChevronUp, ink);
     }
     let name = if running { tr("Stop") } else { tr("Send") };
     a11y::named_button(&resp, name);
     if !enabled {
         a11y::disabled(&resp);
+    } else {
+        a11y::ring_around(ui, rect, &resp);
     }
     resp.on_hover_text(name).clicked()
 }
@@ -2218,18 +2378,27 @@ fn check_mark(on: bool, label: &str) -> String {
 
 fn user_bubble(ui: &mut Ui, t: &Tokens, text: &str) {
     inset(ui, |ui| {
-        ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
-            let max = ui.available_width() * 0.85;
-            egui::Frame::NONE.fill(t.selected_row).corner_radius(CornerRadius::same(10)).inner_margin(Margin::symmetric(10, 7)).show(ui, |ui| {
-                ui.set_max_width(max);
+        ui.with_layout(Layout::top_down(Align::Max), |ui| {
+            ui.label(RichText::new(tr("You")).font(regular(11.0)).color(t.text_tertiary));
+            ui.add_space(2.0);
+            egui::Frame::NONE.fill(t.selected_row).corner_radius(CornerRadius::same(12)).inner_margin(Margin::symmetric(12, 8)).show(ui, |ui| {
+                ui.set_max_width(BUBBLE_MAX - 24.0);
                 // The bubble sits on the right; its text reads from the left.
                 ui.with_layout(Layout::top_down(Align::Min), |ui| {
-                    ui.add(egui::Label::new(RichText::new(text).font(regular(12.0)).color(t.text)).wrap().selectable(true));
+                    ui.add(egui::Label::new(RichText::new(text).font(regular(13.0)).color(t.text)).wrap().selectable(true));
                 });
             });
         });
     });
-    ui.add_space(10.0);
+    ui.add_space(12.0);
+}
+
+/// The quiet line over an answer: who is speaking.
+fn sender_row(ui: &mut Ui, t: &Tokens) {
+    inset(ui, |ui| {
+        ui.label(RichText::new(SENDER).font(semibold(12.0)).color(t.text_secondary));
+    });
+    ui.add_space(2.0);
 }
 
 /// The agent's answer, with the little Markdown models write (headings, lists, bold) made plain.
@@ -2263,11 +2432,11 @@ fn assistant_text(ui: &mut Ui, t: &Tokens, text: &str) -> Option<String> {
                 continue;
             }
             let (font, body, bullet) = if let Some(h) = trimmed.strip_prefix("### ").or(trimmed.strip_prefix("## ")).or(trimmed.strip_prefix("# ")) {
-                (semibold(12.5), h, false)
+                (semibold(13.0), h, false)
             } else if let Some(b) = trimmed.strip_prefix("- ").or(trimmed.strip_prefix("* ")) {
-                (regular(12.0), b, true)
+                (regular(13.0), b, true)
             } else {
-                (regular(12.0), trimmed, false)
+                (regular(13.0), trimmed, false)
             };
             let body = body.replace("**", "").replace('`', "");
             if bullet {
@@ -2316,87 +2485,223 @@ fn code_block(ui: &mut Ui, t: &Tokens, lang: &str, code: &str, n: usize) -> Opti
     copy
 }
 
-/// A run of tool calls as one line ("5 steps"), opened to show each.
-fn tool_group(ui: &mut Ui, t: &Tokens, start: usize, tools: &[Entry]) -> Option<Vec<u64>> {
-    let mut show = None;
+/// What a result card says about the answer's changes to the canvas, when it has them.
+struct ChangesView<'a> {
+    /// Where the `Changes` entry is, for Undo and Redo.
+    index: usize,
+    layers: &'a [u64],
+    steps: usize,
+    undone: bool,
+    can_undo: bool,
+    can_redo: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum CardState {
+    Working,
+    Done,
+    Error,
+}
+
+/// The state, title and summary of a result card: its tool calls, and for an answer that changed
+/// the canvas the number of layers and whether it was undone. Done and Error are final; a card is
+/// Working only while a call runs, and then says so instead of showing finished changes.
+pub(crate) fn card_text(tools: &[Entry], changes: Option<(usize, bool)>) -> (CardState, String, String) {
     let running = tools.iter().any(|e| matches!(e, Entry::Tool { state: ToolState::Running, .. }));
     let failed = tools.iter().filter(|e| matches!(e, Entry::Tool { state: ToolState::Failed, .. })).count();
+    let steps = if tools.len() == 1 { tr("1 step").to_string() } else { trf("{count} steps", &[("count", &tools.len())]) };
+    if running {
+        let title = match tools.iter().rev().find_map(|e| match e {
+            Entry::Tool { title, state: ToolState::Running, .. } => Some(title.as_str()),
+            _ => None,
+        }) {
+            Some(title) => trf("Running {tool}", &[("tool", &title)]),
+            None => tr("Working…").to_string(),
+        };
+        let done = tools.iter().filter(|e| matches!(e, Entry::Tool { state: ToolState::Ok, .. })).count();
+        let detail = if done == 0 { tr("No step finished yet").to_string() } else { trf("{count} steps finished", &[("count", &done)]) };
+        return (CardState::Working, title, detail);
+    }
+    if failed > 0 {
+        let title = trf("{count} steps, {failed} failed", &[("count", &tools.len()), ("failed", &failed)]);
+        let detail = tools
+            .iter()
+            .rev()
+            .find_map(|e| match e {
+                Entry::Tool { summary, state: ToolState::Failed, .. } if !summary.trim().is_empty() => {
+                    summary.lines().next().map(|l| l.chars().take(160).collect::<String>())
+                }
+                _ => None,
+            })
+            .unwrap_or_default();
+        return (CardState::Error, title, detail);
+    }
+    match changes {
+        Some((_, true)) => (CardState::Done, tr("Changes undone").to_string(), steps),
+        Some((0, false)) => (CardState::Done, tr("Changed the file").to_string(), steps),
+        Some((1, false)) => (CardState::Done, tr("Changed 1 layer").to_string(), steps),
+        Some((n, false)) => (CardState::Done, trf("Changed {count} layers", &[("count", &n)]), steps),
+        None => (CardState::Done, steps, String::new()),
+    }
+}
+
+/// Where the answer's `Changes` entry is, when it belongs to the tool group that ends at `end`: the
+/// group is the last one of its turn, so the changes are its result and not a row of their own.
+pub(crate) fn changes_for_group(entries: &[Entry], end: usize) -> Option<usize> {
+    for (j, e) in entries.iter().enumerate().skip(end) {
+        match e {
+            Entry::Tool { .. } | Entry::User(_) => return None,
+            Entry::Changes { .. } => return Some(j),
+            _ => {}
+        }
+    }
+    None
+}
+
+/// Whether a scroll area showing `viewport` of `content` at `offset` is at its end.
+pub(crate) fn at_bottom(offset: f32, viewport: f32, content: f32) -> bool {
+    content <= viewport + 1.0 || offset + viewport >= content - 4.0
+}
+
+/// The conversation's name in the header: the first request, one line, cut short.
+pub(crate) fn session_label(entries: &[Entry]) -> Option<String> {
+    let text = entries.iter().find_map(|e| match e {
+        Entry::User(t) => Some(t.as_str()),
+        _ => None,
+    })?;
+    let line = text.lines().map(str::trim).find(|l| !l.is_empty())?;
+    let mut out: String = line.chars().take(48).collect();
+    if line.chars().count() > 48 {
+        out.push('…');
+    }
+    Some(out)
+}
+
+/// A run of tool calls as one result card: its state (Done, Working, Error), a summary, and what to
+/// do with it (show the changed layers, undo them). The steps open on demand. Returns what was
+/// picked.
+fn result_card(ui: &mut Ui, t: &Tokens, start: usize, tools: &[Entry], changes: Option<ChangesView<'_>>) -> Option<Action> {
+    let mut picked = None;
+    let (state, title, detail) = card_text(tools, changes.as_ref().map(|c| (c.layers.len(), c.undone)));
     let id = ui.scope_id().with(("agent-tools", start));
     let mut open = ui.data(|d| d.get_temp::<bool>(id)).unwrap_or(false);
+    let outline = if state == CardState::Error { t.danger.gamma_multiply(0.6) } else { t.border };
     inset(ui, |ui| {
-        let summary = if running {
-            match tools.iter().rev().find_map(|e| match e {
-                Entry::Tool { title, state: ToolState::Running, .. } => Some(title.as_str()),
-                _ => None,
-            }) {
-                Some(title) => trf("Running {tool}", &[("tool", &title)]),
-                None => tr("Working…").to_string(),
-            }
-        } else if failed > 0 {
-            trf("{count} steps, {failed} failed", &[("count", &tools.len()), ("failed", &failed)])
-        } else if tools.len() == 1 {
-            tr("1 step").to_string()
-        } else {
-            trf("{count} steps", &[("count", &tools.len())])
-        };
-        let (color, mark) = if running {
-            (t.text_secondary, "")
-        } else if failed > 0 {
-            (t.warning, "!")
-        } else {
-            (t.success, "✓")
-        };
-        let w = ui.available_width();
-        let (rect, resp) = ui.allocate_exact_size(vec2(w, 26.0), Sense::click());
-        if resp.hovered() {
-            ui.painter().rect_filled(rect, CornerRadius::same(6), t.hover);
-        }
-        let mut x = rect.min.x + 6.0;
-        if running {
-            let sr = egui::Rect::from_center_size(pos2(x + 6.0, rect.center().y), vec2(12.0, 12.0));
-            egui::Spinner::new().size(12.0).paint_at(ui, sr);
-        } else {
-            ui.painter().text(pos2(x + 6.0, rect.center().y), egui::Align2::CENTER_CENTER, mark, semibold(11.0), color);
-        }
-        x += 18.0;
-        let shown = widgets::elide_font(ui, &summary, w - 44.0, regular(11.0));
-        ui.painter().text(pos2(x, rect.center().y), egui::Align2::LEFT_CENTER, shown, regular(11.0), t.text_secondary);
-        let chev = egui::Rect::from_center_size(pos2(rect.max.x - 12.0, rect.center().y), vec2(12.0, 12.0));
-        icons::paint(ui.painter(), chev, if open { icons::Icon::ChevronUp } else { icons::Icon::Chevron }, t.icon_secondary);
-        a11y::disclosure(&resp, &summary, open);
-        if resp.clicked() {
-            open = !open;
-            ui.data_mut(|d| d.insert_temp(id, open));
-        }
-        if open {
-            for e in tools {
-                let Entry::Tool { title, summary, state, layers } = e else { continue };
-                let (c, m) = match state {
-                    ToolState::Running => (t.text_secondary, "…"),
-                    ToolState::Ok => (t.success, "✓"),
-                    ToolState::Failed => (t.danger, "!"),
+        egui::Frame::NONE
+            .fill(t.field)
+            .stroke(Stroke::new(1.0, outline))
+            .corner_radius(CornerRadius::same(CARD_R))
+            .inner_margin(Margin::same(12))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                let w = ui.available_width();
+                let (rect, resp) = ui.allocate_exact_size(vec2(w, 22.0), Sense::click());
+                // The state is a shape (a spinner, a check, a mark) and a word, not a colour alone.
+                let mid = pos2(rect.min.x + 10.0, rect.center().y);
+                let (word, mark_color) = match state {
+                    CardState::Working => (tr("Working"), t.text_secondary),
+                    CardState::Done => (tr("Done"), t.success),
+                    CardState::Error => (tr("Failed"), t.danger),
                 };
-                ui.horizontal_top(|ui| {
-                    ui.add_space(8.0);
-                    ui.label(RichText::new(m).font(semibold(10.0)).color(c));
-                    ui.vertical(|ui| {
-                        ui.label(RichText::new(title.as_str()).font(egui::FontId::monospace(10.0)).color(t.text));
-                        if !summary.is_empty() {
-                            let shown: String = summary.chars().take(160).collect();
-                            ui.add(egui::Label::new(RichText::new(shown).font(regular(10.0)).color(t.text_tertiary)).wrap());
+                match state {
+                    CardState::Working => {
+                        egui::Spinner::new().size(14.0).paint_at(ui, egui::Rect::from_center_size(mid, vec2(14.0, 14.0)));
+                    }
+                    CardState::Done => {
+                        ui.painter().circle_filled(mid, 9.0, mark_color.gamma_multiply(0.25));
+                        icons::paint(ui.painter(), egui::Rect::from_center_size(mid, vec2(12.0, 12.0)), icons::Icon::Check, mark_color);
+                    }
+                    CardState::Error => {
+                        ui.painter().circle_filled(mid, 9.0, mark_color.gamma_multiply(0.25));
+                        ui.painter().text(mid, egui::Align2::CENTER_CENTER, "!", semibold(11.0), mark_color);
+                    }
+                }
+                let shown = widgets::elide_font(ui, &title, w - 26.0 - 22.0, semibold(12.0));
+                ui.painter().text(pos2(rect.min.x + 26.0, rect.center().y), egui::Align2::LEFT_CENTER, shown, semibold(12.0), t.text);
+                let chev = egui::Rect::from_center_size(pos2(rect.max.x - 8.0, rect.center().y), vec2(12.0, 12.0));
+                icons::paint(ui.painter(), chev, if open { icons::Icon::ChevronUp } else { icons::Icon::Chevron }, t.icon_secondary);
+                a11y::disclosure(&resp, &title, open);
+                a11y::describe(&resp, &format!("{word}. {detail}"));
+                a11y::ring_around(ui, rect, &resp);
+                if resp.clicked() {
+                    open = !open;
+                    ui.data_mut(|d| d.insert_temp(id, open));
+                }
+                if !detail.is_empty() {
+                    egui::Frame::NONE.inner_margin(Margin { left: 26, right: 0, top: 0, bottom: 0 }).show(ui, |ui| {
+                        ui.add(egui::Label::new(RichText::new(&detail).font(regular(11.0)).color(t.text_secondary)).wrap());
+                    });
+                }
+                if let Some(c) = &changes {
+                    ui.add_space(6.0);
+                    ui.horizontal(|ui| {
+                        ui.add_space(22.0);
+                        if !c.undone && !c.layers.is_empty() && quiet_button(ui, t, tr("Show"), tr("Select the changed layers and zoom to them")) {
+                            picked = Some(Action::ShowLayers(c.layers.to_vec()));
                         }
-                        if !layers.is_empty()
-                            && quiet_button(ui, t, &layer_count(layers.len()), tr("Select the layers this step changed and zoom to them"))
-                        {
-                            show = Some(layers.clone());
+                        if c.undone {
+                            if c.can_redo && quiet_button(ui, t, tr("Redo"), tr("Bring this answer's changes back")) {
+                                picked = Some(Action::RedoChanges(c.index));
+                            }
+                        } else if c.steps > 0 {
+                            let hint = if c.can_undo {
+                                tr("Undo every change this answer made")
+                            } else {
+                                tr("Only the last answer can be undone here, while nothing else changed since. Use Edit > Undo for single steps.")
+                            };
+                            let resp = ui.add_enabled(
+                                c.can_undo,
+                                egui::Button::new(RichText::new(tr("Undo")).font(regular(10.0)).color(t.text_tertiary)).small().frame(false),
+                            );
+                            a11y::named_button(&resp, tr("Undo"));
+                            if resp.on_hover_text(hint).on_disabled_hover_text(hint).clicked() {
+                                picked = Some(Action::UndoChanges(c.index));
+                            }
                         }
                     });
-                });
-            }
-        }
+                }
+                if open {
+                    ui.add_space(6.0);
+                    for e in tools {
+                        let Entry::Tool { title, summary, state, layers } = e else { continue };
+                        let (c, m) = match state {
+                            ToolState::Running => (t.text_secondary, "…"),
+                            ToolState::Ok => (t.success, "✓"),
+                            ToolState::Failed => (t.danger, "!"),
+                        };
+                        ui.horizontal_top(|ui| {
+                            ui.add_space(8.0);
+                            ui.label(RichText::new(m).font(semibold(10.0)).color(c));
+                            ui.vertical(|ui| {
+                                ui.label(RichText::new(title.as_str()).font(egui::FontId::monospace(10.0)).color(t.text));
+                                if !summary.is_empty() {
+                                    let shown: String = summary.chars().take(160).collect();
+                                    ui.add(egui::Label::new(RichText::new(shown).font(regular(10.0)).color(t.text_tertiary)).wrap());
+                                }
+                                if !layers.is_empty()
+                                    && quiet_button(ui, t, &layer_count(layers.len()), tr("Select the layers this step changed and zoom to them"))
+                                {
+                                    picked = Some(Action::ShowLayers(layers.clone()));
+                                }
+                            });
+                        });
+                    }
+                }
+            });
     });
     ui.add_space(8.0);
-    show
+    picked
+}
+
+/// A chip that only tells (what the request will cover): not a button.
+fn static_chip(ui: &mut Ui, t: &Tokens, text: &str, icon: icons::Icon) {
+    let font = regular(10.5);
+    let galley = ui.painter().layout_no_wrap(text.to_string(), font, t.text_secondary);
+    let (rect, resp) = ui.allocate_exact_size(vec2(6.0 + 12.0 + 4.0 + galley.size().x + 8.0, 22.0), Sense::hover());
+    ui.painter().rect(rect, CornerRadius::same(6), t.panel, Stroke::new(1.0, t.border), egui::StrokeKind::Inside);
+    icons::paint(ui.painter(), egui::Rect::from_center_size(pos2(rect.min.x + 12.0, rect.center().y), vec2(12.0, 12.0)), icon, t.icon_secondary);
+    ui.painter().galley(pos2(rect.min.x + 22.0, rect.center().y - galley.size().y / 2.0), galley, t.text_secondary);
+    a11y::label(&resp, &trf("The request covers: {what}", &[("what", &text)]));
 }
 
 /// "Show 3 layers": the button that selects what an answer or a step changed.
@@ -3020,6 +3325,7 @@ fn dispatch(app: &mut FigApp, ctx: &egui::Context, action: Option<Action>) {
             }
             app.chat.push_provider();
         }
+        Some(Action::InsertToken(token)) => app.chat.insert_token(ctx, token),
         Some(Action::Use(_) | Action::Remove(_) | Action::RemoveImage(_) | Action::Unqueue(_)) | None => {}
     }
 }

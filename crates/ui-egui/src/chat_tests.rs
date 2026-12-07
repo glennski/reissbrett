@@ -332,3 +332,68 @@ fn the_agent_is_told_the_pages_and_a_named_page_means_its_frames() {
     assert!(context.contains("the page"), "{context}");
     assert!(context.contains(&home.to_string()), "the frames on it are what the agent reads");
 }
+
+fn tool(state: ToolState, summary: &str) -> Entry {
+    Entry::Tool { title: "frame.create".into(), summary: summary.into(), state, layers: Vec::new() }
+}
+
+#[test]
+fn a_result_card_is_working_only_while_a_call_runs_and_failed_when_one_failed() {
+    use crate::chat::{CardState, card_text};
+    let running = [tool(ToolState::Ok, ""), tool(ToolState::Running, "")];
+    assert_eq!(card_text(&running, Some((3, false))).0, CardState::Working, "finished changes are not shown while a call still runs");
+
+    let failed = [tool(ToolState::Ok, ""), tool(ToolState::Failed, "no such layer\nmore")];
+    let (state, _, detail) = card_text(&failed, None);
+    assert_eq!(state, CardState::Error);
+    assert_eq!(detail, "no such layer", "the reason is the first line of the failed step");
+
+    let done = [tool(ToolState::Ok, "")];
+    let (state, title, _) = card_text(&done, Some((2, false)));
+    assert_eq!(state, CardState::Done);
+    assert!(title.contains('2'), "the title counts the changed layers: {title}");
+    assert_ne!(card_text(&done, Some((2, true))).1, title, "an undone answer says so");
+}
+
+#[test]
+fn the_changes_of_an_answer_belong_to_the_last_tool_group_of_its_turn() {
+    use crate::chat::changes_for_group;
+    let changes = Entry::Changes { layers: vec![1], steps: 1, depth: 1, undone: false, live: true };
+    let entries = vec![
+        tool(ToolState::Ok, ""),
+        Entry::Assistant("done".into()),
+        changes.clone(),
+        Entry::User("again".into()),
+        tool(ToolState::Ok, ""),
+        changes,
+    ];
+    assert_eq!(changes_for_group(&entries, 1), Some(2));
+    assert_eq!(changes_for_group(&entries, 3), None, "a new request ends the turn");
+    let two_tools = vec![tool(ToolState::Ok, ""), tool(ToolState::Ok, "")];
+    assert_eq!(changes_for_group(&two_tools, 1), None, "a later tool call means this is not the last group");
+}
+
+#[test]
+fn the_history_follows_the_end_only_while_it_is_at_the_end() {
+    use crate::chat::at_bottom;
+    assert!(at_bottom(0.0, 300.0, 200.0), "short content is always at its end");
+    assert!(at_bottom(700.0, 300.0, 1000.0));
+    assert!(!at_bottom(400.0, 300.0, 1000.0), "scrolled up to read");
+}
+
+#[test]
+fn the_header_names_the_conversation_by_its_first_request_cut_short() {
+    use crate::chat::session_label;
+    assert_eq!(session_label(&[Entry::Assistant("hi".into())]), None);
+    let long = "x".repeat(200);
+    let label = session_label(&[Entry::Assistant("hi".into()), Entry::User(format!("\n  {long}\nsecond line"))]).expect("a label");
+    assert!(label.chars().count() < long.len() && label.ends_with('…'), "{label}");
+    assert_eq!(session_label(&[Entry::User("Make it blue".into())]).as_deref(), Some("Make it blue"));
+}
+
+#[test]
+fn the_agent_pane_is_never_narrower_than_the_chat_needs() {
+    use crate::chat::pane_width;
+    assert!(pane_width(240.0) > 240.0, "wider than the ordinary panel");
+    assert_eq!(pane_width(600.0), 600.0, "a wider drag is kept");
+}
