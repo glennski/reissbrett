@@ -475,8 +475,13 @@ fn chip(ui: &mut Ui, label: &str, on: bool) -> Response {
     } else {
         egui::Color32::TRANSPARENT
     };
-    ui.painter().rect_filled(rect, CornerRadius::same(5), fill);
-    ui.painter().rect_stroke(rect, CornerRadius::same(5), Stroke::new(1.0, if on { t.accent } else { t.border_strong }), StrokeKind::Inside);
+    ui.painter().rect_filled(rect, CornerRadius::same(crate::theme::RADIUS_CONTROL), fill);
+    ui.painter().rect_stroke(
+        rect,
+        CornerRadius::same(crate::theme::RADIUS_CONTROL),
+        Stroke::new(1.0, if on { t.accent } else { t.border_strong }),
+        StrokeKind::Inside,
+    );
     ui.painter().galley(rect.center() - galley.size() / 2.0, galley, if on { t.accent_text } else { t.text });
     resp
 }
@@ -585,7 +590,7 @@ fn header_row(app: &mut FigApp, ui: &mut Ui, header: Rect, doc: &Document, clip:
         a11y::menu_button(&menu, tr("Motion clips"), a11y::menu_open(&menu));
         let t = Tokens::get(ui.ctx());
         if menu.hovered() {
-            ui.painter().rect_filled(rect, CornerRadius::same(5), t.hover);
+            ui.painter().rect_filled(rect, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
         }
         icons::paint(ui.painter(), widgets::icon_glyph_rect(rect), Icon::Chevron, t.icon);
         clip_menu(app, &menu, doc, clip);
@@ -848,7 +853,7 @@ fn rows_area(app: &mut FigApp, ui: &mut Ui, rect: Rect, axis: Rect, clip: &Motio
                 let rm_name = trf("Remove track {name}", &[("name", &row.label)]);
                 a11y::button(&rm, &rm_name);
                 if rm.hovered() {
-                    ui.painter().rect_filled(remove_r, CornerRadius::same(5), t.hover);
+                    ui.painter().rect_filled(remove_r, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
                 }
                 icons::paint(ui.painter(), widgets::icon_glyph_rect(remove_r), Icon::Close, t.icon_secondary);
                 if rm.clicked() {

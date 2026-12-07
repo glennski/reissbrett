@@ -987,7 +987,11 @@ fn ring(ctx: &Context) {
 
 fn paint_ring(painter: &egui::Painter, rect: Rect) {
     let t = Tokens::get(painter.ctx());
-    painter.rect_stroke(rect, CornerRadius::same(6), Stroke::new(2.0, t.focus), StrokeKind::Outside);
+    // A neutral 1.5 pt outline and, outside it, a 3 pt ring in the same ink at a third of its
+    // strength (the design's focus: contour plus ring), so the keyboard shows on any surface.
+    let radius = CornerRadius::same(crate::theme::RADIUS_CONTROL);
+    painter.rect_stroke(rect.expand(1.5), radius, Stroke::new(3.0, t.focus.gamma_multiply(0.35)), StrokeKind::Outside);
+    painter.rect_stroke(rect, radius, Stroke::new(1.5, t.focus), StrokeKind::Outside);
 }
 
 /// The focus ring goes round `rect` (inside `ui`'s clip) while `resp` has the keyboard: a control

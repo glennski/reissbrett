@@ -285,7 +285,7 @@ pub fn chip(app: &mut FigApp, ui: &mut Ui, doc: &Document, ids: &[NodeId], slot:
         let w = (ui.available_width() - buttons).max(40.0);
         let (r, resp) = ui.allocate_exact_size(vec2(w, widgets::FIELD_H), Sense::click());
         if resp.hovered() {
-            ui.painter().rect_filled(r, CornerRadius::same(5), t.hover);
+            ui.painter().rect_filled(r, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
         }
         let icon = if slot == StyleSlot::Text { Icon::Text } else { Icon::Styles };
         icons::paint(ui.painter(), Rect::from_center_size(pos2(r.min.x + 12.0, r.center().y), vec2(14.0, 14.0)), icon, t.icon_secondary);
@@ -391,7 +391,7 @@ fn menu_icon(ui: &mut Ui, rect: Rect, icon: Icon, tip: &str, on: bool) -> Respon
     let t = Tokens::get(ui.ctx());
     let resp = ui.interact(rect, ui.scope_id().with(("style_picker_btn", tip)), Sense::click()).tip(tip);
     if on || resp.hovered() {
-        ui.painter().rect_filled(rect, CornerRadius::same(5), t.menu_hover);
+        ui.painter().rect_filled(rect, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.menu_hover);
     }
     let glyph = if (rect.width() - 24.0).abs() < 0.5 && (rect.height() - 24.0).abs() < 0.5 {
         crate::widgets::icon_glyph_rect(rect)
@@ -407,8 +407,12 @@ fn menu_button(ui: &mut Ui, label: &str) -> Response {
     let t = Tokens::get(ui.ctx());
     let galley = ui.painter().layout_no_wrap(label.to_string(), regular(11.0), t.menu_text);
     let (rect, resp) = ui.allocate_exact_size(vec2(galley.size().x + 20.0, widgets::FIELD_H), Sense::click());
-    ui.painter().rect_filled(rect, CornerRadius::same(5), if resp.hovered() { t.menu_hover } else { Color32::TRANSPARENT });
-    ui.painter().rect_stroke(rect, CornerRadius::same(5), Stroke::new(1.0, t.menu_dim), egui::StrokeKind::Inside);
+    ui.painter().rect_filled(
+        rect,
+        CornerRadius::same(crate::theme::RADIUS_CONTROL),
+        if resp.hovered() { t.menu_hover } else { Color32::TRANSPARENT },
+    );
+    ui.painter().rect_stroke(rect, CornerRadius::same(crate::theme::RADIUS_CONTROL), Stroke::new(1.0, t.menu_dim), egui::StrokeKind::Inside);
     ui.painter().text(rect.center(), Align2::CENTER_CENTER, label, regular(11.0), t.menu_text);
     resp
 }
@@ -509,7 +513,7 @@ fn style_row(ui: &mut Ui, s: &Style, key: Key, slot: StyleSlot, applied: bool, e
     let edit_r = Rect::from_center_size(pos2(r.max.x - 14.0, r.center().y), vec2(22.0, 22.0));
     let hovered = resp.hovered() || ui.rect_contains_pointer(edit_r);
     if hovered {
-        ui.painter().rect_filled(r, CornerRadius::same(5), t.menu_hover);
+        ui.painter().rect_filled(r, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.menu_hover);
     }
     match text_def(s) {
         Some(def) => {
@@ -570,7 +574,7 @@ fn style_grid(ui: &mut Ui, list: &[(&Style, Key)], applied: Option<&Key>, editab
                 match text_def(s) {
                     Some(def) => {
                         let fill = if resp.hovered() { t.menu_hover } else { Color32::from_white_alpha(14) };
-                        ui.painter().rect_filled(r, CornerRadius::same(5), fill);
+                        ui.painter().rect_filled(r, CornerRadius::same(crate::theme::RADIUS_CONTROL), fill);
                         let sample_w = ui.painter().layout_no_wrap("Ag".into(), regular(18.0), t.menu_text).size().x;
                         text_sample(
                             ui,
@@ -586,7 +590,12 @@ fn style_grid(ui: &mut Ui, list: &[(&Style, Key)], applied: Option<&Key>, editab
                     None => preview(ui, r, s, StyleSlot::Fill),
                 }
                 if applied == Some(key) {
-                    ui.painter().rect_stroke(r.expand(2.0), CornerRadius::same(5), Stroke::new(2.0, crate::theme::ACCENT), egui::StrokeKind::Inside);
+                    ui.painter().rect_stroke(
+                        r.expand(2.0),
+                        CornerRadius::same(crate::theme::RADIUS_CONTROL),
+                        Stroke::new(2.0, crate::theme::ACCENT),
+                        egui::StrokeKind::Inside,
+                    );
                 } else if resp.hovered() && !text {
                     ui.painter().rect_stroke(r.expand(2.0), CornerRadius::same(4), Stroke::new(1.0, t.menu_text), egui::StrokeKind::Inside);
                 }
@@ -749,7 +758,7 @@ fn listing(app: &FigApp, ui: &mut Ui, doc: &Document, p: &mut Picker, out: &mut 
                     let closed = q.is_empty() && app.ui.style_folds.contains(&fold);
                     let (r, resp) = ui.allocate_exact_size(vec2(W, ROW_H), Sense::click());
                     if resp.hovered() {
-                        ui.painter().rect_filled(r, CornerRadius::same(5), t.menu_hover);
+                        ui.painter().rect_filled(r, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.menu_hover);
                     }
                     let chevron = Rect::from_center_size(pos2(r.min.x + 10.0, r.center().y), vec2(10.0, 10.0));
                     icons::paint(ui.painter(), chevron, if closed { Icon::ChevronRight } else { Icon::Chevron }, t.menu_dim);
@@ -800,7 +809,7 @@ fn property_row(ui: &mut Ui, label: &str, paint: Option<&Paint>, slot: StyleSlot
     let t = Tokens::get(ui.ctx());
     let (r, resp) = ui.allocate_exact_size(vec2(W, ROW_H), if paint.is_some() { Sense::click() } else { Sense::hover() });
     if paint.is_some() && resp.hovered() {
-        ui.painter().rect_filled(r, CornerRadius::same(5), t.menu_hover);
+        ui.painter().rect_filled(r, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.menu_hover);
     }
     let pr = Rect::from_center_size(pos2(r.min.x + 12.0, r.center().y), vec2(14.0, 14.0));
     match paint {
@@ -901,7 +910,7 @@ fn set_text(def: &TextStyle, id: &str, out: &mut Frame, f: impl FnOnce(&mut Text
 fn text_sample_header(ui: &mut Ui, def: &TextStyle, out: &mut Frame) {
     let t = Tokens::get(ui.ctx());
     let (r, _) = ui.allocate_exact_size(vec2(W, 40.0), Sense::hover());
-    ui.painter().rect_filled(r, CornerRadius::same(5), Color32::from_white_alpha(14));
+    ui.painter().rect_filled(r, CornerRadius::same(crate::theme::RADIUS_CONTROL), Color32::from_white_alpha(14));
     text_sample(ui, def, "Ag", 28.0, pos2(r.min.x + 10.0, r.center().y), 60.0, r.height() - 4.0, &mut out.budget);
     let summary = format!("{} {}\n{}", def.font_family, def.font_style, text_meta(def));
     let g = ui.painter().layout(summary, regular(10.5), t.menu_dim, W - 80.0);

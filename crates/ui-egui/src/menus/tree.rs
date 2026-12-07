@@ -415,7 +415,7 @@ pub(super) fn indented_item(ui: &mut Ui, label: &str, shortcut: &str, enabled: b
     a11y::own_focus(&resp);
     let hov = plain_row_hover(ui, &resp) && enabled;
     if hov {
-        ui.painter().rect_filled(r, CornerRadius::same(5), t.menu_hover);
+        ui.painter().rect_filled(r, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.menu_hover);
     }
     let col = if enabled { t.menu_text } else { t.menu_dim };
     if checked {
@@ -437,7 +437,7 @@ pub(super) fn indented_item(ui: &mut Ui, label: &str, shortcut: &str, enabled: b
 
 fn paint_submenu_row(ui: &mut Ui, r: Rect, label: &str, highlight: bool, t: &Tokens) {
     if highlight {
-        ui.painter().rect_filled(r, CornerRadius::same(5), t.menu_hover);
+        ui.painter().rect_filled(r, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.menu_hover);
     }
     let galley = ui.painter().layout_no_wrap(label.to_string(), regular(12.0), t.menu_text);
     need_width(ui, 28.0 + galley.size().x + 28.0);

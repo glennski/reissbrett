@@ -318,7 +318,12 @@ fn form(ui: &mut Ui, f: &mut Form, submit: &str, indent: f32) -> Option<Action> 
     let t = Tokens::get(ui.ctx());
     let mut out = None;
     let field = |ui: &mut Ui, add: &mut dyn FnMut(&mut Ui) -> egui::Response| {
-        egui::Frame::NONE.fill(t.field).corner_radius(CornerRadius::same(5)).inner_margin(egui::Margin::symmetric(8, 5)).show(ui, add).inner
+        egui::Frame::NONE
+            .fill(t.field)
+            .corner_radius(CornerRadius::same(crate::theme::RADIUS_CONTROL))
+            .inner_margin(egui::Margin::symmetric(8, 5))
+            .show(ui, add)
+            .inner
     };
     ui.horizontal(|ui| {
         ui.add_space(indent);
@@ -439,7 +444,7 @@ fn version_row(ui: &mut Ui, row: &Row, last: bool, previewing: bool) -> Option<A
     let menu_open = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&more));
     if hovered || menu_open {
         if more.hovered() || menu_open {
-            ui.painter().rect_filled(br, CornerRadius::same(5), t.pressed);
+            ui.painter().rect_filled(br, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.pressed);
         }
         icons::paint(ui.painter(), crate::widgets::icon_glyph_rect(br), Icon::Dots, t.icon);
     }
@@ -494,7 +499,7 @@ fn branch_row(ui: &mut Ui, b: &BranchRow) -> Option<Action> {
     let menu_open = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&more));
     if hovered || menu_open {
         if more.hovered() || menu_open {
-            ui.painter().rect_filled(br, CornerRadius::same(5), t.pressed);
+            ui.painter().rect_filled(br, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.pressed);
         }
         icons::paint(ui.painter(), crate::widgets::icon_glyph_rect(br), Icon::Dots, t.icon);
     }

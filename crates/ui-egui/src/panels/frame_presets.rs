@@ -58,7 +58,7 @@ pub fn panel(app: &mut FigApp, ui: &mut Ui) {
         let open: bool = ui.data(|d| d.get_temp(open_id)).unwrap_or(cat == "Phone");
         let (r, resp) = ui.allocate_exact_size(vec2(w, 32.0), Sense::click());
         if resp.hovered() {
-            ui.painter().rect_filled(r.shrink2(vec2(8.0, 2.0)), CornerRadius::same(5), t.hover);
+            ui.painter().rect_filled(r.shrink2(vec2(8.0, 2.0)), CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
         }
         icons::paint(
             ui.painter(),
@@ -76,7 +76,7 @@ pub fn panel(app: &mut FigApp, ui: &mut Ui) {
         for (_, name, pw, ph) in reissbrett_engine::cmd::create::FRAME_PRESETS.iter().filter(|(c, ..)| *c == cat) {
             let (r, resp) = ui.allocate_exact_size(vec2(w, 28.0), Sense::click());
             if resp.hovered() {
-                ui.painter().rect_filled(r.shrink2(vec2(8.0, 1.0)), CornerRadius::same(5), t.hover);
+                ui.painter().rect_filled(r.shrink2(vec2(8.0, 1.0)), CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
             }
             ui.painter().text(pos2(r.min.x + PAD + 16.0, r.center().y), Align2::LEFT_CENTER, *name, regular(11.0), t.text);
             ui.painter().text(

@@ -143,7 +143,7 @@ fn commit(app: &mut FigApp, target: &Target, e: Easing) {
 }
 
 /// Where the plot starts below the top of the editor: the title and the kind picker are above it.
-const PLOT_TOP: f32 = 48.0;
+const PLOT_TOP: f32 = 52.0;
 /// What the curve's name under the plot needs.
 const CURVE_NAME_H: f32 = 14.0;
 
@@ -195,7 +195,7 @@ pub fn show(app: &mut FigApp, ui: &mut Ui, area: Rect, target: &Target, current:
     let title_resp = ui.interact(title_rect, base.with("title"), Sense::hover());
     a11y::label(&title_resp, &title);
     // The kind of easing.
-    let picker = Rect::from_min_size(area.min + vec2(8.0, 20.0), vec2(area.width() - 16.0, 24.0));
+    let picker = Rect::from_min_size(area.min + vec2(8.0, 20.0), vec2(area.width() - 16.0, widgets::FIELD_H));
     let mut picked = None;
     ui.scope_builder(UiBuilder::new().max_rect(picker), |ui| {
         let resp = widgets::dropdown(ui, Preset::of(shown).label(), picker.width(), None);

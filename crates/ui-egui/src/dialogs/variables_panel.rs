@@ -479,9 +479,9 @@ fn collection_row(app: &mut FigApp, ui: &mut Ui, view: &View, c: &Collection, st
     let r = r.shrink2(vec2(8.0, 1.0));
     let selected = view.is(st.library.as_deref()) && st.collection.as_deref() == Some(c.id.as_str());
     if selected {
-        ui.painter().rect_filled(r, CornerRadius::same(5), t.selected_row);
+        ui.painter().rect_filled(r, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.selected_row);
     } else if resp.hovered() {
-        ui.painter().rect_filled(r, CornerRadius::same(5), t.hover);
+        ui.painter().rect_filled(r, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
     }
     let target = Rename::Collection(c.id.clone());
     let count = view.in_collection(&c.id).count();
@@ -562,9 +562,9 @@ fn group_rows(app: &mut FigApp, ui: &mut Ui, view: &View, coll: &Collection, st:
         let r = r.shrink2(vec2(8.0, 0.0));
         let on = st.group.as_ref() == g;
         if on {
-            ui.painter().rect_filled(r, CornerRadius::same(5), t.hover);
+            ui.painter().rect_filled(r, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
         } else if resp.hovered() {
-            ui.painter().rect_stroke(r, CornerRadius::same(5), Stroke::new(1.0, t.border), StrokeKind::Inside);
+            ui.painter().rect_stroke(r, CornerRadius::same(crate::theme::RADIUS_CONTROL), Stroke::new(1.0, t.border), StrokeKind::Inside);
         }
         let depth = g.map_or(0, |g| g.matches('/').count());
         let x = r.min.x + 20.0 + depth as f32 * 12.0;
@@ -760,17 +760,23 @@ fn table(app: &mut FigApp, ui: &mut Ui, view: &View, st: &mut Editor) {
     };
     // Search.
     let (sr, _) = ui.allocate_exact_size(vec2(ui.available_width(), 40.0), Sense::hover());
-    let field = Rect::from_min_size(pos2(sr.min.x + 16.0, sr.center().y - 12.0), vec2(220.0, 24.0));
-    ui.painter().rect_filled(field, CornerRadius::same(5), t.field);
-    icons::paint(ui.painter(), Rect::from_center_size(pos2(field.min.x + 13.0, field.center().y), vec2(12.0, 12.0)), Icon::Search, t.icon_secondary);
-    let mut child = ui.new_child(
-        UiBuilder::new().max_rect(Rect::from_min_max(pos2(field.min.x + 24.0, field.min.y + 4.0), pos2(field.max.x - 4.0, field.max.y - 4.0))),
+    let field = Rect::from_min_size(pos2(sr.min.x + 16.0, sr.center().y - widgets::FIELD_H / 2.0), vec2(220.0, widgets::FIELD_H));
+    ui.painter().rect_filled(field, widgets::pill(widgets::FIELD_H), t.field);
+    icons::paint(
+        ui.painter(),
+        Rect::from_center_size(pos2(field.min.x + widgets::INSET_SEARCH + 6.0, field.center().y), vec2(12.0, 12.0)),
+        Icon::Search,
+        t.icon_secondary,
     );
+    let mut child = ui.new_child(UiBuilder::new().max_rect(Rect::from_min_max(
+        pos2(field.min.x + widgets::INSET_SEARCH + 20.0, field.min.y + 4.0),
+        pos2(field.max.x - widgets::INSET_SEARCH, field.max.y - 4.0),
+    )));
     let r = child.add(
         egui::TextEdit::singleline(&mut st.query)
             .frame(egui::Frame::NONE)
             .hint_text(tr("Search"))
-            .font(regular(11.0))
+            .font(regular(widgets::CONTROL_FONT))
             .align(egui::Align2::LEFT_CENTER),
     );
     crate::widgets::select_all_on_focus(ui, &r, &st.query);
@@ -1079,7 +1085,7 @@ fn value_cell(app: &mut FigApp, ui: &mut Ui, view: &View, v: &Variable, coll: &C
         let full = view.vars.get_by_id(target).map(|x| x.name.as_str()).unwrap_or(tr("Missing variable"));
         let resp = ui.interact(body, id.with("alias"), if editable { Sense::click() } else { Sense::hover() });
         let resp = if editable { resp.on_hover_text(tr("Change alias")) } else { resp };
-        ui.painter().rect_filled(body, CornerRadius::same(5), t.field);
+        ui.painter().rect_filled(body, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.field);
         let chip = body.shrink2(vec2(3.0, 3.0));
         ui.painter().rect_filled(chip, CornerRadius::same(4), t.hover);
         let border = if editable && resp.hovered() { t.border_strong } else { t.border };
@@ -1127,7 +1133,7 @@ fn value_cell(app: &mut FigApp, ui: &mut Ui, view: &View, v: &Variable, coll: &C
     }
     match val {
         VariableValue::Color(c) => {
-            ui.painter().rect_filled(body, CornerRadius::same(5), t.field);
+            ui.painter().rect_filled(body, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.field);
             let sw = Rect::from_center_size(pos2(body.min.x + 13.0, body.center().y), vec2(14.0, 14.0));
             widgets::paint_swatch(ui.painter(), sw, &reissbrett_color::Paint::solid(*c));
             let response = ui.interact(sw.expand(3.0), id.with("swatch"), Sense::click()).tip(tr("Edit colour"));
@@ -1196,7 +1202,7 @@ fn read_only_value(ui: &Ui, val: &VariableValue, body: Rect) {
 /// `text`.
 fn read_only_cell(ui: &Ui, body: Rect, swatch: Option<reissbrett_color::Color>, text: String, alpha: bool) {
     let t = Tokens::get(ui.ctx());
-    ui.painter().rect_filled(body, CornerRadius::same(5), t.field);
+    ui.painter().rect_filled(body, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.field);
     let mut x = body.min.x + 8.0;
     if let Some(c) = swatch {
         let sw = Rect::from_center_size(pos2(body.min.x + 13.0, body.center().y), vec2(14.0, 14.0));

@@ -481,7 +481,7 @@ pub fn popups(app: &mut FigApp, ctx: &egui::Context) {
                     let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 30.0), Sense::click());
                     plain_row_hover(ui, &resp);
                     a11y::menu_item(&resp, tr("Actions…"), crate::shortcuts::shortcut("app.actions").unwrap_or(""), None);
-                    ui.painter().rect_filled(r.shrink(2.0), CornerRadius::same(5), Color32::from_white_alpha(18));
+                    ui.painter().rect_filled(r.shrink(2.0), CornerRadius::same(crate::theme::RADIUS_CONTROL), Color32::from_white_alpha(18));
                     icons::paint(
                         ui.painter(),
                         Rect::from_center_size(pos2(r.min.x + 16.0, r.center().y), vec2(14.0, 14.0)),

@@ -2542,7 +2542,7 @@ fn icon_response(ui: &mut Ui, icon: icons::Icon, name: &str) -> egui::Response {
     let (rect, resp) = ui.allocate_exact_size(vec2(24.0, 24.0), Sense::click());
     let t = Tokens::get(ui.ctx());
     if resp.hovered() {
-        ui.painter().rect_filled(rect, CornerRadius::same(5), t.hover);
+        ui.painter().rect_filled(rect, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
     }
     icons::paint(ui.painter(), crate::widgets::icon_glyph_rect(rect), icon, t.icon);
     a11y::menu_button(&resp, name, a11y::menu_open(&resp));
@@ -2774,7 +2774,7 @@ fn icon_button(ui: &mut Ui, icon: icons::Icon, name: &str) -> bool {
     let (rect, resp) = ui.allocate_exact_size(vec2(24.0, 24.0), Sense::click());
     let t = Tokens::get(ui.ctx());
     if resp.hovered() {
-        ui.painter().rect_filled(rect, CornerRadius::same(5), t.hover);
+        ui.painter().rect_filled(rect, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
     }
     icons::paint(ui.painter(), crate::widgets::icon_glyph_rect(rect), icon, t.icon);
     crate::a11y::button(&resp, name);

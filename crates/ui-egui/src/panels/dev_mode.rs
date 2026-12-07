@@ -666,7 +666,7 @@ pub fn plugins_section(app: &mut FigApp, ui: &mut Ui) {
         let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::click());
         let resp = resp.tip(trf("Run {label}", &[("label", label)]));
         if resp.hovered() {
-            ui.painter().rect_filled(r.shrink2(vec2(8.0, 0.0)), CornerRadius::same(5), t.hover);
+            ui.painter().rect_filled(r.shrink2(vec2(8.0, 0.0)), CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
         }
         icons::paint(ui.painter(), Rect::from_center_size(pos2(r.min.x + PAD + 6.0, r.center().y), vec2(12.0, 12.0)), Icon::Actions, t.icon);
         let name = widgets::elide(ui, label, r.width() - PAD * 2.0 - 20.0);
@@ -1038,7 +1038,12 @@ pub fn categories_section(app: &mut FigApp, ui: &mut Ui) {
         crate::a11y::color(&sw_resp, &c.name, &c.color.to_css_hex());
         ui.painter().rect_filled(sw, CornerRadius::same(4), doc_c32(ui.ctx(), c.color));
         if sw_resp.hovered() {
-            ui.painter().rect_stroke(sw.expand(2.0), CornerRadius::same(5), Stroke::new(1.0, t.border_strong), StrokeKind::Inside);
+            ui.painter().rect_stroke(
+                sw.expand(2.0),
+                CornerRadius::same(crate::theme::RADIUS_CONTROL),
+                Stroke::new(1.0, t.border_strong),
+                StrokeKind::Inside,
+            );
         }
         egui::Popup::menu(&sw_resp).style(crate::right::menu_style).show(|ui| {
             ui.horizontal(|ui| {
@@ -1047,7 +1052,12 @@ pub fn categories_section(app: &mut FigApp, ui: &mut Ui) {
                     let (cr, resp) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::click());
                     ui.painter().rect_filled(cr, CornerRadius::same(4), doc_c32(ui.ctx(), col));
                     if col.to_hex() == c.color.to_hex() {
-                        ui.painter().rect_stroke(cr.expand(2.0), CornerRadius::same(5), Stroke::new(1.5, ACCENT), StrokeKind::Inside);
+                        ui.painter().rect_stroke(
+                            cr.expand(2.0),
+                            CornerRadius::same(crate::theme::RADIUS_CONTROL),
+                            Stroke::new(1.5, ACCENT),
+                            StrokeKind::Inside,
+                        );
                     }
                     if resp.clicked() {
                         action = Some(("annotation.editCategory", json!({"id": c.id, "color": col.to_css_hex()})));
@@ -1136,7 +1146,7 @@ pub fn ready_list(app: &mut FigApp, ui: &mut Ui) {
         let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::click());
         let resp = resp.tip(trf("Go to {name}", &[("name", &item.name)]));
         if resp.hovered() {
-            ui.painter().rect_filled(r.shrink2(vec2(8.0, 0.0)), CornerRadius::same(5), t.hover);
+            ui.painter().rect_filled(r.shrink2(vec2(8.0, 0.0)), CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
         }
         // The status colours the canvas badges use; a changed one also says so after its name.
         let n = doc.node(item.id);
@@ -1159,7 +1169,7 @@ pub fn ready_list(app: &mut FigApp, ui: &mut Ui) {
         if resp.hovered() || over_focus {
             ui.painter().rect_filled(
                 Rect::from_min_max(pos2(focus_r.min.x - 4.0, r.min.y + 2.0), pos2(r.max.x - 8.0, r.max.y - 2.0)),
-                CornerRadius::same(5),
+                CornerRadius::same(crate::theme::RADIUS_CONTROL),
                 t.hover,
             );
             if widgets::icon_button_at(ui, Id::unique(("ready_focus", item.id)), focus_r, Icon::Frame, tr("Open in focus view")) {

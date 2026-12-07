@@ -251,12 +251,12 @@ fn color_profile_label(p: ExportColorProfile, file: ColorProfile) -> String {
 /// A PDF setting's print settings: a summary row that opens them.
 fn print_row(app: &mut FigApp, ui: &mut Ui, ids: &[NodeId], i: usize, p: &PrintSettings) {
     let t = Tokens::get(ui.ctx());
-    row(ui, 26.0, |ui| {
+    row(ui, 32.0, |ui| {
         let open_id = Id::unique(("export_print", i));
         let open = egui::Popup::is_id_open(ui.ctx(), open_id);
         let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), FIELD_H), Sense::click());
         if resp.hovered() || open {
-            ui.painter().rect_filled(r, CornerRadius::same(5), t.hover);
+            ui.painter().rect_filled(r, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
         }
         let label = ui.painter().layout(print_summary(p), regular(11.0), t.text_secondary, r.width() - 32.0);
         ui.painter().galley(pos2(r.min.x + 8.0, r.center().y - label.size().y / 2.0), label, t.text_secondary);
@@ -379,7 +379,7 @@ fn preview(app: &mut FigApp, ui: &mut Ui, doc: &Document, id: NodeId, settings: 
         let toggle_w = (ui.available_width() - selector_w).max(40.0);
         let (r, resp) = ui.allocate_exact_size(vec2(toggle_w, FIELD_H), Sense::click());
         if resp.hovered() {
-            ui.painter().rect_filled(r, CornerRadius::same(5), t.hover);
+            ui.painter().rect_filled(r, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
         }
         let rtl = crate::widgets::rtl(ui);
         let icon = match (open, rtl) {
@@ -466,9 +466,9 @@ pub(crate) fn wide_button(ui: &mut Ui, label: &str) -> bool {
         let w = ui.available_width();
         let (r, resp) = ui.allocate_exact_size(vec2(w, FIELD_H), Sense::click());
         if resp.hovered() {
-            ui.painter().rect_filled(r, CornerRadius::same(5), t.hover);
+            ui.painter().rect_filled(r, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
         }
-        ui.painter().rect_stroke(r, CornerRadius::same(5), Stroke::new(1.0, t.border_strong), StrokeKind::Inside);
+        ui.painter().rect_stroke(r, CornerRadius::same(crate::theme::RADIUS_CONTROL), Stroke::new(1.0, t.border_strong), StrokeKind::Inside);
         // One line inside the button: a long layer name ends with an ellipsis and shows in full on
         // hover (#1650).
         let shown = widgets::elide(ui, &label.replace(['\r', '\n'], " "), w - 16.0);

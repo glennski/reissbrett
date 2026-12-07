@@ -372,7 +372,7 @@ fn icon_button(ui: &mut Ui, id: Id, rect: Rect, icon: Icon, tip: &str) -> bool {
     let t = Tokens::get(ui.ctx());
     let resp = ui.interact(rect, id, Sense::click()).tip(tip);
     if resp.hovered() {
-        ui.painter().rect_filled(rect, CornerRadius::same(5), t.hover);
+        ui.painter().rect_filled(rect, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
     }
     icons::paint(ui.painter(), crate::widgets::icon_glyph_rect(rect), icon, t.icon);
     resp.clicked()
@@ -611,10 +611,10 @@ fn interactions(app: &mut FigApp, ui: &mut Ui, doc: &Document, page: NodeId, nod
         let resp = ui.interact(body, ui.scope_id().with(("proto_it", id, i)), Sense::click());
         let active = open == Some((id, i));
         if active {
-            ui.painter().rect_filled(body, CornerRadius::same(5), t.selected_row);
+            ui.painter().rect_filled(body, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.selected_row);
             anchor = Some(r);
         } else if resp.hovered() {
-            ui.painter().rect_filled(body, CornerRadius::same(5), t.hover);
+            ui.painter().rect_filled(body, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
         }
         // A small connection glyph.
         let g = pos2(body.min.x + 14.0, body.center().y);
@@ -682,7 +682,7 @@ fn editor_popover(app: &mut FigApp, ctx: &egui::Context, popover: InteractionPop
                 let x = Rect::from_center_size(pos2(hr.max.x - 20.0, hr.center().y), vec2(24.0, 24.0));
                 let xr = ui.interact(x, ui.scope_id().with("proto_editor_close"), Sense::click()).tip(tr("Close"));
                 if xr.hovered() {
-                    ui.painter().rect_filled(x, CornerRadius::same(5), t.hover);
+                    ui.painter().rect_filled(x, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
                 }
                 icons::paint(ui.painter(), crate::widgets::icon_glyph_rect(x), Icon::Close, t.icon);
                 if xr.clicked() {
@@ -789,9 +789,9 @@ fn trigger_rows(app: &mut FigApp, ui: &mut Ui, node: NodeId, k: usize, it: &Inte
                 let w = (ui.available_width() - PAD_MENU_W - ui.spacing().item_spacing.x).max(40.0);
                 let (r, resp) = ui.allocate_exact_size(vec2(w, FIELD_H), Sense::click());
                 let id = capture_id().with("field");
-                ui.painter().rect_filled(r, CornerRadius::same(5), t.field);
+                ui.painter().rect_filled(r, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.field);
                 if cap {
-                    ui.painter().rect_stroke(r, CornerRadius::same(5), Stroke::new(1.0, ACCENT), StrokeKind::Inside);
+                    ui.painter().rect_stroke(r, CornerRadius::same(crate::theme::RADIUS_CONTROL), Stroke::new(1.0, ACCENT), StrokeKind::Inside);
                     ui.memory_mut(|m| m.request_focus(id));
                     let _ = ui.interact(r, id, Sense::focusable_noninteractive());
                     let pressed = ui.input(|i| {
@@ -810,7 +810,12 @@ fn trigger_rows(app: &mut FigApp, ui: &mut Ui, node: NodeId, k: usize, it: &Inte
                         }
                     }
                 } else if resp.hovered() {
-                    ui.painter().rect_stroke(r, CornerRadius::same(5), Stroke::new(1.0, t.field_hover_border), StrokeKind::Inside);
+                    ui.painter().rect_stroke(
+                        r,
+                        CornerRadius::same(crate::theme::RADIUS_CONTROL),
+                        Stroke::new(1.0, t.field_hover_border),
+                        StrokeKind::Inside,
+                    );
                 }
                 ui.painter().text(
                     pos2(r.min.x + 8.0, r.center().y),
@@ -1156,7 +1161,7 @@ fn animation_rows(app: &mut FigApp, ui: &mut Ui, node: NodeId, k: usize, it: &In
                     let w = ui.available_width().max(200.0);
                     let (r, rr) = ui.allocate_exact_size(vec2(w, 26.0), Sense::click());
                     if rr.hovered() {
-                        ui.painter().rect_filled(r, CornerRadius::same(5), t.menu_hover);
+                        ui.painter().rect_filled(r, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.menu_hover);
                     }
                     let col = if rr.hovered() { Color32::WHITE } else { t.text };
                     curve(ui.painter(), Rect::from_min_size(pos2(r.min.x + 6.0, r.min.y + 4.0), vec2(28.0, 18.0)), *e, col, None);
@@ -1203,7 +1208,7 @@ fn animation_rows(app: &mut FigApp, ui: &mut Ui, node: NodeId, k: usize, it: &In
         let w = ui.available_width();
         let (r, resp) = ui.allocate_exact_size(vec2(w, 72.0), Sense::hover());
         let box_r = Rect::from_min_max(pos2(r.min.x + PAD, r.min.y + 4.0), pos2(r.max.x - PAD, r.max.y - 4.0));
-        ui.painter().rect_filled(box_r, CornerRadius::same(5), t.field);
+        ui.painter().rect_filled(box_r, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.field);
         let period = it.easing.seconds(it.duration_ms).max(0.05) + CURVE_HOLD;
         let elapsed = curve_play(ui, Id::unique(("proto_curve", node, k)), Id::unique((format!("{:?}", it.easing), it.duration_ms)), resp.hovered());
         let phase = if resp.hovered() || elapsed < period * CURVE_PLAYS {

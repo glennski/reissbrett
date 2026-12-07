@@ -75,7 +75,7 @@ pub fn section(app: &mut FigApp, ui: &mut Ui, doc: &Document, sel: &[NodeId]) ->
         let label = trf("{property}: {action}", &[("property", &name), ("action", &action.label())]);
         a11y::toggle(&resp, &label, has_key);
         if resp.hovered() {
-            ui.painter().rect_filled(button, CornerRadius::same(5), t.hover);
+            ui.painter().rect_filled(button, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
         }
         let c = button.center();
         let r = 5.5;

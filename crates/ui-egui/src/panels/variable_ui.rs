@@ -215,7 +215,7 @@ pub fn variable_row(ui: &mut Ui, vars: &Variables, v: &Variable, width: f32, cur
     let (r, resp) = ui.allocate_exact_size(vec2(width, 26.0), Sense::click());
     crate::a11y::radio(&resp, &v.name, current);
     if resp.hovered() {
-        ui.painter().rect_filled(r, CornerRadius::same(5), t.menu_hover);
+        ui.painter().rect_filled(r, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.menu_hover);
     }
     let value = vars.resolve(&v.id, &std::collections::BTreeMap::new());
     let lead = Rect::from_center_size(pos2(r.min.x + 12.0, r.center().y), vec2(14.0, 14.0));

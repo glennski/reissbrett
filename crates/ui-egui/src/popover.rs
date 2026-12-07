@@ -271,7 +271,7 @@ fn header_text(t: Tokens, dark: bool) -> Color32 {
 fn close_button(ui: &mut Ui, id: Id, rect: Rect, dark: bool, t: Tokens) -> bool {
     let resp = ui.interact(rect, id, Sense::click()).tip(tr("Close"));
     if resp.hovered() {
-        ui.painter().rect_filled(rect, CornerRadius::same(5), if dark { Color32::from_white_alpha(20) } else { t.hover });
+        ui.painter().rect_filled(rect, CornerRadius::same(crate::theme::RADIUS_CONTROL), if dark { Color32::from_white_alpha(20) } else { t.hover });
     }
     icons::paint(ui.painter(), crate::widgets::icon_glyph_rect(rect), Icon::Close, if dark { t.menu_text } else { t.icon });
     resp.clicked()

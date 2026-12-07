@@ -228,7 +228,7 @@ pub(crate) fn row(ui: &mut Ui, h: f32, add: impl FnOnce(&mut Ui)) {
 
 /// [`row`], returning the area the row takes.
 pub(crate) fn row_rect(ui: &mut Ui, h: f32, add: impl FnOnce(&mut Ui)) -> Rect {
-    block(ui, h, (h - FIELD_H) / 2.0, add)
+    block(ui, h, ((h - FIELD_H) / 2.0).max(0.0), add)
 }
 
 /// A panel row `h` tall whose content is inset `inset_y` from its top and bottom (for content
@@ -250,7 +250,7 @@ pub(crate) fn row_target(ui: &mut Ui, h: f32, fill: Option<Color32>, add: impl F
     if let Some(fill) = fill {
         ui.painter().rect_filled(r, CornerRadius::ZERO, fill);
     }
-    lay_out(ui, r, (h - FIELD_H) / 2.0, add);
+    lay_out(ui, r, ((h - FIELD_H) / 2.0).max(0.0), add);
     resp
 }
 

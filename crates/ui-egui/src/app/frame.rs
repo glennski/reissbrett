@@ -335,7 +335,7 @@ impl FigApp {
         egui::Area::new(egui::Id::unique("nav_bar_peek")).order(egui::Order::Middle).fixed_pos(bar.min).show(ctx, |ui| {
             ui.set_min_size(bar.size());
             ui.set_max_size(bar.size());
-            ui.painter().rect(bar, 0.0, t.panel, egui::Stroke::new(1.0, t.border), egui::StrokeKind::Inside);
+            ui.painter().rect_filled(bar, 0.0, t.rail);
             a11y::region(&mut self.ui.nav, ui, a11y::Region::Layers, egui::accesskit::Role::Navigation, i18n::tr("Sidebar"));
             self.ui.nav_bar_focus = crate::layers::rail(self, ui);
         });
