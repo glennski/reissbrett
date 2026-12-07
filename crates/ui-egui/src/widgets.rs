@@ -22,6 +22,10 @@ pub const FIELD_H: f32 = 28.0;
 pub const FIELD_RADIUS: u8 = crate::theme::RADIUS_CONTROL;
 /// The text size of a control's label and value (a 16 pt line, centred in the control).
 pub const CONTROL_FONT: f32 = 12.0;
+/// The text size of a label above a row of fields (the design's 11 pt "Position", "Dimensions").
+pub const SUBLABEL_FONT: f32 = 11.0;
+/// How far a section divider stays in from the panel's sides (the design's `Divider / inset`).
+pub const DIVIDER_INSET: f32 = 16.0;
 /// A normal field's or text button's side inset (`control/content-inset`).
 pub const INSET: f32 = 12.0;
 /// A narrow number or format field's side inset (`control/content-inset-tight`).
@@ -1295,7 +1299,7 @@ pub fn section_header_resp(ui: &mut Ui, title: &str, buttons: &[(Icon, &str)], d
         pos2(flip_x(rtl, rect, rect.min.x + PAD), rect.center().y),
         if rtl { Align2::RIGHT_CENTER } else { Align2::LEFT_CENTER },
         title,
-        semibold(11.0),
+        semibold(CONTROL_FONT),
         if dim { t.text_secondary } else { t.text },
     );
     let mut out = None;
@@ -1420,6 +1424,17 @@ pub fn separator(ui: &mut Ui) {
     let w = ui.available_width();
     let (rect, _) = ui.allocate_exact_size(vec2(w, 1.0), Sense::hover());
     ui.painter().line_segment([rect.left_center(), rect.right_center()], Stroke::new(1.0, t.border));
+}
+
+/// The inspector's divider between two sections (the design's `Divider / inset`): a hairline that
+/// keeps [`DIVIDER_INSET`] from both sides of the panel, so it does not run into the surface's
+/// rounded corners.
+pub fn divider(ui: &mut Ui) {
+    let t = Tokens::get(ui.ctx());
+    let w = ui.available_width();
+    let (rect, _) = ui.allocate_exact_size(vec2(w, 1.0), Sense::hover());
+    let inset = DIVIDER_INSET.min(w / 2.0);
+    ui.painter().line_segment([rect.left_center() + vec2(inset, 0.0), rect.right_center() - vec2(inset, 0.0)], Stroke::new(1.0, t.border));
 }
 
 /// Paint a checkerboard (transparency) in `rect`.
@@ -1756,16 +1771,16 @@ pub fn note(ui: &mut Ui, text: &str, color: Color32) {
 pub fn sublabels(ui: &mut Ui, a: &str, b: Option<&str>) {
     let t = Tokens::get(ui.ctx());
     let w = ui.available_width();
-    let (r, _) = ui.allocate_exact_size(vec2(w, 12.0), Sense::hover());
+    let (r, _) = ui.allocate_exact_size(vec2(w, SUBLABEL_FONT + 2.0), Sense::hover());
     let col = col_width(w);
     // Each label fits its column on one line (long translations end with an ellipsis, in full on hover).
     let a_w = if b.is_some() { col } else { w - PAD - PAD_RIGHT };
     for (i, (text, x, max_w)) in [(a, PAD, a_w)].into_iter().chain(b.map(|b| (b, PAD + col + GUTTER, w - col - GUTTER - PAD - PAD_RIGHT))).enumerate()
     {
-        let shown = elide_font(ui, text, max_w, regular(10.0));
+        let shown = elide_font(ui, text, max_w, regular(SUBLABEL_FONT));
         // Mirrored, each label starts at its column's right edge.
         let align = if rtl(ui) { Align2::RIGHT_BOTTOM } else { Align2::LEFT_BOTTOM };
-        let at = ui.painter().text(pos2(flip_x(rtl(ui), r, r.min.x + x), r.max.y), align, &shown, regular(10.0), t.text_secondary);
+        let at = ui.painter().text(pos2(flip_x(rtl(ui), r, r.min.x + x), r.max.y), align, &shown, regular(SUBLABEL_FONT), t.text_secondary);
         if shown != text {
             ui.interact(at, ui.scope_id().with(("sublabel", i)), Sense::hover()).on_hover_text(text);
         }

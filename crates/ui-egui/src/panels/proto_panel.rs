@@ -310,7 +310,7 @@ pub fn prototype(app: &mut FigApp, ui: &mut Ui) {
     if sel.is_empty() {
         open_editor(ui.ctx(), None);
         flows_overview(app, ui, &doc, page);
-        widgets::separator(ui);
+        widgets::divider(ui);
         settings(app, ui, &doc, page);
         return;
     }
@@ -324,7 +324,7 @@ pub fn prototype(app: &mut FigApp, ui: &mut Ui) {
     // Flow starting point (top-level frames).
     if doc.top_level_frame(first) == Some(first) {
         flow_section(app, ui, &doc, page, first);
-        widgets::separator(ui);
+        widgets::divider(ui);
     }
     let mixed = sel.iter().any(|i| doc.node(*i).map(|n| &n.interactions) != Some(&node.interactions));
     if mixed {
@@ -332,7 +332,7 @@ pub fn prototype(app: &mut FigApp, ui: &mut Ui) {
     } else {
         interactions(app, ui, &doc, page, &node);
     }
-    widgets::separator(ui);
+    widgets::divider(ui);
     scroll_section(app, ui, &doc, &sel, &node);
 }
 

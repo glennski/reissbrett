@@ -9,7 +9,7 @@
 //! their own values rather than one made up. The mode is remembered for the layers it was chosen
 //! for, so typing equal values into the fields does not flip it by itself.
 
-use egui::{Align, Layout, Rect, Stroke, StrokeKind, Ui, UiBuilder, pos2, vec2};
+use egui::{Align, CornerRadius, Layout, Rect, Stroke, StrokeKind, Ui, UiBuilder, pos2, vec2};
 use serde_json::json;
 
 use super::menu::block;
@@ -79,7 +79,7 @@ pub(super) fn radii_diagram(app: &mut FigApp, ui: &mut Ui, doc: &Document, sel: 
     let mut flip = false;
     block(ui, 2.0 * FIELD_H + MID + 8.0, 4.0, |ui| {
         let area = ui.max_rect();
-        ui.painter().rect_stroke(area, 5.0, Stroke::new(1.0, t.border_strong), StrokeKind::Inside);
+        ui.painter().rect_stroke(area, CornerRadius::same(crate::theme::RADIUS_CONTROL), Stroke::new(1.0, t.border_strong), StrokeKind::Inside);
         flip = link_switch(ui, area, linked);
         // The two columns of the panel's grid; the fields sit in the corners, the switch between.
         let col = ((area.width() - 2.0 * widgets::GUTTER - 24.0) / 2.0).max(40.0);
@@ -111,7 +111,7 @@ fn link_switch(ui: &mut Ui, area: Rect, linked: bool) -> bool {
     a11y::toggle(&resp, tr("Link corner radii"), linked);
     a11y::describe(&resp, tip);
     if linked {
-        ui.painter().rect_stroke(rect, 5.0, Stroke::new(1.5, t.accent), StrokeKind::Inside);
+        ui.painter().rect_stroke(rect, CornerRadius::same(crate::theme::RADIUS_CONTROL), Stroke::new(1.5, t.accent), StrokeKind::Inside);
     }
     resp.clicked()
 }

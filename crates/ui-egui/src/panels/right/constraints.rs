@@ -247,8 +247,8 @@ pub(super) fn constraints_row(app: &mut FigApp, ui: &mut Ui, sel: &[NodeId], c: 
     let ids = sel.to_vec();
     widgets::sublabels(ui, tr("Constraints"), None);
     let mut change = None;
-    // Two labelled dropdowns stacked: a 10 px label, 2 px, the field, and 2 px between the pairs.
-    let h = 2.0 * (12.0 + 2.0 + FIELD_H) + 2.0 + 8.0;
+    // Two labelled dropdowns stacked: a sublabel, 2 px, the field, and 2 px between the pairs.
+    let h = 2.0 * (widgets::SUBLABEL_FONT + 2.0 + 2.0 + FIELD_H) + 2.0 + 8.0;
     block(ui, h, 4.0, |ui| {
         let (frame, _) = ui.allocate_exact_size(vec2(FRAME, FRAME), Sense::hover());
         change = diagram(ui, frame, c);
@@ -256,7 +256,9 @@ pub(super) fn constraints_row(app: &mut FigApp, ui: &mut Ui, sel: &[NodeId], c: 
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 2.0;
             ui.set_width(w);
-            ui.label(egui::RichText::new(tr("Horizontal")).font(crate::theme::regular(10.0)).color(Tokens::get(ui.ctx()).text_secondary));
+            ui.label(
+                egui::RichText::new(tr("Horizontal")).font(crate::theme::regular(widgets::SUBLABEL_FONT)).color(Tokens::get(ui.ctx()).text_secondary),
+            );
             let shown = c.map_or("Mixed", |c| label_of_h(c.horizontal));
             let resp = widgets::dropdown(ui, tr(shown), w, None);
             a11y::combo(&resp, tr("Horizontal constraint"), tr(shown), a11y::menu_open(&resp));
@@ -268,7 +270,9 @@ pub(super) fn constraints_row(app: &mut FigApp, ui: &mut Ui, sel: &[NodeId], c: 
                     }
                 }
             });
-            ui.label(egui::RichText::new(tr("Vertical")).font(crate::theme::regular(10.0)).color(Tokens::get(ui.ctx()).text_secondary));
+            ui.label(
+                egui::RichText::new(tr("Vertical")).font(crate::theme::regular(widgets::SUBLABEL_FONT)).color(Tokens::get(ui.ctx()).text_secondary),
+            );
             let shown = c.map_or("Mixed", |c| label_of_v(c.vertical));
             let resp = widgets::dropdown(ui, tr(shown), w, None);
             a11y::combo(&resp, tr("Vertical constraint"), tr(shown), a11y::menu_open(&resp));

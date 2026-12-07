@@ -9,7 +9,7 @@
 //! applies, and each says so ("Mixed"). The numeric Miter angle stays a field of its own in
 //! [`super::stroke`].
 
-use egui::{Color32, Painter, Rect, Response, Sense, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
+use egui::{Color32, CornerRadius, Painter, Rect, Response, Sense, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
 use reissbrett_doc::{StrokeAlign, StrokeCap, StrokeJoin};
 
 use super::menu::{menu_item_with, menu_popup};
@@ -68,7 +68,7 @@ fn cap_name(cap: StrokeCap) -> &'static str {
 fn segmented(ui: &mut Ui, base: Id, width: f32, choices: &[Choice], on: Option<usize>, mixed: bool) -> Vec<Response> {
     let t = Tokens::get(ui.ctx());
     let (group, _) = ui.allocate_exact_size(vec2(width, FIELD_H), Sense::hover());
-    ui.painter().rect_filled(group, 5.0, t.field);
+    ui.painter().rect_filled(group, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.field);
     let n = choices.len().max(1) as f32;
     let each = ((width - 2.0 - GAP * (n - 1.0)) / n).max(12.0);
     let mut out = Vec::with_capacity(choices.len());
@@ -80,6 +80,8 @@ fn segmented(ui: &mut Ui, base: Id, width: f32, choices: &[Choice], on: Option<u
         if mixed {
             a11y::describe(&resp, tr("Mixed"));
         }
+        // Each choice sits 1 pt inside the group, so its corners are concentric with the group's.
+        let inner = crate::theme::concentric(crate::theme::RADIUS_CONTROL, 1.0, rect.height().min(rect.width()));
         let (fill, ink) = if on == Some(i) {
             (t.selected_row, t.accent_text)
         } else if resp.hovered() {
@@ -87,9 +89,9 @@ fn segmented(ui: &mut Ui, base: Id, width: f32, choices: &[Choice], on: Option<u
         } else {
             (Color32::TRANSPARENT, t.icon)
         };
-        ui.painter().rect_filled(rect, 4.0, fill);
+        ui.painter().rect_filled(rect, inner, fill);
         if on == Some(i) {
-            ui.painter().rect_stroke(rect, 4.0, Stroke::new(1.5, t.accent), StrokeKind::Inside);
+            ui.painter().rect_stroke(rect, inner, Stroke::new(1.5, t.accent), StrokeKind::Inside);
         }
         paint(ui.painter(), rect, ink, choice.glyph);
         out.push(resp);
