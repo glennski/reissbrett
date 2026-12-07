@@ -198,6 +198,8 @@ mod owned_tests;
 #[cfg(test)]
 mod public_tests;
 #[cfg(test)]
+mod quota_recovery_tests;
+#[cfg(test)]
 mod server_tests;
 #[cfg(test)]
 mod store_tests;
