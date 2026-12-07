@@ -690,3 +690,57 @@ fn joins_a_real_host_and_edits_with_it() {
     assert!(d.done());
     assert!(doc.contains(page));
 }
+
+/// A document too large for one chunk reaches the sync client only when every chunk is in: the
+/// driver acknowledges the chunks as they come (a host sends the next ones only then), nothing of
+/// the welcome is handed on before the last one, and what the host said meanwhile follows it.
+#[test]
+fn a_document_in_chunks_is_acknowledged_and_handed_on_only_when_whole() {
+    let t0 = Instant::now();
+    let (mut d, inbox) = start(Script::default(), t0);
+    d.opened(t0);
+    let ClientMsg::Hello(h) = d.sock.sent[0].clone() else { panic!("no hello") };
+    assert!(message::chunk_limit(&h.client_version).is_some(), "the client says it assembles chunks");
+
+    let mut doc = Document::new("Big file");
+    let page = doc.first_page().unwrap();
+    for i in 0..1500 {
+        let n = f64::from(i);
+        doc.create(page, reissbrett_doc::NodeKind::Rectangle, &format!("Rect {i}"), n * 1.37, 2.0, 10.5 + n * 0.0137, 20.0).unwrap();
+    }
+    doc.repair();
+    let mut server = Server::new(doc, TOKEN, Limits { snapshot_chunk_bytes: 4096, ..Limits::default() });
+    let (id, outs) = server.join(h).unwrap();
+    let mut queue: std::collections::VecDeque<ServerMsg> = outs
+        .into_iter()
+        .filter_map(|o| match o {
+            Outgoing::To(to, m) if to == id => Some(m),
+            _ => None,
+        })
+        .collect();
+    let ServerMsg::Welcome { catch_up: reissbrett_collab::CatchUp::Chunked(header), .. } = &queue[0] else { panic!("not chunked: {:?}", queue[0]) };
+    let chunks = header.chunks;
+    assert!(chunks > header.window, "more chunks than one window");
+
+    let (mut acked, mut events, mut now) = (0, Vec::new(), t0);
+    while let Some(m) = queue.pop_front() {
+        now += ms(1);
+        d.message(&encode(&m), now);
+        let sent = std::mem::take(&mut d.sock.sent);
+        for ack in sent.into_iter().filter(|m| matches!(m, ClientMsg::SnapshotAck { .. })) {
+            if let ClientMsg::SnapshotAck { next, .. } = &ack {
+                acked = acked.max(*next);
+            }
+            queue.extend(server.receive(id, ack).into_iter().filter_map(|o| match o {
+                Outgoing::To(to, m) if to == id => Some(m),
+                _ => None,
+            }));
+        }
+        events.extend(inbox.drain());
+        let handed_on = events.iter().any(|e| matches!(e, Event::Sync(ServerMsg::Welcome { .. })));
+        assert!(!handed_on || acked == chunks, "the welcome was handed on before the last chunk was in");
+    }
+    assert_eq!(acked, chunks, "every chunk was acknowledged");
+    assert!(events.iter().any(|e| matches!(e, Event::Sync(ServerMsg::Welcome { .. }))), "the whole document reached the sync client");
+    assert!(events.iter().any(|e| matches!(e, Event::Welcome { .. })), "and the app heard it joined");
+}
