@@ -316,7 +316,9 @@ shows its own, or `status: "off"`): `session` (its id, null when the file isn't 
 peers whose cursors are drawn on the canvas (`cursorsShown`), the agent cursor swarm as drawn
 (`agentCursors`: `[{name, x, y, phase, offScreen, alpha}]` in canvas points, `phase` one of
 `arriving`, `working`, `travelling`, `idle`, `leaving`, `marker`; empty with `view.agentCursors`
-off, see [mcp.md](mcp.md)), whether the Join and Publish to
+off, see [mcp.md](mcp.md)), the change preview (`agentPreview`: `{wanted, held, pending, marks}`,
+`held` while the canvas shows an earlier version than the file has, `marks` the areas drawn in page
+coordinates), whether the Join and Publish to
 server dialogs are open (`joinDialog`, `publishDialog`; Escape closes them), the join code the
 Share popover shows (`code`, with `share: {via, access}`; null when the file isn't shared with
 one), what is typed in the popover's and the home screen's join field (`joinField`), whether the

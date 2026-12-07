@@ -64,15 +64,25 @@ impl Session {
     pub(crate) fn note_agent(&mut self, before: Option<Before>) {
         let (Some(name), Ok(ds)) = (self.agent.clone(), self.ds()) else { return };
         let uid = ds.uid;
+        // The version the command started from, for the canvas preview ([`crate::agent_preview`]).
+        let started = before.as_ref().filter(|b| b.0 == uid).map(|b| b.1.clone());
         let now = before.filter(|b| b.0 == uid).and_then(|(_, doc, sel)| touched(&doc, &ds.doc, &sel, &ds.selection));
         // Where it edited: the places the cursor swarm visits.
         let edits = now.as_ref().filter(|(_, edited)| *edited).map(|(layers, _)| crate::activity::places(&ds.doc, layers, None));
+        let (after, page) = (ds.doc.clone(), ds.page);
         let kept = self.agent_presence.take().filter(|p| p.doc == uid && p.name == name).map(|p| p.layers);
         let layers = now.map(|(layers, _)| layers).or(kept).unwrap_or_default();
         if let Some(places) = edits {
             let at = self.activity.now();
             let info = crate::activity::Actor { name: name.clone(), color: None };
-            self.activity.note_places(at, crate::activity::ActorKey::Agent, info, uid, places);
+            let actor = crate::activity::ActorKey::Agent;
+            let regions = self.activity.note_places(at, actor, info, uid, places);
+            // The canvas may hold the change back until the cursor has arrived: it is in the document
+            // already, and nothing here waits for it.
+            if let Some(started) = started {
+                let change = crate::agent_preview::Change { now: at, uid, page, actor, regions };
+                self.agent_preview.push(change, &started, &after);
+            }
         }
         self.agent_presence = Some(AgentPresence { name, doc: uid, layers, at: Instant::now() });
     }

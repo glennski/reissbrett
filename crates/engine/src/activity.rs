@@ -92,9 +92,12 @@ impl Activity {
 
     /// Note that `actor` (shown as `info`) changed `rects` of page `page` in file `doc` at `now`.
     /// A rectangle that lands in or next to one of the actor's regions there adds to it, unless
-    /// that would make it much larger than the two together.
-    pub fn note(&mut self, now: f64, actor: ActorKey, info: Actor, doc: u64, page: NodeId, rects: impl IntoIterator<Item = Rect>) {
+    /// that would make it much larger than the two together. Returns the numbers ([`Region::seq`])
+    /// of the regions the rectangles went into, so a change can be tied to the cursor that visits it
+    /// ([`crate::agent_preview`]).
+    pub fn note(&mut self, now: f64, actor: ActorKey, info: Actor, doc: u64, page: NodeId, rects: impl IntoIterator<Item = Rect>) -> Vec<u64> {
         self.prune(now);
+        let mut seqs: Vec<u64> = Vec::new();
         let mut any = false;
         for rect in rects.into_iter().filter_map(tidy).take(MAX_PER_CALL) {
             any = true;
@@ -112,9 +115,11 @@ impl Activity {
                     r.rect = r.rect.union(rect);
                     r.at = now;
                     r.hits = r.hits.saturating_add(1);
+                    seqs.push(r.seq);
                 }
                 None => {
                     self.regions.push(Region { seq: self.next, actor, doc, page, rect, first: now, at: now, hits: 1 });
+                    seqs.push(self.next);
                     self.next += 1;
                 }
             }
@@ -128,10 +133,14 @@ impl Activity {
             self.regions.drain(..over);
             self.regions.sort_by_key(|r| r.seq);
         }
+        seqs.sort_unstable();
+        seqs.dedup();
+        seqs
     }
 
     /// [`note`](Self::note) for rectangles on several pages: `places` pairs each with its page.
-    pub fn note_places(&mut self, now: f64, actor: ActorKey, info: Actor, doc: u64, places: Vec<(NodeId, Rect)>) {
+    pub fn note_places(&mut self, now: f64, actor: ActorKey, info: Actor, doc: u64, places: Vec<(NodeId, Rect)>) -> Vec<u64> {
+        let mut seqs: Vec<u64> = Vec::new();
         let mut pages: Vec<NodeId> = Vec::new();
         for (p, _) in &places {
             if !pages.contains(p) {
@@ -140,8 +149,11 @@ impl Activity {
         }
         for page in pages {
             let rects = places.iter().filter(|(p, _)| *p == page).map(|(_, r)| *r);
-            self.note(now, actor, info.clone(), doc, page, rects);
+            seqs.extend(self.note(now, actor, info.clone(), doc, page, rects));
         }
+        seqs.sort_unstable();
+        seqs.dedup();
+        seqs
     }
 
     /// Drop what is older than [`TTL`] at `now`.

@@ -78,6 +78,18 @@ steps, the first two without any UI types:
    edge for a cursor out of view, and asks for frames only while something is on screen. The
    setting is `view.agentCursors` (Preferences ▸ Show agent cursors).
 
+An attached agent's change can also be shown in step with its cursor (`reissbrett_engine::agent_preview`,
+`live/preview.rs`; Preferences ▸ Preview agent changes, `pref.agentPreview`). The document already has
+the change when its command returns; only what the canvas renders waits. The engine keeps, per agent
+command, the version after it and the places it changed (also where a deleted or moved layer was),
+tied to the cursor regions of step 1; the canvas renders the earlier version until a cursor of that
+agent works on one of the regions (at most 2 s), draws the area in the cursor's colour (0.55 s) and
+then renders the change, the area fading after it. More than 8 waiting changes are merged, a hold older
+than 6 s catches up, and anything the preview did not make (the user's edit, undo, another file or
+page, the setting or the cursors turned off, reduced motion) ends it so the canvas shows the current
+document. Changes outside the visible part of the page show at once; the view never moves. Nothing
+here reaches the file, saving, exports, undo or live sync.
+
 ## Rendering
 
 The CPU renderer is the single source of pixels for the canvas, exports and the browser. The

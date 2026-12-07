@@ -16,6 +16,7 @@ use egui::epaint::Mesh;
 use egui::{Align2, Color32, CornerRadius, Painter, Pos2, Rect, Sense, Shape, Stroke, Ui, pos2, vec2};
 use reissbrett_doc::NodeId;
 use reissbrett_engine::activity::{ActorKey, Region};
+use reissbrett_engine::agent_preview::CursorAt;
 use reissbrett_engine::swarm::{Phase, Swarm, View};
 use serde_json::{Value, json};
 
@@ -101,15 +102,29 @@ pub(crate) fn frame(app: &mut FigApp, now: f64, reduce: bool) -> Vec<Placed> {
     placed
 }
 
+/// The colour of `actor`'s cursor: the one its session gave a person, else the agent's own. The
+/// areas the change preview draws ([`super::preview`]) use it too, so a change is tied to the
+/// cursor that made it by colour.
+pub(crate) fn actor_color(app: &FigApp, actor: ActorKey) -> Color32 {
+    match (actor, app.session.activity.actor(actor).and_then(|a| a.color.as_deref())) {
+        (_, Some(c)) => crate::live::color(c),
+        (ActorKey::Agent, None) => AGENT,
+        (ActorKey::Peer(id), None) => crate::live::people(id as usize),
+    }
+}
+
+/// The cursors that have arrived and work on a region, as drawn last frame: the change preview
+/// shows a change once one of its actor's has arrived at the place it is in.
+pub(crate) fn working(app: &FigApp) -> Vec<CursorAt> {
+    let arrived = |p: &&Placed| p.view.phase == Phase::Working;
+    app.ui.live.swarm.placed.iter().filter(arrived).map(|p| CursorAt { actor: p.view.actor, region: p.view.target }).collect()
+}
+
 /// `v` on the screen, with its name and colour.
 fn place(app: &FigApp, canvas: Rect, v: View) -> Placed {
     let info = app.session.activity.actor(v.actor);
     let name = info.map(|a| a.name.as_str()).filter(|n| !n.is_empty()).map_or_else(|| tr("Someone").to_string(), str::to_string);
-    let fill = match (v.actor, info.and_then(|a| a.color.as_deref())) {
-        (_, Some(c)) => crate::live::color(c),
-        (ActorKey::Agent, None) => AGENT,
-        (ActorKey::Peer(id), None) => crate::live::people(id as usize),
-    };
+    let fill = actor_color(app, v.actor);
     let screen = app.to_screen(v.pos.0, v.pos.1);
     let (at, edge) = if canvas.shrink(EDGE).contains(screen) {
         (screen, None)

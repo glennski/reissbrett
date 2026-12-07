@@ -407,6 +407,10 @@ impl FigApp {
             // The motion preview: a copy of the document as of the playhead; the file keeps its own
             // values. Its number goes in the render job's key, since the copy's address is reused.
             (doc, None, Some(copy))
+        } else if let Some(held) = self.session.agent_preview.shown(ds.uid) {
+            // An agent's change the canvas shows only once its cursor has come: the version before
+            // it. A real, earlier document, so its address names the render job.
+            (held.clone(), None, None)
         } else {
             (ds.doc.clone(), None, None)
         }
@@ -526,6 +530,8 @@ pub fn show(app: &mut FigApp, ui: &mut Ui, worker: &mut Worker) {
         })
         .unwrap_or(t.canvas);
     let dots = crate::board_bar::dots(app, bg, &t);
+    // An agent's change shows once its cursor has come (or at once: see `live::preview`).
+    crate::live::preview::tick(app, &ctx);
     request_render(app, worker, &ctx, ppp, max_texture_side, dots);
     drag_sprite::drop_orphan(&mut app.canvas);
     // Every finished render is shown, even when a newer one is already on its way: renders finish
@@ -600,7 +606,8 @@ pub fn show(app: &mut FigApp, ui: &mut Ui, worker: &mut Worker) {
             painter.rect_stroke(area, CornerRadius::ZERO, Stroke::new(1.0, accent(&painter)), StrokeKind::Inside);
         }
     }
-    // Above the selection overlays, below the handles you drag.
+    // Above the selection overlays, below the handles you drag; the areas under the cursors.
+    crate::live::preview::draw(app, &painter);
     crate::live::swarm::draw(app, ui, &painter, &ctx);
     crate::dev_mode::draw(app, &painter);
     crate::handles::draw(app, &painter);

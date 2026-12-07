@@ -36,6 +36,7 @@ impl Session {
             agent: None,
             agent_presence: None,
             activity: crate::activity::Activity::default(),
+            agent_preview: crate::agent_preview::Preview::default(),
         }
     }
 
