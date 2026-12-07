@@ -129,6 +129,12 @@ pub struct Provider {
     pub price_in: f64,
     #[serde(default)]
     pub price_out: f64,
+    /// Model ids the person starred and the ones used last, newest first (the model picker's
+    /// Favorites and Recent lists); by id, so they survive a renamed model.
+    #[serde(default)]
+    pub favorites: Vec<String>,
+    #[serde(default)]
+    pub recent: Vec<String>,
 }
 
 fn default_context() -> u32 {
@@ -158,6 +164,8 @@ impl Provider {
             reasoning: Reasoning::Auto,
             price_in: 0.0,
             price_out: 0.0,
+            favorites: Vec::new(),
+            recent: Vec::new(),
         }
     }
 

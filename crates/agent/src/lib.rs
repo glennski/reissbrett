@@ -19,6 +19,7 @@ pub mod http;
 pub mod mcp_http;
 pub mod neutral;
 pub mod openai;
+pub mod openrouter;
 pub mod session;
 pub mod skills;
 pub mod sse;
