@@ -181,6 +181,22 @@ Everything else — endpoint, key, model by hand, reasoning, reads images, price
 is under **Advanced** on the Connections screen. Switching model or connection is the model chip
 in the composer.
 
+**OpenRouter model catalog (RSB-151).** For an OpenRouter connection (recognised by its host, not
+its name) the Connections screen shows an **OpenRouter model** panel and a picker dialog behind it.
+The catalog is read from `GET {base}/models?output_modalities=text` page by page (`offset`/`limit`,
+no key is sent: the listing is public) in `crates/agent/src/openrouter.rs`, only after the person
+opens the list, uses **Refresh the catalog** or sends a message; it is cached for five minutes
+with its fetch time, and a failed refresh keeps the last list marked stale. Everything the picker
+decides is a pure function of that answer: capability filters (tools, images; an unstated
+capability never counts as supported), search over name, model provider and full id (exact id
+first, 150 ms debounce, an answer to an older request dropped), prices per million tokens (a
+missing price is "Not specified", never zero; small prices keep their digits), favorites and
+recent models by model id (stored per connection in `agents.json`). A choice is saved only with
+**Use model**. Before a message is sent, the model is checked against the cached catalog: a model
+that is no longer listed, or that cannot call tools (or read images while the agent sends
+screenshots), stops the request and the message stays in the composer. There is no command or CLI
+for the picker yet: a connection's model is edited in `agents.json`.
+
 Connections are stored in `<settings folder>/agents.json`, mode `0600` on Unix because the file
 holds API keys. A connection left with neither a key nor a model (an older, half-finished setup)
 is dropped when the file is read. Env vars are not read; a proxy environment variable is honoured

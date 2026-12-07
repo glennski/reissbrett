@@ -22,6 +22,8 @@ pub const UPDATE_APP: craft_update::app::App = craft_update::app::App {
 };
 
 pub mod a11y;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod agent_models;
 pub mod bidi;
 pub mod canvas;
 pub mod channel;
