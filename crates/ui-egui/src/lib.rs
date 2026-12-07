@@ -425,6 +425,8 @@ mod variables_group_create_tests;
 #[cfg(test)]
 mod variables_rename_tests;
 #[cfg(test)]
+mod variables_reorder_tests;
+#[cfg(test)]
 mod variables_select_tests;
 #[cfg(test)]
 mod variables_window_resize_tests;

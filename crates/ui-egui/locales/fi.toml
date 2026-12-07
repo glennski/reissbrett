@@ -1931,7 +1931,6 @@ status = "draft — needs native review"
 "video triggers are not supported and were skipped" = "videolaukaisimia ei tueta, ja ne ohitettiin"
 "yesterday" = "eilen"
 "{count} in it now · Changed {date}" = "{count} siinä nyt · Muutettu {date}"
-"{instances} in {files}" = "{instances} tiedostoissa {files}"
 "{language}: draft translation, waiting for a native speaker's review." = "{language}: käännösluonnos, joka odottaa äidinkielisen puhujan tarkistusta."
 "{length} bleed" = "Leikkuuvara {length}"
 "{month} {day}, {year}" = "{day}. {month} {year}"
@@ -2070,7 +2069,6 @@ status = "draft — needs native review"
 "{key} is the shortcut of {commands}." = "{key} is the shortcut of {commands}."
 "{n} inserted" = { one = "{n} lisätty", other = "{n} lisätty" }
 "{period}: {counts}" = "{period}: {counts}"
-"{used} · {inserted}" = "{used} · {inserted}"
 "Vectorize" = "Vektoroi"
 
 [commands]

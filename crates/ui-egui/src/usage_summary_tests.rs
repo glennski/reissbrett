@@ -61,17 +61,16 @@ fn show_usage_draws_the_totals_the_period_and_the_list_chosen() {
         "variables": [],
     });
     let components = drawn(&v, 0);
-    for text in [
-        "Used in 2 files · 5 instances · 3 detached",
-        "Past 90 days: 6 inserted · 2 detached",
-        "4 instances in 2 files · 2 detached · 6 inserted",
-        "3 detached",
-    ] {
+    for text in ["Used in 2 files · 5 instances · 3 detached", "Past 90 days: 6 inserted · 2 detached", "Instances", "Files", "Inserted", "Detached"]
+    {
         assert!(has_text(&components, text), "{text}");
     }
     let styles = drawn(&v, 1);
     assert!(has_text(&styles, "Past 90 days: 2 inserted · 0 detached"));
-    assert!(has_text(&styles, "7 layers in 3 files · 2 inserted"));
+    for text in ["Layers", "Files", "Inserted", "7", "3"] {
+        assert!(has_text(&styles, text), "{text}");
+    }
+    assert!(!has_text(&styles, "Instances"), "a style has layers, not instances");
     assert!(has_text(&drawn(&v, 2), "Nothing counted yet"), "an empty list says so");
 }
 
@@ -86,4 +85,26 @@ fn show_usage_from_an_older_server_says_what_it_doesnt_count() {
     ] {
         assert!(has_text(&shapes, text), "{text}");
     }
+}
+
+#[test]
+fn an_uncounted_column_is_left_out_and_an_absent_count_is_a_dash_not_a_zero() {
+    // No detached count from this server, and a row without insertions.
+    let v = json!({
+        "actionsKnown": true,
+        "assetsKnown": true,
+        "components": [{"name": "Button", "instances": 4, "files": 2}],
+    });
+    let shapes = drawn(&v, 0);
+    assert!(!has_text(&shapes, "Detached"), "the server doesn't count it");
+    assert!(has_text(&shapes, "–"), "the insertions are not reported: a dash");
+}
+
+#[test]
+fn a_variable_is_listed_with_its_collection() {
+    let v = json!({
+        "assetsKnown": true,
+        "variables": [{"name": "Brand", "collection": "Theme", "layers": 9, "files": 2}],
+    });
+    assert!(has_text(&drawn(&v, 2), "Theme · Brand"));
 }
