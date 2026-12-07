@@ -12,6 +12,7 @@ workspace = true
 
 [dependencies]
 reissbrett-engine = { workspace = true }
+reissbrett-agent = { workspace = true }
 reissbrett-ui-egui = { workspace = true }
 reissbrett-collab-net = { workspace = true }
 reissbrett-format = { workspace = true }

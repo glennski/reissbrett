@@ -146,6 +146,7 @@ impl ModelUi {
 pub(crate) fn before_send(chat: &mut Chat, ctx: &egui::Context) -> Option<String> {
     let p = chat.agents.active().filter(|p| openrouter::is_openrouter(p) && p.ready())?;
     let (model, images, base) = (p.model.clone(), p.vision, p.base_url.clone());
+    chat.note_catalog_use();
     chat.models.poll();
     if chat.models.status().wants_fetch() {
         chat.models.refresh(&base, ctx);
@@ -250,6 +251,7 @@ pub(crate) fn open_picker(chat: &mut Chat, ctx: &egui::Context) {
         return_focus: ctx.memory(|m| m.focused()),
         ..Picker::default()
     });
+    chat.note_catalog_use();
     if chat.models.status().wants_fetch() {
         chat.models.refresh(&base, ctx);
     }

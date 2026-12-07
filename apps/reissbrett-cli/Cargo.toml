@@ -19,6 +19,7 @@ workspace = true
 
 [dependencies]
 reissbrett-engine = { workspace = true }
+reissbrett-agent = { workspace = true }
 reissbrett-collab-net = { workspace = true }
 reissbrett-doc = { workspace = true }
 reissbrett-render = { workspace = true }
