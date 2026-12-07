@@ -539,6 +539,13 @@ impl Session {
         }
     }
 
+    /// Where live document `uid` stands: the number of the last server batch it applied and what its
+    /// link lets it do (`"edit"`, `"view"` or `"comment"`). `None` for a document outside a session.
+    pub fn live_revision(&self, uid: u64) -> Option<(u64, &'static str)> {
+        let c = self.live.doc(uid)?.client.as_ref()?;
+        Some((c.seq(), c.access().id()))
+    }
+
     /// Whether `doc` is session document `uid` with nothing but comment threads changed, and the
     /// link it was joined with lets you comment: such an edit goes through where others are refused.
     pub(crate) fn live_comment_edit(&self, uid: u64, doc: &Document) -> bool {
