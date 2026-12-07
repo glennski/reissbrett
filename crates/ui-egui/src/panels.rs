@@ -16,6 +16,7 @@ pub mod motion_inspector;
 pub mod motion_panel;
 pub mod proto_editor;
 pub mod proto_panel;
+pub mod quality_field;
 pub mod right;
 pub mod scale_panel;
 pub mod section_panel;
