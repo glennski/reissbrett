@@ -462,6 +462,25 @@ fn a_code_is_for_the_client_and_redirect_it_was_made_for() {
         b"grant_type=authorization_code",
     );
     assert_eq!((r.status, r.json()["error"].clone()), (400, json!("invalid_grant")));
+    // A valid code is not opened by another client's id in a Basic header, even with an empty
+    // `client_id` in the body.
+    let code = consent(&mut b, &client, REDIRECT, "", VERIFIER);
+    let basic = base64::engine::general_purpose::STANDARD.encode(format!("{other}:x"));
+    let body = form_body(&[
+        ("grant_type", "authorization_code"),
+        ("code", &code),
+        ("client_id", ""),
+        ("redirect_uri", REDIRECT),
+        ("code_verifier", VERIFIER),
+    ]);
+    let r = request(
+        addr,
+        "POST",
+        "/oauth/token",
+        &[("Authorization", &format!("Basic {basic}")), ("Content-Type", "application/x-www-form-urlencoded")],
+        body.as_bytes(),
+    );
+    assert_eq!((r.status, r.json()["error"].clone()), (400, json!("invalid_grant")));
 }
 
 #[test]

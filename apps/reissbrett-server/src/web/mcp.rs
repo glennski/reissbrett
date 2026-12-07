@@ -312,11 +312,13 @@ pub fn handle(cx: &Ctx, req: &Req) -> Option<HttpResponse> {
         // There is no stream the server starts. A client that opens with `GET` (to listen) and has
         // no token yet is told how to sign in, as one that opens with `POST` is; with a token it
         // is told there is nothing to listen to.
-        _ => match admit(cx, req) {
-            Err(r) => r,
-            Ok(_) => HttpResponse::text(405, "this MCP endpoint answers POST (and DELETE to end a session)\n").with("Allow", "POST, DELETE"),
-        },
+        "GET" => authenticate(cx, req).err().unwrap_or_else(not_a_stream),
+        _ => not_a_stream(),
     })
+}
+
+fn not_a_stream() -> HttpResponse {
+    HttpResponse::text(405, "this MCP endpoint answers POST (and DELETE to end a session)\n").with("Allow", "POST, DELETE")
 }
 
 /// A JSON-RPC error answer outside any request.

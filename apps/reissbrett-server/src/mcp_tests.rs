@@ -134,6 +134,7 @@ fn without_a_token_the_answer_says_where_to_sign_in() {
     let r = request(addr, "GET", "/mcp", &[], b"");
     assert_eq!(r.status, 401);
     assert_eq!(r.header("www-authenticate"), Some(format!("Bearer resource_metadata=\"{metadata}\"").as_str()));
+    assert_eq!(request(addr, "OPTIONS", "/mcp", &[], b"").status, 405, "only a GET is asked to sign in");
     // A token that isn't one, one that ran out, and one for something else are told so.
     let r = post(addr, "fct_not-a-token", None, &ping);
     assert_eq!(r.status, 401);

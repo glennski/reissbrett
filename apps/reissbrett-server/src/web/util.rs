@@ -85,9 +85,10 @@ impl Pairs {
         self.0.iter().find(|(k, _)| k == name).map_or("", |(_, v)| v.as_str())
     }
 
-    /// Add `name=value` unless a non-empty `name` is there already.
+    /// Give `name` the value `value` unless it has a non-empty one already (an empty one is replaced).
     pub fn default_to(&mut self, name: &str, value: &str) {
         if self.get(name).is_empty() && !value.is_empty() {
+            self.0.retain(|(k, _)| k != name);
             self.0.push((name.to_string(), value.to_string()));
         }
     }
