@@ -310,18 +310,6 @@ fn the_whole_flow_gives_tokens_that_refresh_once_and_end_when_revoked() {
     let accounts = Accounts::open(&cfg.data).unwrap();
     assert!(accounts.access_scoped(&access, crate::store::now()).is_none(), "the old access token went with its refresh token");
     assert!(accounts.access_scoped(&access2, crate::store::now()).is_some());
-    // A refresh can't ask for more than was granted.
-    let (narrow, narrow_client, _) = connect(addr, "mcp");
-    let more = token(
-        addr,
-        &[
-            ("grant_type", "refresh_token"),
-            ("refresh_token", narrow["refresh_token"].as_str().unwrap()),
-            ("client_id", &narrow_client),
-            ("scope", "files"),
-        ],
-    );
-    assert_eq!(more.json()["error"], "invalid_scope");
 
     // The person sees the app and ends its access.
     let page = browser.get("/account/connections");
@@ -338,6 +326,18 @@ fn the_whole_flow_gives_tokens_that_refresh_once_and_end_when_revoked() {
     let r = token(addr, &[("grant_type", "refresh_token"), ("refresh_token", &refresh2), ("client_id", &client)]);
     assert_eq!(r.json()["error"], "invalid_grant");
     assert!(browser.get("/account/connections").text().contains("No app is connected"));
+    // A refresh can't ask for more than was granted.
+    let (narrow, narrow_client, _) = connect(addr, "mcp");
+    let more = token(
+        addr,
+        &[
+            ("grant_type", "refresh_token"),
+            ("refresh_token", narrow["refresh_token"].as_str().unwrap()),
+            ("client_id", &narrow_client),
+            ("scope", "files"),
+        ],
+    );
+    assert_eq!(more.json()["error"], "invalid_scope");
     // None of it is kept in the clear.
     let stored = std::fs::read_to_string(cfg.data.join(SESSIONS)).unwrap();
     assert!(![&access, &refresh, &access2, &refresh2].iter().any(|t| stored.contains(t.as_str())));
@@ -452,7 +452,8 @@ fn a_code_is_for_the_client_and_redirect_it_was_made_for() {
     assert_eq!(exchange(addr, &other, REDIRECT, &code, VERIFIER).json()["error"], "invalid_grant", "another client");
     let code = consent(&mut b, &client, REDIRECT, "", VERIFIER);
     assert_eq!(exchange(addr, &client, "http://127.0.0.1:5173/elsewhere", &code, VERIFIER).json()["error"], "invalid_grant", "another redirect");
-    // A client can't log in with a secret or a header: there are none here.
+    // A secret or a Basic header is not a login here (a client that registered for one still sends
+    // it): it is not refused and it opens nothing, the code and its verifier are what count.
     let r = request(
         addr,
         "POST",
@@ -460,7 +461,7 @@ fn a_code_is_for_the_client_and_redirect_it_was_made_for() {
         &[("Authorization", "Basic YTpi"), ("Content-Type", "application/x-www-form-urlencoded")],
         b"grant_type=authorization_code",
     );
-    assert_eq!((r.status, r.json()["error"].clone()), (401, json!("invalid_client")));
+    assert_eq!((r.status, r.json()["error"].clone()), (400, json!("invalid_grant")));
 }
 
 #[test]

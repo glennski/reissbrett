@@ -565,7 +565,7 @@ fn refresh_grant(cx: &Ctx, f: &Pairs) -> Result<HttpResponse, HttpResponse> {
     // A refresh keeps the scopes that were granted: words this server doesn't know (a client that
     // repeats the `claudeai` it asked for) and scopes that were granted are fine, one that was
     // not granted is not (RFC 6749 section 6).
-    if f.get("scope").split_whitespace().any(|w| SCOPES.contains(&w) && !granted.iter().any(|g| *g == w)) {
+    if f.get("scope").split_whitespace().any(|w| SCOPES.contains(&w) && !granted.contains(&w)) {
         return Err(oauth_error(400, "invalid_scope", "a refresh keeps the scopes that were granted"));
     }
     match cx.accounts.refresh_for(refresh, Some(client), at) {
