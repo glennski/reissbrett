@@ -14,6 +14,39 @@ use crate::theme::{ACCENT, Tokens, regular, semibold};
 use crate::{FigApp, LeftTab};
 
 pub const ROW: f32 = 32.0;
+/// A layer row's height and the gap between two rows (the design's 36 + 4), the type icon and
+/// the name's size, and the step of one level of nesting.
+const LAYER_ROW: f32 = 36.0;
+const LAYER_GAP: f32 = 4.0;
+const LAYER_ICON: f32 = 16.0;
+const LAYER_FONT: f32 = 13.0;
+const LAYER_INDENT: f32 = 16.0;
+/// Where a row's content starts, inside the row: the 12 pt disclosure slot, 8 to the icon, 8 more
+/// to the name (so the icon and name are `ICON_AT` and `NAME_AT` from the disclosure's start).
+const LAYER_PAD: f32 = 12.0;
+const ICON_AT: f32 = 20.0;
+const NAME_AT: f32 = 44.0;
+
+/// The radius of a page or layer row: the panel surface's R20 less the 8 pt it sits in from it.
+pub(crate) fn row_radius() -> CornerRadius {
+    crate::theme::concentric(crate::theme::RADIUS_PANEL, crate::theme::WORKSPACE_INSET, ROW)
+}
+
+/// A selected layer's row: the neutral tone of the design's selected row (Zinc 700 in the dark
+/// theme), not the accent.
+pub(crate) fn selected_fill(t: &Tokens) -> Color32 {
+    t.border
+}
+
+/// The rows inside a selected layer: a lighter tone of the selected one.
+pub(crate) fn child_fill(t: &Tokens) -> Color32 {
+    t.border.gamma_multiply(0.45)
+}
+
+/// A hovered row: lighter still, so it never reads as selected.
+fn hover_fill(t: &Tokens) -> Color32 {
+    t.border.gamma_multiply(0.3)
+}
 /// Width of the icon rail left of the side panel; the Home tab above it is as wide.
 pub const RAIL_WIDTH: f32 = 56.0;
 /// Size of the rail's tab icons: 20 pt, which `icons::paint` draws at 20 pt at 100 % and 200 %
@@ -518,7 +551,7 @@ fn pages(app: &mut FigApp, ui: &mut Ui) {
                 // A divider is a line between pages: it opens nothing and takes no layers.
                 ui.painter().line_segment([pos2(r.min.x + 10.0, r.center().y), pos2(r.max.x - 10.0, r.center().y)], Stroke::new(1.0, t.border));
             } else if resp.hovered() || id == cur {
-                ui.painter().rect_filled(r, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
+                ui.painter().rect_filled(r, row_radius(), t.hover);
             }
             if dragging.is_some()
                 && id != cur
@@ -526,7 +559,7 @@ fn pages(app: &mut FigApp, ui: &mut Ui) {
                 // The gap between rows counts too.
                 && pointer.is_some_and(|p| resp.interact_rect.expand2(vec2(0.0, 3.0)).contains(p))
             {
-                ui.painter().rect_stroke(r, CornerRadius::same(crate::theme::RADIUS_CONTROL), Stroke::new(2.0, ACCENT), egui::StrokeKind::Inside);
+                ui.painter().rect_stroke(r, row_radius(), Stroke::new(2.0, ACCENT), egui::StrokeKind::Inside);
                 if ui.input(|i| i.pointer.any_released()) {
                     move_to = Some((id, name.clone()));
                 }
@@ -797,7 +830,12 @@ fn row_name(n: &reissbrett_doc::Node) -> &str {
 /// The font a row's name is drawn in: top-level frames and sections stand out.
 fn name_font(doc: &Document, page: NodeId, n: &reissbrett_doc::Node) -> egui::FontId {
     let top_level = doc.node(n.parent.unwrap_or(page)).is_some_and(|p| p.is_page());
-    if top_level && (n.kind.is_frame_like() || matches!(n.kind, NodeKind::Section { .. })) { semibold(11.0) } else { regular(11.0) }
+    if top_level && (n.kind.is_frame_like() || matches!(n.kind, NodeKind::Section { .. })) { semibold(LAYER_FONT) } else { regular(LAYER_FONT) }
+}
+
+/// Whether `name` in `font` fits `max_w` on a row, so it is not cut short and needs no tooltip.
+fn name_fits(ui: &Ui, name: &str, font: &egui::FontId, max_w: f32) -> bool {
+    crate::bidi::name_galley(ui.painter(), name, font.clone(), Color32::WHITE, NAME_ROOM).size().x <= max_w + 0.5
 }
 
 /// The width the widest of `rows` needs to show its whole name, from the panel's left edge: the
@@ -811,10 +849,10 @@ fn name_font(doc: &Document, page: NodeId, n: &reissbrett_doc::Node) -> egui::Fo
 fn widest_row(ui: &Ui, doc: &Document, page: NodeId, rows: &[Row]) -> f32 {
     // What sits left of the name (the row's margin, the indent's start, the triangle and icon)
     // and right of it (the eye and padlock, the margin): see the row loop in `layers`.
-    const AROUND: f32 = 8.0 + 4.0 + 36.0 + 56.0 + 8.0;
-    // No glyph of the 11 pt fonts is wider than this: a name's byte count bounds its width.
-    const GLYPH: f32 = 12.0;
-    let indent = |r: &Row| r.depth as f32 * 16.0;
+    const AROUND: f32 = 8.0 + LAYER_PAD + NAME_AT + 56.0 + 8.0;
+    // No glyph of the 13 pt fonts is wider than this: a name's byte count bounds its width.
+    const GLYPH: f32 = 16.0;
+    let indent = |r: &Row| r.depth as f32 * LAYER_INDENT;
     let mut bounds: Vec<(f32, usize)> =
         rows.iter().enumerate().filter_map(|(i, r)| doc.node(r.id).map(|n| (indent(r) + row_name(n).len() as f32 * GLYPH, i))).collect();
     bounds.sort_by(|a, b| b.0.total_cmp(&a.0));
@@ -1009,17 +1047,17 @@ fn rename_id(id: NodeId) -> Id {
 
 /// Left edge of a row's contents (disclosure triangle) in the row's inner rect `rr`.
 fn row_x0(rr: Rect, depth: usize) -> f32 {
-    rr.min.x + 4.0 + depth as f32 * 16.0
+    rr.min.x + LAYER_PAD + depth as f32 * LAYER_INDENT
 }
 
 /// The name field of the row being renamed (row rect `r`): the new name once committed. The
 /// rename ends when the field lets go of the keyboard.
 fn rename_field(app: &mut FigApp, ui: &mut Ui, id: NodeId, depth: usize, name: &str, r: Rect) -> Option<String> {
     let rr = r.shrink2(vec2(8.0, 0.0));
-    let rect = Rect::from_min_max(pos2(row_x0(rr, depth) + 32.0, r.min.y + 4.0), pos2(rr.max.x - 4.0, r.max.y - 4.0));
+    let rect = Rect::from_min_max(pos2(row_x0(rr, depth) + NAME_AT - 4.0, r.min.y + 4.0), pos2(rr.max.x - 4.0, r.max.y - 4.0));
     let rect = crate::widgets::flip_rect(crate::widgets::rtl(ui), rr, rect);
     let start = app.ui.rename.is_some_and(|x| x.start);
-    let (out, open) = crate::widgets::rename_field(ui, rename_id(id), name, rect, regular(11.0), start);
+    let (out, open) = crate::widgets::rename_field(ui, rename_id(id), name, rect, regular(LAYER_FONT), start);
     // Tab and Shift+Tab are the rename's own: they go on to the next and previous rows' names. The
     // filter holds from the pass the field takes the keyboard, which `TextEdit::lock_focus` doesn't.
     let editor = rename_id(id).with("te");
@@ -1382,25 +1420,22 @@ fn hierarchy_bg(roots: &[Option<NodeId>], i: usize, mut rr: Rect, gap: f32) -> O
     if below {
         rr.max.y += gap;
     }
-    let top = if above { 0 } else { 5 };
-    let bottom = if below { 0 } else { 5 };
+    let round = row_radius().nw;
+    let top = if above { 0 } else { round };
+    let bottom = if below { 0 } else { round };
     Some((rr, CornerRadius { nw: top, ne: top, sw: bottom, se: bottom }))
 }
 
-/// A row's background: selected, inside a selected layer, or outlined when hovered.
+/// A row's background: selected, inside a selected layer, or filled lighter when hovered.
 /// `state` is [selected, in_selected, component]: a selected component's row takes the component
-/// tint, not the plain selection's green; the rows inside it are tinted by the caller (#1903).
+/// tint, not the plain selection's; the rows inside it are tinted by the caller (#1903).
 fn paint_row_bg(ui: &Ui, t: &Tokens, rr: Rect, state: [bool; 3], hovered: bool) {
     let [selected, in_selected, is_comp] = state;
     if selected {
-        ui.painter().rect_filled(rr, CornerRadius::same(crate::theme::RADIUS_CONTROL), if is_comp { t.component_row } else { t.selected_row });
+        ui.painter().rect_filled(rr, row_radius(), if is_comp { t.component_row } else { selected_fill(t) });
     } else if !in_selected && hovered {
-        ui.painter().rect_stroke(
-            rr,
-            CornerRadius::same(crate::theme::RADIUS_CONTROL),
-            Stroke::new(1.0, if is_comp { t.component } else { ACCENT }),
-            egui::StrokeKind::Inside,
-        );
+        // A hovered row is filled, not outlined in the accent: lighter than the selected one and than the rows inside it.
+        ui.painter().rect_filled(rr, row_radius(), if is_comp { t.component_row_child } else { hover_fill(t) });
     }
 }
 
@@ -1493,7 +1528,8 @@ fn layers(app: &mut FigApp, ui: &mut Ui) {
     // A mirrored list starts scrolled to its right end, where its rows start (#1904's wide rows);
     // its own scroll state, so switching the UI language doesn't leave it at the left end.
     egui::ScrollArea::both().id_salt(("layer_list", rtl)).auto_shrink([false, false]).stick_to_right(rtl).show_viewport(ui, |ui, viewport| {
-        let pitch = ROW + ui.spacing().item_spacing.y;
+        ui.spacing_mut().item_spacing.y = LAYER_GAP;
+        let pitch = LAYER_ROW + LAYER_GAP;
         let top = ui.max_rect().top();
         let left = ui.max_rect().left();
         let total = rows.len() as f32 * pitch;
@@ -1502,7 +1538,7 @@ fn layers(app: &mut FigApp, ui: &mut Ui) {
         ui.set_width(row_w);
         if let Some(i) = scroll_to {
             // The row at the width in view: revealing a layer scrolls up or down, not sideways.
-            ui.scroll_to_rect(Rect::from_min_size(pos2(left + viewport.min.x, top + i as f32 * pitch), vec2(viewport.width(), ROW)), None);
+            ui.scroll_to_rect(Rect::from_min_size(pos2(left + viewport.min.x, top + i as f32 * pitch), vec2(viewport.width(), LAYER_ROW)), None);
         }
         if rows.is_empty() {
             ui.add_space(8.0);
@@ -1527,7 +1563,7 @@ fn layers(app: &mut FigApp, ui: &mut Ui) {
         let ui = &mut band_ui;
         for (i, row) in rows.iter().enumerate().take(last).skip(first) {
             let Some(n) = doc.node(row.id) else { continue };
-            let (r, resp) = ui.allocate_exact_size(vec2(row_w, ROW), Sense::click_and_drag());
+            let (r, resp) = ui.allocate_exact_size(vec2(row_w, LAYER_ROW), Sense::click_and_drag());
             let selected = selected_ids.contains(&row.id);
             a11y::layer_row(&mut app.ui.nav, &resp);
             if sel.last() == Some(&row.id) {
@@ -1544,12 +1580,12 @@ fn layers(app: &mut FigApp, ui: &mut Ui) {
             a11y::tree_item(&resp, if n.name.is_empty() { tr(n.kind.label()) } else { &n.name }, &info);
             let is_comp = is_component(&n.kind);
             let rr = r.shrink2(vec2(8.0, 0.0));
-            let bg = hierarchy_bg(&roots, i - roots_start, rr, pitch - ROW);
+            let bg = hierarchy_bg(&roots, i - roots_start, rr, pitch - LAYER_ROW);
             let in_selected = !selected && bg.is_some();
             if let Some((rect, corners)) = bg {
                 // Inside a selected component, variant set or instance the rows take its tint.
                 let in_comp = roots.get(i - roots_start).copied().flatten().and_then(|r| doc.node(r)).is_some_and(|r| is_component(&r.kind));
-                ui.painter().rect_filled(rect, corners, if in_comp { t.component_row_child } else { t.selected_row_child });
+                ui.painter().rect_filled(rect, corners, if in_comp { t.component_row_child } else { child_fill(&t) });
             }
             a11y::ring_around(ui, rr, &resp);
             // Over the row, its eye and padlock included (they sit on top of it).
@@ -1578,9 +1614,9 @@ fn layers(app: &mut FigApp, ui: &mut Ui) {
             let icon = node_icon(&doc, row.id);
             let shown = n.visible && !row.dimmed;
             let icon_col = row_color(&t, is_comp || icon == Icon::Slot, shown, t.icon, t.text_tertiary);
-            let icon_rect = Rect::from_center_size(pos2(fx(x0 + 22.0), r.center().y), vec2(14.0, 14.0));
+            let icon_rect = Rect::from_center_size(pos2(fx(x0 + ICON_AT + LAYER_ICON / 2.0), r.center().y), vec2(LAYER_ICON, LAYER_ICON));
             icons::paint(ui.painter(), icon_rect, icon, icon_col);
-            let name_x = x0 + 36.0;
+            let name_x = x0 + NAME_AT;
             let (buttons_end, buttons) = row_buttons(rr, ui.clip_rect(), name_x, rtl);
             let toggles = swept_state(ui, r, row, n, &mut sweep);
             if app.ui.rename.is_some_and(|rn| rn.id == row.id) {
@@ -1596,6 +1632,11 @@ fn layers(app: &mut FigApp, ui: &mut Ui) {
                 let max_w = (rr.max.x - 56.0 - name_x).clamp(20.0, NAME_ROOM);
                 let buttons_shown = (over && !dev) || toggles.0 || toggles.1 || row.locked_above;
                 let clip = name_clip(ui.clip_rect(), buttons, buttons_shown, rtl);
+                // A name the row is too narrow for is cut short: the row keeps its columns, and the
+                // whole name is in the tooltip (and is the row's accessible name).
+                if over && !name_fits(ui, &name, &font, max_w) {
+                    resp.clone().on_hover_text(&name);
+                }
                 crate::bidi::paint_name_from(&ui.painter().with_clip_rect(clip), pos2(fx(name_x), r.center().y), rtl, &name, font, col, max_w);
             }
             let (v, l) = eye_lock(ui, &t, [r, buttons_end], row, n, toggles, over && !dev, dev, &mut sweep);
@@ -1660,7 +1701,7 @@ fn layers(app: &mut FigApp, ui: &mut Ui) {
         if let Some((i, id, depth)) = rename_row.filter(|(i, ..)| !(first..last).contains(i))
             && let Some(n) = doc.node(id)
         {
-            let r = Rect::from_min_size(pos2(band.min.x, top + i as f32 * pitch), vec2(row_w, ROW));
+            let r = Rect::from_min_size(pos2(band.min.x, top + i as f32 * pitch), vec2(row_w, LAYER_ROW));
             if let Some(new) = rename_field(app, ui, id, depth, &n.name, r) {
                 rename_done = Some((id, new));
             }

@@ -95,6 +95,10 @@ pub const RADIUS_WORKSPACE: u8 = 28;
 /// The gutter between the outer shell and the workspace, and between a pane and its visible
 /// surface (the design's `shell/workspace-inset`).
 pub const WORKSPACE_INSET: f32 = 8.0;
+/// Radius of a menu, flyout or popover surface (the design's `Menus/*` and `Popovers/*`: R20).
+pub const RADIUS_MENU: u8 = RADIUS_PANEL;
+/// The gap between a menu's edge and its rows (the design's 8 pt menu padding).
+pub const MENU_INSET: f32 = 8.0;
 /// The inset of a panel's header from its pane (the design's `panel/heading-inset`): the surface's
 /// own inset plus 16 pt inside it.
 pub const HEADING_INSET: f32 = 24.0;
@@ -104,6 +108,11 @@ pub const HEADING_INSET: f32 = 24.0;
 /// outlines share one centre of curvature.
 pub fn concentric_radius(outer: f32, inset: f32, shorter_edge: f32) -> f32 {
     (outer - inset).max(0.0).min((shorter_edge / 2.0).max(0.0))
+}
+
+/// The radius of a row in a menu, flyout or popover: the surface's R20 less [`MENU_INSET`] (12).
+pub fn menu_row_radius() -> egui::CornerRadius {
+    concentric(RADIUS_MENU, MENU_INSET, 28.0)
 }
 
 /// [`concentric_radius`] as the radius a painter takes.
@@ -272,10 +281,13 @@ impl Tokens {
             tab_bar: ZINC_200,
             tab_active: ZINC_50,
             shadow: Color32::from_black_alpha(40),
-            menu: ZINC_900,
-            menu_text: ZINC_50,
-            menu_hover: ACCENT,
-            menu_dim: ZINC_400,
+            // Menus, flyouts and popovers are the theme's own surface (the design's Light
+            // elevation), with a neutral highlight: no longer the dark menu of the first UI3.
+            menu: ZINC_50,
+            menu_text: ZINC_900,
+            menu_hover: ZINC_200,
+            // 7.4:1 on the menu, so a shortcut or a disabled row still reads.
+            menu_dim: ZINC_600,
             // Neutral: the keyboard ring is ink on the page, not an accent.
             focus: ZINC_900,
             rail: ZINC_200,
@@ -324,9 +336,9 @@ impl Tokens {
             tab_bar: ZINC_950,
             tab_active: ZINC_800,
             shadow: Color32::from_black_alpha(90),
-            menu: ZINC_950,
+            menu: ZINC_800,
             menu_text: ZINC_50,
-            menu_hover: ACCENT,
+            menu_hover: ZINC_700,
             menu_dim: ZINC_400,
             focus: ZINC_50,
             rail: ZINC_950,
@@ -400,10 +412,10 @@ fn visuals(t: Tokens) -> Visuals {
     v.faint_bg_color = t.hover;
     v.override_text_color = Some(t.text);
     v.window_stroke = Stroke::new(1.0, t.border);
-    // A dialog is a panel-sized surface (R20); a menu's rows are controls (R8) 4 in from its edge,
-    // so its outline is the concentric 12.
+    // A dialog and a menu are panel-sized surfaces (R20): a menu's rows sit 8 in from its edge, so
+    // they take the concentric 12 ([`menu_row_radius`]).
     v.window_corner_radius = egui::CornerRadius::same(RADIUS_PANEL);
-    v.menu_corner_radius = egui::CornerRadius::same(RADIUS_CONTROL + 4);
+    v.menu_corner_radius = egui::CornerRadius::same(RADIUS_MENU);
     v.selection.bg_fill = t.accent.gamma_multiply(0.3);
     // Also the colour of selected text on that highlight (and a focused text box's outline): the
     // theme's readable cyan, not the darker one that sinks into the dark theme's highlight.

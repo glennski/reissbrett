@@ -45,6 +45,10 @@ pub const UI_COMMANDS: &[&str] = &[
     "edit.copyAsSvg",
     "edit.copyAsPng",
     "edit.copyLink",
+    // Context menu rows (no catalog entry): the layer's id on the clipboard, and every locked
+    // layer of the page unlocked through `object.toggleLock`.
+    "edit.copyLayerId",
+    "object.unlockAll",
 ];
 
 /// Dev Mode (the Inspect tab) refuses command `id` from the menus, shortcuts, clipboard, the
@@ -75,6 +79,12 @@ pub fn record_recent(app: &mut FigApp, key: &str) {
 pub(crate) fn copy_link(app: &mut FigApp, id: reissbrett_doc::NodeId) {
     app.clipboard_set_text(&id.link());
     app.toast(tr("Link copied"));
+}
+
+/// Every locked layer of the current page (the layers themselves, and those inside them).
+fn locked_layers(app: &FigApp) -> Vec<reissbrett_doc::NodeId> {
+    let (Ok(doc), Ok(page)) = (app.session.doc(), app.session.page()) else { return Vec::new() };
+    doc.subtree(page).into_iter().filter(|id| doc.node(*id).is_some_and(|n| n.locked)).collect()
 }
 
 /// Run a menu, shortcut or palette action by id: actions that need the UI (dialogs, panels, the
@@ -186,6 +196,18 @@ pub fn invoke(app: &mut FigApp, id: &str) {
             // The selected layer's link, else the page's (#2507).
             if let Some(id) = app.session.selection().first().copied().or_else(|| app.session.page().ok()) {
                 copy_link(app, id);
+            }
+        }
+        "edit.copyLayerId" => {
+            if let [only] = app.session.selection().as_slice() {
+                app.clipboard_set_text(&only.0.to_string());
+                app.toast(tr("Layer ID copied"));
+            }
+        }
+        "object.unlockAll" => {
+            let ids = locked_layers(app);
+            if !ids.is_empty() {
+                app.run("object.toggleLock", json!({"ids": ids, "locked": false}));
             }
         }
         "edit.findReplace" => app.ui.find = Some((String::new(), String::new())),
@@ -481,7 +503,7 @@ pub fn popups(app: &mut FigApp, ctx: &egui::Context) {
                     let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 30.0), Sense::click());
                     plain_row_hover(ui, &resp);
                     a11y::menu_item(&resp, tr("Actions…"), crate::shortcuts::shortcut("app.actions").unwrap_or(""), None);
-                    ui.painter().rect_filled(r.shrink(2.0), CornerRadius::same(crate::theme::RADIUS_CONTROL), Color32::from_white_alpha(18));
+                    ui.painter().rect_filled(r, crate::theme::menu_row_radius(), t.field);
                     icons::paint(
                         ui.painter(),
                         Rect::from_center_size(pos2(r.min.x + 16.0, r.center().y), vec2(14.0, 14.0)),
@@ -628,6 +650,15 @@ pub fn popups(app: &mut FigApp, ctx: &egui::Context) {
                         (tr("Pixel grid"), "view.pixelGrid"),
                     ]
                 };
+                // One layer: its id for a link, a script or a bug report.
+                if has_sel && ids.len() == 1 {
+                    entries.extend([("-", ""), (tr("Copy layer ID"), "edit.copyLayerId")]);
+                }
+                // With the page's locked layers, one step to unlock them all (nothing selected, as
+                // a locked layer can't be).
+                if !has_sel && !locked_layers(app).is_empty() {
+                    entries.extend([("-", ""), (tr("Unlock all"), "object.unlockAll")]);
+                }
                 if let Some(label) = section_toggle
                     && let Some(at) = entries.iter().position(|e| e.1 == "object.toggleLock")
                 {

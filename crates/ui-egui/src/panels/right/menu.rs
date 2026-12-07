@@ -3,8 +3,13 @@ use super::{BlendMode, Color32, CornerRadius, FIELD_H, FigApp, Id, NodeId, PAD, 
 /// The smallest width a popup menu is measured in (see [`menu_popup`]).
 const MENU_MIN_W: f32 = 48.0;
 
-/// A menu row's inset either side, and the gap between its label and its shortcut or art.
-const MENU_PAD: f32 = 8.0;
+/// A menu row's inset either side (the design's 12 pt control inset), and the gap between its
+/// label and its shortcut or art.
+const MENU_PAD: f32 = 12.0;
+
+/// A menu row's height and text size: the design's `Control/Menu row`.
+const MENU_ROW_H: f32 = 28.0;
+const MENU_FONT: f32 = 12.0;
 
 const MENU_GAP: f32 = 24.0;
 
@@ -170,12 +175,12 @@ fn lit_row(
     lit: bool,
 ) -> egui::Response {
     let t = Tokens::get(ui.ctx());
-    let text = ui.painter().layout_no_wrap(label.to_owned(), regular(11.5), Color32::PLACEHOLDER);
-    let keys =
-        (!shortcut.is_empty()).then(|| ui.painter().layout_no_wrap(crate::toolbar::pretty_shortcut(shortcut), regular(11.0), Color32::PLACEHOLDER));
+    let text = ui.painter().layout_no_wrap(label.to_owned(), regular(MENU_FONT), Color32::PLACEHOLDER);
+    let keys = (!shortcut.is_empty())
+        .then(|| ui.painter().layout_no_wrap(crate::toolbar::pretty_shortcut(shortcut), regular(MENU_FONT), Color32::PLACEHOLDER));
     let trail = keys.as_ref().map_or(0.0, |k| k.size().x + MENU_PAD).max(art_w);
     let w = ui.available_width().max(menu_row_width(lead + text.size().x, trail).ceil());
-    let (r, resp) = ui.allocate_exact_size(vec2(w, 26.0), Sense::click());
+    let (r, resp) = ui.allocate_exact_size(vec2(w, MENU_ROW_H), Sense::click());
     a11y::menu_item(&resp, label, shortcut, None);
     // The rows of an opening menu fade in one after another (restored below).
     let opacity = crate::anim::menu_row_in(ui, r, &resp);
@@ -183,23 +188,22 @@ fn lit_row(
     a11y::own_focus(&resp);
     let hovered = lit || resp.hovered() || resp.has_focus();
     if hovered {
-        ui.painter().rect_filled(r, CornerRadius::same(5), t.menu_hover);
+        ui.painter().rect_filled(r, crate::theme::menu_row_radius(), t.menu_hover);
     }
-    // These menus sit on the theme's popup fill (white in the light theme), not on the dark
-    // `t.menu` of the menu bar: the theme's text, white only on the green highlight (#972).
-    let col = if hovered { t.menu_text } else { t.text };
+    // These menus sit on the theme's popup fill: the theme's text, on the neutral highlight too.
+    let col = t.text;
     let rtl = crate::widgets::rtl(ui);
     if rtl {
         ui.painter().galley(pos2(r.max.x - MENU_PAD - lead - text.size().x, r.center().y - text.size().y / 2.0), text, col);
         if let Some(k) = keys {
             let at = pos2(r.min.x + MENU_PAD, r.center().y - k.size().y / 2.0);
-            ui.painter().galley(at, k, if hovered { t.menu_text } else { t.text_secondary });
+            ui.painter().galley(at, k, t.text_secondary);
         }
     } else {
         ui.painter().galley(pos2(r.min.x + MENU_PAD + lead, r.center().y - text.size().y / 2.0), text, col);
         if let Some(k) = keys {
             let at = pos2(r.max.x - MENU_PAD - k.size().x, r.center().y - k.size().y / 2.0);
-            ui.painter().galley(at, k, if hovered { t.menu_text } else { t.text_secondary });
+            ui.painter().galley(at, k, t.text_secondary);
         }
     }
     // In RTL, anchor right-aligned trailing artwork near the reading end (left) so it stays opposite the label.

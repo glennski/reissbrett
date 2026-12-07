@@ -76,23 +76,23 @@ fn selected_hierarchies_have_continuous_rounded_backgrounds() {
                 _ => None,
             })
         };
-        let background = rect_at(t.selected_row_child).expect("the selected row belongs to the hierarchy background");
-        let highlight = rect_at(t.selected_row).expect("each selected frame or group has its own highlight");
+        let background = rect_at(crate::layers::child_fill(&t)).expect("the selected row belongs to the hierarchy background");
+        let highlight = rect_at(crate::layers::selected_fill(&t)).expect("each selected frame or group has its own highlight");
         assert!(highlight > background, "the selected highlight is painted above the hierarchy background");
     }
     let backgrounds: Vec<_> = out
         .shapes
         .iter()
         .filter_map(|s| match &s.shape {
-            egui::Shape::Rect(r) if r.fill == t.selected_row_child => Some(r),
+            egui::Shape::Rect(r) if r.fill == crate::layers::child_fill(&t) => Some(r),
             _ => None,
         })
         .collect();
     // Other frame + child, then selected frame + sibling + selected group + child.
     assert_eq!(backgrounds.len(), 6);
     for band in [&backgrounds[..2], &backgrounds[2..]] {
-        assert_eq!(band.first().unwrap().corner_radius.nw, 5);
-        assert_eq!(band.last().unwrap().corner_radius.sw, 5);
+        assert_eq!(band.first().unwrap().corner_radius.nw, crate::layers::row_radius().nw);
+        assert_eq!(band.last().unwrap().corner_radius.sw, crate::layers::row_radius().sw);
         for pair in band.windows(2) {
             assert_eq!(pair[0].rect.bottom(), pair[1].rect.top(), "the highlight fills the inter-row spacing");
             assert_eq!(pair[0].corner_radius.sw, 0, "no rounded seams inside the hierarchy");
@@ -107,16 +107,16 @@ fn selected_hierarchies_have_continuous_rounded_backgrounds() {
         .shapes
         .iter()
         .filter_map(|s| match &s.shape {
-            egui::Shape::Rect(r) if r.fill == t.selected_row_child => Some(r),
+            egui::Shape::Rect(r) if r.fill == crate::layers::child_fill(&t) => Some(r),
             _ => None,
         })
         .collect();
     assert_eq!(collapsed.len(), 2);
-    assert!(collapsed.iter().all(|r| r.corner_radius == egui::CornerRadius::same(5)));
+    assert!(collapsed.iter().all(|r| r.corner_radius == crate::layers::row_radius()));
     u.app.ui.layer_filter = "child".into();
     let out = u.frame_output(vec![]);
     assert!(out.shapes.iter().any(|s| matches!(&s.shape,
-        egui::Shape::Rect(r) if r.fill == t.selected_row_child && r.corner_radius.sw == 5
+        egui::Shape::Rect(r) if r.fill == crate::layers::child_fill(&t) && r.corner_radius.sw == crate::layers::row_radius().sw
     )));
 }
 
@@ -130,7 +130,7 @@ fn selected_hierarchy_keeps_square_seams_when_scrolled() {
     s.execute("select.set", &json!({"ids": [frame]})).unwrap();
     let mut u = Ui::new(s);
     u.app.ui.expanded.insert(frame);
-    let fill = crate::theme::Tokens::get(&u.ctx).selected_row_child;
+    let fill = crate::layers::child_fill(&crate::theme::Tokens::get(&u.ctx));
     let corners = |out: &egui::FullOutput| {
         out.shapes
             .iter()
