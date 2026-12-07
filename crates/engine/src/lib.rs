@@ -333,6 +333,8 @@ mod context_tests;
 #[cfg(test)]
 mod convert_container_tests;
 #[cfg(test)]
+mod cover_tests;
+#[cfg(test)]
 mod cursor_tests;
 #[cfg(test)]
 mod custom_keys_tests;

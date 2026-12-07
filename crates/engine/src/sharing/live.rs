@@ -62,6 +62,7 @@ use crate::{DocState, EngineError, Result, Session, TextEdit, ViewState, bad, sp
 
 mod account;
 mod branches;
+mod cover;
 mod events;
 mod host;
 mod join;
@@ -71,15 +72,19 @@ mod unified;
 
 pub(crate) use account::page_status;
 pub use account::{Signed, specs as account_specs};
+pub use cover::{
+    COVER_PX, CoverRender, MAX_COVER_BYTES, MAX_COVER_SIDE, answer_from_json as cover_answer_from_json, cover_area, png_size as cover_png_size,
+    render as render_cover, request_body as cover_request_body, version_from_json as cover_version_from_json,
+};
 use host::unavailable;
 pub use host::{MAX_REPORT, hosting_json, with_key};
 pub(crate) use host::{clean_shared, share_answer};
 pub(crate) use join::start_join;
 pub use join::{can_remove_people, specs};
 pub use types::{
-    AccountFile, Bind, DEFAULT_SERVER, Event, FilesReply, FilesReq, HostOptions, LiveLink, MAX_NAME, MAX_PEERS, MAX_SELECTION, MAX_WEB_BYTES,
-    NO_ACCOUNT_FILES, NO_HOSTING, NO_SESSION, NO_WEB, NetReply, NetRequest, ONLINE_OFF, PEOPLE, PageInfo, PublishOptions, Published, Role, SessionId,
-    SessionInfo, Share, Shared, SharedLink, Status, TOO_LARGE_TO_JOIN, Via, WayIn, WebPage, join_target, parse_color,
+    AccountFile, Bind, CoverAnswer, DEFAULT_SERVER, Event, FilesReply, FilesReq, HostOptions, LiveLink, MAX_NAME, MAX_PEERS, MAX_SELECTION,
+    MAX_WEB_BYTES, NO_ACCOUNT_FILES, NO_HOSTING, NO_SESSION, NO_WEB, NetReply, NetRequest, ONLINE_OFF, PEOPLE, PageInfo, PublishOptions, Published,
+    Role, SessionId, SessionInfo, Share, Shared, SharedLink, Status, TOO_LARGE_TO_JOIN, Via, WayIn, WebPage, join_target, parse_color,
 };
 pub(crate) use unified::Unified;
 pub use unified::{Draft, Row, SyncState, is_offline};

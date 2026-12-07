@@ -92,12 +92,12 @@ impl Session {
     }
 
     /// The live session open on the account's file `id`, if there is one.
-    fn account_session(&self, id: &str) -> Option<&super::Live> {
+    pub(super) fn account_session(&self, id: &str) -> Option<&super::Live> {
         self.live.iter().find(|l| l.status.active() && l.account.as_deref() == Some(id))
     }
 
     /// Which account the server's files are asked about, or why none is.
-    fn signed(&self, cmd: &str) -> Result<Signed> {
+    pub(super) fn signed(&self, cmd: &str) -> Result<Signed> {
         self.live
             .account
             .clone()
@@ -353,6 +353,7 @@ fn delete(s: &mut Session, p: &Value) -> Result<Value> {
 pub fn specs() -> Vec<CommandSpec> {
     let mut list = files_specs();
     list.extend(super::unified::specs());
+    list.extend(super::cover::specs());
     list
 }
 
