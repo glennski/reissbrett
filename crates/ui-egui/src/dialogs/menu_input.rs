@@ -1,4 +1,5 @@
-use super::{Context, FigApp, Tokens, i18n, json, tr, window};
+use super::{Context, FigApp, Tokens, json, tr, window};
+use crate::i18n;
 
 /// Values collected by a menu or Actions command before dispatching it to the engine.
 #[derive(Clone, Debug, PartialEq)]

@@ -123,7 +123,9 @@ pub fn quality_field(ui: &mut Ui, id: Id, value: u8, name: &str) -> Option<u8> {
         match widgets::number_field(ui, id.with("number"), Lead::Named(name), Some(f64::from(shown)), "", NUMBER_W, 1.0) {
             Some(FieldEdit::Set(v)) => out = Some(clamp(v)),
             Some(FieldEdit::Scrub(v, true)) => out = Some(clamp(v)),
-            Some(FieldEdit::Scrub(v, false)) => ui.data_mut(|d| d.insert_temp(live_id, clamp(v))),
+            Some(FieldEdit::Scrub(v, false)) => {
+                ui.data_mut(|d| d.insert_temp(live_id, clamp(v)));
+            }
             None => {}
         }
     });

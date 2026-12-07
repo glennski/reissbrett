@@ -1490,7 +1490,7 @@ impl Chat {
                 ui.scroll_to_cursor(Some(Align::BOTTOM));
             }
         });
-        let bottom = at_bottom(out.state.offset.y, out.inner_rect.height(), out.content_size.y);
+        let bottom = at_bottom(out.state.clamped_offset().y, out.inner_rect.height(), out.content_size.y);
         if bottom {
             ui.data_mut(|d| d.insert_temp(seen_id, out.content_size.y));
         }

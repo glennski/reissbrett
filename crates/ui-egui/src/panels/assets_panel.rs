@@ -1219,6 +1219,9 @@ fn usage_heads(ui: &mut Ui, w: f32, heads: &[&str]) {
 
 /// A Show usage row: the name on a line of its own (shortened, whole in a tooltip), then its counts
 /// under the column labels; a count the server doesn't give is a dash.
+/// A usage count the server gave, or `None` where it counts nothing (shown as a dash, never as 0).
+type Count = Option<u64>;
+
 fn usage_row(ui: &mut Ui, w: f32, name: &str, counts: &[Count]) {
     let t = Tokens::get(ui.ctx());
     let (r, resp) = ui.allocate_exact_size(vec2(w, 34.0), Sense::hover());

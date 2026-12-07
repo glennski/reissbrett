@@ -650,7 +650,7 @@ fn done_button(ui: &mut Ui, t: &Tokens, x: f32, cy: f32, tip: &str) -> bool {
 /// menus' shadow.
 fn flyout_surface(ui: &Ui, t: &Tokens, rect: Rect) {
     let radius = CornerRadius::same(crate::theme::RADIUS_MENU);
-    let shadow = egui::Shadow { offset: [0, 8], blur: 24, spread: -4, color: t.shadow };
+    let shadow = egui::Shadow { offset: [0, 8], blur: 24, spread: 0, color: t.shadow };
     ui.painter().add(shadow.as_shape(rect, radius));
     ui.painter().rect_filled(rect, radius, t.glass_dialog);
     ui.painter().rect_stroke(rect, radius, Stroke::new(1.0, t.border), StrokeKind::Inside);

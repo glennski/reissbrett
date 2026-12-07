@@ -9,7 +9,7 @@
 
 use std::sync::Arc;
 
-use reissbrett_collab::{Change, Document, Replica};
+use reissbrett_collab::{Access, Change, Document, Replica};
 use serde::Serialize;
 
 use super::{Admission, Store, clean_name, now};

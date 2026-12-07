@@ -314,7 +314,7 @@ pub(super) fn menu_frame<R>(ui: &mut Ui, t: &Tokens, at: At, add: impl FnOnce(&m
         .stroke(Stroke::new(1.0, t.border))
         .corner_radius(CornerRadius::same(crate::theme::RADIUS_MENU))
         .inner_margin(egui::Margin::same(crate::theme::MENU_INSET as i8))
-        .shadow(egui::Shadow { offset: [0, 8], blur: 24, spread: -4, color: t.shadow })
+        .shadow(egui::Shadow { offset: [0, 8], blur: 24, spread: 0, color: t.shadow })
         .show(ui, |ui| {
             // As wide as its widest row asked for (labels run longer in some languages).
             let w = ui.data(|d| d.get_temp::<f32>(width_key(ui))).unwrap_or(0.0).max(MENU_W);

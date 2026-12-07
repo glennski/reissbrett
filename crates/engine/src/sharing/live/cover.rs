@@ -104,7 +104,7 @@ pub fn png_size(bytes: &[u8]) -> Option<(u32, u32)> {
 /// "<base64>"}` is the cover, `{"version": N, "unchanged": true}` that the asker's version is
 /// current, and anything else (`{"version": 0}`) that the file has none. The same for the app's
 /// native and its browser client, so both read the wire the same way.
-pub fn answer_from_json(v: &Value) -> Result<CoverAnswer, String> {
+pub fn answer_from_json(v: &Value) -> std::result::Result<CoverAnswer, String> {
     let version = v.get("version").and_then(Value::as_u64).unwrap_or(0);
     if v.get("unchanged").and_then(Value::as_bool) == Some(true) {
         return Ok(CoverAnswer::Unchanged { version });
@@ -124,7 +124,7 @@ pub fn request_body(png: &[u8]) -> Value {
 }
 
 /// The version a server's answer to a `POST` of a cover (`{"version": N}`) names.
-pub fn version_from_json(v: &Value) -> Result<u64, String> {
+pub fn version_from_json(v: &Value) -> std::result::Result<u64, String> {
     v.get("version").and_then(Value::as_u64).ok_or_else(|| "the server's answer to the cover couldn't be read".to_string())
 }
 

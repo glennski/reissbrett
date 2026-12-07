@@ -1,8 +1,9 @@
+use crate::i18n::tr_noop;
 use crate::panels::quality_field::quality_field;
 
 use super::{
     Align2, Context, CornerRadius, ExportFormat, ExportSetting, ExportSize, FigApp, Path, RichText, Sense, Stroke, Tokens, Value, export_files,
-    export_jobs, export_layers, exportable_layers, json, regular, save_one, suggested_name, tr, tr_noop, trf, trn, vec2, window,
+    export_jobs, export_layers, exportable_layers, json, regular, save_one, suggested_name, tr, trf, trn, vec2, window,
 };
 
 /// A `.fig` Save as result is an export; only native saves report that the document was saved.
