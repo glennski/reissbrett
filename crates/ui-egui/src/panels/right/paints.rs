@@ -4,8 +4,8 @@ use super::menu::{blend_menu, context_popup, menu_check, menu_item, menu_popup, 
 use super::stroke::stroke_settings;
 use super::{
     Align2, BlendMode, CornerRadius, Document, FIELD_H, FieldEdit, FigApp, Icon, Id, Lead, ListDrag, MaskType, Node, NodeId, NodeKind, Paint,
-    PaintKind, Rect, Sense, StrokeAlign, StyleSlot, Tip, Tokens, Ui, Value, VariableType, common, icons, json, moved_index, pos2, regular,
-    removed_index, style_picker, tr, trf, vec2, widgets,
+    PaintKind, Rect, Sense, StyleSlot, Tip, Tokens, Ui, Value, VariableType, common, icons, json, moved_index, pos2, regular, removed_index,
+    style_picker, tr, trf, vec2, widgets,
 };
 use crate::property_rows::PropertyKind;
 
@@ -115,33 +115,10 @@ pub(super) fn appearance(app: &mut FigApp, ui: &mut Ui, doc: &Document, sel: &[N
                 });
             });
         }
-        let radii = common(doc, sel, |n| n.corners.radii);
-        // `k` indexes `radii` ([top left, top right, bottom right, bottom left]); the fields sit
-        // where their corners are: top left, top right / bottom left, bottom right.
-        let corners = [
-            ("topLeftRadius", tr("Top left radius"), Icon::CornerTopLeft, 0),
-            ("topRightRadius", tr("Top right radius"), Icon::CornerTopRight, 1),
-            ("bottomLeftRadius", tr("Bottom left radius"), Icon::CornerBottomLeft, 3),
-            ("bottomRightRadius", tr("Bottom right radius"), Icon::CornerBottomRight, 2),
-        ];
-        // Polygons and stars have one radius, so no field per corner.
-        for pair in corners.chunks(2).filter(|_| indep_ok) {
-            row(ui, 32.0, |ui| {
-                for (key, name, icon, k) in pair {
-                    let e = crate::variable_ui::number_field(
-                        app,
-                        ui,
-                        &ids,
-                        key,
-                        Id::unique(("corner", *k)),
-                        Lead::Icon(*icon, name),
-                        radii.map(|r| r[*k]),
-                        "",
-                        col,
-                    );
-                    app.field(&ids, key, e, |v| json!(v.max(0.0)));
-                }
-            });
+        // Polygons and stars have one radius, so no field per corner: the diagram of four is for
+        // rectangles and frames.
+        if indep_ok {
+            super::corners::radii_diagram(app, ui, doc, sel);
         }
         if crate::selection_cache::every(doc, sel, |n| n.corners.style.is_round()) {
             let sm = common(doc, sel, |n| n.corners.smoothing * 100.0);
@@ -419,25 +396,10 @@ pub(super) fn paints(app: &mut FigApp, ui: &mut Ui, doc: &Document, sel: &[NodeI
             let sided = crate::selection_cache::every(doc, sel, |n| n.kind.is_frame_like() || matches!(n.kind, NodeKind::Rectangle));
             let group = if sided { 24.0 + 4.0 + 24.0 } else { 24.0 };
             let field_w = ((ui.available_width() - widgets::GUTTER * 2.0 - group) / 2.0).max(40.0);
-            let resp = widgets::dropdown(
-                ui,
-                match align {
-                    Some(StrokeAlign::Inside) => tr("Inside"),
-                    Some(StrokeAlign::Center) => tr("Center"),
-                    Some(StrokeAlign::Outside) => tr("Outside"),
-                    None => tr("Mixed"),
-                },
-                field_w,
-                None,
-            );
-            menu_popup(&resp).show(|ui| {
-                for (l, v) in [(tr("Inside"), "inside"), (tr("Center"), "center"), (tr("Outside"), "outside")] {
-                    if menu_item(ui, l, "") {
-                        app.set_props(&ids, json!({"strokeAlign": v}));
-                        ui.close();
-                    }
-                }
-            });
+            // Inside, Center and Outside as a stroke against the edge it is measured from.
+            if let Some(a) = super::stroke_pick::position(ui, field_w, align) {
+                app.set_props(&ids, json!({"strokeAlign": a}));
+            }
             let e = crate::variable_ui::number_field_mixed(
                 app,
                 ui,

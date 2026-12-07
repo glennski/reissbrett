@@ -259,3 +259,33 @@ fn closed_vectors_take_corner_smoothing() {
         assert_eq!(u.app.session.undo_depth().0, history + 1, "one undo step");
     }
 }
+
+/// The link switch decides what a corner field sets: linked (the start for equal corners) every
+/// corner, unlinked only its own. Switching changes no radius by itself.
+#[test]
+fn the_link_switch_decides_whether_a_corner_field_sets_one_corner_or_all() {
+    let mut s = Session::new();
+    let r = NodeId(s.execute("shape.rectangle", &json!({"x": 0, "y": 0, "width": 200, "height": 120})).unwrap()["id"].as_u64().unwrap());
+    s.execute("node.set", &json!({"ids": [r], "props": {"cornerRadius": 8}})).unwrap();
+    s.execute("select.set", &json!({"ids": [r]})).unwrap();
+    let mut u = Ui::new(s);
+    let toggle = named_button(&mut u, "Individual corners");
+    click(&mut u, toggle);
+    let history = u.app.session.undo_depth().0;
+    let bottom_right = field(&u, 2).center();
+    click(&mut u, bottom_right);
+    u.frame(vec![Event::Text("12".into())]);
+    enter(&mut u);
+    u.frame(vec![]);
+    assert_eq!(radii(&u, r), [12.0; 4], "linked: one field moves all four");
+    assert_eq!(u.app.session.undo_depth().0, history + 1);
+    let link = named_button(&mut u, "Link corner radii");
+    click(&mut u, link);
+    assert_eq!(radii(&u, r), [12.0; 4], "unlinking changes no radius");
+    let top_left = field(&u, 0).center();
+    click(&mut u, top_left);
+    u.frame(vec![Event::Text("3".into())]);
+    enter(&mut u);
+    u.frame(vec![]);
+    assert_eq!(radii(&u, r), [3.0, 12.0, 12.0, 12.0], "independent: only its own corner");
+}
