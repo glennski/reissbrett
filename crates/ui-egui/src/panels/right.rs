@@ -41,6 +41,10 @@ pub(crate) use menu::{block, menu_row_lit, menu_style, row, row_rect};
 use paints::{appearance, page_variable_modes, paints, variable_modes};
 pub(crate) use stroke::{CAP_ART_W, cap_art, join_label};
 
+// The visual controls of the geometry settings: corner radii, then stroke position, caps and joins.
+mod corners;
+mod stroke_pick;
+
 /// Common value of `f` across `ids` (None when mixed or empty).
 pub(crate) fn common<T: PartialEq + Clone>(doc: &Document, ids: &[NodeId], f: impl Fn(&Node) -> T) -> Option<T> {
     crate::selection_cache::with_nodes(doc, ids, |it| {
