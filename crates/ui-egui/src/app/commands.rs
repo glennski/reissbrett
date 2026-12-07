@@ -214,6 +214,8 @@ impl FigApp {
                     }
                 }
                 "panel.prototype" => self.ui.right_tab = RightTab::Prototype,
+                // A link opened for a developer (`link.open` with `mode=dev`): the Inspect tab.
+                "panel.inspect" => self.ui.right_tab = RightTab::Inspect,
                 "panel.designPrototype" => {
                     self.ui.right_tab = if self.ui.right_tab == RightTab::Prototype { RightTab::Design } else { RightTab::Prototype };
                 }

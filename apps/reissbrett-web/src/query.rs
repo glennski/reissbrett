@@ -28,6 +28,16 @@ pub fn present_entry(fragment: &str) -> Option<(&str, Option<&str>)> {
     Some((file, value("start").filter(|s| !s.is_empty() && s.len() <= 64)))
 }
 
+/// The link to a place in a file the page was opened at (`/?open=<file>&branch=…&nodes=…`, see
+/// `DesignLink`): the page's own query (`location.search`) when it has an `open=` entry, at most 2 KiB.
+/// `link.open` reads it and refuses what isn't a link. It holds ids only, never a token: the server
+/// sends a person who isn't signed in through its sign-in form and back to this address.
+pub fn open_query(search: &str) -> Option<&str> {
+    const MAX: usize = 2048;
+    let query = search.strip_prefix('?').unwrap_or(search);
+    (query.len() <= MAX && query.split('&').any(|entry| entry.starts_with("open="))).then_some(search)
+}
+
 /// Whether a prototype file at a resolved address (its `protocol` and `origin`, as `URL` gives
 /// them) may be fetched by the page at `page_origin`: only from the page's own site, over HTTP(S).
 pub fn same_site(protocol: &str, origin: &str, page_origin: &str) -> bool {

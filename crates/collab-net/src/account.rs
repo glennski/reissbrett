@@ -415,6 +415,20 @@ impl Accounts {
                 let reply = self.authed(|http, server, token| http.delete(&server.url(&path), Some(token)))?;
                 if reply.ok() { Ok(FilesReply::Done) } else { Err(files_problem(&reply)) }
             }
+            FilesReq::Access(access) => {
+                let (method, path, body) = access.http();
+                let path = format!("/api/v1{path}");
+                let reply = self.authed(|http, server, token| {
+                    let url = server.url(&path);
+                    match (method, &body) {
+                        ("GET", _) => http.get(&url, Some(token)),
+                        ("DELETE", _) => http.delete(&url, Some(token)),
+                        ("PATCH", Some(b)) => http.patch_json(&url, Some(token), b),
+                        (_, b) => http.post_json(&url, Some(token), b.as_ref().unwrap_or(&Value::Null)),
+                    }
+                })?;
+                if reply.ok() { Ok(FilesReply::Access(reply.body)) } else { Err(files_problem(&reply)) }
+            }
             FilesReq::Import { name, bytes } => {
                 let path = format!("{FILES}?name={}", address::encode(&name));
                 // A large file takes its time: a minute, and a second for each 200 KB more.

@@ -43,6 +43,24 @@ There are no release candidate sections: everything that shipped in the 0.20.0 r
 listed here.
 
 ### Added
+- **Share a file with people, by role or by email.** In a file of your server account the Share
+  popover now shows who has access (you, the owner and everyone the owner gave a role) with the
+  roles view, comment and edit. The owner changes a role or removes a person; anyone can leave. The
+  server enforces the role when a person opens the file, and a role change or removal cuts an open
+  connection within seconds. *Invite by email* keeps an invitation for an address with a role; it is
+  accepted when an account with that address signs in (or asks for its files). Pending invitations
+  can be sent again (renewed for 14 days), given another role or revoked. Commands for CLI and MCP:
+  `account.access.list`, `.invite`, `.resend`, `.revoke`, `.setRole`, `.remove`; server routes under
+  `/api/v1/files/{id}/access`, `/invitations` and `/members` (`docs/server-accounts.md`). (RSB-167)
+- **Links to a place in a file.** *Copy link* and *Copy app link* in the Share popover, and *Copy link
+  to selection* in a file of your account, make a link to the file, to the selected layers, or to the
+  canvas position, and to the branch when a branch is shown; a developer option opens the Inspect
+  tab. The link holds ids only, no password or code: whoever opens it must sign in with an account
+  the file is shared with, and the server sends a person who is not signed in to the sign-in page and
+  back to the link. The browser form is `https://host/?open=<file>&branch=…&page=…&nodes=…&view=x,y,zoom`,
+  the app form `figcraft://open?server=…&file=…`; the existing join links are unchanged. Commands
+  `link.make`, `link.resolve` (reads a link without opening it) and `link.open`; `collab.join` takes
+  them too, and the MCP account endpoint has `resolve_link`. (RSB-164)
 - **Font manager.** Text ▸ Fonts opens a window with three tabs: the fonts installed on this machine,
   the font store (Google Fonts and Noto) and your own font files, which are listed where they are and
   not copied. A download always asks first. For scripts and the automation interface:
@@ -139,6 +157,14 @@ listed here.
 - **`variable.bind`** refuses a field that only starts like a list item key (`fills/1`). (RSB-126)
 
 ### Known gaps
+- **No email is sent.** The server has no mail delivery: an invitation is a record that waits for the
+  address, and the Share popover says so. Tell the person yourself, for example with the link. A mail
+  setting (SMTP) is not part of this version. (RSB-167)
+- **Design links: limits.** A link for a server on this computer is refused (nobody else could open
+  it). The Inspect option is honoured only in a window (a script is told `dev: true`), the link does
+  not pin a revision of the file, and a file opened from its offline copy on the desktop applies the
+  place once the live session is up. Copying relies on the system clipboard and cannot report a
+  failure. (RSB-164)
 - **Web fonts: storage limits are untested.** The browser run (Chrome, debug build) loaded a family
   from `cdn.jsdelivr.net` without a referrer, kept it across a reload without another request, took an
   uploaded font file and switched downloads off again. What happens when the browser's storage quota

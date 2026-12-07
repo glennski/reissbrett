@@ -234,7 +234,7 @@ pub fn normal_email(email: &str) -> String {
     email.trim().to_lowercase()
 }
 
-fn valid_email(e: &str) -> bool {
+pub fn valid_email(e: &str) -> bool {
     let Some((local, domain)) = e.split_once('@') else { return false };
     e.len() <= 254 && !local.is_empty() && domain.len() >= 3 && !domain.contains('@') && !e.chars().any(|c| c.is_whitespace() || c.is_control())
 }

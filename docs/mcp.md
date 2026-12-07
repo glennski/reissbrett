@@ -303,7 +303,9 @@ log says what each step saw (`event=oauth_register`, `oauth_allowed`, `oauth_tok
 screenshots, exports as data, `run_command`), on **your account's files only**: `list_files`
 lists them, `open_file {file}` opens one as the file in front (once: asked again it says
 `reused: true`), `create_file {name}` makes a new one, `close_file {file}` lets go of one, and
-`workspace_status` says what the workspace has open. Every tool that takes `document` also takes
+`resolve_link {link}` reads a link copied from the Share panel (a file, branch, page, layers and
+canvas position by id; it carries no access), opens its file when the account may, and returns the
+ids to use next (it selects nothing). `workspace_status` says what the workspace has open. Every tool that takes `document` also takes
 **`file`** (an id from `list_files`): the server opens the file when it isn't open and acts on it
 whether or not it is in front, so `{file, …}` in each call works after any reconnect. A file is
 opened by joining its live session, so people with it open in the browser see

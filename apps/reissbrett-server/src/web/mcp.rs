@@ -89,7 +89,7 @@ impl AccountFiles for StoreFiles {
     fn create(&self, account: &str, name: &str) -> Result<FileRef, String> {
         self.0.with(|s| s.create_account_file(account, name)).map(FileRef::from).map_err(|e| match e {
             AccountError::Missing => "the file vanished".to_string(),
-            AccountError::Limit(m) | AccountError::Refused(m) => m,
+            AccountError::Limit(m) | AccountError::Refused(m) | AccountError::Forbidden(m) | AccountError::Duplicate(m) => m,
         })
     }
 

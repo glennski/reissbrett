@@ -31,6 +31,7 @@ use crate::widgets;
 
 pub mod agent;
 pub mod preview;
+pub mod share_account;
 pub mod swarm;
 
 /// In the browser: what joining needs (a page can't host, and https pages can't reach `ws://`).
@@ -156,6 +157,8 @@ pub struct LiveUi {
     pub chat: Option<ChatBox>,
     /// The cursors that glide to where an agent or another person changes the file.
     pub swarm: swarm::SwarmUi,
+    /// The Share popover of a file of the account: the link, who has access, invitations.
+    pub access: share_account::AccessUi,
 }
 
 /// What the Publish to server dialog asks for.
@@ -697,7 +700,9 @@ pub fn share_popover(app: &mut FigApp, anchor: &egui::Response) {
             let others = app.session.live().peers.len();
             let published = app.session.live().published.is_some();
             let share = app.session.live().share.clone().filter(|_| status.active());
-            let title = if status.active() { tr("Live session") } else { tr("Share this file") };
+            // A file of your account has its own panel: the people it is shared with and links to places in it.
+            let account_file = status == Status::Live && share.is_none() && app.session.live().account.is_some();
+            let title = if status.active() && !account_file { tr("Live session") } else { tr("Share this file") };
             ui.label(egui::RichText::new(title).font(semibold(12.0)));
             // Connecting with a tab already chosen and nobody's welcome yet: the upload.
             let publishing = status == Status::Connecting && role.is_none() && app.session.live().doc_uid.is_some();
@@ -723,10 +728,11 @@ pub fn share_popover(app: &mut FigApp, anchor: &egui::Response) {
                 (Status::Failed { reason }, _) => (failure_text(reason).into_owned(), t.danger),
                 _ => (tr(&status.label()).to_string(), t.text_secondary),
             };
-            if !line.is_empty() {
+            if !line.is_empty() && !account_file {
                 widgets::label(ui, &line, col);
             }
             match (&status, role, &share) {
+                _ if account_file => share_account::account_ui(app, ui, &t),
                 (Status::Off | Status::Failed { .. }, ..) => start_ui(app, ui, &t),
                 (Status::Live, _, Some(share)) if share.links.is_none() => private_ui(app, ui, &t, share),
                 (_, _, Some(share)) => share_ui(app, ui, &t, share),

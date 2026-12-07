@@ -154,6 +154,8 @@ fn launch(cfg: &Config, recheck: Option<std::time::Duration>, agent_files: Optio
 }
 
 #[cfg(test)]
+mod access_tests;
+#[cfg(test)]
 mod account_files_tests;
 #[cfg(test)]
 mod accounts_tests;

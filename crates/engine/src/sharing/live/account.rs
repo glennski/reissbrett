@@ -225,7 +225,7 @@ fn list(s: &mut Session, p: &Value) -> Result<Value> {
 
 /// Start (or find) the session on the account's file `id`: the session, its status and its
 /// document when it is open already.
-fn join(s: &mut Session, cmd: &str, id: &str) -> Result<Value> {
+pub(super) fn join(s: &mut Session, cmd: &str, id: &str) -> Result<Value> {
     let signed = s.signed(cmd)?;
     if !valid_id(id) {
         return Err(bad(cmd, "`id` must be the id of one of your files (`account.files.list`)"));
@@ -352,6 +352,8 @@ fn delete(s: &mut Session, p: &Value) -> Result<Value> {
 /// The account commands (`account.*`).
 pub fn specs() -> Vec<CommandSpec> {
     let mut list = files_specs();
+    list.extend(super::access::specs());
+    list.extend(super::link::specs());
     list.extend(super::unified::specs());
     list.extend(super::cover::specs());
     list

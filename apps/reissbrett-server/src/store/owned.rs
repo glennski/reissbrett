@@ -12,7 +12,7 @@ use std::sync::Arc;
 use reissbrett_collab::{Change, Document, Replica};
 use serde::Serialize;
 
-use super::{Access, Admission, Store, clean_name, now};
+use super::{Admission, Store, clean_name, now};
 use crate::accounts::Accounts;
 
 /// What a hello's token starts with when it is an account's.
@@ -38,6 +38,8 @@ pub struct AccountFile {
     pub updated: u64,
     /// Its owner made share links to it that still work.
     pub shared: bool,
+    /// What the account is in it: `owner`, or the role it was given (`edit`, `comment`, `view`).
+    pub role: String,
 }
 
 /// Why an account's request about its files wasn't done.
@@ -49,6 +51,10 @@ pub enum AccountError {
     Limit(String),
     /// Refused or failed, for this reason.
     Refused(String),
+    /// The account has the file but isn't allowed to do this to it (only its owner may).
+    Forbidden(String),
+    /// What was asked is there already (a person with access, an invitation).
+    Duplicate(String),
 }
 
 impl Store {
@@ -62,26 +68,33 @@ impl Store {
         self.recheck = every;
     }
 
-    fn account_file(&self, id: &str) -> Option<AccountFile> {
+    fn account_file(&self, id: &str, role: &str) -> Option<AccountFile> {
         let e = self.files.get(id)?;
         Some(AccountFile {
             id: id.to_string(),
             name: e.meta.name.clone(),
             bytes: self.bytes(id),
             updated: e.meta.updated,
-            shared: !e.links.is_empty(),
+            shared: !e.links.is_empty() || !e.meta.members.is_empty(),
+            role: role.to_string(),
         })
     }
 
     /// `account`'s file `id`, if it is theirs.
     fn account_owns(&self, account: &str, id: &str) -> Option<AccountFile> {
-        self.files.get(id).filter(|e| e.meta.account.as_deref() == Some(account)).and_then(|_| self.account_file(id))
+        self.files.get(id).filter(|e| e.meta.account.as_deref() == Some(account)).and_then(|_| self.account_file(id, "owner"))
     }
 
-    /// The files of `account`, the last changed first.
+    /// The files of `account` and the files others gave it a role in, the last changed first.
     pub fn account_files(&self, account: &str) -> Vec<AccountFile> {
-        let mut list: Vec<AccountFile> =
-            self.files.iter().filter(|(_, e)| e.meta.account.as_deref() == Some(account)).filter_map(|(id, _)| self.account_file(id)).collect();
+        let mut list: Vec<AccountFile> = self
+            .files
+            .iter()
+            .filter_map(|(id, e)| {
+                let (access, owner) = super::access::role_in(&e.meta, account)?;
+                self.account_file(id, super::access::role_id(owner, access))
+            })
+            .collect();
         list.sort_by(|a, b| b.updated.cmp(&a.updated).then_with(|| a.name.cmp(&b.name)));
         list
     }
@@ -121,14 +134,14 @@ impl Store {
             }
         };
         let (info, ..) = self.keep(&name, snapshot, None, Some(account), &|_| Ok(())).map_err(AccountError::Refused)?;
-        self.account_file(&info.id).ok_or_else(|| AccountError::Refused("the file vanished".into()))
+        self.account_file(&info.id, "owner").ok_or_else(|| AccountError::Refused("the file vanished".into()))
     }
 
     /// Rename `account`'s file `id` in its list.
     pub fn rename_account_file(&mut self, account: &str, id: &str, name: &str) -> Result<AccountFile, AccountError> {
         self.account_owns(account, id).ok_or(AccountError::Missing)?;
         self.rename(id, name).map_err(AccountError::Refused)?;
-        self.account_file(id).ok_or(AccountError::Missing)
+        self.account_file(id, "owner").ok_or(AccountError::Missing)
     }
 
     /// Remove `account`'s file `id`. Whoever is in it is disconnected within the recheck time.
@@ -137,28 +150,44 @@ impl Store {
         self.remove(id).map_err(AccountError::Refused)
     }
 
-    /// A hello for `file` with the token `acct.<token>` hands: full access when the credential is
-    /// good and the file is its account's, else no more than any other refusal says.
+    /// A hello for `file` with the token `acct.<token>` hands: the access of the account's role
+    /// in the file (the owner's is full) when the credential is good, else no more than any other
+    /// refusal says.
     pub(super) fn admit_account(&mut self, file: &str, token: &str) -> Result<Admission, String> {
-        let owner = self.entry(file)?.meta.account.clone();
+        self.entry(file)?;
         let accounts = self.accounts.clone().ok_or(NOT_VALID)?;
         let (account, origin, read_only) = accounts.admit_access(token, now()).ok_or(NOT_VALID)?;
-        if owner.as_deref() != Some(account.id.as_str()) {
-            return Err(NOT_YOURS.into());
+        let mut role = self.role_of(&account.id, file);
+        // An invitation for this account's address counts from the first time it asks for the file.
+        if role.is_none() && self.claim_in(file, &account, now()) {
+            role = self.role_of(&account.id, file);
         }
-        let access = if read_only { Access::View } else { Access::Edit };
-        Ok(Admission { access, link: Some(format!("{LINK}{origin}")) })
+        let Some((access, owner)) = role else { return Err(NOT_YOURS.into()) };
+        // A token made for reading (the development MCP) is admitted as a viewer, whatever the role.
+        let access = if read_only { Access::View } else { access };
+        // The owner's link is as it always was; a member's names the role it was admitted with, so
+        // a changed role ends the connection ([`Self::still_admitted`]).
+        let link = if owner { format!("{LINK}{origin}") } else { format!("{LINK}{origin}:{}", access.id()) };
+        Ok(Admission { access, link: Some(link) })
     }
 
     /// Whether the connection `link` made to `file` may go on ([`Backend::still_valid`]): the file
-    /// is still there and, for an account's credential, still its account's and still good.
+    /// is still there and, for an account's credential, the account still has the role it was
+    /// admitted with and the credential is still good.
     pub(super) fn still_admitted(&self, file: &str, link: &str) -> Result<(), String> {
         let Some(entry) = self.files.get(file) else { return Err(NOT_YOURS.into()) };
-        let Some(origin) = link.strip_prefix(LINK) else { return Ok(()) };
+        let Some(rest) = link.strip_prefix(LINK) else { return Ok(()) };
+        let (origin, admitted) = match rest.split_once(':') {
+            Some((origin, role)) => (origin, Some(role)),
+            None => (rest, None),
+        };
         let account = self.accounts.as_ref().and_then(|a| a.origin_account(origin, now()));
-        match account {
-            Some(a) if entry.meta.account.as_deref() == Some(a.as_str()) => Ok(()),
-            _ => Err("you were signed out of this file: sign in again".into()),
+        let Some(account) = account else { return Err("you were signed out of this file: sign in again".into()) };
+        match (super::access::role_in(&entry.meta, &account), admitted) {
+            (Some((_, true)), None) => Ok(()),
+            (Some((access, false)), Some(role)) if access.id() == role => Ok(()),
+            (Some(_), _) => Err("your access to this file changed: open it again".into()),
+            (None, _) => Err("you no longer have access to this file".into()),
         }
     }
 }
