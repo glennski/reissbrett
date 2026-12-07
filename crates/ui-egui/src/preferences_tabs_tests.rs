@@ -62,8 +62,14 @@ fn open() -> Ui {
     u
 }
 
+/// The selected tabs of the Preferences window (the file tabs and the panel tabs behind it have their own).
 fn selected(nodes: &[Node]) -> Vec<String> {
-    nodes.iter().filter(|n| n.role() == Role::Tab && n.is_selected() == Some(true)).filter_map(|n| n.label().map(str::to_string)).collect()
+    let ours: Vec<&str> = PrefsTab::ALL.iter().map(|t| t.label()).collect();
+    nodes
+        .iter()
+        .filter(|n| n.role() == Role::Tab && n.is_selected() == Some(true))
+        .filter_map(|n| n.label().filter(|l| ours.contains(l)).map(str::to_string))
+        .collect()
 }
 
 #[test]

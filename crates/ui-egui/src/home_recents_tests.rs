@@ -291,7 +291,7 @@ fn cards_show_pictures_on_their_page_colour_with_name_and_time() {
         assert!(has_text(&s, want), "{want}: {:?}", texts(&s));
     }
     // The toolbar.
-    assert!(has_text(&s, "Recent files") && has_text(&s, "Last modified"));
+    assert!(has_text(&s, "Recent files") && has_text(&s, "Last modified"), "{:?}", texts(&s));
 }
 
 #[test]

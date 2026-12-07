@@ -234,12 +234,28 @@ fn a_slice_previews_each_setting_independently_in_the_panel() {
     let mut u = crate::layers_drag_tests::Ui::new(s);
     u.app.ui.export_thumb = true;
     u.frame(vec![]);
-    let nodes = labelled(&mut u);
-    let sel = nodes.iter().find(|(l, _)| l == "1: 1x PNG").map(|n| n.1).unwrap_or_else(|| panic!("no setting selector in {nodes:?}"));
-    click(&mut u, sel);
-    let nodes = labelled(&mut u);
-    let second = nodes.iter().find(|(l, _)| l.trim() == "2: 1x PNG").map(|n| n.1).unwrap_or_else(|| panic!("no second setting in {nodes:?}"));
-    click(&mut u, second);
+    // The setting selector, then its second row: asked for the way a screen reader does (the
+    // preview's row sits low in the panel).
+    let ask = |u: &mut crate::layers_drag_tests::Ui, name: &str| {
+        use egui::accesskit::{Action, ActionRequest, TreeId};
+        u.ctx.enable_accesskit();
+        u.frame(vec![]);
+        let nodes = u.frame_output(vec![]).platform_output.accesskit_update.expect("an AccessKit update").nodes;
+        let target = nodes
+            .iter()
+            .find(|(_, n)| n.label().map(str::trim) == Some(name) || n.value().map(str::trim) == Some(name))
+            .unwrap_or_else(|| panic!("no {name:?} control"))
+            .0;
+        u.frame(vec![egui::Event::AccessKitActionRequest(ActionRequest {
+            action: Action::Click,
+            target_tree: TreeId::ROOT,
+            target_node: target,
+            data: None,
+        })]);
+        u.frame(vec![]);
+    };
+    ask(&mut u, "1: 1x PNG");
+    ask(&mut u, "2: 1x PNG");
     let idx: usize = u.ctx.data(|d| d.get_temp(egui::Id::unique("export_preview_index"))).unwrap_or(0);
     assert_eq!(idx, 1, "preview switched to setting 2");
 }

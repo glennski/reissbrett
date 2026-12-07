@@ -44,6 +44,9 @@ fn button_set() -> (Ui, NodeId, Vec<NodeId>) {
 #[test]
 fn a_component_sets_properties_fit_the_narrowest_panel() {
     let (mut u, ..) = button_set();
+    // The narrowest the panel goes: its default is wider.
+    u.app.run("view.panelWidths", json!({"right": *crate::RIGHT_PANEL.start()}));
+    u.frame(vec![]);
     assert_eq!(u.app.ui.right_width, crate::PANEL_DEFAULT);
     let nodes = tree(&mut u);
     let find = |text: &str| -> Vec<&Node> { nodes.iter().filter(|n| label(n) == text && n.bounds().is_some()).collect() };

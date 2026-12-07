@@ -154,7 +154,10 @@ fn connected_the_home_screen_is_one_list_of_the_accounts_files_each_saying_how_i
     }
     // Each row says how it stands, in words (the mark isn't the only sign).
     let words = names(&shapes).join("\n");
-    assert!(words.contains("2 KB · Changed 2026-10-12 · Synced"), "{words}");
+    // The list has a column for each (the whole line is the row's name for a screen reader).
+    for column in ["2026-10-12", "2 KB", "Synced"] {
+        assert!(words.lines().any(|l| l == column), "{column}: {words}");
+    }
     assert!(words.contains("Changes waiting to be sent"), "{words}");
     let inspected = h.app.inspect()["account"]["files"].to_string();
     assert!(inspected.contains("\"state\":\"synced\"") && inspected.contains("\"state\":\"waiting\""), "{inspected}");

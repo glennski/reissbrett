@@ -1037,10 +1037,10 @@ fn the_glass_light_intensity_field_has_a_label() {
 }
 
 /// A glass settings field's width in the Design panel at its default width.
-const GLASS_FIELD_W: f32 = 87.5;
+const GLASS_FIELD_W: f32 = 100.0;
 
 /// The light intensity label this fix adds fits whole beside its value (#256): at the default
-/// width the grid's column leaves 47.5 pt for it, and "Intensity" is 46.2. Longer translations
+/// width the grid's column leaves 68 pt for it, and "Intensity" is 46.2. Longer translations
 /// (de "Intensit\u00e4t", es "Intensidad") end in "…" — whole on hover — rather than run into the
 /// value.
 #[test]

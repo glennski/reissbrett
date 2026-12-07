@@ -389,8 +389,8 @@ fn the_annotation_button_goes_with_the_inspect_tab() {
     assert!(dev > crate::toolbar::bar_width(&u.app), "the Inspect tab's toolbar has one more button");
 }
 
-/// Developer Mode's inspector is wider than the Design panel at its default width: it holds code
-/// and specs.
+/// Developer Mode's inspector is clearly wider than the Design panel at its default width: it holds
+/// code and specs.
 #[test]
 fn the_inspector_is_wider_than_the_design_panel() {
     let (mut u, _, _) = setup();
@@ -398,5 +398,5 @@ fn the_inspector_is_wider_than_the_design_panel() {
     u.app.ui.right_tab = crate::RightTab::Design;
     u.frames(2, Vec::new);
     let design = u.app.canvas.rect.width();
-    assert!(inspect < design - 100.0, "canvas {inspect} beside the inspector, {design} beside the Design panel");
+    assert!(inspect < design - 80.0, "canvas {inspect} beside the inspector, {design} beside the Design panel");
 }

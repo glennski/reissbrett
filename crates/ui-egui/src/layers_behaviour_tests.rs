@@ -196,8 +196,8 @@ fn expanding_collapsing_and_revealing() {
     u.frame(vec![]);
     // Alt-click on a disclosure arrow opens everything inside (silent, pinned); again closes it.
     let row = u.row_at(f);
-    // The arrow sits at the row's left: 8 (margin) + 12 (the disclosure slot) / 2 points in.
-    let arrow = Pos2::new(row_left(&mut u, f) + 14.0, row.y);
+    // The arrow's centre: the row's 8 pt margin, its 12 pt padding and half the 12 pt disclosure slot in.
+    let arrow = Pos2::new(row_left(&mut u, f) + 8.0 + 12.0 + 6.0, row.y);
     click(&mut u, arrow, ALT);
     assert!(u.app.ui.expanded.contains(&f) && u.app.ui.expanded.contains(&g), "silent: Alt-click on an arrow expands every layer inside (pinned)");
     click(&mut u, arrow, ALT);

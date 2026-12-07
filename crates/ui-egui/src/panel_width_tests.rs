@@ -12,7 +12,7 @@ use serde_json::json;
 
 use crate::layers_drag_tests::Ui;
 use crate::theme::WORKSPACE_INSET as GUTTER;
-use crate::{CANVAS_MIN, FigApp, LEFT_PANEL, NoServices, PANEL_DEFAULT, RIGHT_PANEL, Services, fit_panels};
+use crate::{CANVAS_MIN, FigApp, LEFT_PANEL, NoServices, PANEL_DEFAULT, RIGHT_DEFAULT, RIGHT_PANEL, Services, fit_panels};
 
 /// The panel widths in the preferences each time they were kept.
 type Kept = Arc<Mutex<Vec<(f32, f32)>>>;
@@ -78,7 +78,7 @@ fn panels_fit_the_window() {
         ((744.0, Some(480.0), Some(240.0)), (744.0 - 240.0 - CANVAS_MIN, 240.0), "the left panel gives the canvas its room"),
         ((744.0, None, Some(480.0)), (0.0, 480.0), "with the left panel closed the right one has room"),
         ((300.0, Some(240.0), Some(240.0)), (l0, r0), "a window smaller than any layout: the least widths"),
-        ((1384.0, Some(f32::NAN), Some(f32::INFINITY)), (PANEL_DEFAULT, PANEL_DEFAULT), "junk widths: the default"),
+        ((1384.0, Some(f32::NAN), Some(f32::INFINITY)), (PANEL_DEFAULT, RIGHT_DEFAULT), "junk widths: the default"),
         ((744.0, Some(480.0), None), (l1, 0.0), "the right panel closed (a board's): the left one keeps as much of its width as it may"),
         ((744.0, Some(450.0), None), (450.0, 0.0), "the right panel closed: the left one at its most"),
         ((1384.0, Some(200.0), Some(480.0)), (l0, 480.0), "a stored left width under 240 (the old limit was 200) is brought up to 240"),
@@ -106,7 +106,7 @@ fn panels_fit_the_window() {
 #[test]
 fn dragging_an_edge_sizes_its_panel_within_its_limits_and_keeps_the_views_centre() {
     let (mut u, kept) = ui();
-    assert_eq!(widths(&u), (PANEL_DEFAULT, PANEL_DEFAULT));
+    assert_eq!(widths(&u), (PANEL_DEFAULT, RIGHT_DEFAULT));
     let (left, right) = edges(&u);
     let centre = {
         let v = &u.app.session.ds().unwrap().view;
@@ -114,19 +114,19 @@ fn dragging_an_edge_sizes_its_panel_within_its_limits_and_keeps_the_views_centre
     };
     // The left panel's edge, 60 to the right: 60 wider, and the canvas starts 60 further on.
     drag(&mut u, pos2(left, 400.0), pos2(left + 60.0, 400.0));
-    assert_eq!(widths(&u), (300.0, 240.0));
+    assert_eq!(widths(&u), (300.0, RIGHT_DEFAULT));
     assert_eq!(edges(&u), (left + 60.0, right));
     // The right panel's edge, 40 to the left: 40 wider.
     drag(&mut u, pos2(right, 400.0), pos2(right - 40.0, 400.0));
-    assert_eq!(widths(&u), (300.0, 280.0));
+    assert_eq!(widths(&u), (300.0, RIGHT_DEFAULT + 40.0));
     assert_eq!(edges(&u), (left + 60.0, right - 40.0));
     // The view keeps its centre and zoom: the page doesn't jump, the canvas is just narrower.
     let v = u.app.session.ds().unwrap().view.clone();
     assert_eq!((v.cx, v.cy, v.zoom), centre);
     assert_eq!(v.vw, f64::from(right - left - 100.0));
     // Kept in the preferences, once per drag (not on every move).
-    assert_eq!(u.app.session.prefs.panel_widths, (300.0, 280.0));
-    assert_eq!(*kept.lock().unwrap(), [(300.0, 240.0), (300.0, 280.0)]);
+    assert_eq!(u.app.session.prefs.panel_widths, (300.0, RIGHT_DEFAULT + 40.0));
+    assert_eq!(*kept.lock().unwrap(), [(300.0, RIGHT_DEFAULT), (300.0, RIGHT_DEFAULT + 40.0)]);
     // Past the limits the edge stops, and comes back with the pointer.
     let (left, right) = edges(&u);
     drag(&mut u, pos2(left, 300.0), pos2(left + 700.0, 300.0));
@@ -153,17 +153,17 @@ fn a_double_click_on_an_edge_puts_back_the_default_width() {
     let (left, right) = edges(&u);
     drag(&mut u, pos2(left, 400.0), pos2(left + 90.0, 400.0));
     drag(&mut u, pos2(right, 400.0), pos2(right - 90.0, 400.0));
-    assert_eq!(widths(&u), (330.0, 330.0));
+    assert_eq!(widths(&u), (330.0, RIGHT_DEFAULT + 90.0));
     let (left, right) = edges(&u);
     double_click(&mut u, pos2(left, 500.0));
-    assert_eq!(widths(&u), (PANEL_DEFAULT, 330.0), "the left panel alone");
+    assert_eq!(widths(&u), (PANEL_DEFAULT, RIGHT_DEFAULT + 90.0), "the left panel alone");
     double_click(&mut u, pos2(right, 500.0));
-    assert_eq!(widths(&u), (PANEL_DEFAULT, PANEL_DEFAULT));
-    assert_eq!(kept.lock().unwrap().last(), Some(&(PANEL_DEFAULT, PANEL_DEFAULT)), "kept");
+    assert_eq!(widths(&u), (PANEL_DEFAULT, RIGHT_DEFAULT));
+    assert_eq!(kept.lock().unwrap().last(), Some(&(PANEL_DEFAULT, RIGHT_DEFAULT)), "kept");
     // A click on the canvas beside the edge is the canvas's.
     let (left, _) = edges(&u);
     drag(&mut u, pos2(left + 40.0, 500.0), pos2(left + 90.0, 520.0));
-    assert_eq!(widths(&u), (PANEL_DEFAULT, PANEL_DEFAULT));
+    assert_eq!(widths(&u), (PANEL_DEFAULT, RIGHT_DEFAULT));
 }
 
 #[test]
@@ -177,7 +177,7 @@ fn the_command_sets_and_resets_the_widths() {
     assert_eq!(widths(&u), (*LEFT_PANEL.end(), 400.0), "within its limits; the other panel as it was");
     for junk in [json!({"left": "wide"}), json!({"left": null, "right": null}), json!({})] {
         u.app.run("view.panelWidths", junk.clone());
-        assert_eq!(widths(&u), (PANEL_DEFAULT, PANEL_DEFAULT), "{junk}: both back to the default");
+        assert_eq!(widths(&u), (PANEL_DEFAULT, RIGHT_DEFAULT), "{junk}: both back to the default");
         u.app.run("view.panelWidths", json!({"left": 300, "right": 300}));
     }
     assert_eq!(kept.lock().unwrap().last(), Some(&(300.0, 300.0)));
@@ -202,7 +202,7 @@ fn the_widths_come_back_with_the_preferences() {
     let mut u = Ui::new(s);
     u.frame(vec![]);
     let (left, right) = edges(&u);
-    assert_eq!((left, 1440.0 - right), (56.0 + *LEFT_PANEL.start() + GUTTER, PANEL_DEFAULT + GUTTER));
+    assert_eq!((left, 1440.0 - right), (56.0 + *LEFT_PANEL.start() + GUTTER, RIGHT_DEFAULT + GUTTER));
     // Widths saved under the old limits (left 200 to 480, right up to 480) or over the new ones
     // are clamped when loaded, not rejected.
     for (stored, want) in

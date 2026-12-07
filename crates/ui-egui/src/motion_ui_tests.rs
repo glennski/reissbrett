@@ -272,7 +272,7 @@ fn nodes(u: &mut Ui) -> Vec<(String, egui::accesskit::Role, egui::Rect)> {
         .filter_map(|(_, n)| {
             let b = n.bounds()?;
             let rect = egui::Rect::from_min_max(egui::pos2(b.x0 as f32, b.y0 as f32), egui::pos2(b.x1 as f32, b.y1 as f32));
-            Some((n.label()?.to_string(), n.role(), rect))
+            Some((n.label().or(n.value())?.to_string(), n.role(), rect))
         })
         .collect()
 }
