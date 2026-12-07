@@ -89,7 +89,7 @@ pub fn rail(app: &mut FigApp, ui: &mut Ui) -> bool {
     let lr = Rect::from_center_size(pos2(r.center().x, y + 16.0), vec2(36.0, 32.0));
     let lresp = ui.interact(lr, ui.scope_id().with("rail_menu"), Sense::click()).tip(tr("Main menu"));
     if lresp.hovered() || app.ui.main_menu {
-        ui.painter().rect_filled(lr, CornerRadius::same(6), t.hover);
+        ui.painter().rect_filled(lr, CornerRadius::same(6), t.rail_hover);
     }
     icons::paint(ui.painter(), Rect::from_center_size(lr.center(), vec2(18.0, 18.0)), Icon::Logo, t.icon);
     let mut focused = lresp.has_focus();
@@ -128,7 +128,7 @@ pub fn rail(app: &mut FigApp, ui: &mut Ui) -> bool {
         if active {
             ui.painter().rect_filled(ir, CornerRadius::same(6), t.selected_row);
         } else if resp.hovered() {
-            ui.painter().rect_filled(ir, CornerRadius::same(6), t.hover);
+            ui.painter().rect_filled(ir, CornerRadius::same(6), t.rail_hover);
         }
         icons::paint(ui.painter(), Rect::from_center_size(ir.center(), Vec2::splat(RAIL_ICON)), icon, if active { t.accent_text } else { t.icon });
         let shown = crate::widgets::elide_font(ui, label, (r.width() - 6.0).max(0.0), regular(10.0));
@@ -192,7 +192,7 @@ pub fn left_panel(app: &mut FigApp, ui: &mut Ui) {
     } else {
         let main_idx = reissbrett_engine::branches::file_tab(&app.session);
         let on_branch = app.session.ds().ok().is_some_and(|d| d.branch_of.is_some());
-        let nr = Rect::from_min_max(pos2(head.min.x + 14.0, head.min.y + 14.0), pos2(head.max.x - 48.0, head.min.y + 34.0));
+        let nr = Rect::from_min_max(pos2(head.min.x + 14.0, head.min.y + 14.0), pos2(head.max.x - 52.0, head.min.y + 34.0));
         let nr = crate::widgets::flip_rect(rtl, head, nr);
         let start = std::mem::take(&mut app.ui.rename_file);
         if on_branch {
@@ -214,18 +214,19 @@ pub fn left_panel(app: &mut FigApp, ui: &mut Ui) {
         }
         branch_header(app, ui, head, rtl);
     }
-    let hr = Rect::from_center_size(pos2(fx(head.max.x - 24.0), head.min.y + 24.0), vec2(24.0, 24.0));
+    let hr = Rect::from_center_size(pos2(fx(head.max.x - 16.0 - 12.0), head.min.y + 24.0), vec2(24.0, 24.0));
     // Minimize, by the file name: "click Minimize next to the file name to collapse the
     // navigation bar, left sidebar, and right sidebar" (Explore the navigation bar and left sidebar).
     let hresp = ui.interact(hr, ui.scope_id().with("hideui"), Sense::click()).tip(tr("Minimize"));
     if hresp.hovered() {
-        ui.painter().rect_filled(hr, CornerRadius::same(5), t.hover);
+        ui.painter().rect_filled(hr, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
     }
     icons::paint(ui.painter(), crate::widgets::icon_glyph_rect(hr), Icon::Panels, t.icon);
     if hresp.clicked() {
         app.run("view.minimize", json!({}));
     }
-    ui.painter().line_segment([head.left_bottom(), head.right_bottom()], Stroke::new(1.0, t.border));
+    // The divider has a 16 pt side inset (the panel's rounded surface is not crossed edge to edge).
+    ui.painter().line_segment([head.left_bottom() + vec2(16.0, 0.0), head.right_bottom() - vec2(16.0, 0.0)], Stroke::new(1.0, t.border));
     match app.ui.left_tab {
         // The browser build has no agent: its tab shows the file.
         LeftTab::File | LeftTab::Agent => {
@@ -313,9 +314,9 @@ fn branch_header(app: &mut FigApp, ui: &mut Ui, head: Rect, rtl: bool) {
     a11y::ring_around(ui, pill, &resp);
 
     if open {
-        ui.painter().rect_filled(pill, CornerRadius::same(5), t.selected_row);
+        ui.painter().rect_filled(pill, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.selected_row);
     } else if resp.hovered() {
-        ui.painter().rect_filled(pill, CornerRadius::same(5), t.hover);
+        ui.painter().rect_filled(pill, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
     }
 
     let (text_col, icon_col, chev_col) = if open { (t.accent_text, t.accent_text, t.accent_text) } else { (text_col, icon_col, t.icon_secondary) };
@@ -440,7 +441,7 @@ fn pages(app: &mut FigApp, ui: &mut Ui) {
     let sr = Rect::from_center_size(pos2(fx(hr.max.x - 50.0), hr.center().y), vec2(24.0, 24.0));
     let sresp = ui.interact(sr, ui.scope_id().with("lsearch"), Sense::click()).tip(tr("Search pages"));
     if sresp.hovered() || app.ui.page_search {
-        ui.painter().rect_filled(sr, CornerRadius::same(5), t.hover);
+        ui.painter().rect_filled(sr, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
     }
     icons::paint(ui.painter(), crate::widgets::icon_glyph_rect(sr), Icon::Search, t.icon);
     let search_id = Id::unique("page_search_field");
@@ -454,7 +455,7 @@ fn pages(app: &mut FigApp, ui: &mut Ui) {
     let ar = Rect::from_center_size(pos2(fx(hr.max.x - 22.0), hr.center().y), vec2(24.0, 24.0));
     let aresp = ui.interact(ar, ui.scope_id().with("addpage"), Sense::click()).tip(tr("Add new page"));
     if aresp.hovered() {
-        ui.painter().rect_filled(ar, CornerRadius::same(5), t.hover);
+        ui.painter().rect_filled(ar, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
     }
     icons::paint(ui.painter(), crate::widgets::icon_glyph_rect(ar), Icon::Plus, t.icon);
     if aresp.clicked() {
@@ -517,7 +518,7 @@ fn pages(app: &mut FigApp, ui: &mut Ui) {
                 // A divider is a line between pages: it opens nothing and takes no layers.
                 ui.painter().line_segment([pos2(r.min.x + 10.0, r.center().y), pos2(r.max.x - 10.0, r.center().y)], Stroke::new(1.0, t.border));
             } else if resp.hovered() || id == cur {
-                ui.painter().rect_filled(r, CornerRadius::same(5), t.hover);
+                ui.painter().rect_filled(r, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
             }
             if dragging.is_some()
                 && id != cur
@@ -525,7 +526,7 @@ fn pages(app: &mut FigApp, ui: &mut Ui) {
                 // The gap between rows counts too.
                 && pointer.is_some_and(|p| resp.interact_rect.expand2(vec2(0.0, 3.0)).contains(p))
             {
-                ui.painter().rect_stroke(r, CornerRadius::same(5), Stroke::new(2.0, ACCENT), egui::StrokeKind::Inside);
+                ui.painter().rect_stroke(r, CornerRadius::same(crate::theme::RADIUS_CONTROL), Stroke::new(2.0, ACCENT), egui::StrokeKind::Inside);
                 if ui.input(|i| i.pointer.any_released()) {
                     move_to = Some((id, name.clone()));
                 }
@@ -1051,8 +1052,8 @@ fn set_expanded_deep(doc: &Document, id: NodeId, open: bool, expanded: &mut BTre
 /// `focus` (just opened). Escape in it clears it and closes the row (`open`), and goes no further
 /// (the canvas keeps its selection).
 fn search_field(ui: &mut Ui, w: f32, id: Id, hint: &str, text: &mut String, open: &mut bool, focus: bool) {
-    let (fr, _) = ui.allocate_exact_size(vec2(w, 32.0), Sense::hover());
-    let field = Rect::from_min_max(pos2(fr.min.x + 12.0, fr.min.y + 2.0), pos2(fr.max.x - 12.0, fr.max.y - 6.0));
+    let (fr, _) = ui.allocate_exact_size(vec2(w, 36.0), Sense::hover());
+    let field = Rect::from_min_max(pos2(fr.min.x + 12.0, fr.min.y + 4.0), pos2(fr.max.x - 12.0, fr.max.y - 4.0));
     let r = crate::widgets::search_box(ui, field, id, text, hint);
     // After the field: the click that opened it ends elsewhere, which would take the focus back.
     if focus {
@@ -1122,7 +1123,7 @@ fn drop_zone(ui: &mut Ui, p: egui::Pos2, rects: [Rect; 2], x0: f32, id: NodeId, 
         _ => r.center().y,
     };
     if zone == 0 {
-        ui.painter().rect_stroke(rr, CornerRadius::same(5), Stroke::new(2.0, ACCENT), egui::StrokeKind::Inside);
+        ui.painter().rect_stroke(rr, CornerRadius::same(crate::theme::RADIUS_CONTROL), Stroke::new(2.0, ACCENT), egui::StrokeKind::Inside);
         // Holding over a collapsed group or frame opens it, to drop deeper inside.
         if collapsed {
             open = hold_opens(ui, id);
@@ -1392,9 +1393,14 @@ fn hierarchy_bg(roots: &[Option<NodeId>], i: usize, mut rr: Rect, gap: f32) -> O
 fn paint_row_bg(ui: &Ui, t: &Tokens, rr: Rect, state: [bool; 3], hovered: bool) {
     let [selected, in_selected, is_comp] = state;
     if selected {
-        ui.painter().rect_filled(rr, CornerRadius::same(5), if is_comp { t.component_row } else { t.selected_row });
+        ui.painter().rect_filled(rr, CornerRadius::same(crate::theme::RADIUS_CONTROL), if is_comp { t.component_row } else { t.selected_row });
     } else if !in_selected && hovered {
-        ui.painter().rect_stroke(rr, CornerRadius::same(5), Stroke::new(1.0, if is_comp { t.component } else { ACCENT }), egui::StrokeKind::Inside);
+        ui.painter().rect_stroke(
+            rr,
+            CornerRadius::same(crate::theme::RADIUS_CONTROL),
+            Stroke::new(1.0, if is_comp { t.component } else { ACCENT }),
+            egui::StrokeKind::Inside,
+        );
     }
 }
 
@@ -1416,7 +1422,7 @@ fn layers(app: &mut FigApp, ui: &mut Ui) {
     let sr = Rect::from_center_size(pos2(fx(hr.max.x - 22.0), hr.center().y), vec2(24.0, 24.0));
     let sresp = ui.interact(sr, ui.scope_id().with("layer_search_btn"), Sense::click()).tip(tr("Search layers"));
     if sresp.hovered() || app.ui.layer_search {
-        ui.painter().rect_filled(sr, CornerRadius::same(5), t.hover);
+        ui.painter().rect_filled(sr, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
     }
     icons::paint(ui.painter(), crate::widgets::icon_glyph_rect(sr), Icon::Search, t.icon);
     let search_id = Id::unique("layer_search_field");

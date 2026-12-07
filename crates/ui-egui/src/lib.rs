@@ -84,6 +84,8 @@ mod eraser_bar_tests;
 #[cfg(test)]
 mod scrollbar_tests;
 #[cfg(test)]
+mod shell_tests;
+#[cfg(test)]
 mod theme_contrast_tests;
 #[cfg(test)]
 mod theme_startup_tests;
