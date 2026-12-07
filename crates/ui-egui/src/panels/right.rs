@@ -21,6 +21,7 @@ use crate::theme::{COMPONENT, Tokens, regular, semibold};
 use crate::widgets::{self, Edit, FIELD_H, FieldEdit, Lead, PAD};
 use crate::{FigApp, RightTab};
 
+mod constraints;
 mod effects;
 mod inspect;
 mod menu;
@@ -767,7 +768,7 @@ fn position_fields(app: &mut FigApp, ui: &mut Ui, doc: &Arc<Document>, sel: &[No
     position_row(app, ui, doc, sel, &pv, col);
     rotation_row(app, ui, doc, sel, pv.rot, col);
     if pv.in_frame {
-        constraints_row(app, ui, sel, pv.constraints, col);
+        constraints::constraints_row(app, ui, sel, pv.constraints);
     }
 }
 
@@ -887,38 +888,6 @@ fn rotation_row(app: &mut FigApp, ui: &mut Ui, doc: &Document, sel: &[NodeId], r
     });
 }
 
-/// The horizontal and vertical constraints of children of frames without auto layout.
-fn constraints_row(app: &mut FigApp, ui: &mut Ui, sel: &[NodeId], c: Option<reissbrett_doc::Constraints>, col: f32) {
-    let ids = sel.to_vec();
-    widgets::sublabels(ui, tr("Constraints"), None);
-    row(ui, 32.0, |ui| {
-        let h = c.map(|c| format!("{:?}", c.horizontal)).unwrap_or_else(|| "Mixed".into());
-        let resp = widgets::dropdown(ui, tr(&pretty(&h)), col, None);
-        menu_popup(&resp).show(|ui| {
-            for (l, v) in
-                [(tr("Left"), "left"), (tr("Right"), "right"), (tr("Left & right"), "leftRight"), (tr("Center"), "center"), (tr("Scale"), "scale")]
-            {
-                if menu_item(ui, l, "") {
-                    app.set_props(&ids, json!({"constraints": {"horizontal": v}}));
-                    ui.close();
-                }
-            }
-        });
-        let v = c.map(|c| format!("{:?}", c.vertical)).unwrap_or_else(|| "Mixed".into());
-        let resp = widgets::dropdown(ui, tr(&pretty(&v)), col, None);
-        menu_popup(&resp).show(|ui| {
-            for (l, val) in
-                [(tr("Top"), "top"), (tr("Bottom"), "bottom"), (tr("Top & bottom"), "topBottom"), (tr("Center"), "center"), (tr("Scale"), "scale")]
-            {
-                if menu_item(ui, l, "") {
-                    app.set_props(&ids, json!({"constraints": {"vertical": val}}));
-                    ui.close();
-                }
-            }
-        });
-    });
-}
-
 /// The selected ellipses' arc: Start (degrees), Sweep (a share of a full turn, negative running
 /// the other way) and Ratio (the inner radius), the same values the canvas arc handles drag
 /// (`node.set`'s `arcStart` / `arcSweep` / `arcInner`; bindable to number variables, sweep and
@@ -998,13 +967,4 @@ fn points_section(app: &mut FigApp, ui: &mut Ui, doc: &Document, sel: &[NodeId])
     });
     ui.add_space(8.0);
     true
-}
-
-/// Constraint names as shown (English keys, translated at display).
-fn pretty(s: &str) -> String {
-    match s {
-        "LeftRight" => "Left & right".into(),
-        "TopBottom" => "Top & bottom".into(),
-        other => other.to_string(),
-    }
 }
