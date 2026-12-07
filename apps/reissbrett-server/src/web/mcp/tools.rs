@@ -56,6 +56,30 @@ impl AccountTools {
         self.open_file(b, &file)
     }
 
+    /// A link to a place in a file (`https://host/?open=<file>&branch=…&page=…&nodes=…`, from
+    /// the Share panel): which file, branch, page, layers and canvas position it names, with the
+    /// file opened here when this account may open it. The link grants nothing: a file the account
+    /// has no access to is refused like one that isn't there. The branch and layers are for the
+    /// next calls (`document` of the answer, the layer ids with `get_node`); nothing is selected or
+    /// moved for the agent.
+    fn resolve_link(&mut self, b: &mut dyn Backend, args: &Value) -> Result<ToolResult, String> {
+        let place = run(b, "link.resolve", json!({"link": string_arg(args, "link")?}))?;
+        let id = place.get("file").and_then(Value::as_str).ok_or("the link names no file")?.to_string();
+        let file = self.file_of(&id)?;
+        let (document, reused) = self.ensure_open(b, &file)?;
+        let named = |key: &str| place.get(key).cloned().unwrap_or(Value::Null);
+        Ok(ToolResult::json(&json!({
+            "file": file_json(&file),
+            "document": document,
+            "reused": reused,
+            "branch": named("branch"),
+            "page": named("page"),
+            "nodes": named("nodes"),
+            "view": named("view"),
+            "dev": named("dev"),
+        })))
+    }
+
     /// One of the account's files by id. A file that isn't there and one that is someone else's
     /// look the same.
     fn file_of(&self, wanted: &str) -> Result<FileRef, String> {
@@ -208,6 +232,14 @@ impl Extension for AccountTools {
                 false,
             ),
             definition(
+                "resolve_link",
+                "Open a link to a place in a file",
+                "Read a link to a place in a file (https://host/?open=<file>&branch=…&page=…&nodes=…, from the Share panel's Copy link) and open its file here. Returns {file, document, branch, page, nodes, view, dev}: the branch id (absent: the main file), the page's layer id, the layers' ids, the canvas position [x, y, zoom] and whether it was made for developers. It selects nothing: read the layers with get_node. The link carries no access: a file this account can't open is refused as if it didn't exist.",
+                json!({"link": {"type": "string", "description": "The link as copied"}}),
+                &["link"],
+                false,
+            ),
+            definition(
                 "close_file",
                 "Close file",
                 "Leave one of the account's files this workspace has open and close its tab here. The file stays as it is on the server. Files stay open between calls on their own: close one only to let go of it.",
@@ -235,6 +267,7 @@ impl Extension for AccountTools {
             "list_files" => self.list(),
             "create_file" => self.create(backend, args),
             "open_file" => self.open(backend, args),
+            "resolve_link" => self.resolve_link(backend, args),
             "close_file" => self.close(backend, args),
             "workspace_status" => self.status(backend),
             other => Err(format!("unknown tool `{other}`")),

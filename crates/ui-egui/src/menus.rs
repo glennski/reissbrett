@@ -182,8 +182,15 @@ pub fn invoke(app: &mut FigApp, id: &str) {
             app.toast(tr("Copied as text"));
         }
         "edit.copyLink" => {
-            // The selected layer's link, else the page's (#2507).
-            if let Some(id) = app.session.selection().first().copied().or_else(|| app.session.page().ok()) {
+            // In a file of your account on a server the selected layers get a link that opens them
+            // for anyone the file is shared with (`link.make`; the same link is in the Share
+            // popover). Anywhere else, or with nothing selected: the layer's own link below.
+            let shared =
+                if app.session.selection().is_empty() { None } else { app.session.execute("link.make", &json!({"target": "selection"})).ok() };
+            if let Some(link) = shared.as_ref().and_then(|v| v["link"].as_str()) {
+                app.clipboard_set_text(link);
+                app.toast(tr("Link copied: it opens the file in the browser"));
+            } else if let Some(id) = app.session.selection().first().copied().or_else(|| app.session.page().ok()) {
                 copy_link(app, id);
             }
         }
