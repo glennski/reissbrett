@@ -140,6 +140,12 @@ pub struct Prefs {
     /// view setting of this app: it is not part of the file and not in exports or covers. On by
     /// default, also for settings saved before it existed. Boards have their own (`board.grid`).
     pub canvas_dots: bool,
+    /// While an attached AI agent changes the file, the canvas shows the change only after the
+    /// agent's cursor has arrived and drawn the area in its colour (`pref.agentPreview`; needs
+    /// `view.agentCursors`, and is off with reduced motion). A view setting of this app: the file,
+    /// the agent's results, saving and exports always have the change at once. On by default, also
+    /// for settings saved before it existed.
+    pub agent_preview: bool,
     /// Recently run actions (the Actions palette's Recents), newest first, at most
     /// [`MAX_RECENT_ACTIONS`]. Entries are `command:<id>`, `plugin:<plugin>/<command>` or
     /// `widget:<plugin>`.
@@ -204,6 +210,7 @@ impl Default for Prefs {
             design_review_ignored: BTreeMap::new(),
             board_grid: Default::default(),
             canvas_dots: true,
+            agent_preview: true,
             recent_actions: Vec::new(),
             team_libraries: Vec::new(),
             shortcuts: BTreeMap::new(),
