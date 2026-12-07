@@ -18,14 +18,14 @@ use crate::web::util::percent_encode;
 const PASSWORD: &str = "correct horse battery";
 const OTHER_PASSWORD: &str = "staple stapler stapling";
 
-struct Resp {
-    status: u16,
+pub(crate) struct Resp {
+    pub(crate) status: u16,
     headers: Vec<(String, String)>,
-    body: Vec<u8>,
+    pub(crate) body: Vec<u8>,
 }
 
 impl Resp {
-    fn json(&self) -> Value {
+    pub(crate) fn json(&self) -> Value {
         serde_json::from_slice(&self.body).unwrap_or_else(|e| panic!("not JSON ({e}): {}", String::from_utf8_lossy(&self.body)))
     }
 
@@ -34,7 +34,7 @@ impl Resp {
     }
 
     /// The error code of a JSON error answer.
-    fn error(&self) -> String {
+    pub(crate) fn error(&self) -> String {
         self.json()["error"].as_str().unwrap_or_default().to_string()
     }
 }
@@ -65,7 +65,7 @@ fn send(addr: SocketAddr, method: &str, path: &str, headers: &[(&str, &str)], bo
 }
 
 /// A JSON request, signed in as `auth` says (`Bearer fct_…`, or a cookie header's value).
-fn api(addr: SocketAddr, method: &str, path: &str, auth: &Auth, body: Option<Value>) -> Resp {
+pub(crate) fn api(addr: SocketAddr, method: &str, path: &str, auth: &Auth, body: Option<Value>) -> Resp {
     let mut headers: Vec<(&str, &str)> = Vec::new();
     let value;
     match auth {
@@ -85,22 +85,22 @@ fn api(addr: SocketAddr, method: &str, path: &str, auth: &Auth, body: Option<Val
     send(addr, method, &format!("/api/v1{path}"), &headers, text.as_deref().map(str::as_bytes), "application/json")
 }
 
-enum Auth {
+pub(crate) enum Auth {
     None,
     Bearer(String),
     Cookie { cookie: String, csrf: Option<String> },
 }
 
 /// A running server with accounts, and two people on it.
-struct Fixture {
+pub(crate) struct Fixture {
     _dir: TempDir,
-    cfg: Config,
+    pub(crate) cfg: Config,
     server: crate::Running,
     accounts: Accounts,
 }
 
 impl Fixture {
-    fn new(tweak: impl FnOnce(&mut Config)) -> Fixture {
+    pub(crate) fn new(tweak: impl FnOnce(&mut Config)) -> Fixture {
         let dir = TempDir::new("account-files");
         let mut cfg = Config { accounts: true, data: dir.path().join("data"), ..config(dir.path()) };
         tweak(&mut cfg);
@@ -113,23 +113,23 @@ impl Fixture {
         Fixture { _dir: dir, cfg, server, accounts }
     }
 
-    fn addr(&self) -> SocketAddr {
+    pub(crate) fn addr(&self) -> SocketAddr {
         self.server.addr()
     }
 
     /// An access token for `who` (`POST /session`).
-    fn token(&self, who: &str) -> Auth {
+    pub(crate) fn token(&self, who: &str) -> Auth {
         let r = api(self.addr(), "POST", "/session", &Auth::None, Some(json!({"email": format!("{who}@example.com"), "password": PASSWORD})));
         assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
         Auth::Bearer(r.json()["access_token"].as_str().unwrap().to_string())
     }
 
-    fn ada(&self) -> Auth {
+    pub(crate) fn ada(&self) -> Auth {
         self.token("ada")
     }
 
     /// A new file for `auth`: its id.
-    fn file(&self, auth: &Auth, name: &str) -> String {
+    pub(crate) fn file(&self, auth: &Auth, name: &str) -> String {
         let r = api(self.addr(), "POST", "/files", auth, Some(json!({"name": name})));
         assert_eq!(r.status, 201, "{}", String::from_utf8_lossy(&r.body));
         r.json()["id"].as_str().unwrap().to_string()

@@ -23,7 +23,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use reissbrett_engine::account::{AccountInfo, AccountReq};
-use reissbrett_engine::live::{AccountFile, FilesReply, FilesReq};
+use reissbrett_engine::live::{AccountFile, FilesReply, FilesReq, cover_answer_from_json, cover_request_body, cover_version_from_json};
 use serde_json::{Value, json};
 
 pub use address::ServerUrl;
@@ -420,6 +420,26 @@ impl Accounts {
                 // A large file takes its time: a minute, and a second for each 200 KB more.
                 let within = Duration::from_secs(60 + (bytes.len() / 200_000) as u64);
                 one(self.authed(|http, server, token| http.post_bytes(&server.url(&path), Some(token), SNAPSHOT_TYPE, &bytes, within))?)
+            }
+            FilesReq::Cover { id, since } => {
+                let mut path = format!("{FILES}/{}/cover", address::encode(&id));
+                if let Some(version) = since {
+                    path.push_str(&format!("?since={version}"));
+                }
+                let reply = self.authed(|http, server, token| http.get(&server.url(&path), Some(token)))?;
+                if !reply.ok() {
+                    return Err(files_problem(&reply));
+                }
+                cover_answer_from_json(&reply.body).map(FilesReply::Cover)
+            }
+            FilesReq::SetCover { id, png } => {
+                let path = format!("{FILES}/{}/cover", address::encode(&id));
+                let body = cover_request_body(&png);
+                let reply = self.authed(|http, server, token| http.post_json(&server.url(&path), Some(token), &body))?;
+                if !reply.ok() {
+                    return Err(files_problem(&reply));
+                }
+                cover_version_from_json(&reply.body).map(|version| FilesReply::CoverSet { version })
             }
         }
     }

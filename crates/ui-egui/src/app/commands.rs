@@ -407,6 +407,7 @@ impl FigApp {
         self.file_refresh_tick(ctx, now);
         updates_ui::tick(self, ctx);
         crate::unified::tick(self, ctx, now);
+        crate::home::covers::tick(self, ctx, now);
         crate::assets_panel::refresh_libraries(self, ctx);
         self.logic_ticked = true;
     }

@@ -378,6 +378,28 @@ pub enum FilesReq {
         name: String,
         bytes: Vec<u8>,
     },
+    /// The cover of a file: its first page as a small PNG. `since` is the version the asker has
+    /// already (the answer then says so instead of sending it again).
+    Cover {
+        id: String,
+        since: Option<u64>,
+    },
+    /// Keep `png` as the cover of a file of the account (empty: remove the cover).
+    SetCover {
+        id: String,
+        png: Vec<u8>,
+    },
+}
+
+/// What the server says of a file's cover ([`FilesReq::Cover`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CoverAnswer {
+    /// The file has no cover.
+    None,
+    /// The cover is the version the asker has.
+    Unchanged { version: u64 },
+    /// The cover, a PNG, and its version (it changes whenever the cover does).
+    Picture { version: u64, png: Vec<u8> },
 }
 
 /// The answer to a [`FilesReq`].
@@ -388,6 +410,12 @@ pub enum FilesReply {
     File(AccountFile),
     /// A file was removed.
     Done,
+    /// A file's cover.
+    Cover(CoverAnswer),
+    /// The cover was kept (or removed), as this version.
+    CoverSet {
+        version: u64,
+    },
 }
 
 /// What a session that can't ask a server for an account's files says.

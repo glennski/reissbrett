@@ -66,11 +66,20 @@ impl View {
 
     /// The view the preferences keep for the recent files.
     pub fn of(prefs: &Prefs) -> View {
-        prefs.home_views.get(SECTION).and_then(|v| View::parse(v)).unwrap_or_default()
+        View::of_section(prefs, SECTION, View::default())
     }
 
     pub fn store(self, prefs: &mut Prefs) {
-        prefs.home_views.insert(SECTION.into(), self.id().into());
+        self.store_section(prefs, SECTION);
+    }
+
+    /// The view the preferences keep for home section `section` (`default` when they keep none).
+    pub fn of_section(prefs: &Prefs, section: &str, default: View) -> View {
+        prefs.home_views.get(section).and_then(|v| View::parse(v)).unwrap_or(default)
+    }
+
+    pub fn store_section(self, prefs: &mut Prefs, section: &str) {
+        prefs.home_views.insert(section.into(), self.id().into());
     }
 }
 
@@ -98,7 +107,7 @@ impl SortKey {
         SortKey::ALL.into_iter().find(|k| k.id() == id)
     }
 
-    fn label(self) -> &'static str {
+    pub(crate) fn label(self) -> &'static str {
         match self {
             SortKey::Name => tr_noop("Alphabetical"),
             SortKey::Created => tr_noop("Date created"),
@@ -682,7 +691,7 @@ fn toolbar(ui: &mut Ui, t: &Tokens, view: View, sort: Sort, with_created: bool) 
 }
 
 /// A group's heading in a menu.
-fn heading(ui: &mut Ui, t: &Tokens, text: &str) {
+pub(crate) fn heading(ui: &mut Ui, t: &Tokens, text: &str) {
     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 22.0), Sense::hover());
     ui.painter().text(pos2(r.min.x + 8.0, r.center().y), Align2::LEFT_CENTER, text, regular(10.5), t.text_secondary);
 }

@@ -168,6 +168,8 @@ mod codes_tests;
 #[cfg(test)]
 mod comment_link_tests;
 #[cfg(test)]
+mod covers_tests;
+#[cfg(test)]
 mod desktop_client_tests;
 #[cfg(test)]
 mod directory_tests;

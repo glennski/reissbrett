@@ -6,15 +6,19 @@
 //! the list is asked for in the background each time the section shows again after a gap, and
 //! says so while it waits or when the server can't be reached.
 
-use egui::{Align2, CornerRadius, Rect, RichText, Sense, Ui, pos2, vec2};
-use reissbrett_engine::live::{Row, Signed, SyncState, utc_date};
+use std::collections::HashSet;
+
+use egui::{Align2, Rect, RichText, Ui, pos2};
+use reissbrett_engine::live::{Row, SyncState, utc_date};
 use serde_json::{Value, json};
 
+use super::account_cards;
+use super::account_list::{self, Act, Listing};
+use super::home_recents::{Sort, View};
 use crate::FigApp;
-use crate::a11y::{self, Tip};
-use crate::home::{FileRow, file_row};
+use crate::a11y;
 use crate::i18n::{tr, trf};
-use crate::icons::{self, Icon};
+use crate::icons::Icon;
 use crate::notices::Origin;
 use crate::theme::{Tokens, regular, semibold};
 use crate::widgets;
@@ -25,8 +29,18 @@ const OPEN: &str = "account.files.open";
 const RENAME: &str = "account.files.rename";
 const DELETE: &str = "account.files.delete";
 
-/// A row's height.
-const ROW: f32 = 36.0;
+/// The section whose view this is (`Prefs::home_views`).
+const SECTION: &str = "account";
+
+/// The view the preferences keep for Your files: the list it always was, until someone chooses cards.
+pub fn view_of(prefs: &reissbrett_engine::Prefs) -> View {
+    View::of_section(prefs, SECTION, View::List)
+}
+
+/// Keep `view` as Your files' view.
+pub fn set_view(prefs: &mut reissbrett_engine::Prefs, view: View) {
+    view.store_section(prefs, SECTION);
+}
 
 /// UI-only state of the section.
 #[derive(Default)]
@@ -40,10 +54,16 @@ pub struct AccountUi {
     pub remove: Option<(String, String)>,
     /// The section came to the front once since signing in (it is where a signed-in page starts).
     pub shown: bool,
+    /// The file the keyboard or a click last chose (by id): kept when the view changes.
+    pub selected: Option<String>,
+    /// What the files are ordered by (names or the date they last changed), this run.
+    pub sort: Sort,
+    /// The pictures on the cards.
+    pub covers: super::covers::Covers,
 }
 
 /// `bytes` as a person reads a file size.
-fn size(bytes: u64) -> String {
+pub(super) fn size(bytes: u64) -> String {
     const KB: f64 = 1024.0;
     let b = bytes as f64;
     if b < KB {
@@ -56,14 +76,14 @@ fn size(bytes: u64) -> String {
 }
 
 /// What a row says after the file's name: its size and when it changed.
-fn detail(f: &Value) -> String {
+pub(super) fn detail(f: &Value) -> String {
     let date = utc_date(f["updated"].as_u64().unwrap_or_default());
     let day = date.get(..10).unwrap_or(&date);
     trf("{size} · Changed {date}", &[("size", &size(f["bytes"].as_u64().unwrap_or_default())), ("date", &day)])
 }
 
 /// How the file stands with the server, in words (the mark before the name is not the only sign).
-fn state_words(s: SyncState) -> &'static str {
+pub(super) fn state_words(s: SyncState) -> &'static str {
     match s {
         SyncState::Synced => tr("Synced"),
         SyncState::Syncing => tr("Syncing…"),
@@ -75,7 +95,7 @@ fn state_words(s: SyncState) -> &'static str {
 
 /// What a row of the app's own list says after the file's name: its size, when it changed and how
 /// it stands with the server; offline, when the server last had everything.
-fn detail_of(r: &Row) -> String {
+pub(super) fn detail_of(r: &Row) -> String {
     let v = json!({"bytes": r.bytes, "updated": r.updated});
     match r.state {
         SyncState::NotUploaded => tr("Not uploaded yet: kept on this computer until you are back online").to_string(),
@@ -87,7 +107,7 @@ fn detail_of(r: &Row) -> String {
 }
 
 /// The mark before a file's name for how it stands with the server, and its colour.
-fn state_mark(s: SyncState, t: &Tokens) -> (Icon, egui::Color32) {
+pub(super) fn state_mark(s: SyncState, t: &Tokens) -> (Icon, egui::Color32) {
     match s {
         SyncState::Synced => (Icon::Check, t.success),
         SyncState::Syncing | SyncState::Waiting => (Icon::Clock, t.text_secondary),
@@ -104,6 +124,8 @@ pub fn available(app: &FigApp) -> bool {
 /// Ask the server for the files (in the background).
 fn refresh(app: &mut FigApp, ctx: &egui::Context) {
     if available(app) && !app.session.waiting_for(LIST) {
+        // Covers that couldn't be had are asked for again with the list.
+        app.ui.home_view.account.covers.retry_failed();
         app.run_background(ctx, LIST, json!({}), Box::new(|_, _, _| {}));
     }
 }
@@ -142,7 +164,7 @@ pub fn section(app: &mut FigApp, ui: &mut Ui, main: Rect, t: &Tokens) {
     }
     ui.painter().text(main.min, Align2::LEFT_TOP, tr("Your files"), semibold(18.0), t.text);
     let Some(who) = app.session.account().cloned() else { return };
-    let body = Rect::from_min_max(pos2(main.min.x, main.min.y + 40.0), pos2(main.min.x + main.width().min(720.0), main.max.y));
+    let body = Rect::from_min_max(pos2(main.min.x, main.min.y + 40.0), pos2(main.min.x + main.width().min(1000.0), main.max.y));
     ui.scope_builder(egui::UiBuilder::new().max_rect(body).layout(egui::Layout::top_down(egui::Align::Min)), |ui| {
         ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
         ui.spacing_mut().item_spacing.y = 6.0;
@@ -167,19 +189,30 @@ pub fn section(app: &mut FigApp, ui: &mut Ui, main: Rect, t: &Tokens) {
         if let Some(session) = app.ui.live.home_join {
             crate::live::join_status(app, ui, t, session);
         }
-        let rows = app.session.unified_rows();
+        let (view, sort) = (view_of(&app.session.prefs), app.ui.home_view.account.sort);
+        let rows = account_list::sorted(app.session.unified_rows(), sort);
         if rows.is_empty() && who.files.is_some() && who.problem.is_none() {
             ui.add_space(8.0);
             widgets::label(ui, tr("No files in your account yet. Choose New file to make one."), t.text_secondary);
         }
         ui.add_space(6.0);
+        let from_toolbar = if rows.is_empty() { None } else { account_list::toolbar(ui, t, view, sort) };
+        ui.add_space(6.0);
         let busy = app.session.waiting_for(RENAME) || app.session.waiting_for(DELETE);
+        let open: HashSet<String> = app.session.live.iter().filter(|l| l.status.active()).filter_map(|l| l.account.clone()).collect();
+        let selected = app.ui.home_view.account.selected.clone();
+        let listing = Listing { who: &who, open: &open, busy, selected: selected.as_deref() };
+        let mut from_files = None;
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 2.0;
-            for r in &rows {
-                row(app, ui, t, r, &who, busy);
-            }
+            from_files = match view {
+                View::List => account_list::list(ui, t, &rows, &listing, sort),
+                View::Grid => account_cards::grid(ui, t, &rows, &listing, &mut app.ui.home_view.account.covers),
+            };
         });
+        if let Some(act) = from_files.or(from_toolbar) {
+            apply(app, &rows, &listing, act);
+        }
     });
 }
 
@@ -222,58 +255,29 @@ fn status(app: &mut FigApp, ui: &mut Ui, t: &Tokens) {
     }
 }
 
-/// One file: its name and details; a click opens it, the button at its end has its menu.
-fn row(app: &mut FigApp, ui: &mut Ui, t: &Tokens, f: &Row, who: &Signed, busy: bool) {
-    let (id, name) = (f.id.clone(), f.name.clone());
-    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::click());
-    let more = Rect::from_center_size(pos2(r.max.x - 18.0, r.center().y), vec2(24.0, 24.0));
-    // A file that was never opened here can't be opened while the server is away.
-    let out_of_reach = who.desktop && who.offline && !f.local && f.session.is_none();
-    let details = if who.desktop {
-        if out_of_reach { trf("{details} · Not on this computer yet", &[("details", &detail_of(f))]) } else { detail_of(f) }
-    } else {
-        detail(&json!({"bytes": f.bytes, "updated": f.updated}))
-    };
-    a11y::button(&resp, &format!("{name}, {details}"));
-    let open_already = app.session.live.iter().any(|l| l.account.as_deref() == Some(id.as_str()) && l.status.active());
-    let (mark, tint) = match (who.desktop, open_already) {
-        (true, _) => state_mark(f.state, t),
-        (false, true) => (Icon::LiveShared, t.success),
-        (false, false) => (Icon::LivePrivate, t.icon_secondary),
-    };
-    let ink = if out_of_reach { t.text_tertiary } else { t.text };
-    let shown = FileRow { mark: Some((mark, tint)), name: &name, ink, detail: &details, detail_size: 11.0, detail_ink: t.text_secondary };
-    file_row(ui, t, r.with_max_x(more.min.x - 4.0), &resp, &shown);
-    crate::home::focus_ring(ui, t, r, &resp, 5);
-    // The menu button takes its own clicks.
-    let label = trf("Actions for {name}", &[("name", &name)]);
-    let mresp = ui.interact(more, ui.scope_id().with(("account_more", &id)), Sense::click()).tip(&label);
-    a11y::menu_button(&mresp, &label, a11y::menu_open(&mresp));
-    if mresp.hovered() {
-        ui.painter().rect_filled(more, CornerRadius::same(5), t.pressed);
-    }
-    icons::paint(ui.painter(), crate::widgets::icon_glyph_rect(more), Icon::Dots, t.icon);
-    crate::right::menu_popup(&mresp).width(240.0).show(|ui| {
-        if crate::right::menu_item(ui, tr("Open"), "") {
-            open(app, &id);
-            ui.close();
+/// What the user did in the list: choose a file, open it (a file that was never opened here can't
+/// be while the server is away), or start renaming or deleting it.
+fn apply(app: &mut FigApp, rows: &[Row], listing: &Listing, act: Act) {
+    let a = &mut app.ui.home_view.account;
+    match act {
+        Act::Select(id) => a.selected = Some(id),
+        Act::Open(id) => {
+            a.selected = Some(id.clone());
+            if rows.iter().find(|f| f.id == id).is_some_and(|f| listing.out_of_reach(f)) {
+                app.toast(tr("This file isn't on this computer yet: open it once while you are online"));
+            } else {
+                open(app, &id);
+            }
         }
-        widgets::separator(ui);
-        if crate::right::menu_item(ui, tr("Rename…"), "") && !busy {
-            app.ui.home_view.account.rename = Some((id.clone(), name.clone()));
-            app.ui.home_view.account.focus_rename = true;
-            ui.close();
+        Act::Rename(id, name) => {
+            a.rename = Some((id, name));
+            a.focus_rename = true;
         }
-        if crate::right::menu_item(ui, tr("Delete…"), "") && !busy {
-            app.ui.home_view.account.remove = Some((id.clone(), name.clone()));
-            ui.close();
-        }
-    });
-    if resp.clicked() {
-        if out_of_reach {
-            app.toast(tr("This file isn't on this computer yet: open it once while you are online"));
-        } else {
-            open(app, &id);
+        Act::Delete(id, name) => a.remove = Some((id, name)),
+        Act::Sort(sort) => a.sort = sort,
+        Act::View(view) => {
+            set_view(&mut app.session.prefs, view);
+            app.services.save_prefs(&app.session.prefs);
         }
     }
 }
@@ -351,13 +355,19 @@ pub fn inspect(app: &FigApp) -> Value {
             .iter()
             .map(|r| {
                 let details = if a.desktop { detail_of(r) } else { detail(&json!({"bytes": r.bytes, "updated": r.updated})) };
-                json!({"id": r.id, "name": r.name, "detail": details, "state": r.state.id(), "local": r.local})
+                let cover = app.ui.home_view.account.covers.state(&r.id);
+                json!({"id": r.id, "name": r.name, "detail": details, "state": r.state.id(), "local": r.local, "cover": cover})
             })
             .collect()
     });
+    let sort = app.ui.home_view.account.sort;
     json!({
         "signedIn": true,
         "open": app.ui.home_view.section == crate::home::Section::Account,
+        "view": view_of(&app.session.prefs).id(),
+        "sort": sort.key.id(),
+        "order": if sort.descending { "desc" } else { "asc" },
+        "selected": app.ui.home_view.account.selected,
         "name": a.name,
         "files": files,
         "problem": a.problem,
