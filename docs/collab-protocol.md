@@ -1200,6 +1200,21 @@ chooses to share on the network; the default is the invite link with a random to
   minute, messages a second, publishes an hour, files and MiB kept, and `max_total_mb` for
   everyone; refusals say which. Spoofing `X-Forwarded-For` does nothing unless the connection comes
   from the trusted proxy.
+- **A file at its quota can be made smaller.** `max_file_mb` is a *storage* quota, checked before a
+  batch is applied (stored bytes plus the batch). It used to refuse every batch of a file that was
+  already over it, including the deletions that would have brought it back under. Now a batch whose
+  changes are all `Delete` or `Remove` (`Change::shrinks`: it can only make the file smaller) and
+  that is at most 4 MiB on the wire is let through (`Backend::room_to_shrink`), also past the
+  address's share and the server's total; a full disk still refuses it, and every batch that could
+  grow the file is refused as before. After such a batch the file is compacted at once (at most
+  once a minute) so that what was removed counts toward its stored size, and it takes edits again
+  once it is under its quota. The refusal names the kind of limit: "a storage limit, not a limit
+  on the size of one message", with the stored size and the way out. Three limits stay separate:
+  the storage quota (per file, per address, per server), the message limit (`max_message_bytes`
+  for a client's batch, `chunk_bytes` for snapshot chunks, see *Chunked snapshots*) and the
+  decode/materialise budget a client applies to a snapshot (`max_snapshot_bytes`, the inflated-size
+  limit, the delta decoder's node and memory budgets). A snapshot larger than twice the quota
+  still can't be opened by the server: that needs the operator to raise `max_file_mb` for a while.
 - **Open hosting** gives anyone who reaches the server the right to publish (within those limits),
   to report a file they are in, and with an owner token to manage that one file and to ask what
   became of it (`Admin owned`: a wrong token and a missing file are answered alike, so the request
