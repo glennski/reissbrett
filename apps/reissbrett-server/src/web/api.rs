@@ -35,12 +35,12 @@ pub fn handle(cx: &Ctx, req: &Req) -> Option<HttpResponse> {
 }
 
 /// An error answer.
-fn fail(status: u16, code: &str, message: &str) -> HttpResponse {
+pub(super) fn fail(status: u16, code: &str, message: &str) -> HttpResponse {
     answer(status, &json!({"error": code, "message": message}))
 }
 
 /// A JSON answer.
-fn answer(status: u16, body: &Value) -> HttpResponse {
+pub(super) fn answer(status: u16, body: &Value) -> HttpResponse {
     HttpResponse::new(status, "application/json", body.to_string())
 }
 
@@ -49,8 +49,8 @@ fn no_content() -> HttpResponse {
 }
 
 /// Who is asking, and how.
-struct Asker {
-    account: Account,
+pub(super) struct Asker {
+    pub(super) account: Account,
     /// The web session's token or the access token presented.
     token: String,
     /// It came with the session cookie (not a bearer token).
@@ -67,7 +67,10 @@ fn route(cx: &Ctx, req: &Req, path: &str) -> HttpResponse {
         _ => {}
     }
     // Everything else is the account's own; what is no route at all is told before who asks.
-    let known = matches!(segments.as_slice(), ["me"] | ["session"] | ["ws-ticket"] | ["files"] | ["files", _] | ["session", "refresh"]);
+    let known = matches!(
+        segments.as_slice(),
+        ["me"] | ["session"] | ["ws-ticket"] | ["files"] | ["files", _] | ["files", _, "cover"] | ["session", "refresh"]
+    );
     if !known {
         return fail(404, "not_found", "There is no such request.");
     }
@@ -85,6 +88,8 @@ fn route(cx: &Ctx, req: &Req, path: &str) -> HttpResponse {
         ("POST", ["files"]) => create(cx, req, &who),
         ("PATCH", ["files", id]) => rename(cx, req, &who, id),
         ("DELETE", ["files", id]) => remove(cx, &who, id),
+        ("GET", ["files", id, "cover"]) => super::covers::get(cx, req, &who, id),
+        ("POST", ["files", id, "cover"]) => super::covers::set(cx, req, &who, id),
         _ => fail(405, "method_not_allowed", "That request doesn't take this method.").with("Allow", "GET, POST, PATCH, DELETE"),
     }
 }
@@ -133,7 +138,7 @@ fn me(_cx: &Ctx, who: &Asker) -> HttpResponse {
 }
 
 /// The JSON a request carries, or the answer that says why not.
-fn body(req: &Req) -> Result<Value, HttpResponse> {
+pub(super) fn body(req: &Req) -> Result<Value, HttpResponse> {
     let kind = req.http.header("content-type").unwrap_or_default().to_ascii_lowercase();
     if !kind.starts_with("application/json") {
         return Err(fail(415, "unsupported_media_type", "Send JSON (Content-Type: application/json)."));
@@ -291,7 +296,10 @@ fn rename(cx: &Ctx, req: &Req, who: &Asker, id: &str) -> HttpResponse {
 
 fn remove(cx: &Ctx, who: &Asker, id: &str) -> HttpResponse {
     match cx.store.with(|s| s.remove_account_file(&who.account.id, id)) {
-        Ok(()) => no_content(),
+        Ok(()) => {
+            super::covers::forget(cx, &who.account.id, id);
+            no_content()
+        }
         Err(e) => refused(e),
     }
 }

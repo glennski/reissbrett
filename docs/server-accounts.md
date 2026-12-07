@@ -165,9 +165,24 @@ file), `method_not_allowed` (405), `unsupported_media_type` (415), `bad_request`
 | `POST /files?name=…` with `Content-Type: application/vnd.figcraft.snapshot` | `201`, the new file: the body is `reissbrett_collab::message::encode` of a document's snapshot (the changes that build it), which the server checks as it does a published file and keeps as the file's first state **with its ids as they are**: how the desktop app puts a file from the computer, or one made offline, in the account. The only request whose body may be larger than 1 MiB (up to the server's file limit) |
 | `PATCH /files/{id}` `{name}` | `200`, the file; renames it in the list (the document inside keeps its own name) |
 | `DELETE /files/{id}` | `204`; deletes it for good, and whoever is in it is disconnected |
+| `GET /files/{id}/cover[?since=N]` | `200`: `{version, png}` (base64 PNG), `{version, unchanged: true}` when `since` is the kept version, or `{version: 0}` when the file has no cover; `404` for a file that isn't the account's (see "Covers") |
+| `POST /files/{id}/cover` `{png}` | `200 {version}`; keeps the base64 PNG as the file's cover, an empty `png` removes it; `400` for a picture that is not a PNG that decodes within the limits, `413` far over them |
 
 A file's content never goes over this API: clients open its id over the WebSocket like any live
 session (snapshot + log, resume, merge).
+
+### Covers
+
+A cover is the small picture of a file's first page that the home screen's cards show. The server
+never draws one: the app that has the file open does (`account.files.setCover`, the first page in
+the file's stored page order as an export draws it, without the canvas's dot grid, at most 640 px on
+its longer side) and sends it, and every client, the browser too, reads it back
+(`account.files.cover`). Only the account that owns the file can read or set its cover; anyone else
+gets the same `404` as for a file that isn't there. What is kept is a PNG of at most 256 KB and 1024
+pixels a side that decodes to the size its header names; its version is the time it was kept. It is a
+flat file `cover.<account>.<file>.png` in the data directory, removed with its file, and covers of
+files that are gone are swept whenever the account sets one. A file with nothing on its first page has
+no cover, and the cards show a neutral placeholder instead.
 
 ## OAuth 2.1 and MCP
 
