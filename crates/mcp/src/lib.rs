@@ -14,6 +14,7 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 
 mod backend;
+mod dev;
 mod headless;
 mod output_schemas;
 mod prompts;
@@ -25,10 +26,11 @@ mod tools;
 mod gradient_tests;
 
 pub use backend::{Attached, Backend, decode_data, page_children};
+pub use dev::{DEV_TOOLS, ReadOnly, guard as dev_guard, tool_definitions as dev_tool_definitions};
 pub use headless::Headless;
 pub use prompts::{PROMPTS, PromptArg, PromptDef};
 pub use resources::{COMMAND_TEMPLATE, COMMANDS_URI, DOC_URI, NODE_TEMPLATE};
-pub use server::{Extension, INSTRUCTIONS, PROTOCOL_VERSION, SUPPORTED_VERSIONS, Server};
+pub use server::{Extension, INSTRUCTIONS, PROTOCOL_VERSION, Profile, SUPPORTED_VERSIONS, Server};
 pub use tools::{DOCUMENT_TOOLS, TOOL_NAMES, ToolResult, call_tool, tool_definitions};
 
 /// Width and height of a PNG from its IHDR chunk.

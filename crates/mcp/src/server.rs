@@ -8,6 +8,7 @@ use reissbrett_engine::file_access::{Roots, confined};
 use serde_json::{Value, json};
 
 use crate::backend::Backend;
+use crate::dev;
 use crate::prompts;
 use crate::resources;
 use crate::tools::{DOCUMENT_TOOLS, ToolResult, call_tool, tool_definitions};
@@ -99,12 +100,31 @@ pub trait Extension {
     fn document_of(&mut self, _backend: &mut dyn Backend, _file: &str) -> Result<Value, String> {
         Err("this server has no files to name".into())
     }
+
+    /// The host's own tools that only read (listing files, saying what is open): the only ones the
+    /// read-only development profile ([`Profile::DevRead`]) offers besides its own.
+    fn read_only_tools(&self) -> &[&'static str] {
+        &[]
+    }
+}
+
+/// What a server lets its client do.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Profile {
+    /// Every tool, resource and prompt: design and edit.
+    #[default]
+    Full,
+    /// The read-only development profile (see [`crate::dev`]): the tools that read a design for
+    /// development, no resource and no prompt, and a backend that refuses anything that is not a
+    /// read.
+    DevRead,
 }
 
 /// An MCP server bound to one backend.
 pub struct Server {
     backend: Box<dyn Backend>,
     extension: Option<(Box<dyn Extension>, Vec<String>)>,
+    profile: Profile,
     initialized: bool,
     /// The automation roots every request's file access is confined to (`--automation-read-root`,
     /// `--automation-write-root`), if any.
@@ -172,7 +192,17 @@ fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {
 
 impl Server {
     pub fn new(backend: Box<dyn Backend>) -> Self {
-        Self { backend, extension: None, initialized: false, roots: None, agent: String::new() }
+        Self { backend, extension: None, profile: Profile::Full, initialized: false, roots: None, agent: String::new() }
+    }
+
+    /// Serve `profile`: [`Profile::DevRead`] makes this a read-only server for development.
+    pub fn with_profile(mut self, profile: Profile) -> Self {
+        self.profile = profile;
+        self
+    }
+
+    pub fn profile(&self) -> Profile {
+        self.profile
     }
 
     /// Add the tools of `extension` (see [`Extension`]).
@@ -316,6 +346,9 @@ impl Server {
 
     /// The tools `tools/list` has: the standard ones, less and plus the extension's.
     fn tools(&self) -> Vec<Value> {
+        if self.profile == Profile::DevRead {
+            return self.dev_tools();
+        }
         let mut tools = tool_definitions();
         if let Some((x, own)) = &self.extension {
             let removed = x.removed();
@@ -333,6 +366,59 @@ impl Server {
         tools
     }
 
+    /// The tools of the read-only development profile: its own, each naming its file, and the
+    /// host's own read-only ones.
+    fn dev_tools(&self) -> Vec<Value> {
+        let mut tools = dev::tool_definitions();
+        let Some((x, _)) = &self.extension else { return tools };
+        if let Some(file) = x.file_schema() {
+            for t in &mut tools {
+                let takes_file = t.get("name").and_then(Value::as_str).is_some_and(|n| n != "dev_commands");
+                if takes_file && let Some(props) = t.pointer_mut("/inputSchema/properties").and_then(Value::as_object_mut) {
+                    props.insert("file".into(), file.clone());
+                }
+            }
+        }
+        let read_only = x.read_only_tools();
+        tools.extend(x.tools().into_iter().filter(|t| t.get("name").and_then(Value::as_str).is_some_and(|n| read_only.contains(&n))));
+        tools
+    }
+
+    /// What `initialize` tells an agent of the read-only development profile.
+    fn dev_instructions(&self) -> String {
+        let files = match &self.extension {
+            Some((x, _)) if x.file_schema().is_some() => {
+                " Files: this server keeps the signed-in account's files: list_files has them, and every tool takes `file` (an id from it)."
+            }
+            _ => "",
+        };
+        format!("{} Backend: {}.{files}", dev::INSTRUCTIONS, self.backend.describe())
+    }
+
+    /// `tools/call` of the read-only development profile: its own tools and the host's read-only
+    /// ones, nothing else, each on a backend that refuses whatever is not a read.
+    fn call_dev(&mut self, name: &str, args: Value) -> Result<Value, (i64, String)> {
+        let unknown = || (INVALID_PARAMS, format!("unknown tool `{name}`"));
+        if let Some((x, own)) = self.extension.as_mut()
+            && own.iter().any(|n| n == name)
+        {
+            if !x.read_only_tools().contains(&name) {
+                return Err(unknown());
+            }
+            let mut agent = AsAgent { inner: self.backend.as_mut(), agent: &self.agent };
+            let mut read = dev::ReadOnly::new(&mut agent, None);
+            return Ok(x.call(&mut read, name, &args).to_value());
+        }
+        if !dev::DEV_TOOLS.contains(&name) {
+            return Err(unknown());
+        }
+        let args = match self.name_document(name, args) {
+            Ok(a) => a,
+            Err(e) => return Ok(ToolResult::error(e).to_value()),
+        };
+        Ok(dev::call_tool(&mut self.as_agent(), name, &args).to_value())
+    }
+
     /// The backend, acting as the client's agent.
     fn as_agent(&mut self) -> AsAgent<'_> {
         AsAgent { inner: self.backend.as_mut(), agent: &self.agent }
@@ -340,9 +426,11 @@ impl Server {
 
     /// A tool's `file` argument (when the host offers one) turned into the `document` it names.
     fn name_document(&mut self, tool: &str, mut args: Value) -> Result<Value, String> {
+        let takes_document =
+            DOCUMENT_TOOLS.contains(&tool) || (self.profile == Profile::DevRead && tool != "dev_commands" && dev::DEV_TOOLS.contains(&tool));
         let Some((x, _)) = self.extension.as_mut() else { return Ok(args) };
         let Some(o) = args.as_object_mut() else { return Ok(args) };
-        if x.file_schema().is_none() || !DOCUMENT_TOOLS.contains(&tool) {
+        if x.file_schema().is_none() || !takes_document {
             return Ok(args);
         }
         let Some(file) = o.remove("file").filter(|f| !f.is_null()) else { return Ok(args) };
@@ -357,20 +445,41 @@ impl Server {
     }
 
     fn request(&mut self, method: &str, params: &Value) -> Result<Value, (i64, String)> {
+        if self.profile == Profile::DevRead {
+            // The development profile has no resources and no prompts.
+            match method {
+                "resources/list" => return Ok(json!({"resources": []})),
+                "resources/templates/list" => return Ok(json!({"resourceTemplates": []})),
+                "prompts/list" => return Ok(json!({"prompts": []})),
+                "resources/read" => {
+                    return Err((RESOURCE_NOT_FOUND, "the read-only development profile has no resources: use its dev_ tools".into()));
+                }
+                "prompts/get" => return Err((INVALID_PARAMS, "the read-only development profile has no prompts".into())),
+                _ => {}
+            }
+        }
         match method {
             "initialize" => {
                 self.agent = client_name(params);
                 let asked = params.get("protocolVersion").and_then(Value::as_str).unwrap_or(PROTOCOL_VERSION);
                 let version = if SUPPORTED_VERSIONS.contains(&asked) { asked } else { PROTOCOL_VERSION };
+                let (capabilities, instructions) = if self.profile == Profile::DevRead {
+                    (json!({"tools": {"listChanged": false}}), self.dev_instructions())
+                } else {
+                    (
+                        json!({
+                            "tools": {"listChanged": false},
+                            "resources": {"subscribe": false, "listChanged": false},
+                            "prompts": {"listChanged": false},
+                        }),
+                        format!("{INSTRUCTIONS} Backend: {}.{}", self.backend.describe(), self.roots_note()),
+                    )
+                };
                 Ok(json!({
                     "protocolVersion": version,
-                    "capabilities": {
-                        "tools": {"listChanged": false},
-                        "resources": {"subscribe": false, "listChanged": false},
-                        "prompts": {"listChanged": false},
-                    },
+                    "capabilities": capabilities,
                     "serverInfo": {"name": "reissbrett", "title": "Reißbrett", "version": env!("CARGO_PKG_VERSION")},
-                    "instructions": format!("{INSTRUCTIONS} Backend: {}.{}", self.backend.describe(), self.roots_note()),
+                    "instructions": instructions,
                 }))
             }
             "ping" => Ok(json!({})),
@@ -380,6 +489,9 @@ impl Server {
                 let args = params.get("arguments").cloned().unwrap_or(Value::Null);
                 if !(args.is_object() || args.is_null()) {
                     return Err((INVALID_PARAMS, "`arguments` must be an object".into()));
+                }
+                if self.profile == Profile::DevRead {
+                    return self.call_dev(name, args);
                 }
                 if let Some((x, own)) = self.extension.as_mut() {
                     if own.iter().any(|n| n == name) {
