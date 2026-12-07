@@ -30,6 +30,7 @@ use crate::theme::{ACCENT, Tokens, regular, semibold};
 use crate::widgets;
 
 pub mod agent;
+pub mod preview;
 pub mod swarm;
 
 /// In the browser: what joining needs (a page can't host, and https pages can't reach `ws://`).
@@ -1584,6 +1585,7 @@ pub fn inspect(app: &FigApp) -> serde_json::Value {
         "chatBox": app.ui.live.chat.as_ref().map(|c| json!({"text": c.text, "editing": c.editing})),
         "cursorsShown": app.ui.live.shown(),
         "agentCursors": swarm::inspect(app),
+        "agentPreview": preview::inspect(app),
         "joinDialog": app.ui.live.join.is_some(),
         "joinField": app.ui.live.code,
         "code": l.share.as_ref().and_then(Share::code),
