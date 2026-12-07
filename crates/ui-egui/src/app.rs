@@ -221,8 +221,15 @@ impl FigApp {
             return (if left_open { w } else { 0.0 }, w);
         }
         // The Agent's chat is 360 pt wide where the other panels are 240 (RSB-150).
-        let chat = self.ui.left_tab == LeftTab::Agent && !self.ui.versions.open;
-        let asked = if chat { crate::chat::pane_width(self.ui.left_width) } else { self.ui.left_width };
+        // There is no chat in the browser build.
+        #[cfg(not(target_arch = "wasm32"))]
+        let asked = if self.ui.left_tab == LeftTab::Agent && !self.ui.versions.open {
+            crate::chat::pane_width(self.ui.left_width)
+        } else {
+            self.ui.left_width
+        };
+        #[cfg(target_arch = "wasm32")]
+        let asked = self.ui.left_width;
         // Developer Mode's inspector is at least its own width: it holds code and specs.
         let right_wanted =
             if self.ui.right_tab == RightTab::Inspect { self.ui.right_width.max(crate::dev_mode::INSPECTOR_WIDTH) } else { self.ui.right_width };
