@@ -367,6 +367,11 @@ pub struct AgentsFile {
     /// How many versions one request builds (1: just the design, up to 3 side by side).
     #[serde(default = "one")]
     pub variants: u8,
+    /// The person used the model picker, so reading OpenRouter's public model list is something
+    /// they asked for; it lets `agent.openrouter.catalog` do the same for a script. Only the app's
+    /// own interface sets it; no command can.
+    #[serde(default)]
+    pub catalog_consent: bool,
 }
 
 fn one() -> u8 {

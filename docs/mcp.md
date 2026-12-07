@@ -2412,6 +2412,60 @@ unsent, unsentFiles, drafts}` asks nothing of the network. `file.saveCopy {path}
 to a `.figcraft` file and changes nothing about the tab. With automation roots (`reissbrett-cli mcp`)
 none of this reaches the network and no copies are kept.
 
+### AI agent connections
+
+The connections of the app's Agent tab (`agents.json` in the settings folder) can be set up without
+the window, so an agent can configure another one that then shows up in the app (RSB-151; how it is
+built is in [`harness.md`](harness.md)). They need a host the desktop app and `reissbrett-cli` install;
+the browser build and the server refuse them. The settings are the app's own, not a document's: the
+automation roots don't cover `agents.json`.
+
+- `agent.provider.list {}` → `{providers: [{name, kind, baseUrl, model, hasKey, active, ready,
+  openrouter, vision, contextWindow, maxTokens, reasoning, priceIn, priceOut, favorites, recent}],
+  active, presets, catalogAllowed}`. `kind` is `openAiCompletions`, `anthropicMessages`,
+  `claudeCode`, `codex` or `openCode`. **The key is never returned**, only `hasKey`.
+- `agent.provider.set {name?, preset?, kind?, baseUrl?, apiKey?, model?, contextWindow?, maxTokens?,
+  vision?, reasoning?, priceIn?, priceOut?, active?}` → `{created, provider, modelVerified?,
+  modelNote?}` adds a connection or changes the one with that name (only what is given). `preset`
+  (`OpenRouter`, `Anthropic`, `OpenAI`, `OpenCode Go`, `OpenCode Zen`, `DeepSeek`, `Ollama`,
+  `LM Studio`, `Claude Code`, `Codex`, `OpenCode`) fills in kind and address and names the
+  connection. `apiKey` is written to the file (mode `0600`) and nowhere else: not in the result,
+  an error, the session journal or a log; an empty string removes the saved key. A command-line
+  kind takes no key. A connection to an https address needs a key or a model, as the app drops one
+  with neither as unfinished. `active: true` makes it the one requests go to.
+- `agent.provider.remove {name}` → `{removed, active}` (its saved key goes with it).
+- `agent.model.set {provider?, model}` → `{provider, model, modelVerified, modelNote?}`. On an
+  OpenRouter connection with a catalog read in the last five minutes the model must be listed,
+  answer in text and call tools (and read images while the connection sends screenshots), and the
+  connection takes the catalog's context size and prices, as the picker's **Use model** does;
+  without a fresh catalog the model is saved unchecked (`modelVerified: false`, `modelNote` says
+  why). Only a command-line connection may use an empty model (its program's default).
+- `agent.model.favorite {provider?, model, on?}` → `{provider, model, favorite, favorites}`: the
+  picker's star (`on` omitted toggles).
+- `agent.openrouter.catalog {provider?, query?, tools?, images?, minContext?, maxInputPrice?,
+  maxOutputPrice?, vendor?, tab?, sort?, limit?, refresh?}` → `{provider, state: ready | loading,
+  models: [{id, name, vendor, context, maxOutput, tools, images, priceIn, priceOut, priceVaries,
+  expires, favorite, recent, gone?}], matches, shown, catalogSize, ageSeconds}`: the same filtering,
+  search and sorting as the picker (`crates/agent/src/openrouter.rs`), prices in US dollars per
+  million tokens (`null` when the catalog states none, never 0), at most `limit` rows (25 by
+  default, 200 at most). `tools`, `images`, `minContext` and the price limits drop models that
+  don't meet them or don't say. `tab` is `all` (default), `suited`, `favorites` or `recent`;
+  `sort` is `relevance`, `priceIn`, `priceOut`, `context` or `newest`. The call waits up to 20
+  seconds for the request; a slower one answers `state: loading` and the next call finds the
+  list. The list is kept five minutes (`refresh: true` asks again).
+
+**Permission.** `agent.openrouter.catalog` reads openrouter.ai's public list (no key is sent) only
+after the person used the model picker in the Agent tab once, which the app records as
+`catalogConsent` in `agents.json`, or after whoever starts the process sets
+`REISSBRETT_ALLOW_AGENT_CATALOG=1` (the CLI, the MCP server, a container); until then it is refused,
+and it is refused while automation roots confine the session (nothing reaches a server). No
+command sets either, and no `agent.*` command changes `catalogConsent`. `agent.provider.list`
+shows `catalogAllowed`. Inside the app's own agent, `agent.*` commands wait for the person's Allow.
+
+The running app reads a change at once (an open Agent tab, a running agent included); a damaged
+`agents.json` is reported (`Failed`) and never overwritten. The headless CLI and the app share the
+file, so changes made with `reissbrett-cli run` while the app is closed show when it opens.
+
 ### Plugins
 
 Sandboxed WebAssembly plugins act through the same commands (see [`plugins.md`](plugins.md) for the

@@ -10,6 +10,8 @@ workspace = true
 
 [dependencies]
 reissbrett-mcp = { workspace = true }
+# The `agent.*` commands live in the engine and reach `connections` through its `Host` trait.
+reissbrett-engine = { workspace = true }
 reissbrett-color = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -21,5 +23,4 @@ log = { workspace = true }
 ureq = { workspace = true }
 
 [dev-dependencies]
-reissbrett-engine = { workspace = true }
 proptest = { workspace = true }

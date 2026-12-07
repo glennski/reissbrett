@@ -706,6 +706,9 @@ fn command_reason(cmd: &str) -> Option<String> {
     if cmd.starts_with("account.") {
         return Some("signs in or out of a server account".into());
     }
+    if cmd.starts_with("agent.") {
+        return Some("changes the AI agent's connections or keys, or reads OpenRouter's model list".into());
+    }
     if ["plugin.", "plugins.", "library.", "libraries."].iter().any(|p| cmd.starts_with(p)) {
         return Some("installs or runs a plugin, or reaches a library server".into());
     }
@@ -783,7 +786,16 @@ mod tests {
         assert!(approval("run_command", &json!({"command": "file.save"})).is_some());
         assert!(approval("run_command", &json!({"command": "collab.host"})).is_some());
         assert!(approval("save_file", &json!({})).is_some());
-        for cmd in ["plugins.runLast", "libraries.publish", "pref.publishServer", "account.connect", "account.disconnect"] {
+        for cmd in [
+            "plugins.runLast",
+            "libraries.publish",
+            "pref.publishServer",
+            "account.connect",
+            "account.disconnect",
+            "agent.provider.set",
+            "agent.model.set",
+            "agent.openrouter.catalog",
+        ] {
             assert!(approval("run_command", &json!({"command": cmd})).is_some(), "{cmd}");
         }
         assert!(approval("screenshot", &json!({})).is_none());

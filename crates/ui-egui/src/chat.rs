@@ -270,6 +270,26 @@ const SUGGESTIONS: &[&str] = &[
     crate::i18n::tr_noop("Check the selection for spacing and contrast problems"),
 ];
 
+/// When the file was last changed, `None` when it isn't there.
+fn stamp_of(path: Option<&Path>) -> Option<std::time::SystemTime> {
+    std::fs::metadata(path?).and_then(|m| m.modified()).ok()
+}
+
+/// Whether two connections would send the same requests (what a running agent has to know).
+fn same_connection(a: &Provider, b: &Provider) -> bool {
+    a.name == b.name
+        && a.kind == b.kind
+        && a.base_url == b.base_url
+        && a.api_key == b.api_key
+        && a.model == b.model
+        && a.context_window == b.context_window
+        && a.max_tokens == b.max_tokens
+        && a.vision == b.vision
+        && a.reasoning == b.reasoning
+        && a.price_in == b.price_in
+        && a.price_out == b.price_out
+}
+
 /// The chat panel's state, kept on the window.
 #[derive(Default)]
 pub struct Chat {
@@ -277,6 +297,9 @@ pub struct Chat {
     pub agents: AgentsFile,
     path: Option<PathBuf>,
     loaded: bool,
+    /// When `agents.json` was last read or written here: a later time means another program
+    /// (the `agent.*` commands) changed it ([`Chat::reload_if_changed`]).
+    disk_stamp: Option<std::time::SystemTime>,
     /// The Connections screen is showing instead of the conversation.
     pub settings_open: bool,
     pub error: Option<String>,
@@ -423,9 +446,50 @@ impl Chat {
         self.chats_dir = path.as_deref().and_then(Path::parent).map(|d| d.join("agent-chats"));
         self.skills_dir = path.as_deref().and_then(Path::parent).map(|d| d.join("agent-skills"));
         self.reload_skills();
+        self.disk_stamp = stamp_of(path.as_deref());
         self.path = path;
         if let Some(e) = error {
             self.error = Some(e);
+        }
+    }
+
+    /// Take in a change another program made to `agents.json` (an agent configuring this app
+    /// through `agent.provider.set` and the other `agent.*` commands): the file is read again when
+    /// its time changed since this window last read or wrote it. A damaged file is reported and
+    /// what is on screen stays. A running agent follows a changed active connection.
+    pub fn reload_if_changed(&mut self) {
+        if !self.loaded {
+            return;
+        }
+        let stamp = stamp_of(self.path.as_deref());
+        if stamp == self.disk_stamp {
+            return;
+        }
+        self.disk_stamp = stamp;
+        let (file, error) = AgentsFile::load(self.path.as_deref());
+        if let Some(e) = error {
+            self.error = Some(e);
+            return;
+        }
+        let before = self.agents.active().cloned();
+        self.agents = file;
+        self.auto = self.agents.permission == reissbrett_agent::Permission::Auto;
+        let changed = match (&before, self.agents.active()) {
+            (Some(a), Some(b)) => !same_connection(a, b),
+            (None, None) => false,
+            _ => true,
+        };
+        if changed && let (Some(w), Some(p)) = (&self.worker, self.agents.active().cloned()) {
+            let _ = w.set_provider(p);
+        }
+    }
+
+    /// The person used OpenRouter's model picker, which reads its public model list: record that,
+    /// so `agent.openrouter.catalog` may do the same for a script. Only the interface calls this.
+    pub(crate) fn note_catalog_use(&mut self) {
+        if !self.agents.catalog_consent && self.path.is_some() {
+            self.agents.catalog_consent = true;
+            self.save();
         }
     }
 
@@ -451,6 +515,7 @@ impl Chat {
         if let Err(e) = self.agents.save(self.path.as_deref()) {
             self.error = Some(e);
         }
+        self.disk_stamp = stamp_of(self.path.as_deref());
     }
 
     /// Keep whether the window opens on the Agent tab; opening it gives the composer the keyboard.
@@ -3118,6 +3183,7 @@ pub fn panel(app: &mut FigApp, ui: &mut Ui) {
 fn prepare(app: &mut FigApp, ui: &mut Ui, ctx: &egui::Context) {
     let path = app.services.agent_config_path();
     app.chat.ensure_loaded(path);
+    app.chat.reload_if_changed();
     app.chat.sync_document(document_key(app));
     app.chat.pump();
     let was_running = app.chat.running;

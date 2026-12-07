@@ -91,6 +91,8 @@ fn dispatch(cli: Cli, io: &mut Io) -> CliResult<i32> {
         // The operator's own switch, from the command line: no command can set it.
         reissbrett_engine::fonts::allow_downloads_for_process();
     }
+    // The `agent.*` commands read and write the same `agents.json` as the app's Agent tab.
+    reissbrett_agent::connections::install(live::settings_dir().map(|d| d.join("agents.json")), std::sync::Arc::new(|| {}));
     if !cli.no_system_fonts {
         // Text lays out with the installed fonts, like the desktop app, so headless renders and
         // auto layout sizes match what users see.

@@ -10,6 +10,7 @@
 #![cfg_attr(test, allow(clippy::disallowed_methods))]
 
 pub mod activity;
+pub mod agent_connections;
 pub mod agent_preview;
 mod assets;
 mod automation;
