@@ -133,7 +133,7 @@ fn voters_go_by_the_names_kept_with_the_results() {
     let mut s = board();
     let a = sticky(&mut s, 0.0, "A");
     let record = |names: &[(&str, &str)]| VoteRecord {
-        vote: Vote { per_person: 3, scope: VoteScope::All, ended: true, by: String::new() },
+        vote: Vote { per_person: 3, scope: VoteScope::All, ended: true, by: String::new(), question: String::new() },
         ballots: [("peer 7".to_string(), vec![a]), ("peer 9".to_string(), vec![a])].into(),
         names: names.iter().map(|(k, v)| ((*k).to_string(), (*v).to_string())).collect(),
         ended: 1,

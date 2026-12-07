@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use egui::{Align2, Color32, CornerRadius, Rect, RichText, Stroke, Ui, pos2, vec2};
-use reissbrett_doc::BoardTimer;
+use reissbrett_doc::{BoardTimer, VOTE_QUESTION_MAX};
 use reissbrett_engine::cmd::facilitate::{self, BADGE_PX};
 use serde_json::{Value, json};
 
@@ -15,6 +15,8 @@ use crate::theme::{Tokens, regular, semibold};
 use crate::widgets;
 
 const CELL: f32 = 28.0;
+/// The most width a running vote's question takes in the pill.
+const QUESTION_PILL_W: f32 = 220.0;
 /// The presets the timer offers (minutes).
 const PRESETS: [u32; 5] = [1, 3, 5, 10, 15];
 /// What a vote can be on, as `board.vote {on}` takes it.
@@ -24,7 +26,7 @@ const SCOPES: [(&str, &str); 3] = [("all", tr_noop("All objects")), ("stickies",
 /// board), or running (your votes left).
 enum VoteView {
     Off { results: bool },
-    Running { left: u32 },
+    Running { left: u32, question: String },
 }
 
 fn vote_view(app: &FigApp) -> VoteView {
@@ -32,7 +34,7 @@ fn vote_view(app: &FigApp) -> VoteView {
     match &doc.vote {
         Some(vote) if !vote.ended => {
             let used: u32 = facilitate::mine(doc, &facilitate::voter(&app.session, &Value::Null)).iter().map(|m| m.1).sum();
-            VoteView::Running { left: vote.per_person.saturating_sub(used) }
+            VoteView::Running { left: vote.per_person.saturating_sub(used), question: vote.question.clone() }
         }
         ended => VoteView::Off { results: ended.is_some() || !doc.vote_history.is_empty() },
     }
@@ -167,11 +169,21 @@ fn vote_part(app: &mut FigApp, ui: &mut Ui, vote: VoteView, editable: bool, t: &
                 results_popup(app, &resp, editable);
             }
         }
-        VoteView::Running { left } => {
+        VoteView::Running { left, question } => {
             let (r, resp) = ui.allocate_exact_size(vec2(20.0, CELL), egui::Sense::hover());
             icons::paint(ui.painter(), Rect::from_center_size(r.center(), vec2(16.0, 16.0)), Icon::Vote, t.accent_text);
             let hint = tr("Click objects to vote; click your badge to take a vote back");
             resp.on_hover_text(hint);
+            // While it runs the question is cut to fit the pill; the whole of it shows in the
+            // results and as a tip.
+            if !question.is_empty() {
+                let shown = widgets::elide(ui, &question, QUESTION_PILL_W);
+                let resp = ui.label(RichText::new(shown.as_str()).font(semibold(12.0)).color(t.text));
+                if shown != question {
+                    resp.on_hover_text(question.as_str());
+                }
+                ui.add_space(6.0);
+            }
             ui.label(RichText::new(trn("{n} votes left", left as usize, &[])).font(regular(12.0)).color(t.text)).on_hover_text(hint);
             ui.add_space(4.0);
             if editable && widgets::button(ui, tr("End vote"), true, true).clicked() {
@@ -194,8 +206,21 @@ fn vote_popup(app: &mut FigApp, anchor: &egui::Response) {
         if on == 2 && !selected {
             on = 0;
         }
+        let question_id = egui::Id::unique("board_vote_question");
+        let mut question: String = ui.data(|d| d.get_temp(question_id)).unwrap_or_default();
+        let secondary = Tokens::get(ui.ctx()).text_secondary;
+        widgets::label(ui, tr("Question"), secondary);
+        let field = egui::Id::unique("board_vote_question_field");
+        if let Some(v) = widgets::text_field(ui, field, &question, ui.available_width(), tr("What is the vote about?")) {
+            // Longer than the vote takes: cut here, and the counter says so.
+            question = v.chars().take(VOTE_QUESTION_MAX).collect();
+        }
+        if !question.is_empty() {
+            widgets::label(ui, &trf("{n} of {max}", &[("n", &question.chars().count()), ("max", &VOTE_QUESTION_MAX)]), secondary);
+        }
+        ui.data_mut(|d| d.insert_temp(question_id, question.clone()));
         ui.horizontal(|ui| {
-            widgets::label(ui, tr("Votes per person"), Tokens::get(ui.ctx()).text_secondary);
+            widgets::label(ui, tr("Votes per person"), secondary);
             ui.add(egui::DragValue::new(&mut votes).range(1..=99));
         });
         for (i, (_, label)) in SCOPES.iter().enumerate() {
@@ -210,7 +235,13 @@ fn vote_popup(app: &mut FigApp, anchor: &egui::Response) {
         });
         let scope = SCOPES.get(on).map_or("all", |s| s.0);
         if widgets::button(ui, tr("Start vote"), true, true).clicked() {
-            app.run("board.vote", json!({"action": "start", "votes": votes, "on": scope}));
+            let mut params = json!({"action": "start", "votes": votes, "on": scope});
+            if !question.trim().is_empty() {
+                params["question"] = json!(question.trim());
+            }
+            if app.run("board.vote", params).is_some() {
+                ui.data_mut(|d| d.remove::<String>(question_id));
+            }
             ui.close();
         }
     });
@@ -235,6 +266,10 @@ fn results_popup(app: &mut FigApp, anchor: &egui::Response, editable: bool) {
             widgets::label(ui, tr("No votes yet"), secondary);
         }
         let Some(session) = sessions.get(pick) else { return };
+        if !session.vote.question.is_empty() {
+            // The whole question, wrapped.
+            ui.add(egui::Label::new(RichText::new(session.vote.question.as_str()).font(semibold(12.0))).wrap());
+        }
         for row in &session.rows {
             result_row(app, ui, row, secondary);
         }

@@ -345,3 +345,23 @@ fn ties_share_a_rank() {
     let ranks: Vec<u64> = r["results"].as_array().unwrap().iter().map(|x| x["rank"].as_u64().unwrap()).collect();
     assert_eq!(ranks, vec![1, 1, 1, 4], "{r}");
 }
+
+/// A vote's question is kept whole (up to 200 characters), travels with the vote into its kept
+/// results, and a longer one is refused rather than cut.
+#[test]
+fn a_vote_keeps_its_question() {
+    let mut s = board();
+    let a = sticky(&mut s, 0.0, "A");
+    let long = "q".repeat(201);
+    assert!(s.execute("board.vote", &json!({"action": "start", "question": long})).is_err(), "over 200 characters");
+    assert!(s.doc().unwrap().vote.is_none(), "a refused start changes nothing");
+    let question = "w".repeat(200);
+    let r = ex(&mut s, "board.vote", json!({"action": "start", "question": format!("  {question} ")}));
+    assert_eq!(r["question"], json!(question), "trimmed, whole");
+    ex(&mut s, "board.vote", json!({"action": "cast", "id": a}));
+    ex(&mut s, "board.vote", json!({"action": "end"}));
+    let r = ex(&mut s, "board.voteResults", json!({}));
+    assert_eq!(r["sessions"][0]["question"], json!(question), "kept with the results");
+    let r = ex(&mut s, "board.vote", json!({"action": "start"}));
+    assert_eq!(r["question"], json!(""), "no question asked, none kept");
+}
