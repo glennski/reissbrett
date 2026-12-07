@@ -302,6 +302,115 @@ is answered like a file that doesn't exist. Requests a browser makes from anothe
 `Origin` that isn't the server's) are refused, a token may make 240 requests a minute, and a request
 may be 1 MiB.
 
+### Read-only development profile (`/mcp/dev`, `mcp --dev`)
+
+A coding agent that builds a design in code needs to *read* it, and nothing more. The development
+profile is the same server with only the tools that read, so connecting an agent to it cannot
+change, save, open or delete anything. It is three separate walls, so a mistake in one does not
+open the others:
+
+1. **Its tools.** `tools/list` offers only `dev_target`, `dev_spec`, `dev_preview`, `dev_changes`,
+   `dev_read` and `dev_commands` (and, on the server, `list_files` and `workspace_status`). There
+   is no `run_command`, `batch`, `create_node`, `set_properties`, `open_file`, `save_file`, `undo`,
+   screenshot or pointer tool, no resource and no prompt.
+2. **Its backend.** Every call runs on a backend that passes only `engine.commands`,
+   `document.inspect`, `node.get` and `engine.execute` of a command on one allow list
+   (`reissbrett_engine::handoff::READ_COMMANDS`: `node.get`, `node.find`, `inspect.*`, `dev.*`,
+   `version.list`, `branch.list`, `variable.list`, `style.list`, `component.list`, …). Anything else is
+   refused whichever tool asked, `dev.compare` with `show` (it opens a view) and `codeConnect.list`
+   with `root` (it reads the server's folders) included. A test asserts that every entry is a
+   command that does not edit.
+3. **Its link to the file.** On the server the workspace joins files with a read-only hello: the
+   store admits it as a *viewer*, so the file itself refuses an edit.
+
+**Server.** `https://YOUR-SERVER/mcp/dev` takes a token with the OAuth scope `mcp.dev` (or `mcp`,
+which is more). The consent page says "Read-only: it can't change, save or delete anything". A
+token with only `mcp.dev` is refused (`403`, `insufficient_scope`) at `/mcp`. Its workspace is
+kept apart from the app's editing one.
+
+```sh
+claude mcp add --transport http reissbrett-dev https://YOUR-SERVER/mcp/dev
+```
+
+**On this computer.** `reissbrett-cli mcp --dev` serves the same tools on stdio over a headless
+session (both automation roots are still required, as without `--dev`), over the open window
+(`--attach PORT`) or, with the ArtCraft Launcher's agents switch on, over the open app:
+
+```sh
+claude mcp add reissbrett-dev -- /path/to/reissbrett-cli mcp --dev --automation-read-root DIR --automation-write-root DIR
+```
+
+`--listen PORT` serves them over HTTP instead, for an agent that speaks only that, and is **off
+unless you start it**. It is strictly local: it binds `127.0.0.1` only (0 picks a free port), answers
+a request only when its `Host` is `127.0.0.1:PORT` or `localhost:PORT` and it has no `Origin` (a
+web page sends one), and wants `Authorization: Bearer <token>` with the token of *this launch*. The
+token is written to `control/dev-mcp-PORT.token` in the settings folder, readable by you only; its
+path is printed, the token never is, and it is not logged. A new start has a new token. The
+endpoint is `http://127.0.0.1:PORT/mcp`.
+
+```sh
+reissbrett-cli mcp --dev --attach 7979 --listen 7980
+claude mcp add --transport http reissbrett-dev http://127.0.0.1:7980/mcp --header "Authorization: Bearer $(cat ~/PATH/TO/dev-mcp-7980.token)"
+```
+
+**Name the target in every call.** The profile is stateless: each read says which file (`file`
+on the server, an id from `list_files`; `document` elsewhere, an id from
+`dev_read {command: "doc.list"}`), which `branch` (a name or an id from `branch.list`; it has to be
+open in the session, because the profile opens nothing, and a branch that is not there is an
+error, never the main file in its place) and which layers (`ids`) or `page`. Nothing follows the tab
+in front or the selection, so two agents, or an agent and a person, never read each other's state.
+A call without a file is refused. Every answer carries a `snapshot` (the file, its branch and
+where its history stands: the live revision of a shared file, the latest saved version, whether
+there are unsaved changes), so an agent can see which state it read.
+
+**`dev_target`** says which of the named layers exist in that state and which are gone
+(`status: ok | missing | empty`); a layer that is gone is reported, never replaced.
+
+**`dev_spec`** (`dev.spec`, also a command of the full profile) is the structured handoff of
+layers or a page: per layer the blocks `layout`, `typography`, `appearance`, `tokens`, `component`
+(with its `codeMapping`), `states`, `notes` and `motion`. Every block has a `status`:
+
+| Status | Meaning |
+|---|---|
+| `present` | the file says it; `origin` says where from (explicit values, derived layout, a variable…) |
+| `missing` | the file says nothing: do not make a default up (no bound variable, no code mapping, no motion, no responsive intent) |
+| `unknown` | the file has the data but it could not be read |
+| `unsupported` | the file format cannot say it (stagger between layers, a reduced-motion alternative) |
+| `notApplicable` | it makes no sense for this layer (typography of a rectangle) |
+
+Once at the top: `tokens` with, for each variable a layer is bound to, **the alias chain** (each
+step: variable, collection, mode, what it stores) **and the effective value in every mode** of its
+collection; the styles, the components with their code links, the `responsive` intent the designer
+stated (frames marked mobile, tablet or desktop, rules in annotations, `explicit: false` when there
+is none), the assets and `missing` for what a reader may not assume. A big spec is cut to `maxNodes`
+and `maxBytes` and says so under `truncated`: ask again for the parts you need.
+
+**`dev_preview {id, width, height?}`** (`dev.preview`) works out what a frame's auto layout,
+wrapping and constraints do at another width on a *copy*: the file, its history and its revision
+stay as they were. It is labelled `observed`: observed behaviour, not intent. The intent the file
+states comes beside it as `documentedIntent`.
+
+**`dev_changes {base, to?, ids?, page?, limit?, cursor?}`** (`dev.changes`) says what changed since a
+saved version (ids from `version.list`) and another one or now: the direct property changes first,
+then what layers **inherit from changed main components** (those that follow the change and those
+that keep their own value, by override group) and **from changed variables** (through an alias too),
+each with its cause. A baseline that does not exist is refused, not replaced by another. It pages
+with `nextCursor`, and `readiness` lists the layers' development status.
+
+**`dev_read {command, params}`** runs one other reading command, `dev_commands` lists them.
+
+**Known gaps.**
+- *Ready for development* is a status on a layer, not a reviewed revision: the file holds no
+  revision it was marked at, so `dev_changes` reports the status and what changed since a version
+  you name, and does not claim a layer was reviewed.
+- A branch is read only while it is open in the session. On a server, a branch lives with the person
+  who made it: the workspace sees the branches of the joined file only.
+- Stagger and reduced motion are `unsupported`: the file format does not store them.
+- Starting and stopping the local listener from the app's Dev Mode panel is not built yet; it is
+  started with `reissbrett-cli mcp --dev --listen`.
+- Variables bound only through a shared style are not traced to their layers in `dev_changes`, and a
+  layer that is renamed or moved is matched by id (a copy under a new id is removed and added).
+
 ## Conventions agents must know
 
 - Coordinates are **page units** (1 unit = 1 px at 100% zoom), x right, **y down**.
