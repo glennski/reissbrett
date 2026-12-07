@@ -366,7 +366,10 @@ impl FigApp {
             // The Agent's chat is 360 pt wide where the other panels are 240 (RSB-150).
             let chat = self.ui.left_tab == LeftTab::Agent && !self.ui.versions.open;
             let asked = if chat { crate::chat::pane_width(self.ui.left_width) } else { self.ui.left_width };
-            fit_panels(ui.available_width(), left_open.then_some(asked), right_open.then_some(self.ui.right_width))
+            // Developer Mode's inspector is at least its own width: it holds code and specs.
+            let right_wanted =
+                if self.ui.right_tab == RightTab::Inspect { self.ui.right_width.max(crate::dev_mode::INSPECTOR_WIDTH) } else { self.ui.right_width };
+            fit_panels(ui.available_width(), left_open.then_some(asked), right_open.then_some(right_wanted))
         };
         let rows = ui.available_rect_before_wrap().y_range();
         let mut edges: Vec<(&str, f32, f32, f32)> = Vec::new();

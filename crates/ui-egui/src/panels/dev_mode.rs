@@ -26,6 +26,9 @@ use crate::theme::{ACCENT, Tokens, doc_c32, regular, semibold};
 use crate::widgets::{self, DropLead, PAD};
 use crate::{FigApp, RightTab};
 
+/// The least width of the right panel while the Inspect tab is open (the Design panel keeps what
+/// the user dragged it to): the code, specs and annotations need it.
+pub(crate) const INSPECTOR_WIDTH: f32 = 360.0;
 /// Width of an annotation callout on the canvas.
 const CALLOUT_W: f32 = 220.0;
 /// Gap between a layer and its callouts.

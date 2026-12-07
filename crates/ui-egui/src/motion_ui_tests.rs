@@ -318,23 +318,65 @@ fn a_dragged_keyframe_lands_at_the_time_under_the_pointer() {
     assert!(times[1].abs_diff(500) <= 40, "the key lands under the pointer at 500 ms: {times:?}");
 }
 
+/// The easing of the keyframe of the rectangle's x track at `time`.
+fn easing_at(u: &Ui, c: u64, r: NodeId, time: u32) -> reissbrett_geom::Easing {
+    let doc = u.app.session.doc().unwrap();
+    doc.motion_clip(c).and_then(|c| c.track(r, "x")).and_then(|t| t.key_at(time)).map(|k| k.easing).expect("the keyframe is there")
+}
+
+fn segment_into_1000(c: u64, r: NodeId) -> crate::motion_easing::Target {
+    crate::motion_easing::Target { clip: c, node: r, property: "x".into(), time: 0, to: 1000, name: "Rectangle / X".into() }
+}
+
 #[test]
-fn the_easing_editor_fits_above_the_footer_and_names_its_kind_picker() {
+fn the_inspector_names_the_transition_picker_and_the_popover_keeps_its_parts_in_the_window() {
     let (mut u, r, c) = setup();
     open(&mut u, json!({"on": true, "clip": c}));
     select_key(&mut u, r, 1000);
     let all = nodes(&mut u);
-    let foot = all.iter().filter(|(l, ..)| l.starts_with("The canvas shows")).map(|(.., b)| b.min.y).fold(f32::INFINITY, f32::min);
-    assert!(foot.is_finite(), "the footer is in the tree");
-    for part in ["Curve handle 1", "Curve handle 2", "X1", "Y1", "X2", "Y2", "Curve:"] {
-        let b = all.iter().find(|(l, ..)| l.starts_with(part)).unwrap_or_else(|| panic!("no {part} in the tree")).2;
-        assert!(b.max.y <= foot, "{part} ends at {} and runs into the footer at {foot}", b.max.y);
-    }
     let picker = all.iter().find(|(l, role, _)| *role == egui::accesskit::Role::ComboBox && l.starts_with("Easing"));
     assert!(picker.is_some(), "the kind picker is named by what it sets: {:?}", all.iter().map(|(l, ..)| l.as_str()).collect::<Vec<_>>());
+    crate::motion_easing::open(&mut u.app, segment_into_1000(c, r), reissbrett_geom::Easing::Linear);
+    settle(&mut u);
+    let window = u.ctx.content_rect();
+    let all = nodes(&mut u);
+    for part in ["Curve handle 1", "Curve handle 2", "X1", "Y1", "X2", "Y2", "Curve:", "Apply", "Reset"] {
+        let b = all.iter().find(|(l, ..)| l.starts_with(part)).unwrap_or_else(|| panic!("no {part} in the tree")).2;
+        assert!(window.contains_rect(b), "{part} at {b:?} is outside the window {window:?}");
+    }
 }
 
-/// The vertical lines drawn in the accent colour at the playhead's width, as their lengths.
+#[test]
+fn a_curve_in_the_popover_is_written_by_apply_and_by_nothing_else() {
+    let (mut u, r, c) = setup();
+    open(&mut u, json!({"on": true, "clip": c}));
+    select_key(&mut u, r, 1000);
+    crate::motion_easing::open(&mut u.app, segment_into_1000(c, r), reissbrett_geom::Easing::Linear);
+    u.app.ui.motion.easing.draft = Some(reissbrett_geom::Easing::EaseOut);
+    settle(&mut u);
+    assert_eq!(easing_at(&u, c, r, 0), reissbrett_geom::Easing::Linear, "a draft is only drawn, not written");
+    // Closing drops the draft.
+    u.app.ui.motion.easing.close();
+    settle(&mut u);
+    assert_eq!(easing_at(&u, c, r, 0), reissbrett_geom::Easing::Linear);
+    // Apply writes it, to the segment's start (the keyframe before the selected one), as one undo step.
+    crate::motion_easing::open(&mut u.app, segment_into_1000(c, r), reissbrett_geom::Easing::Linear);
+    u.app.ui.motion.easing.draft = Some(reissbrett_geom::Easing::EaseOut);
+    settle(&mut u);
+    let at = bounds_named(&mut u, "Apply").center();
+    let button = |pressed| Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+    u.frame(vec![Event::PointerMoved(at)]);
+    u.frame(vec![button(true)]);
+    u.frame(vec![button(false)]);
+    settle(&mut u);
+    assert_eq!(easing_at(&u, c, r, 0), reissbrett_geom::Easing::EaseOut, "Apply wrote the draft to the keyframe the segment starts at");
+    assert_eq!(easing_at(&u, c, r, 1000), reissbrett_geom::Easing::Linear, "the selected keyframe's own easing is the next segment's");
+    assert!(u.app.ui.motion.easing.open.is_none(), "Apply closes the popover");
+    u.app.session.execute("edit.undo", &json!({})).unwrap();
+    assert_eq!(easing_at(&u, c, r, 0), reissbrett_geom::Easing::Linear, "one undo takes it back");
+}
+
+/// The vertical lines drawn in the violet of the playhead at its width, as their lengths.
 fn playhead_lines(u: &mut Ui) -> Vec<f32> {
     fn walk(shape: &egui::Shape, accent: egui::Color32, out: &mut Vec<f32>) {
         match shape {
@@ -345,7 +387,7 @@ fn playhead_lines(u: &mut Ui) -> Vec<f32> {
             _ => {}
         }
     }
-    let accent = crate::theme::Tokens::get(&u.ctx).accent;
+    let accent = crate::theme::Tokens::get(&u.ctx).component;
     let out = u.frame_output(vec![]);
     let mut lines = Vec::new();
     out.shapes.iter().for_each(|s| walk(&s.shape, accent, &mut lines));

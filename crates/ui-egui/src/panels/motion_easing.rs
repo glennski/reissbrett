@@ -1,9 +1,13 @@
-//! The easing editor of the motion timeline (RSB-120): the easing of the selected keyframe as a preset
-//! (linear, ease in, ease out, ease in-out, steps) or a cubic Bézier with two draggable handles and
-//! four number fields. Every change is `motion.easing.set` (one undo step); while a handle is dragged
-//! the curve shows a draft and the command runs once, when it is let go.
+//! The easing editor of the motion timeline (RSB-120, redesigned in RSB-161): the easing of the
+//! transition into the selected keyframe, edited in a popover as a preset (linear, ease in, ease out,
+//! ease in-out, steps) or a cubic Bézier with two draggable handles and four number fields.
+//!
+//! The popover edits a draft: dragging a handle or typing a coordinate only changes the curve it
+//! shows. Apply writes it with `motion.easing.set` (one undo step), Reset goes back to the curve the
+//! popover opened with, and closing it (the X, Escape or a press outside) writes nothing.
 
-use egui::{Align2, CornerRadius, Rect, Sense, Shape, Stroke, StrokeKind, Ui, UiBuilder, pos2, vec2};
+use egui::accesskit::Role;
+use egui::{Context, CornerRadius, Id, Rect, RichText, Sense, Shape, Stroke, StrokeKind, Ui, pos2, vec2};
 use reissbrett_doc::NodeId;
 use reissbrett_geom::Easing;
 use serde_json::json;
@@ -12,26 +16,62 @@ use crate::FigApp;
 use crate::a11y;
 use crate::i18n::{tr, trf};
 use crate::motion_panel::take_key;
+use crate::popover::{Hold, Open, Popover};
 use crate::right::{menu_check, menu_popup};
-use crate::theme::{Tokens, regular, semibold};
+use crate::theme::{self, Tokens, regular};
 use crate::widgets::{self, FieldEdit, Lead};
 
-/// The keyframe whose easing is edited.
+/// The popover's width (the design's easing popover is 336 wide).
+pub const POPOVER_W: f32 = 336.0;
+/// The curve plot's height: its 0 to 1 band is the middle half of it, the rest is room to overshoot.
+const PLOT_H: f32 = 200.0;
+/// The room the popover is assumed to need before it has been laid out once.
+const POPOVER_H_GUESS: f32 = 420.0;
+
+/// The transition whose easing is edited: the segment between two keyframes of a track. The easing
+/// of a segment is stored on the keyframe it starts at (`time`); the keyframe the user selected is
+/// the one it ends at (`to`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Target {
     pub clip: u64,
     pub node: NodeId,
     pub property: String,
+    /// The keyframe the segment starts at: where `motion.easing.set` writes.
     pub time: u32,
-    /// What the editor's title says ("Opacity of Rectangle 1").
+    /// The keyframe it ends at (the selected one).
+    pub to: u32,
+    /// What the editor's title says ("Rectangle 1 / Opacity").
     pub name: String,
+}
+
+/// The popover's editing session: the segment and the curve it had when the popover opened (what
+/// Reset goes back to).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Editing {
+    pub target: Target,
+    pub start: Easing,
 }
 
 /// The editor's own state (in [`crate::motion_panel::MotionUi`]).
 #[derive(Default)]
 pub struct EasingUi {
-    /// The curve while a handle or a field is being dragged: shown, not yet written.
+    /// The curve being edited while the popover is open: shown on its plot, written only by Apply.
     pub draft: Option<Easing>,
+    /// The popover is open for this segment.
+    pub open: Option<Editing>,
+    popover: Option<Popover>,
+}
+
+impl EasingUi {
+    /// Close the popover and drop the draft: nothing was written.
+    pub fn close(&mut self) {
+        *self = Self::default();
+    }
+}
+
+/// Open the popover for `target`, whose segment has `current`.
+pub fn open(app: &mut FigApp, target: Target, current: Easing) {
+    app.ui.motion.easing = EasingUi { draft: Some(current), open: Some(Editing { target, start: current }), popover: None };
 }
 
 /// The kinds of easing the dropdown offers.
@@ -134,7 +174,7 @@ pub fn from_plot(plot: Rect, pos: egui::Pos2) -> (f64, f64) {
     (x, PLOT_Y.0 + fy * (PLOT_Y.1 - PLOT_Y.0))
 }
 
-/// Write `e` as the easing of `target`'s keyframe.
+/// Write `e` as the easing of the segment `target` names.
 fn commit(app: &mut FigApp, target: &Target, e: Easing) {
     app.run(
         "motion.easing.set",
@@ -142,98 +182,63 @@ fn commit(app: &mut FigApp, target: &Target, e: Easing) {
     );
 }
 
-/// Where the plot starts below the top of the editor: the title and the kind picker are above it.
-const PLOT_TOP: f32 = 52.0;
-/// What the curve's name under the plot needs.
-const CURVE_NAME_H: f32 = 14.0;
-
-/// The side of the plot in an editor `height` high: as large as fits above the name of the curve
-/// (up to a comfortable size), never so small it cannot be dragged.
-pub fn plot_side(height: f32) -> f32 {
-    (height - PLOT_TOP - CURVE_NAME_H).clamp(48.0, 104.0)
+/// Write `e` as the easing of the segment `target` names, from outside the popover (the
+/// inspector's kind picker).
+pub fn set(app: &mut FigApp, target: &Target, e: Easing) {
+    commit(app, target, e);
 }
 
-/// The four number fields of a curve (`X1`, `Y1`, `X2`, `Y2`) in two columns in `col`.
-fn curve_fields(app: &mut FigApp, ui: &mut Ui, col: Rect, base: &egui::Id, target: &Target, p: [f64; 4]) {
-    let cell = ((col.width() - 4.0) / 2.0).max(40.0);
-    for (i, label) in [tr("X1"), tr("Y1"), tr("X2"), tr("Y2")].into_iter().enumerate() {
-        let at = col.min + vec2((i % 2) as f32 * (cell + 4.0), (i / 2) as f32 * (widgets::FIELD_H + 4.0));
-        let edit = ui.scope_builder(UiBuilder::new().max_rect(Rect::from_min_size(at, vec2(cell, widgets::FIELD_H))), |ui| {
-            widgets::number_field(ui, base.with(("field", i)), Lead::Text(label), Some(p[i]), "", cell, 0.01)
-        });
-        let apply = |v: f64| {
-            let h = i / 2;
-            let (x, y) = if i % 2 == 0 { (v, p[h * 2 + 1]) } else { (p[h * 2], v) };
-            with_point(p, h, x, y)
-        };
-        match edit.inner {
-            Some(FieldEdit::Set(v)) => {
-                app.ui.motion.easing.draft = None;
-                commit(app, target, apply(v));
-            }
-            Some(FieldEdit::Scrub(v, true)) => {
-                app.ui.motion.easing.draft = None;
-                commit(app, target, apply(v));
-            }
-            Some(FieldEdit::Scrub(v, false)) => app.ui.motion.easing.draft = Some(apply(v)),
-            None => {}
-        }
-    }
-}
-
-/// Draw the editor in `area` (the right part of the timeline) for `target`, whose keyframe has
-/// `current`.
-pub fn show(app: &mut FigApp, ui: &mut Ui, area: Rect, target: &Target, current: Easing) {
+/// The popover's slot: the segment, the kind of easing, the curve with its handles, the four
+/// coordinate fields (or the step count), and Reset and Apply. Returns the curve Apply was
+/// pressed with.
+fn body(app: &mut FigApp, ui: &mut Ui, target: &Target, start: Easing) -> Option<Easing> {
+    a11y::container(ui, Role::Group, tr("Edit transition"));
     let t = Tokens::get(ui.ctx());
     let ctx = ui.ctx().clone();
-    let base = egui::Id::unique(("motion_easing", target.node, target.property.as_str(), target.time));
-    let shown = app.ui.motion.easing.draft.unwrap_or(current);
-    let title = trf("Easing of {name}", &[("name", &target.name)]);
-    let title = widgets::elide_font(ui, &title, area.width() - 16.0, semibold(11.0));
-    let title_rect = ui.painter().text(pos2(area.min.x + 8.0, area.min.y + 3.0), Align2::LEFT_TOP, &title, semibold(11.0), t.text);
-    // The painted title and curve name have nodes of their own, so a screen reader reads them.
-    let title_resp = ui.interact(title_rect, base.with("title"), Sense::hover());
-    a11y::label(&title_resp, &title);
+    let base = Id::unique(("motion_easing", target.node, target.property.as_str(), target.time));
+    let shown = app.ui.motion.easing.draft.unwrap_or(start);
+    ui.spacing_mut().item_spacing.y = 8.0;
+    // Which transition it is: the layer and property, and the two times it runs between.
+    let segment = trf("{name} · {from}–{to} ms", &[("name", &target.name), ("from", &target.time.to_string()), ("to", &target.to.to_string())]);
+    ui.add(egui::Label::new(RichText::new(segment).font(regular(11.0)).color(t.text_secondary)).truncate());
     // The kind of easing.
-    let picker = Rect::from_min_size(area.min + vec2(8.0, 20.0), vec2(area.width() - 16.0, widgets::FIELD_H));
     let mut picked = None;
-    ui.scope_builder(UiBuilder::new().max_rect(picker), |ui| {
-        let resp = widgets::dropdown(ui, Preset::of(shown).label(), picker.width(), None);
-        // Named for what it sets; the dropdown alone goes by the kind it shows.
-        a11y::combo(&resp, tr("Easing"), Preset::of(shown).label(), a11y::menu_open(&resp));
-        menu_popup(&resp).show(|ui| {
-            for p in Preset::ALL {
-                if menu_check(ui, p == Preset::of(shown), p.label(), "") {
-                    picked = Some(p);
-                    ui.close();
-                }
+    let kind = widgets::dropdown(ui, Preset::of(shown).label(), ui.available_width(), None);
+    // Named for what it sets; the dropdown alone goes by the kind it shows.
+    a11y::combo(&kind, tr("Easing"), Preset::of(shown).label(), a11y::menu_open(&kind));
+    menu_popup(&kind).show(|ui| {
+        for p in Preset::ALL {
+            if menu_check(ui, p == Preset::of(shown), p.label(), "") {
+                picked = Some(p);
+                ui.close();
             }
-        });
+        }
     });
     if let Some(p) = picked {
-        app.ui.motion.easing.draft = None;
-        let e = p.easing(current);
-        if e != current {
-            commit(app, target, e);
-        }
-        return;
+        app.ui.motion.easing.draft = Some(p.easing(shown));
+        return None;
     }
     // The curve.
-    let side = plot_side(area.height());
-    let plot = Rect::from_min_size(area.min + vec2(8.0, PLOT_TOP), vec2(side, side));
-    ui.painter().rect_filled(plot, CornerRadius::same(4), t.field);
-    ui.painter().rect_stroke(plot, CornerRadius::same(4), Stroke::new(1.0, t.border), StrokeKind::Inside);
+    let (plot, _) = ui.allocate_exact_size(vec2(ui.available_width(), PLOT_H), Sense::hover());
+    let radius = CornerRadius::same(theme::RADIUS_CONTROL);
+    ui.painter().rect_filled(plot, radius, t.field);
+    ui.painter().rect_stroke(plot, radius, Stroke::new(1.0, t.border), StrokeKind::Inside);
     for y in [0.0, 1.0] {
         let p = to_plot(plot, 0.0, y);
         ui.painter().hline(plot.x_range(), p.y, Stroke::new(1.0, t.border_strong));
     }
-    let curve: Vec<egui::Pos2> = (0..=48).map(|i| f64::from(i) / 48.0).map(|x| to_plot(plot, x, shown.apply(x))).collect();
+    let curve: Vec<egui::Pos2> = (0..=64).map(|i| f64::from(i) / 64.0).map(|x| to_plot(plot, x, shown.apply(x))).collect();
     let pts = points(shown);
     if let Some([x1, y1, x2, y2]) = pts {
         ui.painter().line_segment([to_plot(plot, 0.0, 0.0), to_plot(plot, x1, y1)], Stroke::new(1.0, t.border_strong));
         ui.painter().line_segment([to_plot(plot, 1.0, 1.0), to_plot(plot, x2, y2)], Stroke::new(1.0, t.border_strong));
     }
-    ui.painter().add(Shape::line(curve, Stroke::new(1.5, t.text)));
+    ui.painter().add(Shape::line(curve, Stroke::new(2.0, t.component)));
+    // The two ends of the curve: always visible, never draggable.
+    for end in [to_plot(plot, 0.0, 0.0), to_plot(plot, 1.0, 1.0)] {
+        ui.painter().circle_filled(end, 4.0, t.icon);
+        ui.painter().circle_stroke(end, 4.5, Stroke::new(1.0, t.panel));
+    }
     // The handles.
     if let Some(p) = pts {
         for h in 0..2 {
@@ -249,11 +254,6 @@ pub fn show(app: &mut FigApp, ui: &mut Ui, area: Rect, target: &Target, current:
                 let (px, py) = from_plot(plot, pos);
                 app.ui.motion.easing.draft = Some(with_point(p, h, px, py));
             }
-            if resp.drag_stopped()
-                && let Some(e) = app.ui.motion.easing.draft.take()
-            {
-                commit(app, target, e);
-            }
             if resp.has_focus() {
                 let moves = [
                     (egui::Key::ArrowLeft, -1.0, 0.0),
@@ -264,39 +264,93 @@ pub fn show(app: &mut FigApp, ui: &mut Ui, area: Rect, target: &Target, current:
                 for (key, dx, dy) in moves {
                     while let Some(m) = take_key(&ctx, key) {
                         let step = if m.shift { 0.1 } else { 0.01 };
-                        commit(app, target, with_point(p, h, x + dx * step, y + dy * step));
+                        let now = app.ui.motion.easing.draft.and_then(points).unwrap_or(p);
+                        app.ui.motion.easing.draft = Some(with_point(now, h, now[h * 2] + dx * step, now[h * 2 + 1] + dy * step));
                     }
                 }
             }
-            let ring = if resp.hovered() || resp.dragged() || resp.has_focus() { t.accent_text } else { t.panel };
-            ui.painter().circle_filled(c, 5.0, t.accent);
-            ui.painter().circle_stroke(c, 5.5, Stroke::new(1.5, ring));
-            a11y::ring_around(ui, Rect::from_center_size(c, vec2(16.0, 16.0)), &resp);
+            let ring = if resp.hovered() || resp.dragged() || resp.has_focus() { t.text } else { t.panel };
+            ui.painter().circle_filled(c, 6.0, t.component);
+            ui.painter().circle_stroke(c, 6.5, Stroke::new(1.5, ring));
+            a11y::ring_around(ui, Rect::from_center_size(c, vec2(18.0, 18.0)), &resp);
         }
     }
-    // The numbers: the four of a curve in two columns, or the steps.
-    let col = Rect::from_min_size(pos2(plot.max.x + 12.0, plot.min.y), vec2((area.max.x - plot.max.x - 20.0).max(60.0), side));
+    // The numbers: the four of a curve in a row (8 pt inset, they are narrow), or the steps.
     match (pts, shown) {
-        (Some(p), _) => curve_fields(app, ui, col, &base, target, p),
-        (None, Easing::Step { steps, jump_start }) => {
-            ui.scope_builder(UiBuilder::new().max_rect(col), |ui| {
-                ui.spacing_mut().item_spacing.y = 2.0;
-                let edit = widgets::number_field(ui, base.with("steps"), Lead::Text(tr("Steps")), Some(f64::from(steps)), "", col.width(), 1.0);
-                if let Some(FieldEdit::Set(v) | FieldEdit::Scrub(v, true)) = edit {
-                    commit(app, target, Easing::Step { steps: v.round().clamp(1.0, 1024.0) as u32, jump_start });
-                }
-                if widgets::checkbox(ui, jump_start, tr("Jump at start")) {
-                    commit(app, target, Easing::Step { steps, jump_start: !jump_start });
+        (Some(p), _) => {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                let cell = ((ui.available_width() - 3.0 * 8.0) / 4.0).max(40.0);
+                for (i, label) in [tr("X1"), tr("Y1"), tr("X2"), tr("Y2")].into_iter().enumerate() {
+                    let edit = widgets::number_field(ui, base.with(("field", i)), Lead::Text(label), Some(p[i]), "", cell, 0.01);
+                    if let Some(FieldEdit::Set(v) | FieldEdit::Scrub(v, _)) = edit {
+                        let h = i / 2;
+                        let (x, y) = if i % 2 == 0 { (v, p[h * 2 + 1]) } else { (p[h * 2], v) };
+                        app.ui.motion.easing.draft = Some(with_point(p, h, x, y));
+                    }
                 }
             });
         }
+        (None, Easing::Step { steps, jump_start }) => {
+            let edit = widgets::number_field(ui, base.with("steps"), Lead::Text(tr("Steps")), Some(f64::from(steps)), "", ui.available_width(), 1.0);
+            if let Some(FieldEdit::Set(v) | FieldEdit::Scrub(v, _)) = edit {
+                app.ui.motion.easing.draft = Some(Easing::Step { steps: v.round().clamp(1.0, 1024.0) as u32, jump_start });
+            }
+            if widgets::checkbox(ui, jump_start, tr("Jump at start")) {
+                app.ui.motion.easing.draft = Some(Easing::Step { steps, jump_start: !jump_start });
+            }
+        }
         (None, _) => {}
     }
-    // What the curve is, for reading.
-    let curve = shown.sanitized().name();
-    let curve_rect = ui.painter().text(pos2(area.min.x + 8.0, plot.max.y + 2.0), Align2::LEFT_TOP, &curve, regular(10.0), t.text_secondary);
-    let curve_resp = ui.interact(curve_rect, base.with("curve"), Sense::hover());
-    a11y::label(&curve_resp, &trf("Curve: {name}", &[("name", &curve)]));
+    // What the curve is, and how to change it.
+    let name = shown.sanitized().name();
+    ui.add(egui::Label::new(RichText::new(trf("Curve: {name}", &[("name", &name)])).font(regular(11.0)).color(t.text_secondary)).truncate());
+    ui.add(egui::Label::new(RichText::new(tr("Drag the handles or enter the coordinates.")).font(regular(11.0)).color(t.text_secondary)));
+    // Reset goes back to the curve the popover opened with; Apply writes the draft.
+    let changed = shown != start;
+    let mut apply = None;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 8.0;
+        let reset = widgets::button(ui, tr("Reset"), false, changed);
+        if !changed {
+            a11y::disabled(&reset);
+        }
+        if reset.clicked() {
+            app.ui.motion.easing.draft = Some(start);
+        }
+        let done = widgets::button(ui, tr("Apply"), true, changed);
+        if !changed {
+            a11y::disabled(&done);
+        }
+        if done.clicked() {
+            apply = Some(shown);
+        }
+    });
+    apply
+}
+
+/// Draw the popover while one is open, above `dock` (the timeline's panel), for the segment the
+/// selected keyframe ends.
+pub fn show(app: &mut FigApp, ctx: &Context, dock: Rect) {
+    let Some(Editing { target, start }) = app.ui.motion.easing.open.clone() else { return };
+    let mut pop =
+        app.ui.motion.easing.popover.take().unwrap_or_else(|| Popover::new("motion_easing_popover", tr("Edit transition")).width(POPOVER_W));
+    // Its right edge in line with the dock's, its bottom just above the dock.
+    let height = if pop.rect.is_positive() { pop.rect.height() } else { POPOVER_H_GUESS };
+    let at = pos2(dock.max.x - POPOVER_W - 12.0, dock.min.y - 8.0 - height);
+    let mut applied = None;
+    let closed = pop.show(ctx, Open::At(at), Hold::default(), |ui| applied = body(app, ui, &target, start));
+    if let Some(e) = applied {
+        // Nothing to write when it is the curve the segment already has.
+        if e != start {
+            commit(app, &target, e);
+        }
+        app.ui.motion.easing.close();
+    } else if closed {
+        app.ui.motion.easing.close();
+    } else {
+        app.ui.motion.easing.popover = Some(pop);
+    }
 }
 
 #[cfg(test)]
