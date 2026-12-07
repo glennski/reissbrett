@@ -35,6 +35,7 @@ pub mod message;
 pub mod replica;
 pub mod server;
 pub mod sim;
+pub mod snapshot;
 
 use std::collections::BTreeSet;
 
@@ -99,6 +100,10 @@ pub struct Limits {
     /// About how many bytes those batches may hold together ([`server::weight`]). 64 MiB by
     /// default, so a long busy session (on a desktop host too) keeps a bounded log.
     pub max_log_bytes: usize,
+    /// The largest chunk message in bytes (wire version and envelope included) the server sends a
+    /// document in to a client that reads [`snapshot`] chunks; the client's own limit may make it
+    /// smaller. A document whose snapshot fits one chunk is sent as before, in the welcome.
+    pub snapshot_chunk_bytes: usize,
 }
 
 impl Default for Limits {
@@ -112,6 +117,7 @@ impl Default for Limits {
             max_log_batches: 10_000,
             max_log_changes: 1_000_000,
             max_log_bytes: 64 << 20,
+            snapshot_chunk_bytes: snapshot::DEFAULT_CHUNK_BYTES,
         }
     }
 }
@@ -180,5 +186,7 @@ mod server_tests;
 mod signal_tests;
 #[cfg(test)]
 mod sim_tests;
+#[cfg(test)]
+mod snapshot_tests;
 #[cfg(test)]
 mod undo_tests;

@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::Error;
 use crate::change::Change;
+use crate::snapshot::{MIN_CHUNK_BYTES, SnapshotChunk, SnapshotHeader};
 
 /// The protocol version a client announces in [`Hello`] (2: the welcome says what you may do, and
 /// connections can manage a server or use a file's team library).
@@ -61,9 +62,34 @@ pub const CONTEXT: &str = "context";
 /// don't say so (older ones couldn't decode the variants at all).
 pub const MOTION: &str = "motion";
 
+/// The word a client puts in its [`Hello::client_version`], with the chunk message size it accepts
+/// at most in bytes after an equals sign (`chunked-snapshot=1048576`), when it assembles
+/// [`CatchUp::Chunked`] snapshots ([`SnapshotReceiver`](crate::snapshot::SnapshotReceiver)): a
+/// server sends the document in bounded chunks only to clients that say so, and never in chunks
+/// larger than this. A build announces it only where its transport really assembles chunks (the
+/// plain [`client_version`] doesn't carry it).
+pub const CHUNKED_SNAPSHOT: &str = "chunked-snapshot";
+
 /// The `client_version` this build announces: its version, then what it reads beyond the protocol.
 pub fn client_version() -> String {
     format!("{} {SIGNALS} {HOSTING} {COMMENTS} {PACKED} {DESIGN_REVIEW} {BRANCHES} {DELTA_SNAPSHOT} {CONTEXT} {MOTION}", env!("CARGO_PKG_VERSION"))
+}
+
+/// [`client_version`] and, beyond it, [`CHUNKED_SNAPSHOT`] with the chunk message size
+/// `max_chunk_bytes` this client accepts at most.
+pub fn client_version_chunked(max_chunk_bytes: usize) -> String {
+    format!("{} {CHUNKED_SNAPSHOT}={max_chunk_bytes}", client_version())
+}
+
+/// The largest chunk message in bytes a [`Hello::client_version`] accepts, when it announces
+/// [`CHUNKED_SNAPSHOT`] with a size of at least [`MIN_CHUNK_BYTES`] (anything else, a missing or
+/// unreadable or too small size, is a client that reads whole welcomes only).
+pub fn chunk_limit(client_version: &str) -> Option<usize> {
+    client_version
+        .split_whitespace()
+        .find_map(|w| w.strip_prefix(CHUNKED_SNAPSHOT).and_then(|rest| rest.strip_prefix('=')))
+        .and_then(|n| n.parse::<usize>().ok())
+        .filter(|n| *n >= MIN_CHUNK_BYTES)
 }
 
 /// Whether `client_version` announces `word`.
@@ -389,6 +415,13 @@ pub enum CatchUp {
     /// ([`crate::delta_snapshot`]), for a client whose hello announced [`DELTA_SNAPSHOT`].
     /// Appended last so earlier postcard discriminants remain unchanged.
     DeltaSnapshot(Vec<u8>),
+    /// The whole document in bounded chunks ([`crate::snapshot`]): this says how many and how big,
+    /// and the [`ServerMsg::SnapshotChunk`] messages follow. Only for a client whose hello
+    /// announced [`CHUNKED_SNAPSHOT`]; the transport assembles them and hands the client an
+    /// ordinary welcome (with a [`Snapshot`](CatchUp::Snapshot), [`Packed`](CatchUp::Packed) or
+    /// [`DeltaSnapshot`](CatchUp::DeltaSnapshot)), so the sync client never sees this variant.
+    /// Appended last so earlier postcard discriminants remain unchanged.
+    Chunked(SnapshotHeader),
 }
 
 /// Opens a connection that manages a server's files (instead of [`Hello`]): the server's admin
@@ -1017,6 +1050,13 @@ pub enum ClientMsg {
     ResolveTeam(ResolveTeam),
     /// Shared branch actions (only to a server that sent [`ServerMsg::Branches`]).
     Branch(Box<BranchReq>),
+    /// The client has received every chunk of snapshot `snapshot_id` below `next`, in order (and
+    /// checked it, at the end): the server may send more. Only after a [`CatchUp::Chunked`]
+    /// welcome.
+    SnapshotAck {
+        snapshot_id: u64,
+        next: u32,
+    },
 }
 
 /// Server → client.
@@ -1092,6 +1132,11 @@ pub enum ServerMsg {
     Branches(Vec<SharedBranch>),
     /// A shared branch update, sent to clients announcing [`BRANCHES`].
     Branch(Box<BranchEvent>),
+    /// The next piece of the snapshot a [`CatchUp::Chunked`] welcome announced.
+    SnapshotChunk(SnapshotChunk),
+    /// The server began the snapshot over (its log no longer reaches back to the one just sent,
+    /// so the batches since can't follow it): drop what has arrived and take these chunks instead.
+    SnapshotRestart(SnapshotHeader),
 }
 
 /// (days since 1970-01-01, seconds-of-day, nanos) → (proleptic Gregorian year, the same wall-clock
@@ -1183,7 +1228,7 @@ pub fn decode_server(bytes: &[u8], max_bytes: usize) -> Result<ServerMsg, Error>
 }
 
 /// One postcard value that fills `body` (no trailing bytes).
-fn from_postcard<T: DeserializeOwned>(body: &[u8]) -> Result<T, Error> {
+pub(crate) fn from_postcard<T: DeserializeOwned>(body: &[u8]) -> Result<T, Error> {
     let (msg, rest) = postcard::take_from_bytes::<T>(body).map_err(|e| Error::Decode(e.to_string()))?;
     if !rest.is_empty() {
         return Err(Error::Decode(format!("{} bytes after the message", rest.len())));
@@ -1199,12 +1244,17 @@ pub fn pack(msg: &mut ServerMsg) -> Result<(), Error> {
     if let ServerMsg::Welcome { catch_up, .. } = msg
         && let CatchUp::Snapshot(changes) = catch_up
     {
-        let raw = postcard::to_allocvec(changes).map_err(|e| Error::Encode(e.to_string()))?;
-        let mut z = flate2::write::DeflateEncoder::new(Vec::with_capacity(raw.len() / 4), flate2::Compression::fast());
-        z.write_all(&raw).map_err(|e| Error::Encode(e.to_string()))?;
-        *catch_up = CatchUp::Packed(z.finish().map_err(|e| Error::Encode(e.to_string()))?);
+        *catch_up = CatchUp::Packed(pack_changes(changes)?);
     }
     Ok(())
+}
+
+/// The bytes of a [`CatchUp::Packed`] for `changes`: deflate (fastest level) of their postcard form.
+pub fn pack_changes(changes: &[Change]) -> Result<Vec<u8>, Error> {
+    let raw = postcard::to_allocvec(changes).map_err(|e| Error::Encode(e.to_string()))?;
+    let mut z = flate2::write::DeflateEncoder::new(Vec::with_capacity(raw.len() / 4), flate2::Compression::fast());
+    z.write_all(&raw).map_err(|e| Error::Encode(e.to_string()))?;
+    z.finish().map_err(|e| Error::Encode(e.to_string()))
 }
 
 /// Undo [`pack`]: a welcome's packed document back as its changes, refused once it would grow
@@ -1229,7 +1279,7 @@ pub fn unpack(msg: &mut ServerMsg, max_bytes: usize) -> Result<(), Error> {
             CatchUp::DeltaSnapshot(bytes) => {
                 crate::delta_snapshot::check_header_limit(bytes, max_bytes)?;
             }
-            CatchUp::Snapshot(_) | CatchUp::Delta(_) => {}
+            CatchUp::Snapshot(_) | CatchUp::Delta(_) | CatchUp::Chunked(_) => {}
         }
     }
     Ok(())
