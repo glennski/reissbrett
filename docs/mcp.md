@@ -255,7 +255,7 @@ A [`reissbrett-server`](server.md) with accounts (`accounts = true` or `web_dir`
 `https://YOUR-SERVER/mcp`, so an AI client reaches the files of a Reißbrett account without
 installing anything. It is MCP's Streamable HTTP transport with JSON answers: each `POST` carries
 one JSON-RPC message or a batch; notifications are answered `202`; `GET` is `405` (the server
-never starts a stream). `initialize` answers with an `Mcp-Session-Id`, which a client may send
+never starts a stream; without a token it is `401` with the sign-in pointer, like `POST`). `initialize` answers with an `Mcp-Session-Id`, which a client may send
 back, but nothing depends on it.
 
 **A workspace, not a connection.** What the agent has open lives in a *workspace*: one headless
@@ -281,6 +281,13 @@ always do (the password is never given to the client), see which app asks for wh
 and, when it asked for it, `files`. *Connected apps* in your account (`/account/connections`)
 lists what you allowed and ends any of it at once. Clients that can't register themselves are
 given a client id by the operator through `POST /oauth/register` (RFC 7591, public clients only).
+Claude (claude.ai, Claude Desktop, mobile and Claude Code) registers itself this way: it asks for a
+client secret method and a scope of its own (`claudeai`), which the server takes as what it is, a
+public client with PKCE and the scope `mcp`; the callback is `https://claude.ai/api/mcp/auth_callback`
+(or `claude.com`), Claude Code uses a loopback address. Claude reaches the server from the internet:
+`public_url` must be the address it uses (`https://…`, no redirect to another host), and the server's
+log says what each step saw (`event=oauth_register`, `oauth_allowed`, `oauth_token`, `mcp_initialize`,
+`mcp_token_refused`).
 
 **What the agent can do.** Everything the other tools do in a design (create, inspect, comments,
 screenshots, exports as data, `run_command`), on **your account's files only**: `list_files`

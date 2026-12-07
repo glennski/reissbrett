@@ -29,7 +29,7 @@ use crate::config::Config;
 use crate::store::{SharedStore, Store};
 use crate::web::WebService;
 use crate::web::mcp::{AccountFiles, StoreFiles};
-use crate::web::oauth::Origin;
+use crate::web::oauth::{Origin, http_origin};
 
 /// A running server. Dropping it stops it: open files are saved, everyone is told the server is
 /// restarting (their apps reconnect once it is back).
@@ -70,7 +70,7 @@ fn announce_setup(accounts: &Accounts, cfg: &Config, listen: SocketAddr) -> Resu
     let Some(token) = accounts.setup_token()? else { return Ok(()) };
     // The address people use (`public_url`), else the one this machine listens on.
     let base = match cfg.public()? {
-        Some(e) => format!("{}://{}", if e.secure { "https" } else { "http" }, e.host),
+        Some(e) => http_origin(&e),
         None if listen.ip().is_unspecified() => format!("http://localhost:{}", listen.port()),
         None => format!("http://{listen}"),
     };
@@ -132,8 +132,7 @@ fn launch(cfg: &Config, recheck: Option<std::time::Duration>, agent_files: Optio
         }
         // The web API and the MCP tools change files too: they and the hub share the store.
         let store = SharedStore::new(store);
-        let scheme = if public.secure { "https" } else { "http" };
-        let origin = Origin::new(cfg.public()?.map(|e| format!("{scheme}://{}", e.host)), format!("{scheme}://{}", public.host), addr);
+        let origin = Origin::new(cfg.public()?.map(|e| http_origin(&e)), http_origin(&public), addr);
         let files = agent_files.unwrap_or_else(|| Arc::new(StoreFiles::new(store.clone())));
         let web = WebService::new(accounts, store.clone(), cfg.web_dir.clone(), public.secure).with_agents(origin, files, loopback(addr));
         Hosting::serve_with_http(listener, store, cfg.net(), Arc::new(web))

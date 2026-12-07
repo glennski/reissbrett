@@ -1,0 +1,16 @@
+# The build context is the repository root: send only what the build needs.
+.git
+target
+target-*
+dist
+plan
+plans
+corpus
+log
+# Local tools and caches: a toolchain and a build cache are gigabytes the image never needs.
+.bin
+.cache
+.claude
+graphify-out
+craft-fonts
+craft-i18n
