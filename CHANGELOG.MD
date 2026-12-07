@@ -3,7 +3,8 @@
 ## [0.20.1] - 2026-12-07
 
 Version 0.20.1 makes the server's sign-in for AI apps easier on clients that don't register the way
-ChatGPT does, so Claude can connect to a Reißbrett server (for example in Docker) over MCP.
+ChatGPT does, so Claude can connect to a Reißbrett server (for example in Docker) over MCP, and makes the addresses it hands out match the
+`public_url` exactly.
 
 ### Fixed
 - **Claude could not connect to the server's MCP address.** Claude registers itself asking for a
@@ -15,6 +16,14 @@ ChatGPT does, so Claude can connect to a Reißbrett server (for example in Docke
   endpoint, and accepts the server's address as the `resource` with or without a trailing slash. A
   `GET` on `/mcp` without a token now gets the same `401` sign-in pointer as a `POST`. Apps that
   connected before, ChatGPT included, keep their access and need nothing done.
+- **The server's addresses carried a port the operator never wrote.** With `public_url` set to
+  `wss://reissbrett.example.com/` the server said `https://reissbrett.example.com:443` as its sign-in
+  issuer, in its endpoints, in the MCP resource and in the `WWW-Authenticate` pointer. Clients compare
+  these as exact text (RFC 8414 section 3.3), and a browser never writes `:443`, so a strict one could
+  refuse the server and a browser's `Origin` check on `/mcp` could fail. The server now leaves out a
+  port that is the scheme's own (443 for `wss://`, 80 for `ws://`) and keeps any other port; the host
+  name is lower case. A client that still asks for the `:443` form as the `resource` is accepted.
+  (RSB-142)
 - **The server log shows where a sign-in stopped.** `event=oauth_register`, `oauth_allowed`,
   `oauth_token`, `mcp_initialize` and `mcp_token_refused` now say what each step saw.
 

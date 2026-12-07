@@ -891,3 +891,74 @@ fn a_client_that_asks_for_exactly_what_it_may_gets_the_same_as_before() {
         assert_eq!(query_of(b.get(&target).location(), "error"), "invalid_target", "{bad}");
     }
 }
+
+/// A server whose `public_url` is `url`.
+fn serve_at(dir: &TempDir, url: &str) -> crate::Running {
+    let cfg = Config { accounts: true, data: dir.path().join("data"), public_url: Some(url.into()), ..config(dir.path()) };
+    std::fs::create_dir_all(&cfg.data).unwrap();
+    Accounts::open(&cfg.data).unwrap().add("Ada", "ada@example.com", PASSWORD, true, crate::store::now()).unwrap();
+    crate::start_with(&cfg, Arc::new(NoFiles)).unwrap()
+}
+
+#[test]
+fn a_public_url_names_no_port_the_operator_did_not_write() {
+    // `public_url` parses a missing port into the scheme's own: no address that is handed out may
+    // show it, since a client compares an issuer and a resource as text (RFC 8414 section 3.3).
+    for (url, base) in [
+        ("wss://reissbrett.example.com/", "https://reissbrett.example.com"),
+        ("wss://reissbrett.example.com:443/", "https://reissbrett.example.com"),
+        ("WSS://Reissbrett.Example.com", "https://reissbrett.example.com"),
+        ("wss://reissbrett.example.com:8443/", "https://reissbrett.example.com:8443"),
+        ("ws://reissbrett.example.com/", "http://reissbrett.example.com"),
+        ("ws://reissbrett.example.com:80/", "http://reissbrett.example.com"),
+        ("ws://reissbrett.example.com:8080/", "http://reissbrett.example.com:8080"),
+    ] {
+        let dir = TempDir::new("oauth-port");
+        let server = serve_at(&dir, url);
+        let addr = server.addr();
+        let m = request(addr, "GET", "/.well-known/oauth-authorization-server", &[], b"").json();
+        assert_eq!(m["issuer"], base, "{url}");
+        for key in ["authorization_endpoint", "token_endpoint", "registration_endpoint"] {
+            assert!(m[key].as_str().unwrap().starts_with(&format!("{base}/oauth/")), "{url} {key}: {}", m[key]);
+        }
+        for path in ["/.well-known/oauth-protected-resource", "/.well-known/oauth-protected-resource/mcp"] {
+            let p = request(addr, "GET", path, &[], b"").json();
+            assert_eq!(p["resource"], format!("{base}/mcp"), "{url}");
+            assert_eq!(p["authorization_servers"], json!([base]), "{url}");
+        }
+        let r = request(addr, "POST", "/mcp", &[("Content-Type", "application/json")], b"{}");
+        assert_eq!(r.status, 401);
+        let challenge = r.header("www-authenticate").unwrap();
+        assert!(challenge.contains(&format!("resource_metadata=\"{base}/.well-known/oauth-protected-resource\"")), "{url}: {challenge}");
+        // The browser's own name for the site is the one without the default port.
+        let origin = [("Origin", base), ("Content-Type", "application/json")];
+        assert_ne!(request(addr, "POST", "/mcp", &origin, b"{}").status, 403, "{url}");
+    }
+}
+
+#[test]
+fn a_client_that_was_told_the_default_port_is_still_this_server() {
+    // 0.20.1-rc.1 wrote `:443` into its documents, so a client may still ask for that resource.
+    let dir = TempDir::new("oauth-port-old");
+    let server = serve_at(&dir, "wss://reissbrett.example.com/");
+    let addr = server.addr();
+    let client = register(addr, REDIRECT);
+    let mut b = Browser::new(addr);
+    b.sign_in("ada@example.com", PASSWORD, "");
+    let status = |b: &mut Browser, resource: &str| {
+        let target = format!("{}&resource={}", authorize_target(&client, REDIRECT, "", "s", &challenge(VERIFIER)), percent_encode(resource));
+        let r = b.get(&target);
+        if r.status == 200 { "ok".to_string() } else { query_of(r.location(), "error") }
+    };
+    for ok in [
+        "https://reissbrett.example.com",
+        "https://reissbrett.example.com:443",
+        "https://reissbrett.example.com:443/mcp",
+        "https://reissbrett.example.com/mcp",
+    ] {
+        assert_eq!(status(&mut b, ok), "ok", "{ok}");
+    }
+    for bad in ["https://reissbrett.example.com:8443/mcp", "http://reissbrett.example.com/mcp", "https://reissbrett.example.com.evil.example/mcp"] {
+        assert_eq!(status(&mut b, bad), "invalid_target", "{bad}");
+    }
+}

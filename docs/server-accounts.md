@@ -172,7 +172,9 @@ session (snapshot + log, resume, merge).
 ## OAuth 2.1 and MCP
 
 The server is its own authorization server (`web/oauth.rs`). Where it says it is: with a
-`public_url` that, always; without one the request's `Host` is repeated only when it names this
+`public_url` that, always (as `https://host` or `http://host`, lower case, with no port when it is the
+scheme's own: 443 for `wss://`, 80 for `ws://`, and with any other port as written, so the issuer is the
+same text a client and a browser write); without one the request's `Host` is repeated only when it names this
 machine (`localhost`, a loopback address, the address it listens on), otherwise the listen address
 is. A client can't make the server put another site's name in a document or a challenge.
 

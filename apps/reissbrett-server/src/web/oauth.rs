@@ -15,6 +15,7 @@ use std::path::Path;
 
 use base64::Engine as _;
 use reissbrett_collab::same_secret;
+use reissbrett_collab_net::Endpoint;
 use reissbrett_collab_net::hub::{HttpRequest, HttpResponse};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -51,6 +52,21 @@ impl Default for Origin {
     fn default() -> Self {
         Origin { configured: None, fallback: "http://127.0.0.1".into(), listen: IpAddr::from([127, 0, 0, 1]) }
     }
+}
+
+/// `https://host` or `http://host[:port]` for a server address: the form a browser or a client
+/// writes, so one that compares an issuer or a resource exactly (RFC 8414 section 3.3) finds the
+/// same text. A port that is the scheme's own (443 for `wss://`, 80 for `ws://`) is left out, any
+/// other stays; the host name is lower case.
+pub fn http_origin(e: &Endpoint) -> String {
+    let scheme = if e.secure { "https" } else { "http" };
+    let default = if e.secure { "443" } else { "80" };
+    let host = e.host.to_ascii_lowercase();
+    let host = match host.rsplit_once(':') {
+        Some((name, port)) if port == default && !port.contains(']') => name,
+        _ => &host,
+    };
+    format!("{scheme}://{host}")
 }
 
 impl Origin {
@@ -361,7 +377,19 @@ fn check_request(cx: &Ctx, base: &str, q: &Pairs) -> Result<Request, Refused> {
 /// Whether `resource` (RFC 8707) names this server: its base or its `/mcp`, in the canonical form
 /// (lower-case scheme and host, no trailing slash) or as a person typed it.
 fn is_this_server(resource: &str, base: &str) -> bool {
-    let canonical = |s: &str| s.trim_end_matches('/').to_ascii_lowercase();
+    // A default port written out (`https://host:443`, as 0.20.1-rc.1 said it) is the same address.
+    let canonical = |s: &str| {
+        let s = s.trim_end_matches('/').to_ascii_lowercase();
+        let (scheme, rest) = s.split_once("://").unwrap_or(("", &s));
+        let (host, path) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
+        let default = match scheme {
+            "https" => ":443",
+            "http" => ":80",
+            _ => "",
+        };
+        let host = if default.is_empty() { host } else { host.strip_suffix(default).unwrap_or(host) };
+        format!("{scheme}://{host}{path}")
+    };
     let (resource, base) = (canonical(resource), canonical(base));
     resource == base || resource == format!("{base}/mcp")
 }
