@@ -217,7 +217,7 @@ fn a_double_click_on_a_mirrored_layers_icon_zooms_to_it() {
     let ys: Vec<f32> = (60..900).step_by(2).map(|y| y as f32).filter(|&y| over(&mut u, pos2(panel_end - 40.0, y))).collect();
     let y = (ys.first().expect("the row") + ys.last().expect("the row")) / 2.0;
     let right = (0..120).map(|d| panel_end - d as f32).find(|&x| over(&mut u, pos2(x, y))).expect("the row's right edge");
-    let icon = pos2(right - 34.0, y);
+    let icon = pos2(right - 48.0, y);
     let view = |u: &Ui| {
         let v = &u.app.session.ds().unwrap().view;
         (v.cx, v.cy, v.zoom)

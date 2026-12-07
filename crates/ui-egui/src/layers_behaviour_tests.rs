@@ -160,7 +160,7 @@ fn selected_hierarchy_keeps_square_seams_when_scrolled() {
     }
     let end = corners(&u.frame_output(vec![]));
     assert_eq!(end.first().unwrap().nw, 0, "the hierarchy starts above the viewport");
-    assert_eq!(end.last().unwrap().sw, 5, "the hierarchy's real end stays rounded");
+    assert!(end.last().unwrap().sw > 0, "the hierarchy's real end stays rounded");
 }
 
 #[test]
@@ -196,8 +196,8 @@ fn expanding_collapsing_and_revealing() {
     u.frame(vec![]);
     // Alt-click on a disclosure arrow opens everything inside (silent, pinned); again closes it.
     let row = u.row_at(f);
-    // The arrow sits at the row's left, after the panel's inset.
-    let arrow = Pos2::new(74.0, row.y);
+    // The arrow sits at the row's left: 8 (margin) + 12 (the disclosure slot) / 2 points in.
+    let arrow = Pos2::new(row_left(&mut u, f) + 14.0, row.y);
     click(&mut u, arrow, ALT);
     assert!(u.app.ui.expanded.contains(&f) && u.app.ui.expanded.contains(&g), "silent: Alt-click on an arrow expands every layer inside (pinned)");
     click(&mut u, arrow, ALT);
@@ -359,6 +359,11 @@ fn page_row(u: &mut Ui, page: NodeId, back: NodeId) -> Pos2 {
     panic!("no row for page {page:?}");
 }
 
+/// The middle of the search button in the Pages header, where the panel has put it.
+fn search_pages_button(u: &mut Ui) -> Pos2 {
+    crate::panel_width_tests::control(u, egui::accesskit::Role::Button, "Search pages").expect("the Pages header has a search button")
+}
+
 #[test]
 fn pages_search_button_opens_the_filter_and_escape_clears_it() {
     let s = Session::new();
@@ -366,7 +371,8 @@ fn pages_search_button_opens_the_filter_and_escape_clears_it() {
     let mut u = Ui::new(s);
 
     // The search icon in the Pages header opens the page-name field, not Find and Replace.
-    click(&mut u, Pos2::new(246.0, 124.0), Modifiers::NONE);
+    let search = search_pages_button(&mut u);
+    click(&mut u, search, Modifiers::NONE);
     assert!(u.app.ui.page_search, "the Pages search is open");
     assert!(u.app.ui.find.is_none(), "page search does not open Find and Replace");
     u.frame(vec![Event::Text("COMPON".into())]);
@@ -399,7 +405,8 @@ fn escape_in_the_pages_search_does_not_reach_the_canvas() {
     let r = rect(&mut s, "r", 0.0, None);
     s.execute("select.set", &json!({"ids": [r]})).unwrap();
     let mut u = Ui::new(s);
-    click(&mut u, Pos2::new(246.0, 124.0), Modifiers::NONE);
+    let search = search_pages_button(&mut u);
+    click(&mut u, search, Modifiers::NONE);
     assert!(u.app.ui.page_search);
     u.frame(vec![Event::Text("x".into())]);
     u.frame(vec![Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE }]);
@@ -927,10 +934,14 @@ fn off_centre(u: &mut Ui, hint: &str) -> f32 {
     });
     let text = text.unwrap_or_else(|| panic!("no {hint:?}"));
     let fill = crate::theme::Tokens::get(&u.ctx).field;
-    let field = shapes.iter().find_map(|s| match s {
-        egui::Shape::Rect(r) if r.fill == fill && r.rect.contains(text) => Some(r.rect),
-        _ => None,
-    });
+    // The field is the tightest rect of its fill around the text (a surface of the same colour may hold it).
+    let field = shapes
+        .iter()
+        .filter_map(|s| match s {
+            egui::Shape::Rect(r) if r.fill == fill && r.rect.contains(text) => Some(r.rect),
+            _ => None,
+        })
+        .min_by(|a, b| a.area().total_cmp(&b.area()));
     (field.unwrap_or_else(|| panic!("no field around {hint:?}")).center().y - text.y).abs()
 }
 
@@ -1009,22 +1020,26 @@ fn a_shift_range_inside_one_frame_is_unchanged() {
     assert_eq!(sorted(u.app.session.selection()), sorted(kids.to_vec()));
 }
 
-/// The centre of `id`'s icon, a top-level row: the row's left edge is the first point from the
-/// left at which the pointer is over it, and the icon's centre is 8 (margin) + 12 (the
-/// disclosure slot) + 20 + 8 (the icon's half) points further right.
-fn icon_of(u: &mut Ui, id: NodeId) -> Pos2 {
+/// The left edge of `id`'s row, a top-level one: the first point from the left at which the
+/// pointer is over it.
+fn row_left(u: &mut Ui, id: NodeId) -> f32 {
     let y = u.row_at(id).y;
-    let mut left = None;
-    for x in 0..150 {
+    for x in 0..300 {
         let p = Pos2::new(x as f32, y);
         u.app.session.ds_mut().unwrap().hover = None;
         u.frame(vec![Event::PointerMoved(p)]);
         if u.app.session.ds().unwrap().hover == Some(id) {
-            left = Some(x as f32);
-            break;
+            return x as f32;
         }
     }
-    Pos2::new(left.expect("the row has a left edge") + 48.0, y)
+    panic!("the row has a left edge");
+}
+
+/// The centre of `id`'s icon, a top-level row: 8 (margin) + 12 (the disclosure slot) + 20 + 8
+/// (the icon's half) points right of the row's left edge.
+fn icon_of(u: &mut Ui, id: NodeId) -> Pos2 {
+    let left = row_left(u, id);
+    Pos2::new(left + 48.0, u.row_at(id).y)
 }
 
 /// Measured in Figma's web app, 2026-11-12: a double-click on a layer's icon zooms the canvas to

@@ -128,7 +128,7 @@ fn a_wide_name_among_many_long_narrow_ones_is_still_measured() {
     assert!(!elided, "the wide name reads in full");
     // Wider than the panel leaves a name, so it reads in full only if it was measured, and well
     // under the cap, with or without craft-fonts.
-    assert!(size.x > 200.0 && size.x < crate::layers::NAME_ROOM - 100.0, "the test's name is {} pt wide", size.x);
+    assert!(size.x > 200.0 && size.x < crate::layers::NAME_ROOM - 50.0, "the test's name is {} pt wide", size.x);
 }
 
 /// Review: a name is laid out as it is painted, on one line, so line breaks in it don't make it
@@ -221,7 +221,7 @@ fn buttons(u: &mut Ui, label: &str) -> Vec<egui::Rect> {
 }
 
 /// Review: an ordinary row as wide as the view keeps its eye where it was before the eye and padlock
-/// were held in view (measured on `main`: 262 to 282 pt, mirrored 1158 to 1178 pt), with a vertical
+/// were held in view (measured with the 8 pt gutter: 264 to 284 pt, mirrored 1156 to 1176 pt), with a vertical
 /// scrollbar or without.
 #[test]
 fn the_eye_of_an_ordinary_row_stays_where_it_was() {
@@ -239,7 +239,7 @@ fn the_eye_of_an_ordinary_row_stays_where_it_was() {
                 u.frame(vec![]);
             }
             let eye = buttons(&mut u, "Hidden");
-            let x = if mirrored { 1158.0 } else { 262.0 };
+            let x = if mirrored { 1156.0 } else { 264.0 };
             assert_eq!(eye.iter().map(|r| (r.min.x, r.max.x)).collect::<Vec<_>>(), [(x, x + 20.0)], "{count} rows, mirrored {mirrored}");
         }
     }

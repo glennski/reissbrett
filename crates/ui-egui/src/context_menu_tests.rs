@@ -159,7 +159,10 @@ fn select_layer_marks_locked_layers_with_a_padlock_and_picks_them() {
     crate::canvas::open_context_menu(&mut u.app, at, false);
     u.app.session.set_selection(vec![]);
     crate::menus::open_select_layer(&u.ctx, true);
-    u.frame(vec![]);
+    // The rows of an opening menu fade in; a row not yet shown paints nothing visible.
+    for _ in 0..30 {
+        u.frame(vec![]);
+    }
     let shapes = flat(&u.frame_output(vec![]).shapes);
     // The Layers panel lists the same names; the menu's rows are the right-most copies.
     let menu_row = |name: &str| {

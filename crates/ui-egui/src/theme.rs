@@ -235,7 +235,7 @@ const COMPONENT_TEXT_LIGHT: Color32 = Color32::from_rgb(0x86, 0x38, 0xF0);
 const COMPONENT_ROW_LIGHT: Color32 = Color32::from_rgb(0xF1, 0xE9, 0xFF);
 const COMPONENT_ROW_CHILD_LIGHT: Color32 = Color32::from_rgb(0xF8, 0xF4, 0xFF);
 /// The same in the dark theme.
-const COMPONENT_TEXT_DARK: Color32 = Color32::from_rgb(0xD2, 0x7C, 0xFF);
+const COMPONENT_TEXT_DARK: Color32 = Color32::from_rgb(0xDC, 0x8C, 0xFF);
 const COMPONENT_ROW_DARK: Color32 = Color32::from_rgb(0x3E, 0x30, 0x52);
 const COMPONENT_ROW_CHILD_DARK: Color32 = Color32::from_rgb(0x36, 0x2B, 0x47);
 /// Handoff status badges (white text on these, in both themes).
