@@ -372,6 +372,8 @@ pub struct Chat {
     conv_key: Option<String>,
     /// The document's conversations, listed when the history menu opens.
     pub(crate) past: Vec<PastChat>,
+    /// OpenRouter's model catalog and its picker (RSB-151).
+    pub(crate) models: crate::agent_models::ModelUi,
 }
 
 impl Chat {
@@ -1158,7 +1160,7 @@ impl Chat {
     // ---- Connections ----------------------------------------------------------------------
 
     /// Tell the worker about the active provider (a new model, another connection).
-    fn push_provider(&mut self) {
+    pub(crate) fn push_provider(&mut self) {
         self.save();
         if let Some(p) = self.agents.active().cloned()
             && let Some(w) = &self.worker
@@ -1214,7 +1216,9 @@ impl Chat {
         }
         let mut provider = Provider::from_preset(preset);
         provider.api_key = key;
-        // A key already connected under this preset keeps its tuned settings.
+        // A key already connected under this preset keeps its tuned settings, and the model the
+        // person chose: a new key never switches it (RSB-151) unless the endpoint no longer lists it.
+        let mut chosen = String::new();
         if let Some(old) = self.agents.providers.iter().find(|p| p.name == provider.name && p.kind == provider.kind) {
             provider.context_window = old.context_window;
             provider.max_tokens = old.max_tokens;
@@ -1222,13 +1226,19 @@ impl Chat {
             provider.reasoning = old.reasoning;
             provider.price_in = old.price_in;
             provider.price_out = old.price_out;
+            provider.favorites = old.favorites.clone();
+            provider.recent = old.recent.clone();
+            chosen = old.model.clone();
         }
         let prefer = preset.prefer;
         let (tx, rx) = channel();
         let ctx = ctx.clone();
         std::thread::spawn(move || {
             let result = reissbrett_agent::list_models(&provider).map(|models| {
-                provider.model = reissbrett_agent::pick_model(prefer, &models).unwrap_or_default();
+                // An OpenRouter model that dropped out of the catalog stays chosen, so the panel and
+                // the check before a request can say so instead of the model changing under the person.
+                let keep = !chosen.is_empty() && (models.contains(&chosen) || reissbrett_agent::openrouter::is_openrouter(&provider));
+                provider.model = if keep { chosen } else { reissbrett_agent::pick_model(prefer, &models).unwrap_or_default() };
                 provider.models = models;
                 provider
             });
@@ -1827,6 +1837,7 @@ impl Chat {
                     self.connected_row(ui, &t, i, &mut action);
                 }
                 ui.add_space(4.0);
+                crate::agent_models::panel(self, ui, &t);
                 self.advanced_ui(ui, &t, &mut action);
                 ui.add_space(10.0);
             }
@@ -2108,7 +2119,7 @@ fn heading(ui: &mut Ui, t: &Tokens, title: &str, sub: &str) {
     ui.add_space(12.0);
 }
 
-fn section(ui: &mut Ui, t: &Tokens, title: &str) {
+pub(crate) fn section(ui: &mut Ui, t: &Tokens, title: &str) {
     inset(ui, |ui| {
         ui.label(RichText::new(title).font(semibold(11.5)).color(t.text));
     });
@@ -2124,7 +2135,7 @@ fn caption(ui: &mut Ui, t: &Tokens, text: &str) {
 
 /// A bordered card; with `clickable`, `true` when it was clicked. A card holding its own buttons
 /// is not clickable: its hit area would sit above them.
-fn card(ui: &mut Ui, t: &Tokens, name: &str, clickable: bool, add: impl FnOnce(&mut Ui)) -> bool {
+pub(crate) fn card(ui: &mut Ui, t: &Tokens, name: &str, clickable: bool, add: impl FnOnce(&mut Ui)) -> bool {
     let clicked = inset(ui, |ui| {
         let r = egui::Frame::NONE
             .fill(t.panel)
@@ -2212,7 +2223,7 @@ fn send_button(ui: &mut Ui, t: &Tokens, running: bool, enabled: bool) -> bool {
     resp.on_hover_text(name).clicked()
 }
 
-fn check_mark(on: bool, label: &str) -> String {
+pub(crate) fn check_mark(on: bool, label: &str) -> String {
     if on { format!("✓ {label}") } else { format!("   {label}") }
 }
 
@@ -2794,6 +2805,7 @@ pub fn panel(app: &mut FigApp, ui: &mut Ui) {
     };
 
     dispatch(app, &ctx, action);
+    crate::agent_models::show(&mut app.chat, &ctx);
 }
 
 /// Each frame before the panel draws: the agent's events, the queue, the selection, what an @ or
@@ -3034,6 +3046,12 @@ fn send(app: &mut FigApp, ctx: &egui::Context) {
         app.chat.queue.push(text);
         app.chat.draft.clear();
         app.chat.retry = None;
+        return;
+    }
+    // An OpenRouter model the catalog no longer lists, or that lacks what the agent needs, stops the
+    // request before it goes out; the message stays in the composer.
+    if let Some(problem) = crate::agent_models::before_send(&mut app.chat, ctx) {
+        app.chat.error = Some(problem);
         return;
     }
     if app.chat.worker.is_none() && !app.chat.start_worker(ctx) {
