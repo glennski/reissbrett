@@ -620,6 +620,10 @@ fn commands_run_confined_read_and_write_only_inside() {
         assert!(s.execute("file.open", &json!({"path": bait})).is_err());
         assert!(s.execute("file.import", &json!({"path": bait})).is_err());
         assert!(s.execute("file.placeImage", &json!({"path": f.p("outside/secret.txt")})).is_err());
+        let e = s.execute("pref.shortcutsImport", &json!({"path": f.p("outside/secret.txt")})).unwrap_err().to_string();
+        assert!(e.contains("automation path rejected"), "{e}");
+        assert!(s.execute("pref.shortcutsExport", &json!({"path": f.p("outside/keys.json")})).is_err());
+        assert!(s.execute("pref.shortcutsExport", &json!({"path": f.p("root/keys.json")})).is_ok());
         assert!(s.execute("file.open", &json!({"path": f.p("outside/readable/ok.figcraft")})).is_ok(), "read roots may be read");
         assert!(s.execute("file.save", &json!({})).is_err(), "but not written");
         assert!(s.execute("file.saveAs", &json!({"path": f.p("root/ok.figcraft")})).is_ok());
