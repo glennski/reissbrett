@@ -230,6 +230,12 @@ impl Extension for AccountTools {
         &["save_file", "sync_mappings"]
     }
 
+    /// What the read-only development profile (`/mcp/dev`) keeps of these: listing the files and
+    /// saying what is open. Opening, making and closing files are left out.
+    fn read_only_tools(&self) -> &[&'static str] {
+        &["list_files", "workspace_status"]
+    }
+
     fn call(&mut self, backend: &mut dyn Backend, name: &str, args: &Value) -> ToolResult {
         let r = match name {
             "list_files" => self.list(),

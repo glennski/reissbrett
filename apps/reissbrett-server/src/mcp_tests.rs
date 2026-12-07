@@ -481,3 +481,46 @@ fn ending_an_apps_access_ends_its_sessions_and_a_busy_token_is_slowed() {
     assert_ne!(statuses[0], 429);
     assert!(statuses.contains(&429), "a token that asks without end is slowed");
 }
+
+/// A POST to the read-only development endpoint.
+fn post_dev(addr: SocketAddr, token: &str, body: &Value) -> Resp {
+    let bearer = format!("Bearer {token}");
+    let mut headers: Vec<(&str, &str)> = JSON.to_vec();
+    headers.push(("Authorization", &bearer));
+    request(addr, "POST", "/mcp/dev", &headers, body.to_string().as_bytes())
+}
+
+#[test]
+fn the_development_endpoint_offers_reads_only_and_a_token_for_it_cannot_edit() {
+    let (_dir, server, cfg, files) = start("mcp-dev");
+    let addr = server.addr();
+    let (ada, _) = ids(&cfg);
+    let mut human = session("Ada in the browser");
+    let p = publish(&mut human, &cfg.data, addr);
+    files.add(&ada, "Landing", &p);
+    let (t, _, _) = connect(addr, "mcp.dev");
+    let token = access(&t);
+    let rpc = |method: &str, params: Value| post_dev(addr, &token, &json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}));
+    let listed = rpc("tools/list", json!({})).json();
+    let names: Vec<String> = listed["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap().to_string()).collect();
+    for read in ["dev_spec", "dev_changes", "dev_preview", "dev_target", "list_files"] {
+        assert!(names.contains(&read.to_string()), "{read}: {names:?}");
+    }
+    for edit in ["run_command", "batch", "create_node", "set_properties", "open_file", "create_file", "close_file", "save_file"] {
+        assert!(!names.contains(&edit.to_string()), "{edit} is offered to a reader: {names:?}");
+    }
+    // Calling one anyway is refused.
+    let r = rpc("tools/call", json!({"name": "create_node", "arguments": {"file": p.file, "type": "rectangle", "name": "Hacked"}})).json();
+    assert!(r.get("error").is_some(), "{r}");
+    // A read names the account's file and is answered, a layer that isn't there is reported.
+    let target = rpc("tools/call", json!({"name": "dev_target", "arguments": {"file": p.file, "ids": [987654]}})).json();
+    assert_eq!(target["result"]["isError"], false, "{target}");
+    let target: Value = serde_json::from_str(&text(&target["result"])).unwrap();
+    assert_eq!(target["status"], "missing");
+    // A read without a file is refused: nothing follows the file in front.
+    let unnamed = rpc("tools/call", json!({"name": "dev_spec", "arguments": {"ids": [1]}})).json();
+    assert_eq!(unnamed["result"]["isError"], true, "{unnamed}");
+    // The token has no scope for the editing endpoint.
+    let denied = post(addr, &token, None, &json!({"jsonrpc": "2.0", "id": 1, "method": "ping"}));
+    assert_eq!(denied.status, 403);
+}

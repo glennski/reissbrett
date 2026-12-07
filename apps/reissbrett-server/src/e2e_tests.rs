@@ -225,3 +225,27 @@ fn an_mcp_sessions_hello_token_is_good_again_at_each_reconnect_until_its_access_
     assert!(store.admit(&file, &hello).is_err());
     assert!(store.still_valid(&file, &link).is_err(), "and the connection it opened is cut at the next check");
 }
+
+#[test]
+fn the_development_profiles_hello_admits_a_viewer_and_the_editing_one_an_editor() {
+    let dir = TempDir::new("e2e-dev-hello");
+    let cfg = Config { accounts: true, data: dir.path().join("data"), ..config(dir.path()) };
+    std::fs::create_dir_all(&cfg.data).unwrap();
+    let accounts = Arc::new(Accounts::open(&cfg.data).unwrap());
+    let ada = accounts.add("Ada", "ada@example.com", PASSWORD, true, 1).unwrap();
+    let mut store = Store::open(&cfg.data, cfg.store()).unwrap();
+    store.use_accounts(accounts.clone());
+    let file = store.create_account_file(&ada.id, "Mine").unwrap().id;
+    let now = crate::store::now();
+    let pair = accounts.issue_scoped(&ada, "client", "mcp.dev", now).unwrap();
+    let reading = accounts.agent_token_for(&ada, &pair.family, true, now).unwrap();
+    let editing = accounts.agent_token_for(&ada, &pair.family, false, now).unwrap();
+    let viewer = store.admit(&file, &reading).unwrap();
+    let editor = store.admit(&file, &editing).unwrap();
+    assert_eq!(viewer.access, reissbrett_collab::message::Access::View, "the read-only profile joins as a viewer");
+    assert_eq!(editor.access, reissbrett_collab::message::Access::Edit);
+    // A viewer says hello as often as the session reconnects, and ends with the access it hangs on.
+    assert!(store.admit(&file, &reading).is_ok());
+    accounts.revoke_family(&pair.family);
+    assert!(store.admit(&file, &reading).is_err());
+}

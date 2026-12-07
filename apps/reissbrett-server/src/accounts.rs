@@ -118,9 +118,14 @@ struct Cred {
     scope: String,
 }
 
-/// Every scope there is: `files` (list, open and edit the account's files) and `mcp` (use the
-/// server's MCP tools).
-pub const SCOPES: &[&str] = &["files", "mcp"];
+/// Every scope there is: `files` (list, open and edit the account's files), `mcp` (use the
+/// server's MCP tools) and `mcp.dev` (read the account's designs for development over MCP, and
+/// nothing else: the `/mcp/dev` endpoint, whose tools and link to the file are read-only).
+pub const SCOPES: &[&str] = &["files", "mcp", "mcp.dev"];
+
+/// The scope text of a hello token that admits a connection with read access only (see
+/// [`Accounts::agent_token_for`]).
+const READ_ONLY_SCOPE: &str = "mcp.dev";
 
 /// The scopes in `text` (space-separated), when every one of them exists; `None` otherwise.
 pub fn parse_scope(text: &str) -> Option<Vec<&'static str>> {
@@ -676,8 +681,16 @@ impl Accounts {
     /// A hello token for an MCP session of the server (see [`Kind::Agent`]), made from the
     /// refresh-token family `origin`: it lets the session reconnect, and ends with its origin.
     pub fn agent_token(&self, account: &Account, origin: &str, now: u64) -> Result<String, String> {
+        self.agent_token_for(account, origin, false, now)
+    }
+
+    /// [`agent_token`](Self::agent_token), read-only when `read_only`: the hello it makes admits the
+    /// session to the file as a viewer ([`admit_access`](Self::admit_access)), so the read-only
+    /// development profile can't edit even if a tool let it try.
+    pub fn agent_token_for(&self, account: &Account, origin: &str, read_only: bool, now: u64) -> Result<String, String> {
+        let scope = if read_only { READ_ONLY_SCOPE } else { "" };
         let mut g = self.guard();
-        let token = self.mint(&mut g, account, Kind::Agent, (origin, "", ""), now)?;
+        let token = self.mint(&mut g, account, Kind::Agent, (origin, "", scope), now)?;
         self.save_creds(&g);
         Ok(token)
     }
@@ -703,15 +716,21 @@ impl Accounts {
     /// Who an `acct.` hello token (without the prefix) lets in, and what the connection hangs on:
     /// a ticket (used up), an MCP session's token, or an access token.
     pub fn admit(&self, token: &str, now: u64) -> Option<(Account, String)> {
+        self.admit_access(token, now).map(|(account, origin, _)| (account, origin))
+    }
+
+    /// [`admit`](Self::admit), and whether the token admits with read access only (a hello made by
+    /// [`agent_token_for`](Self::agent_token_for) for the read-only development profile).
+    pub fn admit_access(&self, token: &str, now: u64) -> Option<(Account, String, bool)> {
         if token.starts_with(Kind::Ticket.prefix()) {
-            self.redeem_ticket(token, now)
+            self.redeem_ticket(token, now).map(|(account, origin)| (account, origin, false))
         } else if token.starts_with(Kind::Agent.prefix()) {
             let g = self.guard();
             let rec = g.creds.get(Self::position(&g, token, Kind::Agent, now)?)?;
             Self::origin_in(&g, &rec.family, now)?;
-            Some((Self::owner(&g, rec)?, rec.family.clone()))
+            Some((Self::owner(&g, rec)?, rec.family.clone(), rec.scope == READ_ONLY_SCOPE))
         } else if token.starts_with(Kind::Access.prefix()) {
-            self.origin(token, now)
+            self.origin(token, now).map(|(account, origin)| (account, origin, false))
         } else {
             None
         }
