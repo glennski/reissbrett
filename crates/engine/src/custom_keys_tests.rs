@@ -125,3 +125,67 @@ fn the_preferences_keep_them_and_a_damaged_entry_costs_nothing_else() {
     keymap::set_custom(&later);
     assert!(keymap::custom().is_empty());
 }
+
+#[test]
+fn a_saved_file_loads_back_and_what_it_cannot_take_is_reported() {
+    let mut s = Session::new();
+    set(&mut s, json!({"id": "view.rulers", "keys": ["Alt+Shift+F10"], "replace": true}));
+    set(&mut s, json!({"id": "edit.copyLink", "keys": ["Alt+Shift+F9"]}));
+    let saved = s.execute("pref.shortcutsExport", &json!({})).unwrap();
+    assert_eq!(saved["count"], 2);
+    let text = saved["text"].as_str().unwrap().to_string();
+
+    // On another setup: the file's keys come in, and a command it doesn't mention keeps its own.
+    s.execute("pref.shortcutsReset", &json!({})).unwrap();
+    set(&mut s, json!({"id": "view.outlines", "keys": ["Alt+Shift+F8"], "replace": true}));
+    let r = s.execute("pref.shortcutsImport", &json!({"shortcuts": text})).unwrap();
+    assert_eq!((r["applied"].as_u64(), r["total"].as_u64()), (Some(2), Some(2)));
+    assert!(r["skipped"].as_array().unwrap().is_empty());
+    assert_eq!(runs("Alt+Shift+F10"), Some("view.rulers"));
+    assert_eq!(runs("Alt+Shift+F9"), Some("edit.copyLink"));
+    assert_eq!(runs("Alt+Shift+F8"), Some("view.outlines"), "not in the file: unchanged");
+    assert!(s.prefs_unsaved);
+
+    // A key another command keeps, an unknown command, a bad key and a reserved key are left out
+    // and reported; the rest goes in.
+    let file = json!({"format": "reissbrett-shortcuts", "shortcuts": {
+        "edit.copyLink": ["Alt+Shift+F8"],
+        "no.such": ["F9"],
+        "view.pixelGrid": ["Cmd+Nope"],
+        "file.revert": ["ArrowLeft"],
+        "file.versionHistory": ["Alt+Shift+F7"],
+    }});
+    let r = s.execute("pref.shortcutsImport", &json!({"shortcuts": file})).unwrap();
+    assert_eq!(r["applied"], 1);
+    let why: std::collections::BTreeMap<&str, &str> =
+        r["skipped"].as_array().unwrap().iter().map(|e| (e["id"].as_str().unwrap(), e["code"].as_str().unwrap())).collect();
+    assert_eq!(why["edit.copyLink"], "key-taken");
+    assert_eq!(why["no.such"], "unknown-command");
+    assert_eq!(why["view.pixelGrid"], "invalid-key");
+    assert_eq!(why["file.revert"], "reserved-key");
+    assert_eq!(runs("Alt+Shift+F9"), Some("edit.copyLink"), "a refused entry changes nothing");
+    assert_eq!(runs("Alt+Shift+F8"), Some("view.outlines"));
+    assert_eq!(runs("Alt+Shift+F7"), Some("file.versionHistory"));
+}
+
+#[test]
+fn a_file_that_swaps_two_commands_keys_loads() {
+    let mut s = Session::new();
+    set(&mut s, json!({"id": "view.outlines", "keys": ["Alt+Shift+F10"], "replace": true}));
+    set(&mut s, json!({"id": "view.rulers", "keys": ["Alt+Shift+F9"], "replace": true}));
+    // The first entry wants the key the second gives up: it goes in once the second has.
+    let file = json!({"view.outlines": ["Alt+Shift+F9"], "view.rulers": ["Alt+Shift+F8"]});
+    let r = s.execute("pref.shortcutsImport", &json!({"shortcuts": file})).unwrap();
+    assert_eq!(r["applied"], 2, "{r}");
+    assert_eq!(runs("Alt+Shift+F9"), Some("view.outlines"));
+    assert_eq!(runs("Alt+Shift+F8"), Some("view.rulers"));
+}
+
+#[test]
+fn a_file_that_is_not_a_shortcuts_file_changes_nothing() {
+    let mut s = Session::new();
+    for p in [json!({}), json!({"shortcuts": "not json"}), json!({"shortcuts": []}), json!({"data": "!!"}), json!({"shortcuts": {"format": "x"}})] {
+        assert!(s.execute("pref.shortcutsImport", &p).is_err(), "{p}");
+    }
+    assert!(s.prefs.shortcuts.is_empty() && !s.prefs_unsaved);
+}

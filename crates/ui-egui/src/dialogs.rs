@@ -159,6 +159,20 @@ pub(crate) fn floating<'a>(title: &'a str, ctx: &Context) -> egui::Window<'a> {
         .frame(egui::Frame::window(&ctx.global_style()).fill(t.glass_dialog).inner_margin(egui::Margin::same(24)))
 }
 
+/// A box of its own inside a dialog (a prompt, a confirmation, one family's details): the field
+/// colour and the control radius, as wide as the room. Returns what `add` returns.
+pub(crate) fn inset_box<R>(ui: &mut egui::Ui, t: &Tokens, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    egui::Frame::NONE
+        .fill(t.field)
+        .corner_radius(CornerRadius::same(crate::theme::RADIUS_CONTROL))
+        .inner_margin(egui::Margin::symmetric(12, 10))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            add(ui)
+        })
+        .inner
+}
+
 /// The About window's tabs.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum AboutTab {
@@ -185,19 +199,27 @@ pub const ABOUT_WIDTH: f32 = 660.0;
 
 /// The About window's tab row, drawn like the Design / Prototype tabs of the right panel.
 /// A row of tabs (the About window's, the shortcuts panel's): the current one highlighted.
+///
+/// Tabs are as tall as a control; a row too long for the window wraps to a second line, so none
+/// is out of reach. The current tab has a bar under its label, besides its colour.
 pub(crate) fn tab_strip<T: Copy + PartialEq>(ui: &mut egui::Ui, t: &Tokens, tabs: &[T], label: fn(T) -> &'static str, current: &mut T) {
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 2.0;
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = vec2(2.0, 2.0);
         for &tab in tabs {
             let label = label(tab);
             let active = *current == tab;
             let galley = ui.painter().layout_no_wrap(label.into(), semibold(11.0), if active { t.text } else { t.text_secondary });
-            let (r, resp) = ui.allocate_exact_size(vec2(galley.size().x + 16.0, 24.0), Sense::click());
+            let (r, resp) = ui.allocate_exact_size(vec2(galley.size().x + 16.0, crate::widgets::FIELD_H), Sense::click());
             crate::a11y::tab(&resp, label, active);
             if active || resp.hovered() {
                 ui.painter().rect_filled(r, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
             }
-            ui.painter().galley(egui::pos2(r.min.x + 8.0, r.center().y - galley.size().y / 2.0), galley, t.text);
+            if active {
+                let bar = egui::Rect::from_min_max(egui::pos2(r.min.x + 8.0, r.max.y - 3.0), egui::pos2(r.max.x - 8.0, r.max.y - 1.0));
+                ui.painter().rect_filled(bar, CornerRadius::same(1), t.accent_text);
+            }
+            crate::a11y::ring_around(ui, r, &resp);
+            ui.painter().galley(egui::pos2(r.min.x + 8.0, r.center().y - galley.size().y / 2.0 - 1.0), galley, t.text);
             if resp.clicked() {
                 *current = tab;
             }
@@ -261,6 +283,9 @@ pub fn keys(app: &mut FigApp, ctx: &Context) {
         || u.missing_fonts.take().is_some()
         || u.context.copy.take().is_some()
         || u.file_conflict.take().is_some()
+        || u.shortcuts_import.take().is_some()
+        || u.plugins_manage.confirm.take().is_some()
+        || u.plugin_form.take().is_some()
     {
         return;
     }
@@ -271,7 +296,15 @@ pub fn keys(app: &mut FigApp, ctx: &Context) {
         u.close_tab = None;
         return;
     }
-    for flag in [&mut u.confirm_close, &mut u.export_preview, &mut u.html_export, &mut u.shortcuts_panel, &mut u.preferences, &mut u.about] {
+    for flag in [
+        &mut u.confirm_close,
+        &mut u.export_preview,
+        &mut u.html_export,
+        &mut u.shortcuts_panel,
+        &mut u.preferences,
+        &mut u.about,
+        &mut u.plugins_window,
+    ] {
         if std::mem::take(flag) {
             return;
         }
@@ -298,6 +331,10 @@ pub(crate) fn open(u: &crate::UiState) -> bool {
         || u.missing_fonts.is_some()
         || u.context.copy.is_some()
         || u.file_conflict.is_some()
+        || u.shortcuts_import.is_some()
+        || u.plugins_manage.confirm.is_some()
+        || u.plugin_form.is_some()
+        || u.plugins_window
         || u.confirm_close
         || matches!(u.close_tab, Some(crate::windows::TabClose::Ask(_)))
         || u.export_preview
@@ -322,8 +359,11 @@ pub fn show(app: &mut FigApp, ctx: &Context) {
     let t = Tokens::get(ctx);
     if app.ui.about {
         let mut open = true;
-        window(tr("About Reißbrett"), ctx).open(&mut open).show(ctx, |ui| {
-            ui.set_width(ABOUT_WIDTH);
+        let id = egui::Id::unique("about_window");
+        // Never wider than the screen leaves room for (the dialog's margins and a gap at each side).
+        let width = ABOUT_WIDTH.min((ctx.content_rect().width() - 96.0).max(320.0));
+        let shown = window(tr("About Reißbrett"), ctx).id(id).open(&mut open).show(ctx, |ui| {
+            ui.set_width(width);
             tab_strip(ui, &t, &AboutTab::ALL, AboutTab::label, &mut app.ui.about_tab);
             ui.add_space(12.0);
             match app.ui.about_tab {
@@ -332,6 +372,7 @@ pub fn show(app: &mut FigApp, ctx: &Context) {
                 AboutTab::Models => crate::credits::models_ui(ui),
             }
         });
+        name_close_button(ctx, egui::LayerId::new(egui::Order::Middle, id), shown.map(|w| w.response.rect), tr("About Reißbrett"));
         if !open {
             app.ui.about = false;
         }
@@ -341,26 +382,25 @@ pub fn show(app: &mut FigApp, ctx: &Context) {
     if let Some((mut find, mut replace)) = app.ui.find.clone() {
         let mut open = true;
         let mut action = None;
-        egui::Window::new(tr("Find and replace"))
-            .id(egui::Id::unique("Find and replace"))
-            .open(&mut open)
-            .anchor(Align2::LEFT_TOP, vec2(260.0, 120.0))
-            .resizable(false)
-            .show(ctx, |ui| {
-                ui.set_width(280.0);
-                let r = ui.add(egui::TextEdit::singleline(&mut find).hint_text(tr("Find")).desired_width(260.0));
-                crate::widgets::select_all_on_focus(ui, &r, &find);
-                let r = ui.add(egui::TextEdit::singleline(&mut replace).hint_text(tr("Replace with")).desired_width(260.0));
-                crate::widgets::select_all_on_focus(ui, &r, &replace);
-                ui.horizontal(|ui| {
-                    if ui.button(tr("Find")).clicked() {
-                        action = Some(false);
-                    }
-                    if ui.button(tr("Replace all")).clicked() {
-                        action = Some(true);
-                    }
-                });
+        let id = egui::Id::unique("Find and replace");
+        let shown = floating(tr("Find and replace"), ctx).id(id).open(&mut open).anchor(Align2::LEFT_TOP, vec2(260.0, 120.0)).show(ctx, |ui| {
+            ui.set_width(300.0);
+            let r = crate::widgets::text_input(ui, egui::Id::unique("find_text"), &mut find, 300.0, tr("Find"));
+            crate::a11y::text(&r, tr("Find"), &find);
+            ui.add_space(6.0);
+            let r = crate::widgets::text_input(ui, egui::Id::unique("find_replace_text"), &mut replace, 300.0, tr("Replace with"));
+            crate::a11y::text(&r, tr("Replace with"), &replace);
+            ui.add_space(12.0);
+            ui.horizontal(|ui| {
+                if crate::widgets::button(ui, tr("Find"), false, true).clicked() {
+                    action = Some(false);
+                }
+                if crate::widgets::button(ui, tr("Replace all"), true, true).clicked() {
+                    action = Some(true);
+                }
             });
+        });
+        name_close_button(ctx, egui::LayerId::new(egui::Order::Middle, id), shown.map(|w| w.response.rect), tr("Find and replace"));
         if let Some(rep) = action
             && !find.is_empty()
         {

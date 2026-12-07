@@ -10,8 +10,8 @@ use serde_json::{Value, json};
 
 use super::{Binding, Context, Group, KEYS, NAMED, Platform, bindings, display, parse, same_mods};
 use crate::cmd::CommandSpec;
-use crate::params::{boolean, get, req_string};
-use crate::{Result, Session, bad, spec};
+use crate::params::{boolean, get, req_string, string};
+use crate::{EngineError, Result, Session, bad, spec};
 
 /// The most keys one command takes.
 pub const MAX_KEYS: usize = 4;
@@ -260,8 +260,161 @@ fn shortcut(s: &mut Session, p: &Value) -> Result<Value> {
     Ok(state(id))
 }
 
+/// The most bytes of a shortcuts file read (a few hundred commands take a few tens of KiB).
+const MAX_FILE: u64 = 1024 * 1024;
+
+/// What a shortcuts file says about itself.
+const FILE_FORMAT: &str = "reissbrett-shortcuts";
+
+/// `pref.shortcutsExport`: the user's own keys as a file's text (or written to `path`).
+fn export(s: &mut Session, p: &Value) -> Result<Value> {
+    let count = s.prefs.shortcuts.len();
+    let file = json!({"format": FILE_FORMAT, "version": 1, "shortcuts": s.prefs.shortcuts});
+    let text = serde_json::to_string_pretty(&file).map_err(|e| EngineError::Other(e.to_string()))?;
+    match string(p, "path") {
+        Some(path) => {
+            crate::cmd::file::write(&path, text.as_bytes())?;
+            Ok(json!({"path": path, "count": count}))
+        }
+        None => Ok(json!({"text": text, "count": count})),
+    }
+}
+
+/// The map of command id to keys a shortcuts file or parameter holds: the file as `export` writes
+/// it (`shortcuts` beside a `format`), or the bare map.
+fn read_map(p: &Value) -> Result<serde_json::Map<String, Value>> {
+    const CMD: &str = "pref.shortcutsImport";
+    let parsed: Value = if let Some(path) = string(p, "path") {
+        let bytes = crate::cmd::file::read_capped(&path, MAX_FILE)?;
+        serde_json::from_slice(&bytes).map_err(|e| bad(CMD, format!("{path} is not a shortcuts file: {e}")))?
+    } else if let Some(data) = string(p, "data") {
+        use base64::Engine as _;
+        if data.len() as u64 > MAX_FILE * 2 {
+            return Err(bad(CMD, "the file is larger than a shortcuts file can be"));
+        }
+        let bytes = base64::engine::general_purpose::STANDARD.decode(data.trim()).map_err(|_| bad(CMD, "`data` is not base64"))?;
+        serde_json::from_slice(&bytes).map_err(|e| bad(CMD, format!("not a shortcuts file: {e}")))?
+    } else {
+        match get(p, "shortcuts") {
+            Some(Value::String(text)) => serde_json::from_str(text).map_err(|e| bad(CMD, format!("`shortcuts` is not JSON: {e}")))?,
+            Some(v @ Value::Object(_)) => v.clone(),
+            _ => return Err(bad(CMD, "pass `path` (a shortcuts file), `data` (its contents as base64) or `shortcuts` (the map, or its JSON text)")),
+        }
+    };
+    let Value::Object(top) = parsed else { return Err(bad(CMD, "a shortcuts file is a JSON object of command ids to lists of keys")) };
+    let map = match top.get("shortcuts") {
+        Some(Value::Object(m)) => m.clone(),
+        Some(_) => return Err(bad(CMD, "`shortcuts` must be an object of command ids to lists of keys")),
+        None if top.contains_key("format") => return Err(bad(CMD, "the file has no `shortcuts`")),
+        None => top,
+    };
+    if map.len() > MAX_ENTRIES {
+        return Err(bad(CMD, format!("more than {MAX_ENTRIES} commands")));
+    }
+    Ok(map)
+}
+
+/// One entry an import left out: `code` says why, `detail` in English.
+fn skip(id: &str, code: &str, detail: String, key: Option<&str>, holders: &[&str]) -> Value {
+    let mut v = json!({"id": id, "code": code, "detail": detail});
+    if let Some(k) = key {
+        v["key"] = json!(k);
+    }
+    if !holders.is_empty() {
+        v["holders"] = json!(holders);
+    }
+    v
+}
+
+/// The keys of one imported entry, written the preferences' way and each once; or why the entry is
+/// left out.
+fn read_entry(id: &str, v: &Value) -> std::result::Result<Vec<String>, Value> {
+    let Some(list) = v.as_array() else {
+        return Err(skip(id, "not-a-list", "the keys must be a list of key texts".into(), None, &[]));
+    };
+    if list.len() > MAX_KEYS {
+        return Err(skip(id, "too-many-keys", format!("a command takes at most {MAX_KEYS} keys"), None, &[]));
+    }
+    let mut keys: Vec<String> = Vec::new();
+    for k in list {
+        let text = k.as_str().unwrap_or_default();
+        let Some(key) = canonical(text) else {
+            return Err(skip(id, "invalid-key", format!("`{text}` is not a key"), Some(text), &[]));
+        };
+        if reserved(&key) {
+            return Err(skip(id, "reserved-key", format!("`{key}` stays with the canvas and the panels"), Some(key.as_str()), &[]));
+        }
+        if !keys.contains(&key) {
+            keys.push(key);
+        }
+    }
+    Ok(keys)
+}
+
+/// `pref.shortcutsImport`: read a shortcuts file in. A command in the file gets its keys; a command
+/// not in it keeps its own; an entry that names no command, holds no key, or wants a key another
+/// command keeps is left out and reported, and its command keeps what it had.
+fn import(s: &mut Session, p: &Value) -> Result<Value> {
+    let map = read_map(p)?;
+    let platform = Platform::current();
+    let total = map.len();
+    let mut skipped: Vec<Value> = Vec::new();
+    let mut pending: Vec<(&'static str, Vec<String>)> = Vec::new();
+    for (asked, v) in &map {
+        let Some(id) = command_id(asked) else {
+            skipped.push(skip(asked, "unknown-command", format!("`{asked}` is not a command"), None, &[]));
+            continue;
+        };
+        match read_entry(asked, v) {
+            Ok(keys) => pending.push((id, keys)),
+            Err(why) => skipped.push(why),
+        }
+    }
+    // A command that wants a key another command in the file is giving up goes after it: entries
+    // that cannot go yet wait for the next round, and what never can is left out as taken.
+    let mut applied = 0usize;
+    loop {
+        let before = pending.len();
+        let mut waiting = Vec::new();
+        for (id, keys) in pending {
+            if keys.iter().any(|k| !holders(id, k, platform).is_empty()) {
+                waiting.push((id, keys));
+            } else {
+                store(s, id, keys);
+                applied += 1;
+            }
+        }
+        pending = waiting;
+        if pending.is_empty() || pending.len() == before {
+            break;
+        }
+    }
+    for (id, keys) in pending {
+        if let Some((key, owners)) = keys.iter().map(|k| (k, holders(id, k, platform))).find(|(_, h)| !h.is_empty()) {
+            let names: Vec<&str> = owners.iter().map(|o| active().find(|b| b.id == *o).map_or(*o, |b| b.title().trim_end_matches('…'))).collect();
+            skipped.push(skip(id, "key-taken", format!("`{key}` is the shortcut of {}", names.join(", ")), Some(key.as_str()), &owners));
+        }
+    }
+    s.prefs_unsaved |= applied > 0;
+    Ok(json!({"applied": applied, "skipped": skipped, "total": total}))
+}
+
 pub(crate) fn specs() -> Vec<CommandSpec> {
     vec![
+        spec!(
+            "pref.shortcutsExport",
+            "Save shortcuts",
+            "{path? (write the file there)}  the keys the user changed, as a shortcuts file (JSON: `format`, `version`, `shortcuts`: command id to its keys in the keymap's notation) → {text, count}, or {path, count} when written",
+            false,
+            export
+        ),
+        spec!(
+            "pref.shortcutsImport",
+            "Load shortcuts",
+            "{path? (a shortcuts file of at most 1 MiB), data? (its contents as base64), shortcuts? (the map of command id to keys, or the file's JSON text)}  every command in the file gets its keys, the others keep theirs → {applied, skipped: [{id, code (unknown-command | not-a-list | too-many-keys | invalid-key | reserved-key | key-taken), detail, key?, holders?}], total}: an entry that names no command, holds something that is not a key, or wants a key another command keeps is left out and reported, and its command keeps what it had; kept in the preferences",
+            false,
+            import
+        ),
         spec!(
             "pref.shortcut",
             "Change a shortcut",

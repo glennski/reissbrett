@@ -51,12 +51,23 @@ pub fn installed_version<'a>(s: &'a Session, id: &str) -> Option<&'a str> {
     s.prefs.plugins.iter().find(|p| p.manifest.id == id).map(|p| p.manifest.version.as_str())
 }
 
-/// Entry `e` with whether it's installed (its version) and whether that's older.
+/// The plugin API this version runs: an entry written for a newer one can't be installed.
+pub use reissbrett_plugin::API_VERSION;
+
+/// Whether this version can run the plugin `e` lists: it wasn't written for a newer API than this
+/// version has. (An entry that names no API is left to the install, which checks the manifest.)
+pub fn compatible(e: &PluginEntry) -> bool {
+    e.api <= API_VERSION
+}
+
+/// Entry `e` with whether it's installed (its version), whether that's older and whether this
+/// version can run it.
 fn describe(s: &Session, e: &PluginEntry) -> Value {
     let mut v = serde_json::to_value(e).unwrap_or_else(|_| json!({"id": e.id}));
     let have = installed_version(s, &e.id);
     v["installed"] = json!(have);
     v["update"] = json!(have.is_some_and(|h| newer(&e.version, h)));
+    v["compatible"] = json!(compatible(e));
     v
 }
 
@@ -85,7 +96,17 @@ fn list(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "plugin.directory.list";
     let server = server(s, cmd, p)?;
     let query = string(p, "query").unwrap_or_default();
-    let PluginReply::List(entries) = request(s, &server, PluginReq::List { query })? else { return Err(unexpected(cmd)) };
+    let reply = match request(s, &server, PluginReq::List { query }) {
+        Ok(reply) => reply,
+        // Not a failure: the command runs again with the answer.
+        Err(EngineError::Waiting) => return Err(EngineError::Waiting),
+        Err(e) => {
+            s.plugins.directory_error = Some(e.to_string());
+            return Err(e);
+        }
+    };
+    let PluginReply::List(entries) = reply else { return Err(unexpected(cmd)) };
+    s.plugins.directory_error = None;
     let server = address(&server);
     let plugins: Vec<Value> = entries.iter().map(|e| describe(s, e)).collect();
     s.prefs.plugin_directory = Some(server.clone());
@@ -309,7 +330,7 @@ pub fn specs() -> Vec<CommandSpec> {
         spec!(
             "plugin.directory.list",
             "Browse plugin directory",
-            "{server? (ws://host:port/; default: the one browsed last), query?} → {server, plugins: [{id, name, version, description, author, api, access, commands, widget, bytes, sha256, published, versions, installed, update}]}",
+            "{server? (ws://host:port/; default: the one browsed last), query?} → {server, plugins: [{id, name, version, description, author, api, access, commands, widget, bytes, sha256, published, versions, installed, update, compatible (false: written for a newer plugin API than this version runs, so it can't be installed)}]}",
             false,
             list
         ),

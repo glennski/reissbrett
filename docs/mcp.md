@@ -1281,6 +1281,16 @@ on; `key` resolves keys the way the canvas does. Commands behind keys:
   Menus, tooltips, the Actions palette, the canvas, the control channel's `key` and MCP `key` use the
   new keys at once. `pref.shortcutsReset {}` puts every command's defaults back (`{reset}`: how many
   had their own).
+- `pref.shortcutsExport {path?}` and `pref.shortcutsImport {path?, data?, shortcuts?}` (RSB-153): the
+  keys the user changed as a shortcuts file (JSON with `format`, `version` and `shortcuts`, command
+  id to its keys), and back. Export returns `{text, count}`, or writes `path` and returns
+  `{path, count}`. Import reads `path` (at most 1 MiB), `data` (the file's bytes as base64) or
+  `shortcuts` (the map, or its JSON text): every command in the file gets its keys and the others
+  keep theirs. An entry that names no command, holds a text that is not a key, a key the canvas keeps
+  (`reserved-key`), too many keys, or a key another command keeps (`key-taken`, with `holders`) is
+  left out and listed in `skipped` (`{id, code, detail, key?, holders?}`); its command keeps what it
+  had. Returns `{applied, skipped, total}`. With the automation roots, `path` is read from a read
+  root and written to a write root, like every other file the engine touches.
 - `pref.autoSave {on?}`: files that have a path save themselves a few seconds after they change
   (off by default; the desktop app's timer does it, so scripts still call `file.save`).
 - `pref.startOnHome {on?}`: the desktop app starts on the Home screen instead of reopening the

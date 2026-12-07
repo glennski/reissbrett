@@ -647,7 +647,12 @@ pub struct UiState {
     pub motion: motion_panel::MotionUi,
     /// The Keyboard shortcuts panel's tab and search text.
     pub shortcuts_tab: reissbrett_engine::keymap::Group,
+    /// The panel's All tab is the one in front (it lists every group; `shortcuts_tab` is kept for
+    /// the next time a group's tab is chosen).
+    pub shortcuts_all: bool,
     pub shortcuts_query: String,
+    /// What the last Load in the panel took and left out (RSB-153): shown until it's dismissed.
+    pub shortcuts_import: Option<shortcuts_panel::ImportReport>,
     /// The command whose keys the panel is changing.
     pub shortcut_rebind: Option<shortcuts_panel::Rebind>,
     /// An opacity digit just typed and when (a second one soon after makes an exact percentage).
@@ -899,7 +904,9 @@ impl Default for UiState {
             shortcuts_panel: false,
             motion: motion_panel::MotionUi::default(),
             shortcuts_tab: reissbrett_engine::keymap::Group::Essential,
+            shortcuts_all: true,
             shortcuts_query: String::new(),
+            shortcuts_import: None,
             shortcut_rebind: None,
             opacity_digit: None,
             home: false,

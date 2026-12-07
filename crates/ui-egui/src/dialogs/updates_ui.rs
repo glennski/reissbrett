@@ -183,22 +183,20 @@ pub(crate) fn show(app: &mut FigApp, ui: &mut egui::Ui) {
     if app.updates_rt.manual_window_open {
         let mut open = true;
         let mut close = false;
-        egui::Window::new(tr("Check for Updates"))
-            .open(&mut open)
-            .resizable(false)
-            .collapsible(false)
-            .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
-            .show(&ctx, |ui| {
-                if let Some(msg) = &app.updates_rt.status_message {
-                    ui.label(msg);
+        let id = egui::Id::unique("update_window");
+        let shown = crate::dialogs::window(tr("Check for Updates"), &ctx).id(id).open(&mut open).show(&ctx, |ui| {
+            ui.set_width(320.0);
+            if let Some(msg) = &app.updates_rt.status_message {
+                ui.add(egui::Label::new(msg.as_str()).wrap());
+            }
+            ui.add_space(16.0);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if crate::widgets::button(ui, tr("Close"), false, true).clicked() {
+                    close = true;
                 }
-                ui.add_space(8.0);
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button(tr("Close")).clicked() {
-                        close = true;
-                    }
-                });
             });
+        });
+        crate::dialogs::name_close_button(&ctx, egui::LayerId::new(egui::Order::Middle, id), shown.map(|w| w.response.rect), tr("Check for Updates"));
         if !open || close {
             app.updates_rt.manual_window_open = false;
             app.updates_rt.status_message = None;
