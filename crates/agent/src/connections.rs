@@ -59,6 +59,8 @@ const MAX_LIMIT: usize = 200;
 type Reply = Result<Value, HostError>;
 type Outcome = Result<Vec<CatalogModel>, String>;
 type Fetch = Arc<dyn Fn(&str) -> Outcome + Send + Sync>;
+/// The catalog as read, and how old it is.
+type CatalogRead = (Arc<Vec<CatalogModel>>, Duration);
 
 fn bad(message: impl Into<String>) -> HostError {
     HostError::Bad(message.into())
@@ -339,7 +341,7 @@ impl Connections {
 
     /// The fresh catalog, read first when it isn't there (and `allowed`). `None`: the request is
     /// still running after the wait; the next call finds its answer.
-    fn read_catalog(&self, base_url: &str, refresh: bool, allowed: bool) -> Result<Option<(Arc<Vec<CatalogModel>>, Duration)>, HostError> {
+    fn read_catalog(&self, base_url: &str, refresh: bool, allowed: bool) -> Result<Option<CatalogRead>, HostError> {
         let mut catalog = self.catalog();
         if catalog.pending.is_none()
             && !refresh
