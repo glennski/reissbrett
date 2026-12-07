@@ -81,8 +81,10 @@ fn right_panel_dropdown_menus_fit_the_panel() {
     }
     // With nothing selected, Inspect lists the frames ready for dev under a filter dropdown, the
     // only control on that panel: click down the panel until it opens.
-    let panel_left = SCREEN.x - app.ui.right_width;
-    let x = panel_left + app.ui.right_width / 2.0;
+    // The Inspect tab is at least as wide as the code and specs it holds.
+    let panel_w = app.ui.right_width.max(crate::dev_mode::INSPECTOR_WIDTH);
+    let panel_left = SCREEN.x - panel_w;
+    let x = panel_left + panel_w / 2.0;
     let mut menu = None;
     for y in (140..600).step_by(6) {
         let at = pos2(x, y as f32);
@@ -97,9 +99,9 @@ fn right_panel_dropdown_menus_fit_the_panel() {
     }
     let menu = menu.expect("the Ready for dev filter menu opens");
     // The dropdown spans the panel less its padding; its three short options fit in that.
-    let dropdown = app.ui.right_width - 2.0 * crate::widgets::PAD;
+    let dropdown = panel_w - 2.0 * crate::widgets::PAD;
     assert!(menu.width() >= dropdown - 16.0, "menu {menu:?} at least as wide as its dropdown ({dropdown})");
-    assert!(menu.width() <= app.ui.right_width, "menu {menu:?} fits the {} px panel", app.ui.right_width);
+    assert!(menu.width() <= panel_w, "menu {menu:?} fits the {panel_w} px panel");
     assert!(menu.max.x <= SCREEN.x && menu.min.x >= panel_left - 8.0, "menu {menu:?} inside the window, under the panel");
 }
 

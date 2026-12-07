@@ -199,7 +199,7 @@ pub(super) fn inspect(app: &mut FigApp, ui: &mut Ui) {
     };
     // The layer's name on one line: a long one ends with an ellipsis and shows in full on hover (#1650).
     let name = doc.node(first).map(|n| n.name.replace(['\r', '\n'], " ")).unwrap_or_default();
-    let shown = widgets::elide_font(ui, &name, ui.available_width() - PAD - widgets::PAD_RIGHT, semibold(11.0));
+    let shown = widgets::elide_font(ui, &name, ui.available_width() - PAD - widgets::PAD_RIGHT, semibold(widgets::CONTROL_FONT));
     let (_, header) = widgets::section_header_resp(ui, &shown, &[], false);
     if shown != name {
         header.on_hover_text(name);

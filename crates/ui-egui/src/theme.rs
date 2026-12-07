@@ -3,8 +3,8 @@
 use std::sync::{Arc, OnceLock};
 
 use crate::palette::{
-    self, CYAN_50, CYAN_100, CYAN_300, CYAN_600, CYAN_650, CYAN_700, CYAN_900, CYAN_950, ZINC_50, ZINC_100, ZINC_200, ZINC_300, ZINC_400, ZINC_500,
-    ZINC_600, ZINC_700, ZINC_800, ZINC_900, ZINC_950,
+    self, CYAN_50, CYAN_100, CYAN_300, CYAN_600, CYAN_700, CYAN_900, CYAN_950, ZINC_50, ZINC_100, ZINC_200, ZINC_300, ZINC_400, ZINC_500, ZINC_600,
+    ZINC_700, ZINC_800, ZINC_900, ZINC_950,
 };
 use egui::{Color32, Context, FontData, FontDefinitions, FontFamily, FontId, Stroke, TextStyle, Visuals};
 
@@ -165,6 +165,10 @@ pub const BRAND: Color32 = palette::CYAN_400;
 pub const ACCENT: Color32 = palette::CYAN_675;
 /// Ink on the bright cyan surfaces (white would not have enough contrast).
 pub const ACCENT_ON: Color32 = palette::ZINC_950;
+
+/// The accent under the pointer in the light theme: a shade darker than `CYAN_600`, and the
+/// darkest one that keeps `ACCENT_ON` above 4.5:1 (4.65:1; `CYAN_650` reaches 4.47:1).
+const ACCENT_HOVER_LIGHT: Color32 = Color32::from_rgb(0x0d, 0x85, 0xa4);
 /// Id of the canvas overlays' cyan for this frame ([`set_canvas_page`]).
 const CANVAS_ACCENT: &str = "reissbrett-canvas-accent";
 /// Id of the page colour the canvas shows this frame ([`set_canvas_page`]).
@@ -218,8 +222,11 @@ pub const COMPONENT: Color32 = Color32::from_rgb(0x97, 0x47, 0xFF);
 pub const DANGER: Color32 = Color32::from_rgb(0xF2, 0x48, 0x22);
 /// Red lettering in the light theme (5.5:1 on white, 4.7:1 on the page grey).
 const DANGER_TEXT_LIGHT: Color32 = Color32::from_rgb(0xC5, 0x30, 0x0E);
-/// The same in the dark theme (5.7:1 on the panel, 4.8:1 on a field).
-const DANGER_TEXT_DARK: Color32 = Color32::from_rgb(0xFF, 0x7A, 0x5C);
+/// The same in the dark theme (6.5:1 on the panel, 4.5:1 on a hovered row or a field).
+const DANGER_TEXT_DARK: Color32 = Color32::from_rgb(0xFF, 0x8A, 0x6E);
+/// Dim text in the dark theme: dimmer than secondary text, 3.2:1 on a pressed row (`ZINC_400`
+/// reaches 2.9:1 there).
+const TEXT_TERTIARY_DARK: Color32 = Color32::from_rgb(0xA5, 0xA5, 0xAE);
 pub const WARNING: Color32 = Color32::from_rgb(0xFF, 0xCD, 0x29);
 /// Auto layout padding grips on the canvas.
 pub const PADDING_GRIP: Color32 = Color32::from_rgb(0xF2, 0x48, 0x8C);
@@ -260,7 +267,7 @@ impl Tokens {
             // 3.7:1 on white, so a filled control shows against the panel; ink on it 5.5:1.
             accent: CYAN_600,
             // A shade darker under the pointer; its ink stays above 4.5:1.
-            accent_hover: CYAN_650,
+            accent_hover: ACCENT_HOVER_LIGHT,
             accent_on: ACCENT_ON,
             // Darker cyan keeps links and labels legible on white and selected rows.
             accent_text: CYAN_700,
@@ -308,7 +315,7 @@ impl Tokens {
             border_strong: ZINC_600,
             text: ZINC_50,
             text_secondary: ZINC_300,
-            text_tertiary: ZINC_400,
+            text_tertiary: TEXT_TERTIARY_DARK,
             icon: ZINC_100,
             icon_secondary: ZINC_300,
             hover: ZINC_700,

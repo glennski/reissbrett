@@ -425,7 +425,7 @@ with `nextCursor`, and `readiness` lists the layers' development status.
 - A branch is read only while it is open in the session. On a server, a branch lives with the person
   who made it: the workspace sees the branches of the joined file only.
 - Stagger and reduced motion are `unsupported`: the file format does not store them.
-- Starting and stopping the local listener from the app's Dev Mode panel is not built yet; it is
+- Starting and stopping the local listener from the app's Developer Mode panel is not built yet; it is
   started with `reissbrett-cli mcp --dev --listen`.
 - Variables bound only through a shared style are not traced to their layers in `dev_changes`, and a
   layer that is renamed or moved is matched by id (a copy under a new id is removed and added).

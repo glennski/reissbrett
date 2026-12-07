@@ -1225,10 +1225,11 @@ fn segments(
     let (rect, _) = ui.allocate_exact_size(vec2(w, FIELD_H), Sense::hover());
     ui.painter().rect_filled(rect, CornerRadius::same(FIELD_RADIUS), t.field);
     // The raised cell is 2 in from the track: the concentric radius, 8 less 2. It glides to the
-    // chosen cell and sits under every cell's icon.
+    // chosen cell and sits under every cell's icon. Its animation is the control's own (by its
+    // cells' names): two controls in one ui must not pull one value to two places.
     let cell_radius = crate::theme::concentric(FIELD_RADIUS, 2.0, FIELD_H - 4.0);
     if let Some(a) = active.filter(|a| *a < names.len()) {
-        let x = anim::slide(ui.ctx(), ui.scope_id().with("seg-raised"), rect.min.x + a as f32 * cell, anim::TOGGLE_MS);
+        let x = anim::slide(ui.ctx(), ui.scope_id().with(("seg-raised", names)), rect.min.x + a as f32 * cell, anim::TOGGLE_MS);
         let raised = Rect::from_min_size(pos2(x, rect.min.y), vec2(cell, FIELD_H)).shrink(2.0);
         ui.painter().rect_filled(raised, cell_radius, t.panel);
         ui.painter().rect_stroke(raised, cell_radius, Stroke::new(1.0, t.border), StrokeKind::Inside);

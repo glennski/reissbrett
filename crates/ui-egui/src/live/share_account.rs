@@ -285,7 +285,7 @@ pub fn dialog(app: &mut FigApp, ctx: &egui::Context) {
     let screen = ctx.content_rect();
     let width = (screen.width() - 96.0).clamp(280.0, WIDTH);
     let max_h = (screen.height() - 160.0).max(240.0);
-    let title = if app.ui.right_tab == crate::RightTab::Inspect { tr("Share in Dev Mode") } else { tr("Share") };
+    let title = if app.ui.right_tab == crate::RightTab::Inspect { tr("Share in Developer Mode") } else { tr("Share") };
     let id = egui::Id::unique("Share account file");
     let mut open = true;
     let shown = crate::dialogs::top_window(title, ctx, vec2(0.0, 56.0)).id(id).open(&mut open).show(ctx, |ui| {

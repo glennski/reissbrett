@@ -976,14 +976,14 @@ pub fn specs() -> Vec<CommandSpec> {
     vec![
         spec!(
             "dev.target",
-            "Resolve Dev Mode target",
+            "Resolve Developer Mode target",
             "{ids? | id? | page? (an id or a name)}  which of the named layers exist in this document state, and which document state that is (file, branch, revision); never the selection → {version, status: ok|missing|empty, snapshot, target {source, page, layers, missing}}",
             false,
             dev_target
         ),
         spec!(
             "dev.spec",
-            "Dev Mode spec",
+            "Developer Mode spec",
             "{ids? | id? | page?, depth? (default 8), maxNodes? (default 200)}  the structured handoff of the named layers (never the selection): per layer blocks layout, typography, appearance, tokens, component (with code mapping), states, notes, motion, each {status: present|missing|unknown|unsupported|notApplicable, origin, …}; tokens once at the top with the alias chain and the effective value in every mode → {version, snapshot, target, nodes, tokens, styles, components, responsive, assets, missing, truncated?}",
             false,
             dev_spec

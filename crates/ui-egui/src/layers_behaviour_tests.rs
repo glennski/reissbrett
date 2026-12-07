@@ -1010,8 +1010,8 @@ fn a_shift_range_inside_one_frame_is_unchanged() {
 }
 
 /// The centre of `id`'s icon, a top-level row: the row's left edge is the first point from the
-/// left at which the pointer is over it, and the icon's centre is 8 (margin) + 4 + 22 points
-/// further right.
+/// left at which the pointer is over it, and the icon's centre is 8 (margin) + 12 (the
+/// disclosure slot) + 20 + 8 (the icon's half) points further right.
 fn icon_of(u: &mut Ui, id: NodeId) -> Pos2 {
     let y = u.row_at(id).y;
     let mut left = None;
@@ -1024,7 +1024,7 @@ fn icon_of(u: &mut Ui, id: NodeId) -> Pos2 {
             break;
         }
     }
-    Pos2::new(left.expect("the row has a left edge") + 34.0, y)
+    Pos2::new(left.expect("the row has a left edge") + 48.0, y)
 }
 
 /// Measured in Figma's web app, 2026-11-12: a double-click on a layer's icon zooms the canvas to

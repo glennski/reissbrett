@@ -39,7 +39,10 @@ fn export_label(name: &str, width: f32) -> (String, Rect, Rect) {
     u.app.ui.right_width = width;
     let texts = painted(&mut u);
     let panel = u.app.ui.right_panel_rect.expect("the right panel shows");
-    assert!((panel.width() - width).abs() <= 1.0, "a {width} px panel (less its edge), not {panel:?}");
+    assert!(
+        (panel.width() + 2.0 * crate::theme::WORKSPACE_INSET - width).abs() <= 1.0,
+        "a {width} px panel (less its edge and the gutter on both sides), not {panel:?}"
+    );
     let buttons: Vec<(String, Rect)> = texts.into_iter().filter(|(t, r)| t.starts_with("Export ") && r.min.x >= panel.min.x).collect();
     let [(text, rect)] = buttons.as_slice() else { panic!("one export button: {buttons:?}") };
     assert_eq!(u.app.session.doc().unwrap().node(f).unwrap().name, name, "the name itself stays whole");

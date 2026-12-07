@@ -45,8 +45,9 @@ fn add_layer(store: &mut Store, file: &str, server: &mut Server, c: &mut Client,
 #[test]
 fn a_file_over_its_quota_can_be_shrunk_and_then_takes_edits_again() {
     let dir = TempDir::new("shrink");
-    // Fill a file to about 1.2 MiB under a 2 MiB quota, then open it under a 1 MiB quota: it is
-    // already over (the situation of a file that grew before the quota was lowered).
+    // Fill a file to about 1.4 MiB under a 2 MiB quota, then open it under a 1 MiB quota: it is
+    // already over (the situation of a file that grew before the quota was lowered), and still
+    // under twice the quota, which is as large as a file the server opens.
     let (file, keep, big) = {
         let mut c = config(dir.path());
         c.max_file_mb = Some(2);
@@ -57,7 +58,7 @@ fn a_file_over_its_quota_can_be_shrunk_and_then_takes_edits_again() {
         let keep = add_layer(&mut store, &info.id, &mut server, &mut client, "Keep me").unwrap();
         let mut big = Vec::new();
         for i in 0..6 {
-            big.push(add_layer(&mut store, &info.id, &mut server, &mut client, &format!("{i}{}", "x".repeat(200_000))).unwrap());
+            big.push(add_layer(&mut store, &info.id, &mut server, &mut client, &format!("{i}{}", "x".repeat(120_000))).unwrap());
         }
         Backend::stop(&mut store, vec![(info.id.as_str(), &mut server)]);
         (info.id, keep, big)
@@ -74,6 +75,10 @@ fn a_file_over_its_quota_can_be_shrunk_and_then_takes_edits_again() {
     assert!(why.contains("reached the server's limit of 1 MiB"), "{why}");
     assert!(why.contains("storage limit") && why.contains("delete"), "{why}");
     assert!(Backend::room(&mut store, &file, &server, 100).is_err(), "even a tiny batch that could grow it");
+
+    // The refused batch never reached the server, so this client's next one would be out of order:
+    // the person reconnects, as they do after a refusal, and edits from the server's state.
+    let mut client = join(&mut server);
 
     // A batch that only deletes is let through, and the layers are gone.
     let mut d = client.document().clone();
@@ -98,10 +103,12 @@ fn how_large_a_deleting_batch_a_full_file_takes_follows_shrink_batch_kib() {
         let mut store = Store::open(dir.path(), config(dir.path()).store()).unwrap();
         store.publish("Full", &snapshot("Full")).unwrap().0.id
     };
+    // Over a quota of half its size, which is the most it can be over and still open.
+    let stored = snapshot_len(dir.path());
     for kib in [0u64, 1, 8] {
         // The file is over this quota from the start.
         let c = Config { shrink_batch_kib: kib, ..config(dir.path()) };
-        let mut store = Store::open(dir.path(), StoreConfig { max_file_bytes: 64, ..c.store() }).unwrap();
+        let mut store = Store::open(dir.path(), StoreConfig { max_file_bytes: stored / 2 + 1, ..c.store() }).unwrap();
         let server = Backend::open(&mut store, &file).unwrap();
         let limit = (kib << 10) as usize;
         assert!(Backend::room_to_shrink(&mut store, &file, &server, limit + 1).is_err(), "kib={kib}: past the setting");
@@ -135,4 +142,21 @@ fn welcome(doc: reissbrett_doc::Document) -> reissbrett_collab::ServerMsg {
     let (_, out) = server.join_as(h, Access::Edit).unwrap();
     let Some(Outgoing::To(_, w)) = out.into_iter().next() else { panic!("no welcome") };
     w
+}
+
+/// The size of the one file's snapshot under `root`.
+fn snapshot_len(root: &std::path::Path) -> u64 {
+    fn walk(dir: &std::path::Path, found: &mut Vec<u64>) {
+        for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                walk(&p, found);
+            } else if p.file_name().is_some_and(|n| n == "snapshot.bin") {
+                found.extend(std::fs::metadata(&p).map(|m| m.len()));
+            }
+        }
+    }
+    let mut found = Vec::new();
+    walk(root, &mut found);
+    found.into_iter().max().expect("a stored snapshot")
 }

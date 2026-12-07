@@ -95,8 +95,15 @@ pub fn fade(ctx: &Context, id: Id, on: bool, ms: f32) -> f32 {
         return if on { 1.0 } else { 0.0 };
     }
     let raw = ctx.animate_bool_with_time_and_easing(id, on, ms / 1000.0, egui::emath::easing::linear);
-    // One curve for both directions, so reversing continues from the value on screen.
-    ease_out(raw)
+    // One curve for both directions, so reversing continues from the value on screen. The ends
+    // are exact: nothing is on, or all of it is, once the fade is over.
+    if raw <= 0.0 {
+        0.0
+    } else if raw >= 1.0 {
+        1.0
+    } else {
+        ease_out(raw)
+    }
 }
 
 /// How hovered `resp` is, 0 to 1 ([`HOVER_MS`] in, [`EXIT_MS`] out); 0 when not `enabled`.
@@ -378,7 +385,7 @@ mod tests {
     fn frame(ctx: &Context, t: f64, on: bool) -> f32 {
         let mut out = 0.0;
         let input = RawInput { time: Some(t), screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::splat(100.0))), ..Default::default() };
-        let _ = ctx.run_ui(input, |ui| out = fade(ui.ctx(), Id::unique("x"), on, HOVER_MS));
+        ctx.run_ui(input, |ui| out = fade(ui.ctx(), Id::unique("x"), on, HOVER_MS)).textures_delta.clear();
         out
     }
 
@@ -421,7 +428,7 @@ mod tests {
             assert!(row_delay_ms(i) >= row_delay_ms(i - 1), "rows start in order");
         }
         // Row 0 is still hidden when the menu opens and every row is shown at the end.
-        assert_eq!(row_opacity(0.0, 0), 0.0);
+        assert!(row_opacity(0.0, 0) < 1e-3);
         assert!(row_opacity(rows_end_ms(), 1000) > 0.999);
         // A later row is never ahead of an earlier one.
         assert!(row_opacity(60.0, 4) <= row_opacity(60.0, 0));

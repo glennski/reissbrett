@@ -22,7 +22,7 @@ impl Store {
         }
         // Nothing to make room for: it only takes bytes away (the compaction that follows it,
         // `Store::shrunk`, is what counts).
-        if shrinking && n <= self.cfg.shrink_batch_bytes {
+        if shrinking && self.cfg.shrink_batch_bytes > 0 && n <= self.cfg.shrink_batch_bytes {
             return Ok(());
         }
         let max = self.cfg.max_file_bytes;

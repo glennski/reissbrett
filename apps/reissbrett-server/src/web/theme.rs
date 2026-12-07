@@ -106,7 +106,7 @@ pub const LIGHT: Colours = Colours {
     field: "#f4f4f5",
     hover: "#f4f4f5",
     accent: "#0891b2",
-    accent_hover: "#0c82a1",
+    accent_hover: "#0d85a4",
     on_accent: "#09090b",
     link: "#0e7490",
     focus: "#0e7490",
