@@ -137,6 +137,9 @@ pub struct StoreConfig {
     pub max_account_files: usize,
     pub compact_after: usize,
     pub compact_bytes: u64,
+    /// The largest batch (bytes on the wire) that only deletes layers or removes entries and is
+    /// still taken by a file at or over a quota; 0: no such exception.
+    pub shrink_batch_bytes: u64,
     pub core: reissbrett_collab::Limits,
     pub directory: DirectoryConfig,
     pub hosting: HostingConfig,

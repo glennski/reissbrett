@@ -1115,6 +1115,21 @@ limit), a **message limit** (what one message may be: `chunk_bytes` for chunks,
 (`max_snapshot_bytes`, the inflated-size limit of `unpack`, the delta decoder's node and memory
 budgets).
 
+**Settings.** Everything above is configurable; the defaults are the values quoted in this
+section.
+
+| Setting | Where | Default | Range | What it does |
+|---|---|---|---|---|
+| `snapshot_chunk_kib` | server config, `REISSBRETT_SERVER_SNAPSHOT_CHUNK_KIB` (`Limits::snapshot_chunk_bytes`) | 1024 | 4 to 16384 | The largest chunk message the server sends; the client's announced number may make it smaller. A message limit |
+| `shrink_batch_kib` | server config, `REISSBRETT_SERVER_SHRINK_BATCH_KIB` (`StoreConfig::shrink_batch_bytes`) | 4096 | 0 to 65536 | The largest batch of only deletions a file at its quota still takes (0: none). A storage-quota exception |
+| `max_snapshot_restarts` | server config, `REISSBRETT_SERVER_MAX_SNAPSHOT_RESTARTS` (`Limits::max_snapshot_restarts`) | 0 (no cap) | any | How often one client's snapshot may be started over with `SnapshotRestart`. Past it the server answers the last acknowledgement with `Refused` (the reason names `max_snapshot_restarts` and says to reconnect) and drops that transfer; the app handles it like any refusal of a live session (a reconnect, which begins a new transfer and a new count), and a first join shows the reason. With 0 nothing changes |
+| `max_snapshot_bytes` | app and CLI, `REISSBRETT_MAX_SNAPSHOT_MB` (`NetLimits::max_snapshot_bytes`) | 1024 MiB | 1 to 16384 MiB | The most payload bytes the client accepts for one chunked document, all chunks together (what it buffers while assembling). A decode/memory budget |
+| `max_chunk_bytes` | app and CLI, `REISSBRETT_MAX_CHUNK_KIB` (`NetLimits::max_chunk_bytes`) | 4096 KiB | 4 to 16384 KiB | The largest chunk message the client announces in its hello and accepts. A message limit |
+
+A value outside its range is a startup error on the server (`check`) and ignored with a log line in
+the app. The browser build has no environment or settings file and keeps the compiled defaults.
+The server warns at startup when `snapshot_chunk_kib` is above what an app takes by default.
+
 *Not covered by chunking:* publishing a file to a server (`Admin::Publish`) still uploads the
 snapshot as one message (up to the server's `max_file_mb` plus a margin), and image bytes still
 travel inside the snapshot or the batch that adds them; moving large resources by content hash as
@@ -1204,7 +1219,7 @@ chooses to share on the network; the default is the invite link with a random to
   batch is applied (stored bytes plus the batch). It used to refuse every batch of a file that was
   already over it, including the deletions that would have brought it back under. Now a batch whose
   changes are all `Delete` or `Remove` (`Change::shrinks`: it can only make the file smaller) and
-  that is at most 4 MiB on the wire is let through (`Backend::room_to_shrink`), also past the
+  that is at most `shrink_batch_kib` (4096 KiB by default, 0 to turn it off, at most 65536) on the wire is let through (`Backend::room_to_shrink`), also past the
   address's share and the server's total; a full disk still refuses it, and every batch that could
   grow the file is refused as before. After such a batch the file is compacted at once (at most
   once a minute) so that what was removed counts toward its stored size, and it takes edits again

@@ -120,6 +120,8 @@ pub(crate) struct Transfer {
     client_max: usize,
     sent: u32,
     acked: u32,
+    /// How often this client's snapshot was already started over before this one.
+    restarts: u32,
 }
 
 impl Transfer {
@@ -135,7 +137,17 @@ impl Transfer {
             window: WINDOW_CHUNKS,
             sha256: digest,
         };
-        Transfer { header, payload, client_max, sent: 0, acked: 0 }
+        Transfer { header, payload, client_max, sent: 0, acked: 0, restarts: 0 }
+    }
+
+    /// This transfer replaces one that was the `restarts`th start over of the client's snapshot.
+    pub(crate) fn restarted(mut self, restarts: u32) -> Transfer {
+        self.restarts = restarts;
+        self
+    }
+
+    pub(crate) fn restarts(&self) -> u32 {
+        self.restarts
     }
 
     pub(crate) fn header(&self) -> &SnapshotHeader {

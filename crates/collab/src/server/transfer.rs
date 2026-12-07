@@ -89,6 +89,13 @@ impl Server {
     /// The batches after `old`'s revision are no longer in the log: begin a snapshot of the
     /// current state for client `id`, in the same format.
     fn restart_transfer(&mut self, id: u32, old: &Transfer) -> Vec<Outgoing> {
+        let cap = self.limits.max_snapshot_restarts;
+        if cap != 0 && old.restarts() >= cap {
+            let reason = format!(
+                "the file changed too fast to hand over: its snapshot was started over {cap} times (the server's max_snapshot_restarts) because the changes made meanwhile no longer fit its log; reconnect to try again"
+            );
+            return vec![Outgoing::To(id, ServerMsg::Refused { reason })];
+        }
         let format = old.header().format;
         let payload = match self.snapshot_payload(id, format) {
             Ok(payload) => payload,
@@ -96,7 +103,8 @@ impl Server {
         };
         let chunk_bytes = choose_chunk_bytes(old.client_max(), self.limits.snapshot_chunk_bytes);
         let snapshot_id = self.next_snapshot_id();
-        let mut transfer = Transfer::new(snapshot_id, self.seq, format, Arc::new(payload), chunk_bytes, old.client_max());
+        let mut transfer = Transfer::new(snapshot_id, self.seq, format, Arc::new(payload), chunk_bytes, old.client_max())
+            .restarted(old.restarts().saturating_add(1));
         let mut outs = vec![Outgoing::To(id, ServerMsg::SnapshotRestart(transfer.header().clone()))];
         outs.extend(chunks_to(id, transfer.next_chunks()));
         self.transfers.insert(id, transfer);

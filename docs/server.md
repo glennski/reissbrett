@@ -423,6 +423,9 @@ are errors):
 | `compact_after` | 1000 | Compact a file's log into a new snapshot after this many entries… |
 | `compact_mb` | 16 | …or once its log is this large (MiB) |
 | `max_log_mb` | 64 | Most MiB of recent batches a file in use keeps in memory (and in its snapshot) for apps that reconnect; an app further behind catches up with the whole file. Open to the public, at most a quarter of `max_file_mb` too |
+| `snapshot_chunk_kib` | 1024 | The largest chunk **message**, in KiB (4 to 16384), a file is sent to an app that reads [chunked snapshots](collab-protocol.md#chunked-snapshots); the app's own limit (4096 KiB by default) may make it smaller, and the server warns when you set more than an app takes. A message limit, not a file size and not a quota. A file that fits one chunk is sent in the welcome as before |
+| `shrink_batch_kib` | 4096 | The largest batch, in KiB (0 to 65536), that only deletes layers or removes entries and is still taken by a file at or over its quota, so the file can be cleaned up; every batch that could grow it stays refused. 0 turns the exception off. A storage-quota exception, not a message limit |
+| `max_snapshot_restarts` | 0 | How often one app's snapshot may be started over because the file changed faster than the app took it (the batches since fell out of the recent-batch log; see `max_log_mb`). Past it the app is refused with a message naming this setting and reconnects like for any refusal. 0: no cap |
 | `max_plugins` | 500 | Most plugin versions the plugin directory keeps (all plugins together); 0 turns the directory off |
 | `max_plugin_mb` | 16 | Largest plugin bundle, in MiB (at most 32) |
 | `max_plugins_mb` | 1024 | Most MiB of plugin bundles kept |
@@ -449,6 +452,13 @@ convenient on a container platform, where the image's settings file stays as it 
 override the config file, flags override them, a variable that is empty counts as unset, and a value
 that doesn't fit its key (`REISSBRETT_SERVER_MAX_FILES=many`) stops the server with an error naming the
 variable.
+
+The app and the CLI have two matching settings for what they accept from a server, read from the
+environment of the process: `REISSBRETT_MAX_SNAPSHOT_MB` (the most MiB one document sent in chunks may
+take, all chunks together; 1 to 16384, default 1024) and `REISSBRETT_MAX_CHUNK_KIB` (the largest
+chunk message the app announces it accepts, in KiB; 4 to 16384, default 4096). A value that is not
+a whole number in range is ignored (with a log line). The browser build has no environment and keeps
+the defaults. See [chunked snapshots](collab-protocol.md#chunked-snapshots).
 
 With `listen` on every interface (`0.0.0.0`) and no `public_url`, links name this machine's
 network address. The limits marked *open* apply only with `open_publish = true`; a private server
@@ -655,6 +665,7 @@ are larger.
 |---|---|
 | Message size | A file's size and 1 MiB (`max_file_mb`, 16 by default when open, or `max_plugin_mb` if larger): checked as the message is read, before anything is decoded; 64 KiB on a connection that only browses plugins (a client sending more is disconnected with the limit as the reason; the app keeps its own copy). On a private server, the larger of that and the core's 64 MiB |
 | A file as it grows | Every batch is checked first (*always*): past `max_file_mb`, past its publisher's `max_mb_per_ip` or past `max_total_mb`, it is refused with the reason and the app rolls it back. A long log is compacted to make room at most once a minute per file (a compaction rewrites the whole file). A file's snapshot also holds the recent batches kept for reconnecting clients, at most `max_log_mb` and a quarter of `max_file_mb` |
+| A file sent in chunks | `snapshot_chunk_kib` (1024) per message, at most eight messages ahead of what the app acknowledged; a snapshot is started over at most `max_snapshot_restarts` times per app (0: no cap). The size of the file is `max_file_mb`, the size of a message is `snapshot_chunk_kib` (chunks) or the message size above (everything else), and what an app buffers is its own `max_snapshot_bytes` (below): three separate limits |
 | Recent batches in memory | A quarter of `max_file_mb` (256 KiB at least) per open file; older ones are dropped (a client that missed them catches up with the whole file) |
 | Bytes queued for slow clients | The largest message and 1 MiB per connection, 32 MiB per block of addresses, 256 MiB for everyone. A message sent to many people counts once for everyone and once per block (twenty colleagues behind one office address cost their block one copy of a broadcast), and welcomes (bounded by the file's size) don't count against blocks, so a whole office can join a file at once. A client that doesn't read its answers is dropped; when everyone's budget runs out, the connection holding the most is dropped |
 | Bytes being read | Messages not yet whole: the largest message and 1 MiB per block, 192 MiB for everyone; past everyone's budget the readers holding the most are cut off until it fits (their bytes count as free at once), and a reader is refused only when it is the biggest |
