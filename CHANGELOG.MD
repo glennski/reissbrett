@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.20.1] - unreleased
+## [0.20.1] - 2026-12-07
 
 Version 0.20.1 makes the server's sign-in for AI apps easier on clients that don't register the way
 ChatGPT does, so Claude can connect to a Reißbrett server (for example in Docker) over MCP.
