@@ -57,11 +57,11 @@ fn a_menu_is_as_wide_as_its_widest_row_and_does_not_wrap() {
     let [menu] = shown.as_slice() else { panic!("one menu open: {shown:?}") };
     let width = |s: &str, size: f32| ctx.fonts_mut(|f| f.layout_no_wrap(crate::toolbar::pretty_shortcut(s), regular(size), Color32::WHITE).size().x);
     let content =
-        items.iter().map(|(l, k)| menu_row_width(width(l, 11.5), if k.is_empty() { 0.0 } else { width(k, 11.0) + 8.0 }).ceil()).fold(0.0, f32::max);
+        items.iter().map(|(l, k)| menu_row_width(width(l, 12.0), if k.is_empty() { 0.0 } else { width(k, 12.0) + 8.0 }).ceil()).fold(0.0, f32::max);
     let expected = content + frame_margins(&ctx);
     assert!((menu.width() - expected).abs() <= 2.0, "menu {} wide, content needs {expected}", menu.width());
     // One line per row.
-    let rows = 26.0 * items.len() as f32;
+    let rows = 28.0 * items.len() as f32;
     assert!(menu.height() < rows + 40.0, "menu {} tall for {rows} of rows", menu.height());
 }
 
