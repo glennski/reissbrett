@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 
 use egui::{Shape, pos2};
 use reissbrett_engine::live::{
-    AccountFile, Event as LiveEvent, FilesReply, FilesReq, HostOptions, LiveLink, NetReply, NetRequest, Presence, SessionInfo,
+    AccountFile, CoverAnswer, Event as LiveEvent, FilesReply, FilesReq, HostOptions, LiveLink, NetReply, NetRequest, Presence, SessionInfo,
 };
 use reissbrett_engine::reissbrett_collab::message::ClientMsg;
 use serde_json::json;
@@ -25,6 +25,10 @@ struct Script {
     answers: Vec<LiveEvent>,
     offline: bool,
     session: u64,
+    /// The covers the server keeps: file id to (version, PNG).
+    covers: std::collections::HashMap<String, (u64, Vec<u8>)>,
+    /// Asking for or sending a cover fails.
+    cover_fails: bool,
 }
 
 type Shared = Arc<Mutex<Script>>;
@@ -67,7 +71,22 @@ impl LiveLink for Link {
                 s.files.retain(|f| f.id != id);
                 FilesReply::Done
             }
-            FilesReq::Import { .. } | FilesReq::Cover { .. } | FilesReq::SetCover { .. } => return Err("not in this test".into()),
+            FilesReq::Cover { .. } | FilesReq::SetCover { .. } if s.cover_fails => return Err("the cover store is down".into()),
+            FilesReq::Cover { id, since } => FilesReply::Cover(match s.covers.get(&id) {
+                Some((version, _)) if since == Some(*version) => CoverAnswer::Unchanged { version: *version },
+                Some((version, png)) => CoverAnswer::Picture { version: *version, png: png.clone() },
+                None => CoverAnswer::None,
+            }),
+            FilesReq::SetCover { id, png } => {
+                let version = s.covers.get(&id).map_or(1, |c| c.0 + 1);
+                if png.is_empty() {
+                    s.covers.remove(&id);
+                } else {
+                    s.covers.insert(id, (version, png));
+                }
+                FilesReply::CoverSet { version }
+            }
+            FilesReq::Import { .. } => return Err("not in this test".into()),
         })
     }
     fn background(&mut self, job: u64, req: NetRequest) -> bool {
@@ -275,4 +294,87 @@ fn a_card_opens_its_file_like_a_row() {
     h.click(at(&shapes, "Mood board"));
     h.frames(3);
     assert_eq!(script.lock().unwrap().joined, ["figcraft://join?server=wss://reissbrett.test/&file=f1&account=1"]);
+}
+
+/// A real cover, as the engine draws it: the first page of a file with a shape on it.
+fn a_cover() -> Vec<u8> {
+    let mut s = reissbrett_engine::Session::new();
+    s.execute("shape.rectangle", &json!({"x": 0, "y": 0, "width": 160, "height": 100})).unwrap();
+    match reissbrett_engine::live::render_cover(s.doc().unwrap()) {
+        reissbrett_engine::live::CoverRender::Png(p) => p,
+        other => panic!("no cover: {other:?}"),
+    }
+}
+
+fn cover_states(h: &Harness) -> Vec<(String, String)> {
+    let a = h.app.inspect()["account"].clone();
+    a["files"].as_array().unwrap().iter().map(|f| (f["id"].as_str().unwrap().to_string(), f["cover"].as_str().unwrap().to_string())).collect()
+}
+
+fn state_of(h: &Harness, id: &str) -> String {
+    cover_states(h).into_iter().find(|(i, _)| i == id).map(|(_, s)| s).unwrap()
+}
+
+#[test]
+fn a_card_shows_the_picture_the_server_has_and_a_placeholder_for_a_file_without_one() {
+    let (mut h, script) = harness(vec![file("f1", "Mood board"), file("f2", "Icons")]);
+    script.lock().unwrap().covers.insert("f1".into(), (3, a_cover()));
+    // In the list nothing is asked: it has no pictures.
+    h.frames(6);
+    assert!(!script.lock().unwrap().asked.iter().any(|r| matches!(r, FilesReq::Cover { .. })), "the list asks for no covers");
+    ui_set(&mut h, json!({"homeAccountView": "grid"}));
+    let shapes = h.frames(12);
+    assert_eq!((state_of(&h, "f1").as_str(), state_of(&h, "f2").as_str()), ("picture", "none"));
+    assert!(has_text(&shapes, "Icons") && has_text(&shapes, "Mood board"), "both cards are there: {:?}", names(&shapes));
+}
+
+#[test]
+fn a_cover_that_cannot_be_had_leaves_the_list_and_its_actions_as_they_are() {
+    let (mut h, script) = harness(vec![file("f1", "Mood board"), file("f2", "Icons")]);
+    script.lock().unwrap().cover_fails = true;
+    ui_set(&mut h, json!({"homeAccountView": "grid"}));
+    let shapes = h.frames(12);
+    assert_eq!(state_of(&h, "f1"), "failed");
+    let a = &h.app.inspect()["account"];
+    assert!(a["problem"].is_null() && a["offline"] == false, "the list says nothing of it: {a}");
+    assert!(has_text(&shapes, "Mood board") && has_text(&shapes, "Icons"));
+    // The card still opens its file.
+    h.click(text_center(&shapes, "Mood board"));
+    h.frames(3);
+    assert_eq!(script.lock().unwrap().joined.len(), 1);
+    // The server is back: asked for again with the list.
+    {
+        let mut s = script.lock().unwrap();
+        s.cover_fails = false;
+        s.covers.insert("f1".into(), (1, a_cover()));
+        // The file changed meanwhile, which is what asks for its cover again.
+        s.files[0].updated += 60;
+    }
+    h.app.run("account.files.list", json!({}));
+    h.frames(12);
+    assert_eq!(state_of(&h, "f1"), "picture");
+}
+
+#[test]
+fn a_file_that_changed_gets_its_cover_asked_for_again_and_one_that_did_not_keeps_it() {
+    let (mut h, script) = harness(vec![file("f1", "Mood board")]);
+    script.lock().unwrap().covers.insert("f1".into(), (3, a_cover()));
+    ui_set(&mut h, json!({"homeAccountView": "grid"}));
+    h.frames(12);
+    assert_eq!(state_of(&h, "f1"), "picture");
+    let asks = |script: &Shared| script.lock().unwrap().asked.iter().filter(|r| matches!(r, FilesReq::Cover { .. })).count();
+    let first = asks(&script);
+    h.frames(8);
+    assert_eq!(asks(&script), first, "a file as it was is not asked about again");
+    // It changed on the server, and its cover with it.
+    {
+        let mut s = script.lock().unwrap();
+        s.files[0].updated += 60;
+        s.covers.insert("f1".into(), (4, a_cover()));
+    }
+    h.app.run("account.files.list", json!({}));
+    h.frames(12);
+    let s = script.lock().unwrap();
+    let last = s.asked.iter().rev().find_map(|r| if let FilesReq::Cover { since, .. } = r { Some(*since) } else { None });
+    assert_eq!(last, Some(Some(3)), "asked with the version it has");
 }

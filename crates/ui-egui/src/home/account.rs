@@ -58,6 +58,8 @@ pub struct AccountUi {
     pub selected: Option<String>,
     /// What the files are ordered by (names or the date they last changed), this run.
     pub sort: Sort,
+    /// The pictures on the cards.
+    pub covers: super::covers::Covers,
 }
 
 /// `bytes` as a person reads a file size.
@@ -122,6 +124,8 @@ pub fn available(app: &FigApp) -> bool {
 /// Ask the server for the files (in the background).
 fn refresh(app: &mut FigApp, ctx: &egui::Context) {
     if available(app) && !app.session.waiting_for(LIST) {
+        // Covers that couldn't be had are asked for again with the list.
+        app.ui.home_view.account.covers.retry_failed();
         app.run_background(ctx, LIST, json!({}), Box::new(|_, _, _| {}));
     }
 }
@@ -203,7 +207,7 @@ pub fn section(app: &mut FigApp, ui: &mut Ui, main: Rect, t: &Tokens) {
             ui.spacing_mut().item_spacing.y = 2.0;
             from_files = match view {
                 View::List => account_list::list(ui, t, &rows, &listing, sort),
-                View::Grid => account_cards::grid(ui, t, &rows, &listing),
+                View::Grid => account_cards::grid(ui, t, &rows, &listing, &mut app.ui.home_view.account.covers),
             };
         });
         if let Some(act) = from_files.or(from_toolbar) {
@@ -351,7 +355,8 @@ pub fn inspect(app: &FigApp) -> Value {
             .iter()
             .map(|r| {
                 let details = if a.desktop { detail_of(r) } else { detail(&json!({"bytes": r.bytes, "updated": r.updated})) };
-                json!({"id": r.id, "name": r.name, "detail": details, "state": r.state.id(), "local": r.local})
+                let cover = app.ui.home_view.account.covers.state(&r.id);
+                json!({"id": r.id, "name": r.name, "detail": details, "state": r.state.id(), "local": r.local, "cover": cover})
             })
             .collect()
     });

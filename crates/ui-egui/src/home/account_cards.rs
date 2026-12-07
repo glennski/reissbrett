@@ -11,6 +11,7 @@ use egui::{CornerRadius, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 use reissbrett_engine::live::Row;
 
 use super::account_list::{Act, Listing, arrows, cells, file_menu, interact, more_button, row_id, text_in};
+use super::covers::Covers;
 use crate::a11y;
 use crate::home_recents::{GAP, card_heights, grid_columns};
 use crate::icons::{self, Icon};
@@ -22,7 +23,7 @@ const FOOTER_H: f32 = 58.0;
 const MORE: f32 = 24.0;
 
 /// The cards of `rows`, in the order given. The one thing the user did this frame, if anything.
-pub(super) fn grid(ui: &mut Ui, t: &Tokens, rows: &[Row], l: &Listing) -> Option<Act> {
+pub(super) fn grid(ui: &mut Ui, t: &Tokens, rows: &[Row], l: &Listing, covers: &mut Covers) -> Option<Act> {
     let (columns, card_w) = grid_columns(ui.available_width());
     let (picture_h, card_h) = card_heights(card_w);
     let mut act = None;
@@ -30,7 +31,7 @@ pub(super) fn grid(ui: &mut Ui, t: &Tokens, rows: &[Row], l: &Listing) -> Option
         let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), card_h), Sense::hover());
         for (i, f) in chunk.iter().enumerate() {
             let rect = Rect::from_min_size(pos2(r.min.x + i as f32 * (card_w + GAP), r.min.y), vec2(card_w, card_h));
-            card(ui, t, Place { rect, picture_h }, f, l, &mut act);
+            card(ui, t, Place { rect, picture_h }, f, l, covers, &mut act);
         }
         ui.add_space(GAP);
     }
@@ -50,8 +51,26 @@ fn picture_area(p: Place) -> Rect {
     Rect::from_min_size(p.rect.min, vec2(p.rect.width(), p.picture_h)).shrink(1.0)
 }
 
+/// Room left around a cover in the picture area, so a page's corners keep clear of the card's.
+const COVER_MARGIN: f32 = 8.0;
+
+/// Paint a cover of `size` pixels as large as it goes in `area` (less a margin) with its
+/// proportions kept, centred; a thin border keeps a page as light as the card from running into it.
+fn paint_cover(ui: &Ui, t: &Tokens, area: Rect, texture: egui::TextureId, size: [usize; 2]) {
+    let (w, h) = (size[0] as f32, size[1] as f32);
+    let room = area.shrink(COVER_MARGIN);
+    if w < 1.0 || h < 1.0 || room.width() < 1.0 || room.height() < 1.0 {
+        return;
+    }
+    let fit = (room.width() / w).min(room.height() / h);
+    let shown = Rect::from_center_size(room.center(), vec2(w * fit, h * fit));
+    let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+    ui.painter().image(texture, shown, uv, egui::Color32::WHITE);
+    ui.painter().rect_stroke(shown, CornerRadius::ZERO, Stroke::new(1.0, t.border), StrokeKind::Inside);
+}
+
 /// One file's card.
-fn card(ui: &mut Ui, t: &Tokens, p: Place, f: &Row, l: &Listing, act: &mut Option<Act>) {
+fn card(ui: &mut Ui, t: &Tokens, p: Place, f: &Row, l: &Listing, covers: &mut Covers, act: &mut Option<Act>) {
     let rect = p.rect;
     let out_of_reach = l.out_of_reach(f);
     let c = cells(f, l.who, out_of_reach);
@@ -65,8 +84,14 @@ fn card(ui: &mut Ui, t: &Tokens, p: Place, f: &Row, l: &Listing, act: &mut Optio
     let top = CornerRadius { nw: 7, ne: 7, sw: 0, se: 0 };
     ui.painter().rect_filled(rect, CornerRadius::same(8), if resp.hovered() { t.hover } else { t.panel });
     ui.painter().rect_filled(area, top, t.canvas);
-    // Nothing to show of the page (yet): a neutral file glyph, the same for every file.
-    icons::paint(ui.painter(), Rect::from_center_size(area.center(), vec2(28.0, 28.0)), Icon::Page, t.icon_secondary);
+    // The cover: the file's first page, whole, in the room every card gives it. Nothing to show of
+    // it (yet, or at all; a file made here that the server hasn't has none): a neutral file glyph.
+    // Only a file the server has can have a cover.
+    let cover = if f.draft { None } else { covers.picture(ui.ctx(), &f.id, f.updated) };
+    match cover {
+        Some((texture, size)) => paint_cover(ui, t, area, texture, size),
+        None => icons::paint(ui.painter(), Rect::from_center_size(area.center(), vec2(28.0, 28.0)), Icon::Page, t.icon_secondary),
+    }
     ui.painter().line_segment([pos2(rect.min.x, area.max.y + 0.5), pos2(rect.max.x, area.max.y + 0.5)], Stroke::new(1.0, t.border));
     let y = area.max.y + 1.0 + FOOTER_H / 2.0;
     let (icon, tint) = l.mark(f, t);

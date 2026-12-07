@@ -18,6 +18,7 @@ use crate::widgets;
 pub mod account;
 mod account_cards;
 mod account_list;
+pub mod covers;
 pub mod home_recents;
 pub mod online;
 pub mod server_files;
