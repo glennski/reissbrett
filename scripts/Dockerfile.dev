@@ -1,0 +1,49 @@
+# The server image for local builds (scripts/docker-build.sh). The same three stages as
+# packaging/server/Dockerfile, and the same image, but cargo's registry and target directory are
+# build caches (they outlive a changed source file), so a rebuild after a small change compiles only
+# what changed. Keep the two files alike: the release builds packaging/server/Dockerfile, and
+# `scripts/docker-build.sh --exact` builds that one here too.
+FROM scratch AS craft-fonts
+
+# --- the web client ---------------------------------------------------------------------------
+FROM rust:1-bookworm AS web
+ARG TRUNK_VERSION=
+RUN rustup target add wasm32-unknown-unknown \
+ && cargo install trunk --locked ${TRUNK_VERSION:+--version "$TRUNK_VERSION"}
+WORKDIR /src
+COPY . .
+COPY --from=craft-fonts / /craft-fonts
+ENV CRAFT_FONTS_DIR=/craft-fonts
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,target=/usr/local/cargo/git \
+    --mount=type=cache,target=/src/target,id=reissbrett-web-target \
+    cd apps/reissbrett-web && trunk build --release
+
+# --- the server and the command line ----------------------------------------------------------
+FROM rust:1-bookworm AS build
+ARG REISSBRETT_EMBED_FONTS=core
+ENV REISSBRETT_EMBED_FONTS=$REISSBRETT_EMBED_FONTS
+WORKDIR /src
+COPY . .
+COPY --from=craft-fonts / /craft-fonts
+ENV CRAFT_FONTS_DIR=/craft-fonts
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,target=/usr/local/cargo/git \
+    --mount=type=cache,target=/src/target,id=reissbrett-server-target \
+    cargo build --release --locked -p reissbrett-server -p reissbrett-cli \
+ && mkdir -p /out/data \
+ && cp target/release/reissbrett-server target/release/reissbrett-cli /out/ \
+ && printf 'listen = "0.0.0.0:47900"\ndata = "/data"\nweb_dir = "/srv/reissbrett-web"\n' > /out/server.toml
+
+# --- the image --------------------------------------------------------------------------------
+FROM gcr.io/distroless/cc-debian12:nonroot
+COPY --from=build /out/reissbrett-server /usr/local/bin/reissbrett-server
+COPY --from=build /out/reissbrett-cli /usr/local/bin/reissbrett-cli
+COPY --from=build /out/server.toml /etc/reissbrett-server/server.toml
+COPY --from=web /src/dist/web /srv/reissbrett-web
+COPY --from=build --chown=nonroot:nonroot /out/data /data
+USER nonroot
+VOLUME /data
+EXPOSE 47900
+STOPSIGNAL SIGTERM
+ENTRYPOINT ["/usr/local/bin/reissbrett-server", "--config", "/etc/reissbrett-server/server.toml"]
