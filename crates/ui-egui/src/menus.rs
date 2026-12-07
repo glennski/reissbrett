@@ -49,6 +49,9 @@ pub const UI_COMMANDS: &[&str] = &[
     // layer of the page unlocked through `object.toggleLock`.
     "edit.copyLayerId",
     "object.unlockAll",
+    // File menu: the ID of a file of your account on a server on the clipboard (`link.make` and
+    // `account.files.list` give it without a window).
+    "file.copyId",
 ];
 
 /// Dev Mode (the Inspect tab) refuses command `id` from the menus, shortcuts, clipboard, the
@@ -207,10 +210,17 @@ pub fn invoke(app: &mut FigApp, id: &str) {
         }
         "edit.copyLayerId" => {
             if let [only] = app.session.selection().as_slice() {
-                app.clipboard_set_text(&only.0.to_string());
-                app.toast(tr("Layer ID copied"));
+                app.copy_with_notice(&only.0.to_string(), tr("Layer ID"), tr("Layer ID copied"));
             }
         }
+        // Only a file of your account on a server has an ID; any other says so instead of copying
+        // something that isn't one.
+        "file.copyId" => match app.session.live().account.clone() {
+            Some(file) => {
+                app.copy_with_notice(&file, tr("File ID"), tr("File ID copied"));
+            }
+            None => app.toast(tr("This file has no ID: only files of your account on a server do")),
+        },
         "object.unlockAll" => {
             let ids = locked_layers(app);
             if !ids.is_empty() {

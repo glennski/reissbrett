@@ -686,6 +686,14 @@ fn people_menu(
 
 /// The Share button's popover: the live session (start, invite link, stop or leave) and export.
 pub fn share_popover(app: &mut FigApp, anchor: &egui::Response) {
+    // A file of your account has a dialog of its own: the link to a place in it, the people it is
+    // shared with and the invitation by email (`share_account`).
+    if share_account::is_account_file(app) {
+        if anchor.clicked() {
+            share_account::open(app);
+        }
+        return;
+    }
     menu_popup(anchor).width(300.0).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
         let t = Tokens::get(ui.ctx());
         ui.spacing_mut().item_spacing.y = 6.0;
@@ -700,9 +708,7 @@ pub fn share_popover(app: &mut FigApp, anchor: &egui::Response) {
             let others = app.session.live().peers.len();
             let published = app.session.live().published.is_some();
             let share = app.session.live().share.clone().filter(|_| status.active());
-            // A file of your account has its own panel: the people it is shared with and links to places in it.
-            let account_file = status == Status::Live && share.is_none() && app.session.live().account.is_some();
-            let title = if status.active() && !account_file { tr("Live session") } else { tr("Share this file") };
+            let title = if status.active() { tr("Live session") } else { tr("Share this file") };
             ui.label(egui::RichText::new(title).font(semibold(12.0)));
             // Connecting with a tab already chosen and nobody's welcome yet: the upload.
             let publishing = status == Status::Connecting && role.is_none() && app.session.live().doc_uid.is_some();
@@ -728,11 +734,10 @@ pub fn share_popover(app: &mut FigApp, anchor: &egui::Response) {
                 (Status::Failed { reason }, _) => (failure_text(reason).into_owned(), t.danger),
                 _ => (tr(&status.label()).to_string(), t.text_secondary),
             };
-            if !line.is_empty() && !account_file {
+            if !line.is_empty() {
                 widgets::label(ui, &line, col);
             }
             match (&status, role, &share) {
-                _ if account_file => share_account::account_ui(app, ui, &t),
                 (Status::Off | Status::Failed { .. }, ..) => start_ui(app, ui, &t),
                 (Status::Live, _, Some(share)) if share.links.is_none() => private_ui(app, ui, &t, share),
                 (_, _, Some(share)) => share_ui(app, ui, &t, share),
@@ -1159,12 +1164,10 @@ fn share_ui(app: &mut FigApp, ui: &mut Ui, t: &Tokens, share: &Share) {
             });
             ui.horizontal(|ui| {
                 if widgets::button(ui, tr("Copy code"), true, true).clicked() {
-                    app.clipboard_set_text(&code);
-                    app.toast(tr("Join code copied"));
+                    app.copy_with_notice(&code, tr("Join code"), tr("Join code copied"));
                 }
                 if widgets::button(ui, tr("Copy link"), false, true).on_hover_text(tr("An invite link that opens Reißbrett and joins")).clicked() {
-                    app.clipboard_set_text(&link);
-                    app.toast(tr("Invite link copied"));
+                    app.copy_with_notice(&link, tr("Invite link"), tr("Invite link copied"));
                 }
             });
         }
@@ -1331,8 +1334,7 @@ fn link_rows(app: &mut FigApp, ui: &mut Ui, rows: &[(&str, &String, &str)]) {
                 ui.label(egui::RichText::new(widgets::elide(ui, value, w)).font(regular(10.5)).monospace());
             });
             if widgets::button(ui, tr("Copy"), false, true).on_hover_text(trf("Copy the {label}", &[("label", &label.to_lowercase())])).clicked() {
-                app.clipboard_set_text(value);
-                app.toast(*what);
+                app.copy_with_notice(value, label, what);
             }
         });
     }
@@ -1358,9 +1360,10 @@ pub fn open_invite(app: &mut FigApp, link: &str) {
 /// (before the canvas's shortcuts see it: it doesn't deselect).
 pub fn dialog_keys(app: &mut FigApp, ctx: &egui::Context) {
     let live = &app.ui.live;
-    if (live.join.is_some() || live.publish.is_some() || live.joining.is_some())
+    if (live.join.is_some() || live.publish.is_some() || live.joining.is_some() || (live.access.open && !egui::Popup::is_any_open(ctx)))
         && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
     {
+        app.ui.live.access.open = false;
         app.ui.live.join = None;
         app.ui.live.publish = None;
         cancel_join(app);
@@ -1599,6 +1602,7 @@ pub fn inspect(app: &FigApp) -> serde_json::Value {
         "local": app.ui.live.local,
         "advanced": app.ui.live.advanced,
         "publishDialog": app.ui.live.publish.is_some(),
+        "shareDialog": app.ui.live.access.open,
         "publishInfo": app.ui.live.publish.as_ref().and_then(|f| f.info.as_ref().map(|(_, v)| v.clone())),
         "ownerDialog": app.ui.live.owner.and_then(|id| app.session.live.get(id)).and_then(|l| l.published.as_ref()).is_some_and(|p| p.owner.is_some()),
         "report": app.ui.live.report,

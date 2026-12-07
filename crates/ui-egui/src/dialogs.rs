@@ -431,6 +431,7 @@ pub fn show(app: &mut FigApp, ctx: &Context) {
     copy_dialog(app, ctx);
     color_profile_dialog(app, ctx);
     crate::plugins_ui::show(app, ctx);
+    crate::live::share_account::dialog(app, ctx);
     crate::live::join_dialog(app, ctx);
     crate::live::publish_dialog(app, ctx);
     crate::online::dialogs(app, ctx);
