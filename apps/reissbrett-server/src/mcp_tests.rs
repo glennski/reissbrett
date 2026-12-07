@@ -130,6 +130,10 @@ fn without_a_token_the_answer_says_where_to_sign_in() {
     let r = post(addr, "", None, &ping);
     assert_eq!(r.status, 401);
     assert_eq!(r.header("www-authenticate"), Some(format!("Bearer resource_metadata=\"{metadata}\"").as_str()));
+    // A client that starts by listening (GET) is told where to sign in just the same.
+    let r = request(addr, "GET", "/mcp", &[], b"");
+    assert_eq!(r.status, 401);
+    assert_eq!(r.header("www-authenticate"), Some(format!("Bearer resource_metadata=\"{metadata}\"").as_str()));
     // A token that isn't one, one that ran out, and one for something else are told so.
     let r = post(addr, "fct_not-a-token", None, &ping);
     assert_eq!(r.status, 401);

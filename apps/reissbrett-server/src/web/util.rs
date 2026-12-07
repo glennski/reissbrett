@@ -84,6 +84,13 @@ impl Pairs {
     pub fn get(&self, name: &str) -> &str {
         self.0.iter().find(|(k, _)| k == name).map_or("", |(_, v)| v.as_str())
     }
+
+    /// Add `name=value` unless a non-empty `name` is there already.
+    pub fn default_to(&mut self, name: &str, value: &str) {
+        if self.get(name).is_empty() && !value.is_empty() {
+            self.0.push((name.to_string(), value.to_string()));
+        }
+    }
 }
 
 /// The form a `POST` carries, or the answer to give when it carries none that is fit to read.

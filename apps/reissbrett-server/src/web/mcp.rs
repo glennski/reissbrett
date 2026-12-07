@@ -309,8 +309,13 @@ pub fn handle(cx: &Ctx, req: &Req) -> Option<HttpResponse> {
     Some(match req.http.method.as_str() {
         "POST" => post(cx, req),
         "DELETE" => delete(cx, req),
-        // There is no stream the server starts.
-        _ => HttpResponse::text(405, "this MCP endpoint answers POST (and DELETE to end a session)\n").with("Allow", "POST, DELETE"),
+        // There is no stream the server starts. A client that opens with `GET` (to listen) and has
+        // no token yet is told how to sign in, as one that opens with `POST` is; with a token it
+        // is told there is nothing to listen to.
+        _ => match admit(cx, req) {
+            Err(r) => r,
+            Ok(_) => HttpResponse::text(405, "this MCP endpoint answers POST (and DELETE to end a session)\n").with("Allow", "POST, DELETE"),
+        },
     })
 }
 
@@ -338,12 +343,15 @@ fn authenticate(cx: &Ctx, req: &Req) -> Result<Granted, HttpResponse> {
         scheme.eq_ignore_ascii_case("bearer").then(|| token.trim())
     });
     let Some(token) = presented else {
+        log::debug!("MCP {} without a token: answered 401 with the sign-in pointer", req.http.method);
         return Err(HttpResponse::text(401, "sign in with OAuth: see the WWW-Authenticate header\n").with("WWW-Authenticate", &challenge("")));
     };
     let Some(granted) = cx.accounts.access_scoped(token, now()) else {
+        log::info!("event=mcp_token_refused reason=unknown_or_expired");
         return Err(HttpResponse::text(401, "the token is wrong, ran out or was revoked\n").with("WWW-Authenticate", &challenge("invalid_token")));
     };
     if !granted.allows("mcp") {
+        log::info!("event=mcp_token_refused reason=scope client={}", short(&granted.client));
         let header = format!("Bearer error=\"insufficient_scope\", scope=\"mcp\", resource_metadata=\"{metadata}\"");
         return Err(HttpResponse::text(403, "the token doesn't have the scope mcp\n").with("WWW-Authenticate", &header));
     }
@@ -405,6 +413,10 @@ fn post(cx: &Ctx, req: &Req) -> HttpResponse {
     let at = now();
     cx.mcp.end_revoked(&cx.accounts, at);
     let initialize = is_initialize(&body);
+    if initialize {
+        let asked = body.pointer("/params/protocolVersion").and_then(Value::as_str).unwrap_or("none");
+        log::info!("event=mcp_initialize client={} app={:?} protocol={asked}", short(&granted.client), client_title(&body));
+    }
     let sent = req.http.header("mcp-session-id").map(str::trim).filter(|s| !s.is_empty());
     let display = cx.oauth.registry_name(&granted.client).unwrap_or_else(|| client_title(&body));
     let line = String::from_utf8_lossy(&req.http.body).into_owned();

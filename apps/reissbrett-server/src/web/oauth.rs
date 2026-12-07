@@ -21,7 +21,7 @@ use sha2::{Digest, Sha256};
 
 use self::clients::{CODE_LIFE, Client, CodeRec, Codes, MAX_REDIRECTS, NewClient, Refusal, Registry, Taken, parse_uri};
 use super::theme::PRODUCT_NAME;
-use super::util::{Pairs, error, escape, form, hidden, notice, page, page_to, percent_encode, safe_next};
+use super::util::{Pairs, error, escape, form, hidden, notice, page, page_to, percent_decode, percent_encode, safe_next};
 use super::{Ctx, Req, Who};
 use crate::accounts::{SCOPES, csrf_of, parse_scope};
 use crate::store::now;
@@ -146,6 +146,22 @@ pub fn handle(cx: &Ctx, req: &Req) -> Option<HttpResponse> {
     Some(answer)
 }
 
+/// The scopes of `allowed` that `asked` (space-separated) names. A word this server doesn't know
+/// (`offline_access`, `openid`, Claude's own `claudeai`) is left out instead of failing the request
+/// (RFC 6749 section 3.3 lets a server grant less than was asked, and the answer says what it
+/// granted); when nothing known is left, everything `allowed` is.
+fn granted_scopes(asked: &str, allowed: &[&'static str]) -> Vec<&'static str> {
+    let mut out: Vec<&'static str> = Vec::new();
+    for word in asked.split_whitespace() {
+        if let Some(s) = allowed.iter().copied().find(|s| *s == word)
+            && !out.contains(&s)
+        {
+            out.push(s);
+        }
+    }
+    if out.is_empty() { allowed.to_vec() } else { out }
+}
+
 fn json_response(status: u16, v: &Value) -> HttpResponse {
     HttpResponse::new(status, "application/json", v.to_string()).with("Cache-Control", "no-store").with("Pragma", "no-cache")
 }
@@ -213,8 +229,16 @@ fn registration(body: &[u8]) -> Result<NewClient, HttpResponse> {
             &format!("{shown}: only https and loopback http URIs, without user information or a fragment"),
         ));
     }
-    if m.get("token_endpoint_auth_method").is_some_and(|v| v != "none") {
-        return Err(client_error("invalid_client_metadata", "only public clients (token_endpoint_auth_method none) register here"));
+    // Claude registers asking for `client_secret_post`. Every client here is a public one (the
+    // answer says `none`, as RFC 7591 section 3.2.1 lets a server change what was asked), so a
+    // secret method is taken and no secret is made; methods that need keys or certificates are not.
+    if m.get("token_endpoint_auth_method")
+        .is_some_and(|v| !v.as_str().is_some_and(|s| matches!(s, "none" | "client_secret_post" | "client_secret_basic")))
+    {
+        return Err(client_error(
+            "invalid_client_metadata",
+            "token_endpoint_auth_method: none (this server's clients are public: PKCE, no secret), client_secret_post or client_secret_basic",
+        ));
     }
     let list_ok = |key: &str, allowed: &[&str], need: &str| match strings(key) {
         None => true,
@@ -226,9 +250,9 @@ fn registration(body: &[u8]) -> Result<NewClient, HttpResponse> {
     }
     let scope = match m.get("scope") {
         None => SCOPES.join(" "),
-        Some(v) => match v.as_str().and_then(parse_scope) {
-            Some(s) if !s.is_empty() => s.join(" "),
-            _ => return Err(client_error("invalid_client_metadata", &format!("scope: any of {}", SCOPES.join(", ")))),
+        Some(v) => match v.as_str() {
+            Some(asked) => granted_scopes(asked, SCOPES).join(" "),
+            None => return Err(client_error("invalid_client_metadata", "scope: a space-separated string")),
         },
     };
     let name: String = m.get("client_name").and_then(Value::as_str).unwrap_or_default().split_whitespace().collect::<Vec<_>>().join(" ");
@@ -257,7 +281,7 @@ fn register(cx: &Ctx, req: &Req) -> HttpResponse {
         Ok(c) => {
             // Only what is kept counts: a refused request costs nothing to answer.
             cx.throttle.fail(&key, at);
-            log::info!("event=oauth_register client={} ip={}", c.id, req.http.client);
+            log::info!("event=oauth_register client={} name={:?} ip={}", c.id, c.name, req.http.client);
             json_response(
                 201,
                 &json!({
@@ -326,17 +350,20 @@ fn check_request(cx: &Ctx, base: &str, q: &Pairs) -> Result<Request, Refused> {
         return Err(fail("invalid_request", "PKCE with code_challenge_method=S256 is required"));
     }
     let allowed = parse_scope(&client.scope).unwrap_or_default();
-    let scope = match q.get("scope").trim() {
-        "" => allowed.clone(),
-        asked => parse_scope(asked)
-            .filter(|s| !s.is_empty() && s.iter().all(|x| allowed.contains(x)))
-            .ok_or_else(|| fail("invalid_scope", "unknown scope, or one this app may not ask for"))?,
-    };
+    let scope = granted_scopes(q.get("scope"), &allowed);
     let resource = q.get("resource");
-    if !resource.is_empty() && resource != format!("{base}/mcp") && resource != base {
+    if !resource.is_empty() && !is_this_server(resource, base) {
         return Err(fail("invalid_target", "resource isn't this server"));
     }
     Ok(Request { redirect_uri: redirect_uri.clone(), scope, state: state.clone(), challenge: q.get("code_challenge").to_string(), client })
+}
+
+/// Whether `resource` (RFC 8707) names this server: its base or its `/mcp`, in the canonical form
+/// (lower-case scheme and host, no trailing slash) or as a person typed it.
+fn is_this_server(resource: &str, base: &str) -> bool {
+    let canonical = |s: &str| s.trim_end_matches('/').to_ascii_lowercase();
+    let (resource, base) = (canonical(resource), canonical(base));
+    resource == base || resource == format!("{base}/mcp")
 }
 
 /// `to` with `params` added to its query.
@@ -450,14 +477,15 @@ fn token(cx: &Ctx, req: &Req) -> HttpResponse {
     if cx.throttle.blocked(&key, TOKEN_FAILURES, at) {
         return oauth_error(429, "slow_down", "too many failed requests; wait a few minutes");
     }
-    let f = match form(req.http) {
+    let mut f = match form(req.http) {
         Ok(f) => f,
         Err(_) => return oauth_error(400, "invalid_request", "send application/x-www-form-urlencoded"),
     };
-    // Public clients only: a secret or a client login is not how this server knows anyone.
-    if req.http.header("authorization").is_some() || !f.get("client_secret").is_empty() {
-        return oauth_error(401, "invalid_client", "this server has public clients only: send client_id, no secret");
-    }
+    // Every client here is public and proves itself with PKCE (or the person's answer, for a
+    // device code), never with a secret. A client that registered asking for `client_secret_post`
+    // or `_basic` (Claude does) still sends one: it is not looked at, but it is not a reason to
+    // refuse either. Its client id may come only in the Basic header.
+    f.default_to("client_id", &basic_client_id(req.http.header("authorization")));
     // Asking again while the person decides is not a failure: it is not counted.
     if f.get("grant_type") == DEVICE_GRANT {
         return device_grant(cx, &f, &key, at);
@@ -478,6 +506,18 @@ fn pair_response(p: &crate::accounts::Pair, scope: &str) -> HttpResponse {
         200,
         &json!({"access_token": p.access, "token_type": "Bearer", "expires_in": p.expires_in, "refresh_token": p.refresh, "scope": scope}),
     )
+}
+
+/// The client id in an `Authorization: Basic` header (RFC 6749 section 2.3.1: the id and the secret,
+/// each form-encoded, joined by a colon); empty when there is none.
+fn basic_client_id(header: Option<&str>) -> String {
+    let Some((scheme, value)) = header.and_then(|h| h.split_once(' ')) else { return String::new() };
+    if !scheme.eq_ignore_ascii_case("basic") {
+        return String::new();
+    }
+    let decoded = base64::engine::general_purpose::STANDARD.decode(value.trim()).unwrap_or_default();
+    let text = String::from_utf8_lossy(&decoded);
+    percent_decode(text.split(':').next().unwrap_or_default(), true)
 }
 
 /// The PKCE verifier `verifier` answers `challenge`.
@@ -522,8 +562,10 @@ fn refresh_grant(cx: &Ctx, f: &Pairs) -> Result<HttpResponse, HttpResponse> {
     let Some(granted) = cx.accounts.refresh_scope(refresh, at) else {
         return Err(oauth_error(400, "invalid_grant", "the refresh token is wrong, ran out or was used already"));
     };
-    let asked = f.get("scope").trim();
-    if !asked.is_empty() && !parse_scope(asked).is_some_and(|a| granted.len() == a.len() && a.iter().all(|s| granted.contains(s))) {
+    // A refresh keeps the scopes that were granted: words this server doesn't know (a client that
+    // repeats the `claudeai` it asked for) and scopes that were granted are fine, one that was
+    // not granted is not (RFC 6749 section 6).
+    if f.get("scope").split_whitespace().any(|w| SCOPES.contains(&w) && !granted.iter().any(|g| *g == w)) {
         return Err(oauth_error(400, "invalid_scope", "a refresh keeps the scopes that were granted"));
     }
     match cx.accounts.refresh_for(refresh, Some(client), at) {

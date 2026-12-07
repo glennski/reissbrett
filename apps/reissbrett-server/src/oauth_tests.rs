@@ -311,7 +311,16 @@ fn the_whole_flow_gives_tokens_that_refresh_once_and_end_when_revoked() {
     assert!(accounts.access_scoped(&access, crate::store::now()).is_none(), "the old access token went with its refresh token");
     assert!(accounts.access_scoped(&access2, crate::store::now()).is_some());
     // A refresh can't ask for more than was granted.
-    let more = token(addr, &[("grant_type", "refresh_token"), ("refresh_token", &refresh2), ("client_id", &client), ("scope", "files")]);
+    let (narrow, narrow_client, _) = connect(addr, "mcp");
+    let more = token(
+        addr,
+        &[
+            ("grant_type", "refresh_token"),
+            ("refresh_token", narrow["refresh_token"].as_str().unwrap()),
+            ("client_id", &narrow_client),
+            ("scope", "files"),
+        ],
+    );
     assert_eq!(more.json()["error"], "invalid_scope");
 
     // The person sees the app and ends its access.
@@ -545,7 +554,6 @@ fn only_the_requests_a_client_registered_for_get_a_consent_page() {
             ),
             "invalid_request",
         ),
-        (authorize_target(&client, cb, "files admin", "s", &ch), "invalid_scope"),
     ];
     for (target, error) in cases {
         let r = b.get(&target);
@@ -619,10 +627,10 @@ fn registration_takes_public_clients_with_safe_redirects_and_few_of_them() {
             "invalid_redirect_uri",
         ),
         (json!({"redirect_uris": [format!("https://a.example/{}", "x".repeat(600))]}), "invalid_redirect_uri"),
-        (json!({"redirect_uris": ["https://a.example/cb"], "token_endpoint_auth_method": "client_secret_basic"}), "invalid_client_metadata"),
+        (json!({"redirect_uris": ["https://a.example/cb"], "token_endpoint_auth_method": "private_key_jwt"}), "invalid_client_metadata"),
         (json!({"redirect_uris": ["https://a.example/cb"], "grant_types": ["password"]}), "invalid_client_metadata"),
         (json!({"redirect_uris": ["https://a.example/cb"], "grant_types": ["refresh_token"]}), "invalid_client_metadata"),
-        (json!({"redirect_uris": ["https://a.example/cb"], "scope": "files admin"}), "invalid_client_metadata"),
+        (json!({"redirect_uris": ["https://a.example/cb"], "scope": ["files"]}), "invalid_client_metadata"),
     ];
     for (body, error) in refused {
         let r = post(&body);
@@ -751,4 +759,115 @@ fn a_device_code_needs_the_person_and_is_refused_to_what_may_not_use_it() {
     assert!(b.get("/oauth/device?user_code=BBBB-BBBB").text().contains("t right, or it ran out"));
     let statuses: Vec<u16> = (0..14).map(|_| b.get("/oauth/device?user_code=CCCC-CCCC").status).collect();
     assert!(statuses.contains(&429), "{statuses:?}");
+}
+
+/// What Claude does: registers asking for `client_secret_post` and a scope of its own, asks for
+/// scopes this server doesn't have, names the server as a person typed it, and sends a secret
+/// (or only a Basic header) to the token endpoint.
+#[test]
+fn claude_registers_signs_in_and_refreshes_with_what_it_sends() {
+    let dir = TempDir::new("oauth-claude");
+    let (server, cfg) = serve(&dir);
+    let addr = server.addr();
+    let redirect = "https://claude.ai/api/mcp/auth_callback";
+    let body = json!({
+        "client_name": "Claude", "redirect_uris": [redirect, "https://claude.com/api/mcp/auth_callback"],
+        "grant_types": ["authorization_code", "refresh_token"], "response_types": ["code"],
+        "token_endpoint_auth_method": "client_secret_post", "scope": "claudeai mcp",
+    });
+    let r = request(addr, "POST", "/oauth/register", &[("Content-Type", "application/json")], body.to_string().as_bytes());
+    assert_eq!(r.status, 201, "{}", r.text());
+    let c = r.json();
+    // It is told what it gets: a public client, with the scopes this server knows.
+    assert_eq!((c["token_endpoint_auth_method"].as_str(), c["scope"].as_str()), (Some("none"), Some("mcp")));
+    assert!(c.get("client_secret").is_none());
+    let client = c["client_id"].as_str().unwrap().to_string();
+
+    let mut b = Browser::new(addr);
+    assert_eq!(b.sign_in("ada@example.com", PASSWORD, "").status, 303);
+    let resource = format!("http://{addr}/mcp/");
+    let target = format!(
+        "{}&resource={}",
+        authorize_target(&client, redirect, "claudeai mcp offline_access", "state-1", &challenge(VERIFIER)),
+        percent_encode(&resource)
+    );
+    let page = b.get(&target);
+    assert_eq!(page.status, 200, "{}", page.text());
+    let mut fields = hidden_fields(&page.text());
+    fields.push(("decision".into(), "allow".into()));
+    let refs: Vec<(&str, &str)> = fields.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+    let done = b.post("/oauth/authorize", &refs);
+    assert_eq!(done.status, 303, "{}", done.text());
+    let code = query_of(done.location(), "code");
+
+    // The secret it registered for is sent along, and not looked at.
+    let r = token(
+        addr,
+        &[
+            ("grant_type", "authorization_code"),
+            ("code", &code),
+            ("client_id", &client),
+            ("client_secret", "whatever"),
+            ("redirect_uri", redirect),
+            ("code_verifier", VERIFIER),
+            ("resource", &resource),
+        ],
+    );
+    assert_eq!(r.status, 200, "{}", r.text());
+    let t = r.json();
+    assert_eq!(t["scope"], "mcp", "the answer says what was granted");
+    let accounts = Accounts::open(&cfg.data).unwrap();
+    assert!(accounts.access_scoped(t["access_token"].as_str().unwrap(), crate::store::now()).is_some_and(|g| g.allows("mcp")));
+
+    // A refresh with the client in a Basic header only, asking for the scopes it first asked for.
+    let basic = base64::engine::general_purpose::STANDARD.encode(format!("{client}:whatever"));
+    let r = request(
+        addr,
+        "POST",
+        "/oauth/token",
+        &[("Content-Type", "application/x-www-form-urlencoded"), ("Authorization", &format!("Basic {basic}"))],
+        form_body(&[("grant_type", "refresh_token"), ("refresh_token", t["refresh_token"].as_str().unwrap()), ("scope", "claudeai mcp")]).as_bytes(),
+    );
+    assert_eq!(r.status, 200, "{}", r.text());
+    assert_eq!(r.json()["scope"], "mcp");
+
+    // None of this lets another client in with that secret or header: the code still has to be its own.
+    let other = register(addr, "http://127.0.0.1/other");
+    let basic = base64::engine::general_purpose::STANDARD.encode(format!("{other}:whatever"));
+    let r = request(
+        addr,
+        "POST",
+        "/oauth/token",
+        &[("Content-Type", "application/x-www-form-urlencoded"), ("Authorization", &format!("Basic {basic}"))],
+        form_body(&[("grant_type", "refresh_token"), ("refresh_token", r.json()["refresh_token"].as_str().unwrap())]).as_bytes(),
+    );
+    assert_eq!((r.status, r.json()["error"].clone()), (400, json!("invalid_grant")));
+}
+
+/// Clients that registered before, with a client that asks for exactly what it is allowed to,
+/// keep working: the same scopes, tokens and metadata.
+#[test]
+fn a_client_that_asks_for_exactly_what_it_may_gets_the_same_as_before() {
+    let dir = TempDir::new("oauth-same");
+    let (server, _cfg) = serve(&dir);
+    let addr = server.addr();
+    let (t, _client, _) = connect(addr, "files mcp");
+    assert_eq!(t["scope"], "files mcp");
+    let (t, _client, _) = connect(addr, "");
+    assert_eq!(t["scope"], "files mcp", "no scope asked: everything the client may");
+    // Nothing the server knows is asked for: what the client may have, not a failure.
+    let (t, _client, _) = connect(addr, "openid");
+    assert_eq!(t["scope"], "files mcp");
+    // The resource may be the base, the MCP address, or the MCP address with a slash; not another site.
+    let client = register(addr, REDIRECT);
+    let mut b = Browser::new(addr);
+    b.sign_in("ada@example.com", PASSWORD, "");
+    for ok in [format!("http://{addr}"), format!("http://{addr}/"), format!("http://{addr}/mcp"), format!("http://{addr}/mcp/")] {
+        let target = format!("{}&resource={}", authorize_target(&client, REDIRECT, "", "s", &challenge(VERIFIER)), percent_encode(&ok));
+        assert_eq!(b.get(&target).status, 200, "{ok}");
+    }
+    for bad in [format!("http://{addr}/other"), format!("http://{addr}.evil.example/mcp"), "https://other.example/mcp".to_string()] {
+        let target = format!("{}&resource={}", authorize_target(&client, REDIRECT, "", "s", &challenge(VERIFIER)), percent_encode(&bad));
+        assert_eq!(query_of(b.get(&target).location(), "error"), "invalid_target", "{bad}");
+    }
 }
