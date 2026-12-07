@@ -1107,36 +1107,56 @@ fn with_detached(known: bool, used: String, n: u64) -> String {
     if known && n > 0 { trf("{used} · {detached}", &[("used", &used), ("detached", &detached_n(n))]) } else { used }
 }
 
-/// `used`, with the insertions counted in the period after it.
-fn with_inserted(used: String, n: u64) -> String {
-    if n > 0 { trf("{used} · {inserted}", &[("used", &used), ("inserted", &inserted_n(n))]) } else { used }
-}
-
-/// Show usage's rows for a style or variable list.
+/// Show usage's rows for a style or variable list, with the counts in labelled columns: layers,
+/// files, and (from a server that counts them) the period's insertions and detachments. A variable
+/// is named with its collection. The server reports no counts per variable mode, so the rows are
+/// per variable.
 fn asset_rows(ui: &mut Ui, w: f32, v: &Value, kind: &str) {
+    let actions = period_totals(v, kind).is_some();
+    let mut heads = vec![tr("Layers"), tr("Files")];
+    if actions {
+        heads.extend([tr("Inserted"), tr("Detached")]);
+    }
+    usage_heads(ui, w, &heads);
     for a in v[kind].as_array().into_iter().flatten().take(USAGE_ROWS) {
-        let (n, f) = (a["layers"].as_u64().unwrap_or(0), a["files"].as_u64().unwrap_or(0));
-        let counts = trf("{instances} in {files}", &[("instances", &trn("{n} layers", n as usize, &[])), ("files", &files_n(f))]);
-        let counts = with_detached(true, with_inserted(counts, a["insertions"].as_u64().unwrap_or(0)), a["detachments"].as_u64().unwrap_or(0));
-        usage_row(ui, w, a["name"].as_str().unwrap_or(tr("(no longer published)")), &counts);
+        let mut cells: Vec<Count> = vec![a["layers"].as_u64(), a["files"].as_u64()];
+        if actions {
+            cells.extend([a["insertions"].as_u64(), a["detachments"].as_u64()]);
+        }
+        let name = a["name"].as_str().map(|n| match a["collection"].as_str() {
+            Some(c) if kind == "variables" => trf("{collection} · {name}", &[("collection", &c), ("name", &n)]),
+            _ => n.to_string(),
+        });
+        usage_row(ui, w, name.as_deref().unwrap_or(tr("(no longer published)")), &cells);
+    }
+    if kind == "variables" {
+        hint(ui, tr("The server counts variables, not their modes: these counts add up over all of a variable's modes."));
     }
 }
 
-/// Show usage's rows for the components; `known`: the server counts detached instances.
+/// Show usage's rows for the components, in labelled columns: instances, files and, as far as the
+/// server counts them, the period's insertions and the detached instances (`known`: it counts
+/// those). A server that doesn't count one leaves its column out instead of showing 0.
 fn component_rows(ui: &mut Ui, w: f32, v: &Value, known: bool) {
     let actions = v["actionsKnown"].as_bool().unwrap_or(false);
+    let mut heads = vec![tr("Instances"), tr("Files")];
+    if actions {
+        heads.push(tr("Inserted"));
+    }
+    if known {
+        heads.push(tr("Detached"));
+    }
+    usage_heads(ui, w, &heads);
     for c in v["components"].as_array().into_iter().flatten().take(USAGE_ROWS) {
         let name = c["name"].as_str().unwrap_or(tr("(no longer published)"));
-        let (n, f) = (c["instances"].as_u64().unwrap_or(0), c["files"].as_u64().unwrap_or(0));
-        let gone = c["detached"].as_u64().unwrap_or(0);
-        // A component only detached (no instances left anywhere) says just that.
-        let right = if n == 0 && known && gone > 0 {
-            detached_n(gone)
-        } else {
-            with_detached(known, trf("{instances} in {files}", &[("instances", &instances_n(n)), ("files", &files_n(f))]), gone)
-        };
-        let added = if actions { c["insertions"].as_u64().unwrap_or(0) } else { 0 };
-        usage_row(ui, w, name, &with_inserted(right, added));
+        let mut cells: Vec<Count> = vec![c["instances"].as_u64(), c["files"].as_u64()];
+        if actions {
+            cells.push(c["insertions"].as_u64());
+        }
+        if known {
+            cells.push(c["detached"].as_u64());
+        }
+        usage_row(ui, w, name, &cells);
     }
 }
 
@@ -1179,13 +1199,39 @@ fn usage_kind(ui: &mut Ui, w: f32, id: Id, v: &Value) -> Option<&'static str> {
     Some(KINDS.get(at)?.0)
 }
 
-/// A Show usage row: two lines, as the counts don't leave a name room on one.
-fn usage_row(ui: &mut Ui, w: f32, name: &str, counts: &str) {
+/// Where column `i` of `n` starts in a Show usage row `w` wide: the columns share the width
+/// inside the panel's margins equally, so the headers and every row line up.
+fn usage_column_x(left: f32, w: f32, n: usize, i: usize) -> f32 {
+    left + (w - PAD * 2.0) * i as f32 / n.max(1) as f32
+}
+
+/// The column labels over Show usage's rows (the counts below them carry no unit).
+fn usage_heads(ui: &mut Ui, w: f32, heads: &[&str]) {
     let t = Tokens::get(ui.ctx());
-    let (r, _) = ui.allocate_exact_size(vec2(w, 34.0), Sense::hover());
-    crate::bidi::paint_name(ui.painter(), pos2(r.min.x + PAD, r.min.y + 10.0), name, regular(11.0), t.text, w - PAD * 2.0);
-    let counts = crate::widgets::elide_font(ui, counts, w - PAD * 2.0, regular(10.0));
-    ui.painter().text(pos2(r.min.x + PAD, r.min.y + 25.0), Align2::LEFT_CENTER, counts, regular(10.0), t.text_secondary);
+    let (r, _) = ui.allocate_exact_size(vec2(w, 22.0), Sense::hover());
+    let col_w = (w - PAD * 2.0) / heads.len().max(1) as f32;
+    for (i, h) in heads.iter().enumerate() {
+        let x = usage_column_x(r.min.x + PAD, w, heads.len(), i);
+        let shown = crate::widgets::elide_font(ui, h, col_w - 4.0, regular(10.0));
+        ui.painter().text(pos2(x, r.center().y + 2.0), Align2::LEFT_CENTER, shown, regular(10.0), t.text_secondary);
+    }
+}
+
+/// A Show usage row: the name on a line of its own (shortened, whole in a tooltip), then its counts
+/// under the column labels; a count the server doesn't give is a dash.
+fn usage_row(ui: &mut Ui, w: f32, name: &str, counts: &[Count]) {
+    let t = Tokens::get(ui.ctx());
+    let (r, resp) = ui.allocate_exact_size(vec2(w, 34.0), Sense::hover());
+    let shown = crate::bidi::paint_name(ui.painter(), pos2(r.min.x + PAD, r.min.y + 10.0), name, regular(11.0), t.text, w - PAD * 2.0);
+    let full = ui.painter().layout_no_wrap(name.to_string(), regular(11.0), t.text).size().x;
+    if full > shown.width() + 0.5 {
+        resp.on_hover_text(name);
+    }
+    for (i, c) in counts.iter().enumerate() {
+        let x = usage_column_x(r.min.x + PAD, w, counts.len(), i);
+        let text = c.map_or_else(|| "–".to_string(), |n| n.to_string());
+        ui.painter().text(pos2(x, r.min.y + 25.0), Align2::LEFT_CENTER, text, regular(11.0), t.text_secondary);
+    }
 }
 
 /// Draw the libraries enabled in this file with version/count/status, remove and swap
@@ -1226,12 +1272,12 @@ fn enabled_libraries(app: &mut FigApp, ui: &mut Ui, w: f32, doc: &Document) {
             None => (tr("Not read yet").into(), t.text_secondary),
         };
         let text_w = w - PAD - if swappable { 72.0 } else { 44.0 };
-        let name = ui.painter().layout_no_wrap(l.name.clone(), semibold(11.0), t.text);
         let line = ui.painter().layout(status.0, regular(10.0), status.1, text_w);
         let clip = Rect::from_min_size(pos2(r.min.x + PAD, r.min.y), vec2(text_w, r.height()));
-        ui.painter().with_clip_rect(clip).galley(pos2(r.min.x + PAD, r.min.y + 6.0), name, t.text);
+        // A long library name ends in an ellipsis (the row's tooltip holds where it lives).
+        crate::bidi::paint_name(ui.painter(), pos2(r.min.x + PAD, r.min.y + 12.0), &l.name, semibold(11.0), t.text, text_w);
         ui.painter().with_clip_rect(clip).galley(pos2(r.min.x + PAD, r.min.y + 23.0), line, t.text_secondary);
-        ui.interact(clip, Id::unique(("asset_lib_row", &l.id)), Sense::hover()).on_hover_text(shown_path(&l.path));
+        ui.interact(clip, Id::unique(("asset_lib_row", &l.id)), Sense::hover()).on_hover_text(format!("{}\n{}", l.name, shown_path(&l.path)));
         let x = Rect::from_center_size(pos2(r.max.x - 24.0, r.center().y), vec2(24.0, 24.0));
         let xr = ui.interact(x, Id::unique(("asset_lib_remove", &l.id)), Sense::click()).tip(tr("Remove library from this file"));
         if xr.hovered() {
