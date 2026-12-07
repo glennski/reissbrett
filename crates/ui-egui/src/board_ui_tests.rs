@@ -429,6 +429,7 @@ fn preferences_set_the_board_grid_and_the_default_dots_keep_their_size() {
     // Tall enough for the whole of Preferences, which scrolls inside a shorter screen.
     u.screen = egui::vec2(1440.0, 1400.0);
     u.app.ui.preferences = true;
+    u.app.ui.preferences_tab = crate::dialogs::PrefsTab::Appearance;
     u.frame(vec![]);
     let shapes = flat(&u.frame_output(vec![]).shapes);
     assert!(has_text(&shapes, "Board grid") && has_text(&shapes, "Spacing"));

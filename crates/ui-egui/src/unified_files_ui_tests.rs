@@ -231,6 +231,7 @@ fn signing_out_asks_first_when_files_hold_changes_the_server_doesnt_have_and_rem
     let (mut h, store, wire) = harness(vec![file("f2", "Icons")], &[("f2", true)]);
     h.app.ui.home = false;
     h.app.ui.preferences = true;
+    h.app.ui.preferences_tab = crate::dialogs::PrefsTab::Sharing;
     let shapes = h.frames(3);
     assert!(has_text(&shapes, "Disconnect") && has_text(&shapes, "Sign out and remove local copies…"), "{:?}", names(&shapes));
     h.click(text_center(&shapes, "Disconnect"));

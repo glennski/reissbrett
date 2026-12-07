@@ -327,6 +327,8 @@ mod popover_tests;
 #[cfg(test)]
 mod popup_width_tests;
 #[cfg(test)]
+mod preferences_tabs_tests;
+#[cfg(test)]
 mod present_copy_link_tests;
 #[cfg(test)]
 mod present_links_tests;
@@ -624,6 +626,8 @@ pub struct UiState {
     /// The tab the About window shows.
     pub about_tab: dialogs::AboutTab,
     pub preferences: bool,
+    /// The category the Preferences window shows.
+    pub preferences_tab: dialogs::PrefsTab,
     /// A menu command that needs a value before the engine can run it.
     pub menu_input: Option<dialogs::MenuInput>,
     /// File ▸ Rename: the file name in the left panel starts its inline rename on the next frame.
@@ -879,6 +883,7 @@ impl Default for UiState {
             about: false,
             about_tab: dialogs::AboutTab::About,
             preferences: false,
+            preferences_tab: dialogs::PrefsTab::default(),
             menu_input: None,
             rename_file: false,
             ui_scale: ui_scale::plan(1.0, None, None),

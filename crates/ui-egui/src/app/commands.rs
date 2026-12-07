@@ -195,6 +195,7 @@ impl FigApp {
                 "dialog.preferences" => self.ui.preferences = true,
                 "dialog.account" => {
                     self.ui.preferences = true;
+                    self.ui.preferences_tab = dialogs::PrefsTab::Sharing;
                     self.ui.account.requested(r.data.get("url").and_then(Value::as_str).unwrap_or_default());
                 }
                 "dialog.missingFonts" => missing_fonts::request(self),
