@@ -16,6 +16,7 @@ use crate::icons::{self, Icon};
 use crate::theme::{ACCENT, Tokens, regular, semibold};
 use crate::widgets;
 pub mod account;
+mod account_cards;
 mod account_list;
 pub mod home_recents;
 pub mod online;

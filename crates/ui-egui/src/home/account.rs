@@ -12,7 +12,9 @@ use egui::{Align2, Rect, RichText, Ui, pos2};
 use reissbrett_engine::live::{Row, SyncState, utc_date};
 use serde_json::{Value, json};
 
+use super::account_cards;
 use super::account_list::{self, Act, Listing};
+use super::home_recents::{Sort, View};
 use crate::FigApp;
 use crate::a11y;
 use crate::i18n::{tr, trf};
@@ -27,6 +29,19 @@ const OPEN: &str = "account.files.open";
 const RENAME: &str = "account.files.rename";
 const DELETE: &str = "account.files.delete";
 
+/// The section whose view this is (`Prefs::home_views`).
+const SECTION: &str = "account";
+
+/// The view the preferences keep for Your files: the list it always was, until someone chooses cards.
+pub fn view_of(prefs: &reissbrett_engine::Prefs) -> View {
+    View::of_section(prefs, SECTION, View::List)
+}
+
+/// Keep `view` as Your files' view.
+pub fn set_view(prefs: &mut reissbrett_engine::Prefs, view: View) {
+    view.store_section(prefs, SECTION);
+}
+
 /// UI-only state of the section.
 #[derive(Default)]
 pub struct AccountUi {
@@ -39,8 +54,10 @@ pub struct AccountUi {
     pub remove: Option<(String, String)>,
     /// The section came to the front once since signing in (it is where a signed-in page starts).
     pub shown: bool,
-    /// The file the keyboard or a click last chose (by id).
+    /// The file the keyboard or a click last chose (by id): kept when the view changes.
     pub selected: Option<String>,
+    /// What the files are ordered by (names or the date they last changed), this run.
+    pub sort: Sort,
 }
 
 /// `bytes` as a person reads a file size.
@@ -168,22 +185,28 @@ pub fn section(app: &mut FigApp, ui: &mut Ui, main: Rect, t: &Tokens) {
         if let Some(session) = app.ui.live.home_join {
             crate::live::join_status(app, ui, t, session);
         }
-        let rows = app.session.unified_rows();
+        let (view, sort) = (view_of(&app.session.prefs), app.ui.home_view.account.sort);
+        let rows = account_list::sorted(app.session.unified_rows(), sort);
         if rows.is_empty() && who.files.is_some() && who.problem.is_none() {
             ui.add_space(8.0);
             widgets::label(ui, tr("No files in your account yet. Choose New file to make one."), t.text_secondary);
         }
         ui.add_space(6.0);
+        let from_toolbar = if rows.is_empty() { None } else { account_list::toolbar(ui, t, view, sort) };
+        ui.add_space(6.0);
         let busy = app.session.waiting_for(RENAME) || app.session.waiting_for(DELETE);
         let open: HashSet<String> = app.session.live.iter().filter(|l| l.status.active()).filter_map(|l| l.account.clone()).collect();
         let selected = app.ui.home_view.account.selected.clone();
         let listing = Listing { who: &who, open: &open, busy, selected: selected.as_deref() };
-        let mut act = None;
+        let mut from_files = None;
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 2.0;
-            act = account_list::list(ui, t, &rows, &listing);
+            from_files = match view {
+                View::List => account_list::list(ui, t, &rows, &listing, sort),
+                View::Grid => account_cards::grid(ui, t, &rows, &listing),
+            };
         });
-        if let Some(act) = act {
+        if let Some(act) = from_files.or(from_toolbar) {
             apply(app, &rows, &listing, act);
         }
     });
@@ -247,6 +270,11 @@ fn apply(app: &mut FigApp, rows: &[Row], listing: &Listing, act: Act) {
             a.focus_rename = true;
         }
         Act::Delete(id, name) => a.remove = Some((id, name)),
+        Act::Sort(sort) => a.sort = sort,
+        Act::View(view) => {
+            set_view(&mut app.session.prefs, view);
+            app.services.save_prefs(&app.session.prefs);
+        }
     }
 }
 
@@ -327,9 +355,14 @@ pub fn inspect(app: &FigApp) -> Value {
             })
             .collect()
     });
+    let sort = app.ui.home_view.account.sort;
     json!({
         "signedIn": true,
         "open": app.ui.home_view.section == crate::home::Section::Account,
+        "view": view_of(&app.session.prefs).id(),
+        "sort": sort.key.id(),
+        "order": if sort.descending { "desc" } else { "asc" },
+        "selected": app.ui.home_view.account.selected,
         "name": a.name,
         "files": files,
         "problem": a.problem,

@@ -1066,6 +1066,17 @@ pub fn named_button(resp: &Response, label: &str) {
     node(resp, label, |n| n.set_role(Role::Button));
 }
 
+/// A column header that sorts its list when pressed: named by its visible `label`, and `order`
+/// (already translated: "sorted A to Z") says how the list is ordered by it, if it is.
+pub fn sort_button(resp: &Response, label: &str, order: Option<&str>) {
+    node(resp, label, |n| {
+        n.set_role(Role::Button);
+        if let Some(order) = order {
+            n.set_description(order);
+        }
+    });
+}
+
 /// A link, named by its text.
 pub fn link(resp: &Response, label: &str) {
     node(resp, label, |n| n.set_role(Role::Link));

@@ -10,14 +10,15 @@
 
 use std::collections::HashSet;
 
-use egui::{Align2, Color32, CornerRadius, Id, Key, Rect, Response, Sense, Ui, vec2};
+use egui::{Align2, Color32, CornerRadius, Id, Key, Rect, Response, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 use reissbrett_engine::live::{Row, Signed};
 
 use super::account::{detail, detail_of, size, state_mark, state_words};
 use crate::a11y::{self, Tip};
+use crate::home_recents::{Sort, SortKey, View, heading};
 use crate::i18n::{tr, trf};
 use crate::icons::{self, Icon};
-use crate::theme::{Tokens, regular};
+use crate::theme::{Tokens, regular, semibold};
 use crate::widgets;
 
 /// A row's height, and the header's.
@@ -48,6 +49,10 @@ pub(super) enum Act {
     Delete(String, String),
     /// The keyboard moved to this file, or a click chose it.
     Select(String),
+    /// A header or the sort menu asked for this order.
+    Sort(Sort),
+    /// The Grid or List button asked for this view.
+    View(View),
 }
 
 /// What the list needs to know besides the rows.
@@ -242,16 +247,58 @@ pub(super) fn arrows(ui: &Ui, ids: &[&str], across: usize, down: usize) -> Optio
     Some(Act::Select(id.to_string()))
 }
 
-/// The header over the columns: what each holds.
-fn header(ui: &mut Ui, t: &Tokens, width: f32, cols: &Columns) {
+/// The header over the columns: what each holds. The name and the date sort the list when pressed
+/// (pressed again, the other way round); the sorted one says so in its weight, an arrow and words.
+fn header(ui: &mut Ui, t: &Tokens, width: f32, cols: &Columns, sort: Sort) -> Option<Act> {
     let rtl = crate::i18n::right_to_left();
     let (r, _) = ui.allocate_exact_size(vec2(width, HEADER_H), Sense::hover());
-    let heads = [(Some(cols.name), tr("Name")), (cols.modified, tr("Last modified")), (cols.size, tr("Size")), (cols.state, tr("Status"))];
-    for (range, label) in heads {
-        if let Some(range) = range {
-            text_in(ui, span(r, rtl, range), rtl, label, regular(11.0), t.text_secondary);
+    let heads = [
+        (Some(cols.name), tr("Name"), Some(SortKey::Name)),
+        (cols.modified, tr("Last modified"), Some(SortKey::Modified)),
+        (cols.size, tr("Size"), None),
+        (cols.state, tr("Status"), None),
+    ];
+    let mut act = None;
+    for (range, label, key) in heads {
+        let Some(range) = range else { continue };
+        let cell = span(r, rtl, range);
+        let Some(key) = key else {
+            text_in(ui, cell, rtl, label, regular(11.0), t.text_secondary);
+            continue;
+        };
+        let on = sort.key == key;
+        let (font, ink) = if on { (semibold(11.0), t.text) } else { (regular(11.0), t.text_secondary) };
+        // The arrow after the name of the sorted column takes room from the label, not from its neighbour.
+        let shown = widgets::elide_font(ui, label, (cell.width() - 16.0).max(0.0), font.clone());
+        let text_w = ui.painter().layout_no_wrap(shown.clone(), font.clone(), ink).size().x;
+        let w = (text_w + 8.0 + if on { 16.0 } else { 0.0 }).min(cell.width() + 8.0);
+        let y = r.min.y + 2.0..=r.max.y - 2.0;
+        let hit = if rtl {
+            Rect::from_x_y_ranges((cell.max.x + 4.0 - w)..=(cell.max.x + 4.0), y)
+        } else {
+            Rect::from_x_y_ranges((cell.min.x - 4.0)..=(cell.min.x - 4.0 + w), y)
+        };
+        let resp = ui.interact(hit, Id::unique(("account_head", key.id())), Sense::click());
+        let order = on.then(|| if sort.descending { tr("Sorted descending") } else { tr("Sorted ascending") });
+        a11y::sort_button(&resp, label, order);
+        if resp.hovered() {
+            ui.painter().rect_filled(hit, CornerRadius::same(4), t.hover);
+        }
+        let (pos, align) = if rtl { (cell.right_center(), Align2::RIGHT_CENTER) } else { (cell.left_center(), Align2::LEFT_CENTER) };
+        let end = ui.painter().text(pos, align, shown, font, ink);
+        if on {
+            let icon = if sort.descending { Icon::Chevron } else { Icon::ChevronUp };
+            let x = if rtl { end.min.x - 10.0 } else { end.max.x + 10.0 };
+            icons::paint(ui.painter(), Rect::from_center_size(pos2(x, cell.center().y), vec2(10.0, 10.0)), icon, t.icon_secondary);
+        }
+        if resp.has_focus() {
+            ui.painter().rect_stroke(hit, CornerRadius::same(4), Stroke::new(2.0, t.focus), StrokeKind::Outside);
+        }
+        if resp.clicked() {
+            act = Some(Act::Sort(sort.clicked(key)));
         }
     }
+    act
 }
 
 /// One file's row, its columns where `cols` puts them.
@@ -295,16 +342,71 @@ fn row(ui: &mut Ui, t: &Tokens, width: f32, cols: &Columns, f: &Row, list: &List
 
 /// The header and a row for each of `rows`, in the order given. The one thing the user did this
 /// frame, if anything.
-pub(super) fn list(ui: &mut Ui, t: &Tokens, rows: &[Row], l: &Listing) -> Option<Act> {
+pub(super) fn list(ui: &mut Ui, t: &Tokens, rows: &[Row], l: &Listing, sort: Sort) -> Option<Act> {
     let width = ui.available_width();
     let cols = columns(width, l.who.desktop);
-    let mut act = None;
-    header(ui, t, width, &cols);
+    let mut act = header(ui, t, width, &cols, sort);
     for f in rows {
         row(ui, t, width, &cols, f, l, &mut act);
     }
     let ids: Vec<&str> = rows.iter().map(|f| f.id.as_str()).collect();
     arrows(ui, &ids, 0, 1).or(act)
+}
+
+/// The order of `rows` by `sort`: names without regard to case, dates (when it last changed on the
+/// server) newest first when descending, with a file that isn't on the server yet counting as the
+/// newest. Equal keys keep the order of their ids, so the order doesn't flicker between frames.
+pub(super) fn sorted(mut rows: Vec<Row>, sort: Sort) -> Vec<Row> {
+    let stamp = |r: &Row| if r.draft { u64::MAX } else { r.updated };
+    rows.sort_by(|a, b| {
+        let o = match sort.key {
+            SortKey::Name => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
+            SortKey::Modified | SortKey::Created => stamp(a).cmp(&stamp(b)),
+        };
+        let o = o.then_with(|| a.id.cmp(&b.id));
+        if sort.descending { o.reverse() } else { o }
+    });
+    rows
+}
+
+/// The sort menu and the Grid and List buttons, at the right of a row of their own.
+pub(super) fn toolbar(ui: &mut Ui, t: &Tokens, view: View, sort: Sort) -> Option<Act> {
+    let mut act = None;
+    let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), widgets::FIELD_H), Sense::hover());
+    let toggle = Rect::from_min_size(pos2(row.max.x - 56.0, row.min.y), vec2(56.0, widgets::FIELD_H));
+    ui.scope_builder(egui::UiBuilder::new().max_rect(toggle), |ui| {
+        let active = Some(if view == View::Grid { 0 } else { 1 });
+        match widgets::segmented(ui, &[(Icon::ViewGrid, tr("Show as grid")), (Icon::ViewList, tr("Show as list"))], active, 28.0) {
+            Some(0) if view != View::Grid => act = Some(Act::View(View::Grid)),
+            Some(1) if view != View::List => act = Some(Act::View(View::List)),
+            _ => {}
+        }
+    });
+    let label = tr(sort.key.label());
+    let w = (ui.painter().layout_no_wrap(label.to_string(), regular(11.0), t.text).size().x + 40.0).max(110.0);
+    let menu = Rect::from_min_size(pos2(toggle.min.x - 8.0 - w, row.min.y), vec2(w, widgets::FIELD_H));
+    ui.scope_builder(egui::UiBuilder::new().max_rect(menu), |ui| {
+        let resp = widgets::dropdown(ui, label, w, None);
+        crate::right::menu_popup(&resp).show(|ui| {
+            heading(ui, t, tr("Sort by"));
+            for key in [SortKey::Name, SortKey::Modified] {
+                if crate::right::menu_check(ui, sort.key == key, tr(key.label()), "") {
+                    act = Some(Act::Sort(Sort::by(key)));
+                    ui.close();
+                }
+            }
+            ui.separator();
+            heading(ui, t, tr("Order"));
+            let (first, second) = if sort.key == SortKey::Name { (tr("A to Z"), tr("Z to A")) } else { (tr("Oldest first"), tr("Newest first")) };
+            for (descending, label) in [(false, first), (true, second)] {
+                if crate::right::menu_check(ui, sort.descending == descending, label, "") {
+                    act = Some(Act::Sort(Sort { descending, ..sort }));
+                    ui.close();
+                }
+            }
+        });
+    });
+    act
 }
 
 #[cfg(test)]
@@ -367,5 +469,48 @@ mod tests {
     fn a_width_that_is_not_a_number_still_lays_out() {
         let c = columns(f32::NAN, true);
         assert!(c.name.1 > c.name.0);
+    }
+
+    fn row(id: &str, name: &str, updated: u64, draft: bool) -> Row {
+        Row {
+            id: id.into(),
+            name: name.into(),
+            bytes: 10,
+            updated,
+            state: reissbrett_engine::live::SyncState::Synced,
+            local: false,
+            draft,
+            synced: 0,
+            session: None,
+            document: None,
+        }
+    }
+
+    fn ids(rows: &[Row]) -> Vec<&str> {
+        rows.iter().map(|r| r.id.as_str()).collect()
+    }
+
+    /// Names are ordered without regard to case, and the other way round when asked.
+    #[test]
+    fn names_sort_without_regard_to_case_either_way_round() {
+        let rows = vec![row("a", "banana", 1, false), row("b", "Apple", 2, false), row("c", "cherry", 3, false)];
+        let up = sorted(rows.clone(), Sort { key: SortKey::Name, descending: false });
+        assert_eq!(ids(&up), ["b", "a", "c"]);
+        let down = sorted(rows, Sort { key: SortKey::Name, descending: true });
+        assert_eq!(ids(&down), ["c", "a", "b"]);
+    }
+
+    /// The newest change comes first; a file that isn't on the server yet is the newest of all; two
+    /// files with the same date keep one order however often they are sorted.
+    #[test]
+    fn dates_sort_newest_first_with_a_draft_on_top_and_ties_in_a_fixed_order() {
+        let rows = vec![row("a", "A", 100, false), row("b", "B", 300, false), row("d", "D", 0, true), row("c", "C", 300, false)];
+        let newest = sorted(rows.clone(), Sort::by(SortKey::Modified));
+        assert_eq!(ids(&newest)[0], "d");
+        assert!(ids(&newest).iter().position(|i| *i == "b") != ids(&newest).iter().position(|i| *i == "c"));
+        assert_eq!(*ids(&newest).last().unwrap(), "a");
+        let mut shuffled = rows;
+        shuffled.reverse();
+        assert_eq!(ids(&sorted(shuffled, Sort::by(SortKey::Modified))), ids(&newest));
     }
 }

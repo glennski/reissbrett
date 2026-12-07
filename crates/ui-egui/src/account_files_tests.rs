@@ -217,3 +217,62 @@ fn the_list_has_columns_that_stand_at_the_same_place_whatever_the_names_say() {
     assert!(!has_text(&shapes, long));
     assert!(texts(&shapes).iter().any(|t| t.0.starts_with("A file with a name") && t.0.ends_with('…')), "{:?}", names(&shapes));
 }
+
+/// Where the text `s` is on screen (its middle).
+fn at(shapes: &[Shape], s: &str) -> egui::Pos2 {
+    text_center(shapes, s)
+}
+
+fn ui_set(h: &mut Harness, p: serde_json::Value) {
+    let ctx = h.ctx.clone();
+    crate::control::handle(&mut h.app, &ctx, "ui.set", &p).unwrap();
+}
+
+#[test]
+fn the_view_switch_shows_the_same_files_in_the_same_order_and_keeps_the_choice() {
+    let (mut h, _) = harness(vec![file("f1", "Zebra"), file("f2", "Apple"), file("f3", "Mango")]);
+    assert_eq!(h.app.inspect()["account"]["view"], "list", "the list it always was");
+    ui_set(&mut h, json!({"homeAccountSort": "name", "homeAccountOrder": "asc"}));
+    let shapes = h.frames(2);
+    // In the list the files go down, by name.
+    let (a, m, z) = (at(&shapes, "Apple"), at(&shapes, "Mango"), at(&shapes, "Zebra"));
+    assert!(a.y < m.y && m.y < z.y, "{a:?} {m:?} {z:?}");
+    // As cards the same files, in the same order, go across.
+    ui_set(&mut h, json!({"homeAccountView": "grid"}));
+    let shapes = h.frames(2);
+    assert_eq!(h.app.inspect()["account"]["view"], "grid");
+    for name in ["Apple", "Mango", "Zebra"] {
+        assert!(has_text(&shapes, name), "{name} is on a card: {:?}", names(&shapes));
+    }
+    let (a, m, z) = (at(&shapes, "Apple"), at(&shapes, "Mango"), at(&shapes, "Zebra"));
+    assert!(a.x < m.x && m.x < z.x, "{a:?} {m:?} {z:?}");
+    assert!(!has_text(&shapes, "Last modified"), "a card has no column headers");
+    assert_eq!(h.app.session.prefs.home_views.get("account").map(String::as_str), Some("grid"), "kept in the preferences");
+    // And back: the order was kept through both.
+    ui_set(&mut h, json!({"homeAccountView": "list"}));
+    let shapes = h.frames(2);
+    assert!(at(&shapes, "Apple").y < at(&shapes, "Zebra").y);
+    let a = &h.app.inspect()["account"];
+    assert_eq!((&a["sort"], &a["order"]), (&json!("name"), &json!("asc")));
+}
+
+#[test]
+fn the_chosen_file_stays_chosen_through_a_change_of_view() {
+    let (mut h, _) = harness(vec![file("f1", "Zebra"), file("f2", "Apple")]);
+    h.app.ui.home_view.account.selected = Some("f2".into());
+    for view in ["grid", "list"] {
+        ui_set(&mut h, json!({"homeAccountView": view}));
+        h.frames(2);
+        assert_eq!(h.app.inspect()["account"]["selected"], "f2", "{view}");
+    }
+}
+
+#[test]
+fn a_card_opens_its_file_like_a_row() {
+    let (mut h, script) = harness(vec![file("f1", "Mood board")]);
+    ui_set(&mut h, json!({"homeAccountView": "grid"}));
+    let shapes = h.frames(2);
+    h.click(at(&shapes, "Mood board"));
+    h.frames(3);
+    assert_eq!(script.lock().unwrap().joined, ["figcraft://join?server=wss://reissbrett.test/&file=f1&account=1"]);
+}
