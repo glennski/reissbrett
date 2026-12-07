@@ -103,8 +103,8 @@ fn names(shapes: &[Shape]) -> Vec<String> {
 /// Open the menu of the row of the file called `name`.
 fn menu(h: &mut Harness, name: &str) -> Vec<Shape> {
     let shapes = h.frames(1);
-    // The button at the row's end (the list is 720 wide from x = 280).
-    h.click(pos2(280.0 + 720.0 - 18.0, text_center(&shapes, name).y));
+    // The button at the row's end (the list is 1000 wide from x = 280; the button is 24 wide, 8 from the edge).
+    h.click(pos2(280.0 + 1000.0 - 20.0, text_center(&shapes, name).y));
     h.frames(3)
 }
 
@@ -117,7 +117,7 @@ fn click(h: &mut Harness, shapes: &[Shape], text: &str) -> Vec<Shape> {
 fn a_signed_in_page_starts_on_its_files_and_asks_the_server_once() {
     let (mut h, script) = harness(vec![file("f1", "Mood board"), file("f2", "Icons")]);
     let shapes = h.frames(1);
-    for t in ["Your files", "Mood board", "Icons", "2 KB · Changed 2026-10-12"] {
+    for t in ["Your files", "Mood board", "Icons", "Name", "Last modified", "2 KB", "2026-10-12"] {
         assert!(has_text(&shapes, t), "the home screen shows {t:?}: {:?}", names(&shapes));
     }
     assert_eq!(script.lock().unwrap().asked, [FilesReq::List]);
@@ -191,4 +191,29 @@ fn a_server_that_cant_be_reached_says_so_and_try_again_asks_again() {
     script.lock().unwrap().offline = false;
     let shapes = click(&mut h, &shapes, "Try again");
     assert!(!has_text(&shapes, "Try again"), "{:?}", names(&shapes));
+}
+
+/// Where the texts `s` start across (their x), top to bottom.
+fn xs(shapes: &[Shape], s: &str) -> Vec<f32> {
+    texts(shapes).iter().filter(|t| t.0 == s).map(|t| t.1.x).collect()
+}
+
+#[test]
+fn the_list_has_columns_that_stand_at_the_same_place_whatever_the_names_say() {
+    let long =
+        "A file with a name that goes on and on and on and on and on and on and on and on and on and on and on and on and on and on and on and on";
+    let (mut h, _) = harness(vec![file("f1", "Icons"), file("f2", long)]);
+    let shapes = h.frames(1);
+    for column in ["2026-10-12", "2 KB"] {
+        let at = xs(&shapes, column);
+        assert!(at.len() == 2 && (at[0] - at[1]).abs() < 0.5, "{column} stands at the same x in every row: {at:?}");
+    }
+    // The header over the names starts where the names do; the one over the dates where the dates do.
+    let (head, name) = (xs(&shapes, "Name"), xs(&shapes, "Icons"));
+    assert!(!head.is_empty() && !name.is_empty() && (head[0] - name[0]).abs() < 0.5, "{head:?} {name:?}");
+    let (head, date) = (xs(&shapes, "Last modified"), xs(&shapes, "2026-10-12"));
+    assert!(!head.is_empty() && (head[0] - date[0]).abs() < 0.5, "{head:?} {date:?}");
+    // The long name is cut with an ellipsis, and the dates stayed where they were.
+    assert!(!has_text(&shapes, long));
+    assert!(texts(&shapes).iter().any(|t| t.0.starts_with("A file with a name") && t.0.ends_with('…')), "{:?}", names(&shapes));
 }
