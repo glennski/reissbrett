@@ -175,7 +175,11 @@ impl Backend for Store {
     fn message(&mut self, ip: IpAddr, msg: &ClientMsg) -> bool {
         // Cursors and cursor chat (many people behind one address each send ~30 a second while
         // they move) have a budget of their own, beside everything else.
-        let what = if matches!(msg, ClientMsg::Presence(_) | ClientMsg::Signal(_) | ClientMsg::Ping) { Action::Presence } else { Action::Message };
+        let what = if matches!(msg, ClientMsg::Presence(_) | ClientMsg::Signal(_) | ClientMsg::Ping | ClientMsg::SnapshotAck { .. }) {
+            Action::Presence
+        } else {
+            Action::Message
+        };
         self.abuse.allow(ip, what, self.clock())
     }
 

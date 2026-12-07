@@ -60,8 +60,8 @@ struct Conn {
 }
 
 impl Conn {
-    fn new(now: Instant) -> Self {
-        Self { started: now, opened: false, welcomed: false, seen: Seen::default(), last_ping: now, last_heard: now }
+    fn new(now: Instant, limits: &NetLimits) -> Self {
+        Self { started: now, opened: false, welcomed: false, seen: Seen::new(limits), last_ping: now, last_heard: now }
     }
 
     /// How long the host may stay silent. Until the welcome is whole, the document is arriving as
@@ -176,7 +176,7 @@ impl<S: Socket> Driver<S> {
         self.reconnect_at = None;
         // A server counts per connection, and these were made for the last one.
         self.paced = Paced::new(now);
-        self.conn = Some(Conn::new(now));
+        self.conn = Some(Conn::new(now, &self.cfg.limits));
         // A file of the signed-in account says hello with a ticket made for this connection: a
         // reconnect asks for another (a ticket is good once).
         let result = if self.asking.is_none() && self.cfg.lookup.is_none() && self.cfg.invite.account() {
@@ -279,11 +279,23 @@ impl<S: Socket> Driver<S> {
             Ok(m) => take(m, &self.cfg, &self.inbox, &mut c.seen, &self.resume, &|| {}),
             Err(e) => Taken::End(Outcome::Refused(format!("the host sent a message this version can't read ({e})"))),
         };
+        // Chunks of a document arriving are acknowledged as they come (before anything else is
+        // done: the host sends the next ones only then).
+        let replies = std::mem::take(&mut c.seen.replies);
+        let mut sent = true;
+        for r in &replies {
+            sent = sent && self.write(r);
+        }
+        if !sent {
+            return self.dropped("the connection dropped".into(), now);
+        }
         match taken {
             Taken::Continue => {}
             Taken::End(o) => self.end(o, now),
             Taken::Welcomed => {
-                c.welcomed = true;
+                if let Some(c) = self.conn.as_mut() {
+                    c.welcomed = true;
+                }
                 self.was_live = true;
                 self.attempt = 0;
                 if let Some(p) = self.pending.take() {

@@ -49,6 +49,9 @@ enum Cmd {
     Retry,
     /// The reader of connection `epoch` got its welcome.
     Welcomed(u64),
+    /// For the host at once, from the reader of connection `epoch`: the acknowledgement of a chunk
+    /// of the document (sent before the welcome, which only comes when the document is whole).
+    Reply(u64, ClientMsg),
     /// Connection `epoch` ended.
     Lost(u64, Outcome),
 }
@@ -321,6 +324,11 @@ fn session(
                     *attempt = 0;
                     out = pending.take().and_then(|p| throttle.offer(p, Instant::now()));
                 }
+                Ok(Cmd::Reply(e, m)) if e == epoch => {
+                    if !send(&mut writer, &m) {
+                        break Outcome::Retry("the connection dropped".into());
+                    }
+                }
                 Ok(Cmd::Lost(e, o)) if e == epoch => break o,
                 Ok(Cmd::Leave) | Err(RecvTimeoutError::Disconnected) => {
                     leave_paced(&mut writer, &mut paced);
@@ -328,7 +336,7 @@ fn session(
                     break Outcome::Left;
                 }
                 // From an earlier connection.
-                Ok(Cmd::Welcomed(_) | Cmd::Lost(..) | Cmd::Retry) => {}
+                Ok(Cmd::Welcomed(_) | Cmd::Reply(..) | Cmd::Lost(..) | Cmd::Retry) => {}
                 Err(RecvTimeoutError::Timeout) => {}
             }
             let now = Instant::now();
@@ -394,7 +402,7 @@ struct ReaderCtx {
 }
 
 fn read_loop(mut ws: WebSocket<Duplex>, ctx: &ReaderCtx) {
-    let mut seen = Seen::default();
+    let mut seen = Seen::new(&ctx.cfg.limits);
     let outcome = loop {
         match ws.read() {
             Ok(Message::Binary(b)) => match message::decode_server(&b, ctx.cfg.limits.max_server_message) {
@@ -402,7 +410,12 @@ fn read_loop(mut ws: WebSocket<Duplex>, ctx: &ReaderCtx) {
                     let welcomed = || {
                         let _ = ctx.tx.send(Cmd::Welcomed(ctx.epoch));
                     };
-                    match take(m, &ctx.cfg, &ctx.inbox, &mut seen, &ctx.resume, &welcomed) {
+                    let taken = take(m, &ctx.cfg, &ctx.inbox, &mut seen, &ctx.resume, &welcomed);
+                    // The acknowledgements of document chunks go to the writer to send at once.
+                    for r in std::mem::take(&mut seen.replies) {
+                        let _ = ctx.tx.send(Cmd::Reply(ctx.epoch, r));
+                    }
+                    match taken {
                         Taken::Continue | Taken::Welcomed => {}
                         Taken::End(o) => break o,
                     }

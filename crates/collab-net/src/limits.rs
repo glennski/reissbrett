@@ -16,6 +16,15 @@ pub struct NetLimits {
     /// room for any file up to 1023 MiB and well past the servers' defaults, while a hostile server
     /// (any link can name one) can't make the app or a browser tab buffer more than that.
     pub max_server_message: usize,
+    /// The largest chunk message in bytes (envelope included) this client accepts when a server
+    /// sends a document in chunks ([`reissbrett_collab::snapshot`]); it tells the server in its
+    /// hello, which never sends larger ones, and refuses a header or chunk beyond it. Far below
+    /// `max_server_message`: a joining client no longer needs one message for the whole file.
+    pub max_chunk_bytes: usize,
+    /// The most bytes this client accepts for one document sent in chunks, all chunks together
+    /// (what it keeps in memory while it assembles them, before they are decoded), separate from
+    /// the size of any one message and from the document's quota on a server.
+    pub max_snapshot_bytes: usize,
     /// Messages a client may send per second on average, and in a burst; beyond that it is
     /// disconnected.
     pub rate: f64,
@@ -71,6 +80,8 @@ impl Default for NetLimits {
             max_client_message: reissbrett_collab::Limits::default().max_message_bytes,
             max_hello: 64 << 10,
             max_server_message: 1 << 30,
+            max_chunk_bytes: 4 << 20,
+            max_snapshot_bytes: 1 << 30,
             rate: 100.0,
             burst: 400.0,
             hello_timeout: Duration::from_secs(10),

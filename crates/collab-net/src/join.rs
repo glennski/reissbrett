@@ -6,7 +6,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use reissbrett_collab::Client;
-use reissbrett_collab::message::{self, ClientMsg, PROTOCOL, Peer, Resolve, ResolveTeam, Resume, ServerMsg};
+use reissbrett_collab::message::{self, CatchUp, ClientMsg, PROTOCOL, Peer, Resolve, ResolveTeam, Resume, ServerMsg};
+use reissbrett_collab::snapshot::SnapshotReceiver;
 use reissbrett_engine::live::{Event, MAX_PEERS, Role, SessionInfo, Status, TOO_LARGE_TO_JOIN};
 
 use crate::inbox::Inbox;
@@ -241,6 +242,11 @@ pub(crate) type Resuming = Mutex<Option<Resume>>;
 /// was.
 pub(crate) fn hello(cfg: &GuestConfig, resume: &Resuming) -> ClientMsg {
     let mut hello = Client::hello(&cfg.invite.file, &cfg.invite.token, &cfg.name, "");
+    // This transport assembles a document sent in chunks (`Seen::snapshot`): it says so, and how
+    // large a chunk it takes at most. A host that doesn't know the word sends the whole welcome.
+    if let ClientMsg::Hello(h) = &mut hello {
+        h.client_version = message::client_version_chunked(cfg.limits.max_chunk_bytes);
+    }
     // A legacy host supplied no reconnect credential and cannot read the new Resume field.
     // Re-authenticate with the share link instead of claiming an unauthenticated client id.
     if let (ClientMsg::Hello(h), Some(r)) = (&mut hello, resume.lock().ok().and_then(|r| *r).filter(|r| r.secret != 0)) {
@@ -249,11 +255,33 @@ pub(crate) fn hello(cfg: &GuestConfig, resume: &Resuming) -> ClientMsg {
     hello
 }
 
-/// What a connection knows of the session (to tell the UI who's here).
-#[derive(Default)]
+/// What a connection knows of the session (to tell the UI who's here), and the snapshot it may be
+/// receiving in chunks.
 pub(crate) struct Seen {
     info: Option<SessionInfo>,
     peers: Vec<Peer>,
+    /// Assembles a document sent in chunks; holds back what the host says meanwhile.
+    snapshot: SnapshotReceiver,
+    /// What this connection should send the host in answer to what it took in (acknowledgements of
+    /// chunks): the caller sends them, in order, after each [`take`].
+    pub(crate) replies: Vec<ClientMsg>,
+}
+
+impl Default for Seen {
+    fn default() -> Seen {
+        Seen::new(&NetLimits::default())
+    }
+}
+
+impl Seen {
+    pub(crate) fn new(limits: &NetLimits) -> Seen {
+        Seen {
+            info: None,
+            peers: Vec::new(),
+            snapshot: SnapshotReceiver::new(limits.max_chunk_bytes, limits.max_snapshot_bytes),
+            replies: Vec::new(),
+        }
+    }
 }
 
 /// `p` with its name and colour cut to what the UI shows: the host is untrusted, and the roster is
@@ -281,7 +309,39 @@ pub(crate) enum Taken {
 /// Take in one message from the host: events for the UI go to `inbox`, and `resume` follows the
 /// session. On the welcome, `welcomed` runs before the UI hears of it: what the sync client sends
 /// in answer must go out on this connection.
-pub(crate) fn take(mut m: ServerMsg, cfg: &GuestConfig, inbox: &Inbox, seen: &mut Seen, resume: &Resuming, welcomed: &dyn Fn()) -> Taken {
+pub(crate) fn take(m: ServerMsg, cfg: &GuestConfig, inbox: &Inbox, seen: &mut Seen, resume: &Resuming, welcomed: &dyn Fn()) -> Taken {
+    // A document in chunks: its welcome and what the host says meanwhile wait until it is whole
+    // and checked (acknowledgements go back through `seen.replies`).
+    if let ServerMsg::Welcome { session, client_id, secret, catch_up: CatchUp::Chunked(_), .. } = &m
+        && let Ok(mut r) = resume.lock()
+    {
+        // The id is this client's from now on: a connection that drops before the document is
+        // whole comes back as the same client, with a sequence number past any real one so the
+        // host answers with a snapshot again (nothing of it was applied).
+        let same = r.is_some_and(|old| old.session == *session && old.client_id == *client_id);
+        if !same {
+            *r = Some(Resume { session: *session, client_id: *client_id, seq: u64::MAX, secret: *secret });
+        }
+    }
+    let fed = match seen.snapshot.feed(m) {
+        Ok(fed) => fed,
+        Err(reissbrett_collab::Error::TooLarge(_)) => return Taken::End(too_large(&cfg.limits)),
+        Err(e) => return Taken::End(Outcome::Refused(format!("the host sent a document this version can't read ({e})"))),
+    };
+    seen.replies.extend(fed.reply);
+    let mut taken = Taken::Continue;
+    for m in fed.deliver {
+        match take_one(m, cfg, inbox, seen, resume, welcomed) {
+            Taken::Continue => {}
+            Taken::Welcomed => taken = Taken::Welcomed,
+            Taken::End(o) => return Taken::End(o),
+        }
+    }
+    taken
+}
+
+/// [`take`] for one message that is ready for the session (a whole welcome, not a chunk).
+fn take_one(mut m: ServerMsg, cfg: &GuestConfig, inbox: &Inbox, seen: &mut Seen, resume: &Resuming, welcomed: &dyn Fn()) -> Taken {
     // A compressed document is read here, within the size the welcome could have had unpacked.
     match message::unpack(&mut m, cfg.limits.max_server_message) {
         Ok(()) => {}
@@ -368,6 +428,8 @@ pub(crate) fn take(mut m: ServerMsg, cfg: &GuestConfig, inbox: &Inbox, seen: &mu
         ServerMsg::Reported { error } => inbox.push(Event::Reported(error)),
         // Answers for managing and library connections, and to a join code: not this one's.
         ServerMsg::Pong | ServerMsg::Admin(_) | ServerMsg::Library(_) | ServerMsg::Plugins(_) | ServerMsg::Resolved { .. } => {}
+        // Assembled by `take` above; one that gets here is out of place and means nothing.
+        ServerMsg::SnapshotChunk(_) | ServerMsg::SnapshotRestart(_) => {}
     }
     Taken::Continue
 }
