@@ -461,7 +461,7 @@ fn states_block(doc: &Document, n: &reissbrett_doc::Node) -> Value {
     };
     let variants: Vec<Value> = doc
         .node(set)
-        .map(|s| s.children.iter().copied().collect::<Vec<_>>())
+        .map(|s| s.children.to_vec())
         .unwrap_or_default()
         .into_iter()
         .filter_map(|c| doc.node(c))
@@ -674,7 +674,7 @@ fn dev_preview(s: &mut Session, p: &Value) -> Result<Value> {
         return Err(bad(cmd, "preview a frame, a component or a section"));
     }
     let height = match num(p, "height") {
-        Some(h) if h >= 1.0 && h <= 20_000.0 => h,
+        Some(h) if (1.0..=20_000.0).contains(&h) => h,
         Some(_) => return Err(bad(cmd, "height: pixels, from 1 to 20000")),
         None => node.height,
     };

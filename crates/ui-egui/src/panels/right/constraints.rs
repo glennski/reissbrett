@@ -15,7 +15,6 @@ use serde_json::json;
 
 use super::menu::{block, menu_item, menu_popup};
 use super::{FIELD_H, FigApp, NodeId, Tokens, a11y, tr, widgets};
-use crate::a11y::Tip;
 use crate::i18n::tr_noop;
 
 /// Which part of an axis a click on the diagram meant.
@@ -110,69 +109,69 @@ fn zones(frame: Rect, c: Option<Constraints>) -> Vec<Zone> {
     let (hm, vm) = (h.unwrap_or_default(), v.unwrap_or_default());
     let c = frame.center();
     let half = ZONE / 2.0;
-    let mut out = Vec::with_capacity(6);
-    // Vertical centre first: where the two crosses meet, the horizontal one is on top.
-    out.push(Zone {
-        hit: Hit::Middle,
-        horizontal: false,
-        rect: Rect::from_min_max(pos2(c.x - half, layer.min.y), pos2(c.x + half, layer.max.y)),
-        from: pos2(c.x, layer.min.y + 2.0),
-        to: pos2(c.x, layer.max.y - 2.0),
-        on: vm.middle,
-        scale: false,
-        name: tr_noop("Center vertically"),
-    });
-    out.push(Zone {
-        hit: Hit::Middle,
-        horizontal: true,
-        rect: Rect::from_min_max(pos2(layer.min.x, c.y - half), pos2(layer.max.x, c.y + half)),
-        from: pos2(layer.min.x + 2.0, c.y),
-        to: pos2(layer.max.x - 2.0, c.y),
-        on: hm.middle,
-        scale: false,
-        name: tr_noop("Center horizontally"),
-    });
-    out.push(Zone {
-        hit: Hit::Near,
-        horizontal: true,
-        rect: Rect::from_min_max(pos2(frame.min.x, c.y - half), pos2(layer.min.x, c.y + half)),
-        from: pos2(frame.min.x + 1.0, c.y),
-        to: pos2(layer.min.x, c.y),
-        on: hm.near || hm.scale,
-        scale: hm.scale,
-        name: tr_noop("Pin to left"),
-    });
-    out.push(Zone {
-        hit: Hit::Far,
-        horizontal: true,
-        rect: Rect::from_min_max(pos2(layer.max.x, c.y - half), pos2(frame.max.x, c.y + half)),
-        from: pos2(layer.max.x, c.y),
-        to: pos2(frame.max.x - 1.0, c.y),
-        on: hm.far || hm.scale,
-        scale: hm.scale,
-        name: tr_noop("Pin to right"),
-    });
-    out.push(Zone {
-        hit: Hit::Near,
-        horizontal: false,
-        rect: Rect::from_min_max(pos2(c.x - half, frame.min.y), pos2(c.x + half, layer.min.y)),
-        from: pos2(c.x, frame.min.y + 1.0),
-        to: pos2(c.x, layer.min.y),
-        on: vm.near || vm.scale,
-        scale: vm.scale,
-        name: tr_noop("Pin to top"),
-    });
-    out.push(Zone {
-        hit: Hit::Far,
-        horizontal: false,
-        rect: Rect::from_min_max(pos2(c.x - half, layer.max.y), pos2(c.x + half, frame.max.y)),
-        from: pos2(c.x, layer.max.y),
-        to: pos2(c.x, frame.max.y - 1.0),
-        on: vm.far || vm.scale,
-        scale: vm.scale,
-        name: tr_noop("Pin to bottom"),
-    });
-    out
+    vec![
+        // Vertical centre first: where the two crosses meet, the horizontal one is on top.
+        Zone {
+            hit: Hit::Middle,
+            horizontal: false,
+            rect: Rect::from_min_max(pos2(c.x - half, layer.min.y), pos2(c.x + half, layer.max.y)),
+            from: pos2(c.x, layer.min.y + 2.0),
+            to: pos2(c.x, layer.max.y - 2.0),
+            on: vm.middle,
+            scale: false,
+            name: tr_noop("Center vertically"),
+        },
+        Zone {
+            hit: Hit::Middle,
+            horizontal: true,
+            rect: Rect::from_min_max(pos2(layer.min.x, c.y - half), pos2(layer.max.x, c.y + half)),
+            from: pos2(layer.min.x + 2.0, c.y),
+            to: pos2(layer.max.x - 2.0, c.y),
+            on: hm.middle,
+            scale: false,
+            name: tr_noop("Center horizontally"),
+        },
+        Zone {
+            hit: Hit::Near,
+            horizontal: true,
+            rect: Rect::from_min_max(pos2(frame.min.x, c.y - half), pos2(layer.min.x, c.y + half)),
+            from: pos2(frame.min.x + 1.0, c.y),
+            to: pos2(layer.min.x, c.y),
+            on: hm.near || hm.scale,
+            scale: hm.scale,
+            name: tr_noop("Pin to left"),
+        },
+        Zone {
+            hit: Hit::Far,
+            horizontal: true,
+            rect: Rect::from_min_max(pos2(layer.max.x, c.y - half), pos2(frame.max.x, c.y + half)),
+            from: pos2(layer.max.x, c.y),
+            to: pos2(frame.max.x - 1.0, c.y),
+            on: hm.far || hm.scale,
+            scale: hm.scale,
+            name: tr_noop("Pin to right"),
+        },
+        Zone {
+            hit: Hit::Near,
+            horizontal: false,
+            rect: Rect::from_min_max(pos2(c.x - half, frame.min.y), pos2(c.x + half, layer.min.y)),
+            from: pos2(c.x, frame.min.y + 1.0),
+            to: pos2(c.x, layer.min.y),
+            on: vm.near || vm.scale,
+            scale: vm.scale,
+            name: tr_noop("Pin to top"),
+        },
+        Zone {
+            hit: Hit::Far,
+            horizontal: false,
+            rect: Rect::from_min_max(pos2(c.x - half, layer.max.y), pos2(c.x + half, frame.max.y)),
+            from: pos2(c.x, layer.max.y),
+            to: pos2(c.x, frame.max.y - 1.0),
+            on: vm.far || vm.scale,
+            scale: vm.scale,
+            name: tr_noop("Pin to bottom"),
+        },
+    ]
 }
 
 /// Draw the diagram in `frame` and return the change a click or key press on a zone made.
@@ -183,7 +182,7 @@ fn diagram(ui: &mut Ui, frame: Rect, c: Option<Constraints>) -> Option<Change> {
     ui.painter().rect_filled(layer, 2.0, t.field);
     ui.painter().rect_stroke(layer, 2.0, Stroke::new(1.0, t.icon_secondary), egui::StrokeKind::Inside);
     let mut change = None;
-    let base = ui.id().with("constraints_diagram");
+    let base = ui.scope_id().with("constraints_diagram");
     for (i, z) in zones(frame, c).into_iter().enumerate() {
         let resp = ui.interact(z.rect, base.with(i), Sense::click());
         let name = tr(z.name);

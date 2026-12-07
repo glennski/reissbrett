@@ -688,5 +688,5 @@ fn import_dialog(app: &mut FigApp, ctx: &Context) {
     let layer = egui::LayerId::new(egui::Order::Middle, id);
     crate::dialogs::name_close_button(ctx, layer, window.as_ref().map(|w| w.response.rect), title);
     let done = window.and_then(|w| w.inner).unwrap_or(false);
-    app.ui.shortcuts_import = (open && !done).then(|| ImportReport { focused: true, ..report });
+    app.ui.shortcuts_import = (open && !done).then_some(ImportReport { focused: true, ..report });
 }

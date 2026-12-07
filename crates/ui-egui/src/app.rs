@@ -209,6 +209,22 @@ impl FigApp {
         }
     }
 
+    /// The widths of the left and right panels: as wide as asked, less in a window too small for
+    /// them and the canvas; a narrow window gives either the whole width less the strip.
+    fn panel_widths(&self, available: f32, narrow: bool, left_open: bool, right_open: bool) -> (f32, f32) {
+        if narrow {
+            let w = (available - MOBILE_STRIP).max(0.0);
+            return (if left_open { w } else { 0.0 }, w);
+        }
+        // The Agent's chat is 360 pt wide where the other panels are 240 (RSB-150).
+        let chat = self.ui.left_tab == LeftTab::Agent && !self.ui.versions.open;
+        let asked = if chat { crate::chat::pane_width(self.ui.left_width) } else { self.ui.left_width };
+        // Developer Mode's inspector is at least its own width: it holds code and specs.
+        let right_wanted =
+            if self.ui.right_tab == RightTab::Inspect { self.ui.right_width.max(crate::dev_mode::INSPECTOR_WIDTH) } else { self.ui.right_width };
+        fit_panels(available, left_open.then_some(asked), right_open.then_some(right_wanted))
+    }
+
     /// One frame of the window drawing now.
     pub(crate) fn frame(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
@@ -359,18 +375,7 @@ impl FigApp {
         let workspace = ui.available_rect_before_wrap();
         // The panels are as wide as asked, less in a window too small for them and the canvas.
         let left_open = !hidden && !minimized && if narrow { mobile == Some(MobilePanel::Left) } else { !self.ui.left_collapsed };
-        let (left_w, right_w) = if narrow {
-            let w = (ui.available_width() - MOBILE_STRIP).max(0.0);
-            (if left_open { w } else { 0.0 }, w)
-        } else {
-            // The Agent's chat is 360 pt wide where the other panels are 240 (RSB-150).
-            let chat = self.ui.left_tab == LeftTab::Agent && !self.ui.versions.open;
-            let asked = if chat { crate::chat::pane_width(self.ui.left_width) } else { self.ui.left_width };
-            // Developer Mode's inspector is at least its own width: it holds code and specs.
-            let right_wanted =
-                if self.ui.right_tab == RightTab::Inspect { self.ui.right_width.max(crate::dev_mode::INSPECTOR_WIDTH) } else { self.ui.right_width };
-            fit_panels(ui.available_width(), left_open.then_some(asked), right_open.then_some(right_wanted))
-        };
+        let (left_w, right_w) = self.panel_widths(ui.available_width(), narrow, left_open, right_open);
         let rows = ui.available_rect_before_wrap().y_range();
         let mut edges: Vec<(&str, f32, f32, f32)> = Vec::new();
         // The x of the edge facing the canvas of a panel `w` wide on the window's start (left)

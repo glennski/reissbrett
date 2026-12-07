@@ -390,7 +390,7 @@ fn a_header_the_client_cannot_take_is_refused() {
     let with = |h: SnapshotHeader| {
         let mut w = welcome.clone();
         if let ServerMsg::Welcome { catch_up, .. } = &mut w {
-            *catch_up = CatchUp::Chunked(h);
+            *catch_up = CatchUp::Chunked(Box::new(h));
         }
         w
     };
@@ -399,8 +399,8 @@ fn a_header_the_client_cannot_take_is_refused() {
     // More bytes than it accepts for a snapshot.
     assert!(matches!(SnapshotReceiver::new(CHUNK, header.bytes as usize - 1).feed(welcome.clone()), Err(Error::TooLarge(_))));
     // A chunk count that doesn't fit the size, and a window of nothing.
-    assert!(SnapshotReceiver::new(CHUNK, 1 << 30).feed(with(SnapshotHeader { chunks: header.chunks + 1, ..header.clone() })).is_err());
-    assert!(SnapshotReceiver::new(CHUNK, 1 << 30).feed(with(SnapshotHeader { window: 0, ..header.clone() })).is_err());
+    assert!(SnapshotReceiver::new(CHUNK, 1 << 30).feed(with(SnapshotHeader { chunks: header.chunks + 1, ..SnapshotHeader::clone(header) })).is_err());
+    assert!(SnapshotReceiver::new(CHUNK, 1 << 30).feed(with(SnapshotHeader { window: 0, ..SnapshotHeader::clone(header) })).is_err());
     // Taken as it is, it is fine.
     assert!(SnapshotReceiver::new(CHUNK, 1 << 30).feed(welcome.clone()).is_ok());
     // The sync client itself never takes a welcome that is still in chunks.

@@ -268,7 +268,7 @@ impl SnapshotReceiver {
                 }
                 self.check(&header)?;
                 let welcome = Pending { session, client_id, processed, peers, access, secret };
-                self.active = Some(Assembling { welcome, buf: reserve(&header), header, next: 0, acked: 0, held: Vec::new() });
+                self.active = Some(Assembling { welcome, buf: reserve(&header), header: *header, next: 0, acked: 0, held: Vec::new() });
                 Ok(Fed::default())
             }
             ServerMsg::SnapshotRestart(header) => {

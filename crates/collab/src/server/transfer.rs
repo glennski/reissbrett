@@ -40,7 +40,7 @@ impl Server {
         let header = transfer.header().clone();
         let outs = chunks_to(id, transfer.next_chunks());
         self.transfers.insert(id, transfer);
-        (CatchUp::Chunked(header), outs)
+        (CatchUp::Chunked(Box::new(header)), outs)
     }
 
     fn next_snapshot_id(&mut self) -> u64 {

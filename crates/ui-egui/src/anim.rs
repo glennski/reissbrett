@@ -349,7 +349,7 @@ pub fn menu_row_in(ui: &mut Ui, row: Rect, resp: &Response) -> f32 {
     }
     let (now, by_key) = ctx.input(|i| (i.time, !i.keys_down.is_empty()));
     let pass = ctx.cumulative_pass_nr();
-    let key = Id::new(("anim-menu-opened", ui.layer_id()));
+    let key = Id::unique(("anim-menu-opened", ui.layer_id()));
     let opened = match ctx.data(|d| d.get_temp::<Opened>(key)) {
         Some(o) if pass.saturating_sub(o.pass) <= SAME_MENU_PASSES => o,
         // A new menu; one the keyboard opened shows at once.
@@ -378,7 +378,7 @@ mod tests {
     fn frame(ctx: &Context, t: f64, on: bool) -> f32 {
         let mut out = 0.0;
         let input = RawInput { time: Some(t), screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::splat(100.0))), ..Default::default() };
-        let _ = ctx.run_ui(input, |ui| out = fade(ui.ctx(), Id::new("x"), on, HOVER_MS));
+        let _ = ctx.run_ui(input, |ui| out = fade(ui.ctx(), Id::unique("x"), on, HOVER_MS));
         out
     }
 

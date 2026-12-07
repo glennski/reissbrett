@@ -131,7 +131,7 @@ pub(super) fn export_dialog(app: &mut FigApp, ctx: &Context) {
     let print = app.ui.pdf_print;
     // The JPG quality the one-off JPG export takes (kept while the app runs; PNG and the other
     // formats have no quality, so the others keep the default, which is not written).
-    let quality_id = egui::Id::new("export_dialog_jpg_quality");
+    let quality_id = egui::Id::unique("export_dialog_jpg_quality");
     let quality: u8 = ctx.data(|d| d.get_temp(quality_id)).unwrap_or(ExportSetting::DEFAULT_QUALITY);
     let preset = |size: f64, format| ExportSetting {
         size: ExportSize::Scale { value: size },
@@ -214,7 +214,7 @@ pub(super) fn export_dialog(app: &mut FigApp, ctx: &Context) {
                 match p.format {
                     ExportFormat::Jpg => {
                         caption(ui, tr("JPG quality"));
-                        if let Some(q) = quality_field(ui, egui::Id::new("export_dialog_jpg_quality_field"), quality, tr("Quality")) {
+                        if let Some(q) = quality_field(ui, egui::Id::unique("export_dialog_jpg_quality_field"), quality, tr("Quality")) {
                             ctx.data_mut(|d| d.insert_temp(quality_id, q));
                         }
                         ui.add_space(6.0);

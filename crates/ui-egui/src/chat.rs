@@ -1479,8 +1479,8 @@ impl Chat {
     /// the person is at its end; reading an older one keeps the position, and a button offers the
     /// way down once something new arrived.
     fn history(&mut self, ui: &mut Ui, t: &Tokens, action: &mut Option<Action>) {
-        let jump_id = ui.id().with("agent-jump");
-        let seen_id = ui.id().with("agent-seen");
+        let jump_id = ui.scope_id().with("agent-jump");
+        let seen_id = ui.scope_id().with("agent-seen");
         let jump = ui.data_mut(|d| d.remove_temp::<bool>(jump_id)).unwrap_or(false);
         let out = egui::ScrollArea::vertical().id_salt("agent-history").stick_to_bottom(true).auto_shrink([false, false]).show(ui, |ui| {
             ui.add_space(10.0);

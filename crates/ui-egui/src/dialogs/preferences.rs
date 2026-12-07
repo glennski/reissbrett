@@ -133,7 +133,7 @@ fn title_bar(app: &mut FigApp, ui: &mut Ui, t: &Tokens, title: &str, width: f32,
     let (row, _) = ui.allocate_exact_size(vec2(width, ROW_H), Sense::hover());
     // The close button, 24 points with its cross 16 points like the other dialogs' buttons.
     let close = Rect::from_min_size(pos2(row.max.x - 24.0, row.center().y - 12.0), vec2(24.0, 24.0));
-    let close_resp = ui.interact(close, ui.id().with("preferences_close"), Sense::click()).tip(trf("Close {name}", &[("name", &title)]));
+    let close_resp = ui.interact(close, ui.scope_id().with("preferences_close"), Sense::click()).tip(trf("Close {name}", &[("name", &title)]));
     if close_resp.hovered() {
         ui.painter().rect_filled(close, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
     }
@@ -155,7 +155,7 @@ fn title_bar(app: &mut FigApp, ui: &mut Ui, t: &Tokens, title: &str, width: f32,
     let avail = close.min.x - 8.0 - row.min.x;
     let shown = visible_tabs(&widths, active, avail);
 
-    let tab_id = |i: usize| ui.id().with(("preferences_tab", i));
+    let tab_id = |i: usize| ui.scope_id().with(("preferences_tab", i));
     let mut x = row.min.x;
     let mut select = None;
     let mut focus = None;
@@ -201,7 +201,7 @@ fn title_bar(app: &mut FigApp, ui: &mut Ui, t: &Tokens, title: &str, width: f32,
     }
     if shown.len() < PrefsTab::ALL.len() {
         let rect = Rect::from_min_size(pos2(x, row.center().y - TAB_H / 2.0), vec2(MORE_W, TAB_H));
-        let resp = ui.interact(rect, ui.id().with("preferences_more_tabs"), Sense::click());
+        let resp = ui.interact(rect, ui.scope_id().with("preferences_more_tabs"), Sense::click());
         crate::a11y::menu_button(&resp, tr("More categories"), crate::a11y::menu_open(&resp));
         if resp.hovered() || resp.has_focus() {
             ui.painter().rect_filled(rect, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);

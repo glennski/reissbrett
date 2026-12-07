@@ -421,7 +421,7 @@ pub enum CatchUp {
     /// ordinary welcome (with a [`Snapshot`](CatchUp::Snapshot), [`Packed`](CatchUp::Packed) or
     /// [`DeltaSnapshot`](CatchUp::DeltaSnapshot)), so the sync client never sees this variant.
     /// Appended last so earlier postcard discriminants remain unchanged.
-    Chunked(SnapshotHeader),
+    Chunked(Box<SnapshotHeader>),
 }
 
 /// Opens a connection that manages a server's files (instead of [`Hello`]): the server's admin

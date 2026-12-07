@@ -515,7 +515,7 @@ fn draw(ctx: &egui::Context, t: &Tokens, p: &mut Picker, i: &Inputs) -> Outcome 
     let height = (screen.height() - 48.0).clamp(320.0, 640.0);
     let frame =
         egui::Frame::NONE.fill(t.panel).stroke(Stroke::new(1.0, t.border)).corner_radius(CornerRadius::same(28)).inner_margin(Margin::same(24));
-    let modal = egui::Modal::new(egui::Id::new("openrouter_model_picker")).frame(frame).show(ctx, |ui| {
+    let modal = egui::Modal::new(egui::Id::unique("openrouter_model_picker")).frame(frame).show(ctx, |ui| {
         ui.set_width(width - 48.0);
         let top = ui.next_widget_position().y;
         a11y::container(ui, egui::accesskit::Role::Dialog, tr("Choose a model"));
@@ -573,7 +573,7 @@ fn header(ui: &mut Ui, t: &Tokens, out: &mut Outcome) {
 /// The search field, 40 px tall; whether Enter was pressed in it.
 fn search_field(ui: &mut Ui, p: &mut Picker, ctx: &egui::Context) -> bool {
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 40.0), Sense::hover());
-    let id = egui::Id::new("openrouter_model_search");
+    let id = egui::Id::unique("openrouter_model_search");
     let resp = widgets::search_box(ui, rect, id, &mut p.search, tr("Search by name, provider or model ID"));
     a11y::text(&resp, tr("Search models"), &p.search);
     if p.focus_search {
@@ -851,7 +851,7 @@ fn list(ui: &mut Ui, t: &Tokens, p: &mut Picker, i: &Inputs, r: &Rows, out: &mut
             }
         }
     });
-    p.scroll = (shown.state.offset().y, shown.inner_rect.height());
+    p.scroll = (shown.state.clamped_offset().y, shown.inner_rect.height());
     ui.add_space(2.0);
     let hint = match (searching, p.tab) {
         (true, _) => tr("Search also finds exact model IDs."),

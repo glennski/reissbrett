@@ -49,12 +49,9 @@ pub fn valid_token(s: &str) -> bool {
 /// `server`; `None` for anything that isn't one, or that carries a name and password.
 pub fn web_origin(server: &str) -> Option<String> {
     let s = server.trim();
-    let (scheme, rest) = if let Some(r) = s.strip_prefix("wss://").or_else(|| s.strip_prefix("https://")) {
-        ("https", r)
-    } else if let Some(r) = s.strip_prefix("ws://").or_else(|| s.strip_prefix("http://")) {
-        ("http", r)
-    } else {
-        return None;
+    let (scheme, rest) = match s.strip_prefix("wss://").or_else(|| s.strip_prefix("https://")) {
+        Some(r) => ("https", r),
+        None => ("http", s.strip_prefix("ws://").or_else(|| s.strip_prefix("http://"))?),
     };
     let authority = rest.split(['/', '?', '#']).next()?;
     if authority.is_empty() || authority.contains('@') || authority.chars().any(|c| c.is_whitespace() || c.is_control()) {
@@ -127,7 +124,7 @@ impl DesignLink {
 
     /// The link for the desktop app: `figcraft://open?server=wss://host/&file=…` (the same pairs).
     pub fn deep_link(&self) -> Result<String, String> {
-        let url = self.url()?;
+        self.url()?;
         let server = match self.origin.split_once("://") {
             Some(("https", rest)) => format!("wss://{rest}/"),
             Some((_, rest)) => format!("ws://{rest}/"),

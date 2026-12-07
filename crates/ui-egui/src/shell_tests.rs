@@ -21,7 +21,7 @@ fn a_nested_radius_is_the_outer_less_the_inset_and_never_past_half_the_edge() {
     // A short element keeps its ends round without overlapping them.
     assert!(theme::concentric_radius(outer, 0.0, 16.0) <= 8.0);
     // The outline and what it holds are one family: smaller inside, down to the control radius.
-    assert!(theme::RADIUS_CONTROL < theme::RADIUS_PANEL && theme::RADIUS_PANEL < theme::RADIUS_WORKSPACE);
+    const { assert!(theme::RADIUS_CONTROL < theme::RADIUS_PANEL && theme::RADIUS_PANEL < theme::RADIUS_WORKSPACE) };
 }
 
 /// The editor shell, English and mirrored: the canvas is in the workspace, which is below the top
@@ -51,7 +51,7 @@ fn the_workspace_floats_inside_a_gutter_below_the_top_bar() {
 fn a_panels_surface_is_inset_from_its_pane() {
     let mut s = Session::new();
     s.execute("shape.rectangle", &json!({"x": 0, "y": 0, "width": 300, "height": 200})).unwrap();
-    let mut u = Ui::new(s);
+    let u = Ui::new(s);
     let canvas = u.app.canvas.rect;
     let surface = u.app.ui.right_panel_rect.expect("the Design panel shows");
     assert!(surface.min.x >= canvas.max.x + WORKSPACE_INSET, "the surface starts {} past the canvas", surface.min.x - canvas.max.x);
@@ -142,7 +142,7 @@ fn a_text_button_fits_its_label_and_is_as_high_as_a_field() {
 #[test]
 fn narrow_fields_take_the_tight_inset() {
     assert!(widgets::content_inset(widgets::TIGHT_BELOW - 1.0) < widgets::content_inset(widgets::TIGHT_BELOW));
-    assert!(widgets::INSET_TIGHT < widgets::INSET && widgets::INSET < widgets::INSET_SEARCH);
+    const { assert!(widgets::INSET_TIGHT < widgets::INSET && widgets::INSET < widgets::INSET_SEARCH) };
 }
 
 /// A search field is a pill: its ends are as round as half its height, unlike the 8 pt fields.
@@ -151,7 +151,7 @@ fn the_search_field_is_a_pill() {
     let field = Rect::from_min_size(Pos2::new(10.0, 10.0), vec2(160.0, widgets::FIELD_H));
     let mut q = String::new();
     let shapes = frame_of(200.0, |ui| {
-        widgets::search_box(ui, field, egui::Id::new("shell_search"), &mut q, "Search");
+        widgets::search_box(ui, field, egui::Id::unique("shell_search"), &mut q, "Search");
     });
     fn pill(shape: &egui::Shape, field: Rect) -> bool {
         match shape {

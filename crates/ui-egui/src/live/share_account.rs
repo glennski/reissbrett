@@ -524,7 +524,7 @@ fn row_ui(ui: &mut Ui, t: &Tokens, row: &Row, can_manage: bool, acts: &mut Vec<A
     let bottom = ui.painter().text(pos2(text_x, r.center().y + 9.0), egui::Align2::LEFT_CENTER, &note_shown, regular(11.0), note_color);
     if name_shown != name || note_shown != note {
         let both = Rect::from_min_max(top.min, bottom.max);
-        ui.interact(both, ui.id().with(("share_row_text", &row.name)), Sense::hover()).on_hover_text(format!("{name}\n{note}"));
+        ui.interact(both, ui.scope_id().with(("share_row_text", &row.name)), Sense::hover()).on_hover_text(format!("{name}\n{note}"));
     }
     let role = role_name(&row.role);
     if todo.is_empty() {
@@ -570,7 +570,8 @@ fn row_ui(ui: &mut Ui, t: &Tokens, row: &Row, can_manage: bool, acts: &mut Vec<A
                     }
                 }
                 (Action::Revoke, Who::Invited { id, .. }) => {
-                    if menu_item(ui, tr("Revoke invitation"), "") {
+                    let clicked = menu_item(ui, tr("Revoke invitation"), "");
+                    if clicked {
                         acts.push(Act::Revoke(id.clone()));
                         ui.close();
                     }

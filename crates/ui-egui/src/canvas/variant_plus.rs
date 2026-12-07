@@ -52,7 +52,7 @@ pub fn show(app: &mut FigApp, ctx: &egui::Context) {
     let Some(rect) = place(variant, size, app.canvas.rect) else { return };
     let t = Tokens::get(ctx);
     let mut clicked = false;
-    egui::Area::new(egui::Id::new(("variant_plus", id.0))).fixed_pos(rect.min).order(egui::Order::Middle).show(ctx, |ui| {
+    egui::Area::new(egui::Id::unique(("variant_plus", id.0))).fixed_pos(rect.min).order(egui::Order::Middle).show(ctx, |ui| {
         let (r, resp) = ui.allocate_exact_size(size, Sense::click());
         a11y::button(&resp, label);
         let radius = CornerRadius::same(RADIUS_CONTROL);

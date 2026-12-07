@@ -1005,7 +1005,7 @@ fn finish_drag(app: &mut FigApp, ui: &mut Ui, view: &View, coll: &Collection, st
         let galley = ui.painter().layout_no_wrap(name, regular(widgets::CONTROL_FONT), t.text);
         widgets::drag_ghost(ui.ctx(), p, galley);
         let hint = ui.painter().layout_no_wrap(tr("Esc to cancel").to_string(), regular(11.0), t.text_secondary);
-        let layer = egui::LayerId::new(egui::Order::Tooltip, Id::new("vars_drag_hint"));
+        let layer = egui::LayerId::new(egui::Order::Tooltip, Id::unique("vars_drag_hint"));
         let painter = ui.ctx().layer_painter(layer);
         let r = Rect::from_min_size(p + vec2(14.0, 40.0), hint.size() + vec2(16.0, 8.0));
         painter.rect_filled(r, CornerRadius::same(widgets::FIELD_RADIUS), t.panel);
