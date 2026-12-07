@@ -119,10 +119,16 @@ fn string_values(vars: &Variables, id: &str) -> Vec<String> {
 /// `under` (every layer: `None`) that use one of `families` (any family: `None`). Returns the
 /// layers whose size changed.
 pub fn refit(doc: &mut Document, under: Option<&[NodeId]>, families: Option<&[String]>) -> Vec<NodeId> {
+    let ids = stale_text(doc, under, families);
+    apply_refit(doc, &ids);
+    ids
+}
+
+/// The text layers (under `under`, in `families`) whose box no longer fits their text, read-only.
+fn stale_text(doc: &Document, under: Option<&[NodeId]>, families: Option<&[String]>) -> Vec<NodeId> {
     let want: Option<BTreeSet<String>> = families.map(|f| f.iter().map(|x| x.trim().to_lowercase()).collect());
     let scope: Option<BTreeSet<NodeId>> = under.map(|ids| ids.iter().flat_map(|i| doc.subtree(*i)).collect());
-    let ids: Vec<NodeId> = doc
-        .nodes()
+    doc.nodes()
         .filter(|n| scope.as_ref().is_none_or(|s| s.contains(&n.id)))
         .filter(|n| {
             let NodeKind::Text(t) = &n.kind else { return false };
@@ -134,21 +140,32 @@ pub fn refit(doc: &mut Document, under: Option<&[NodeId]>, families: Option<&[St
                 && reissbrett_text::auto_size(n).is_some_and(|(w, h)| (w - n.width).abs() > 1e-6 || (h - n.height).abs() > 1e-6)
         })
         .map(|n| n.id)
-        .collect();
+        .collect()
+}
+
+/// Fit the boxes of `ids` to their text again.
+fn apply_refit(doc: &mut Document, ids: &[NodeId]) {
     if !ids.is_empty() {
         let before = doc.clone();
         doc.mark_dirty(ids.iter().copied());
         crate::normalize(doc, &before);
     }
-    ids
 }
 
-/// [`refit`] in the open document, if there is one.
+/// [`refit`] in the open document, if there is one. It looks first and takes the document for
+/// writing only when a box is stale: writing copies the document the file was saved from, and a
+/// document that differs from it counts as changed, so a font that fits every box must not mark
+/// the document as having unsaved changes.
 pub(crate) fn refit_open(s: &mut Session, under: Option<&[NodeId]>, families: Option<&[String]>) -> Vec<NodeId> {
-    match s.doc_mut() {
-        Ok(doc) => refit(doc, under, families),
-        Err(_) => Vec::new(),
+    let Ok(doc) = s.doc() else { return Vec::new() };
+    let ids = stale_text(doc, under, families);
+    if ids.is_empty() {
+        return ids;
     }
+    if let Ok(doc) = s.doc_mut() {
+        apply_refit(doc, &ids);
+    }
+    ids
 }
 
 /// `text.refit`: the layers `ids` names (an `ids` that isn't a list of layers is refused), else the
