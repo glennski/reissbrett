@@ -482,7 +482,7 @@ impl Client {
             | ServerMsg::Branch(_) => Ok(Vec::new()),
             // The transport assembles snapshots in chunks (`snapshot::SnapshotReceiver`) and hands
             // over an ordinary welcome.
-            ServerMsg::SnapshotChunk(_) | ServerMsg::SnapshotRestart(_) => {
+            ServerMsg::SnapshotChunk(_) | ServerMsg::SnapshotRestart(_) | ServerMsg::SnapshotDone { .. } => {
                 Err(Error::Protocol("a snapshot chunk the transport should have assembled".into()))
             }
             ServerMsg::Welcome { .. } if self.online => Err(Error::Protocol("already joined".into())),

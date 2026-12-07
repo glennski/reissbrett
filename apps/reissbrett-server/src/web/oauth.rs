@@ -172,7 +172,8 @@ pub fn handle(cx: &Ctx, req: &Req) -> Option<HttpResponse> {
 /// The scopes of `allowed` that `asked` (space-separated) names. A word this server doesn't know
 /// (`offline_access`, `openid`, Claude's own `claudeai`) is left out instead of failing the request
 /// (RFC 6749 section 3.3 lets a server grant less than was asked, and the answer says what it
-/// granted); when nothing known is left, everything `allowed` is.
+/// granted); when nothing known is left, what `allowed` holds besides the read-only development
+/// scope: that one is only ever given to a client that names it.
 fn granted_scopes(asked: &str, allowed: &[&'static str]) -> Vec<&'static str> {
     let mut out: Vec<&'static str> = Vec::new();
     for word in asked.split_whitespace() {
@@ -182,7 +183,14 @@ fn granted_scopes(asked: &str, allowed: &[&'static str]) -> Vec<&'static str> {
             out.push(s);
         }
     }
-    if out.is_empty() { allowed.to_vec() } else { out }
+    if out.is_empty() { by_default(allowed) } else { out }
+}
+
+/// `allowed` without `mcp.dev`, which a client has to ask for by name (nothing asked is not a wish
+/// to read designs for development); `mcp.dev` alone when that is all there is.
+fn by_default(allowed: &[&'static str]) -> Vec<&'static str> {
+    let rest: Vec<&'static str> = allowed.iter().copied().filter(|s| *s != "mcp.dev").collect();
+    if rest.is_empty() { allowed.to_vec() } else { rest }
 }
 
 fn json_response(status: u16, v: &Value) -> HttpResponse {
@@ -646,7 +654,7 @@ fn device_authorization(cx: &Ctx, req: &Req) -> HttpResponse {
     };
     let allowed = parse_scope(&client.scope).unwrap_or_default();
     let scope = match f.get("scope").trim() {
-        "" => allowed,
+        "" => by_default(&allowed),
         asked => match parse_scope(asked).filter(|s| !s.is_empty() && s.iter().all(|x| allowed.contains(x))) {
             Some(s) => s,
             None => return oauth_error(400, "invalid_scope", "unknown scope, or one this app may not ask for"),

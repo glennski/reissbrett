@@ -6,14 +6,16 @@
 //! its size in bytes, the largest chunk message in bytes, the number of chunks, the window and the
 //! payload's SHA-256. The chunks follow as [`SnapshotChunk`] messages, in order, at most `window`
 //! of them ahead of what the client has acknowledged ([`ClientMsg::SnapshotAck`]). The client
-//! assembles them in a [`SnapshotReceiver`]; only when every chunk is in and the checksum matches
-//! does it hand on the welcome, with the ordinary [`CatchUp`] the payload stands for. Until then it
+//! assembles them in a [`SnapshotReceiver`]; only when every chunk is in, the checksum matches and
+//! the server has declared the snapshot final ([`ServerMsg::SnapshotDone`], sent after the last
+//! acknowledgement) does it hand on the welcome, with the ordinary [`CatchUp`] the payload stands for. Until then it
 //! holds back everything else the server says (in order, bounded), so an incomplete snapshot
 //! never replaces a valid state and nothing is applied before its revision.
 //!
 //! The server sends nothing of the session's batches to a client that is still receiving; once the
-//! last chunk is acknowledged it sends every batch after `seq` from its log in order, or (when the
-//! log no longer reaches back that far) begins a new snapshot with [`ServerMsg::SnapshotRestart`].
+//! last chunk is acknowledged it sends [`ServerMsg::SnapshotDone`] and every batch after `seq` from
+//! its log in order, or (when the log no longer reaches back that far) begins a new snapshot with
+//! [`ServerMsg::SnapshotRestart`].
 //! See `docs/collab-protocol.md`, "Chunked snapshots".
 
 use std::sync::Arc;
@@ -229,6 +231,9 @@ struct Assembling {
     acked: u32,
     /// What the server said meanwhile, in order.
     held: Vec<ServerMsg>,
+    /// Every chunk is in and the checksum matches; the welcome waits for the server's
+    /// [`ServerMsg::SnapshotDone`] (or is replaced by a [`ServerMsg::SnapshotRestart`]).
+    complete: bool,
 }
 
 /// The client side of a chunked snapshot: put every server message through [`feed`](Self::feed)
@@ -268,7 +273,8 @@ impl SnapshotReceiver {
                 }
                 self.check(&header)?;
                 let welcome = Pending { session, client_id, processed, peers, access, secret };
-                self.active = Some(Assembling { welcome, buf: reserve(&header), header: *header, next: 0, acked: 0, held: Vec::new() });
+                self.active =
+                    Some(Assembling { welcome, buf: reserve(&header), header: *header, next: 0, acked: 0, held: Vec::new(), complete: false });
                 Ok(Fed::default())
             }
             ServerMsg::SnapshotRestart(header) => {
@@ -280,7 +286,18 @@ impl SnapshotReceiver {
                 a.header = header;
                 a.next = 0;
                 a.acked = 0;
+                a.complete = false;
                 Ok(Fed::default())
+            }
+            ServerMsg::SnapshotDone { snapshot_id } => {
+                if !self.active.as_ref().is_some_and(|a| a.complete && a.header.snapshot_id == snapshot_id) {
+                    return Err(Error::Protocol("a snapshot was declared final that isn't whole".into()));
+                }
+                let Some(mut done) = self.active.take() else { return Ok(Fed::default()) };
+                let held = std::mem::take(&mut done.held);
+                let mut deliver = vec![done.finish()?];
+                deliver.extend(held);
+                Ok(Fed { deliver, reply: Vec::new() })
             }
             ServerMsg::SnapshotChunk(chunk) => self.chunk(chunk),
             // These end the connection or mean nothing to the document: always at once.
@@ -328,7 +345,7 @@ impl SnapshotReceiver {
     fn chunk(&mut self, chunk: SnapshotChunk) -> Result<Fed, Error> {
         let Some(a) = self.active.as_mut() else { return Ok(Fed::default()) };
         // Of a transfer that was replaced, or delivered twice: nothing to do.
-        if chunk.snapshot_id != a.header.snapshot_id || chunk.index < a.next {
+        if a.complete || chunk.snapshot_id != a.header.snapshot_id || chunk.index < a.next {
             return Ok(Fed::default());
         }
         if chunk.index != a.next {
@@ -353,26 +370,31 @@ impl SnapshotReceiver {
         if !finished {
             return Ok(Fed { deliver: Vec::new(), reply });
         }
-        let Some(mut done) = self.active.take() else { return Ok(Fed { deliver: Vec::new(), reply }) };
-        let held = std::mem::take(&mut done.held);
-        let mut deliver = vec![done.finish()?];
-        deliver.extend(held);
-        Ok(Fed { deliver, reply })
+        // Whole: check it now (the acknowledgement says so), hand the welcome on when the server
+        // confirms the snapshot is final.
+        a.verify()?;
+        a.complete = true;
+        Ok(Fed { deliver: Vec::new(), reply })
     }
 }
 
 impl Assembling {
-    /// The welcome this snapshot completes (its held messages stay with the caller). The payload
-    /// must be as long as the header said and match its checksum.
-    fn finish(self) -> Result<ServerMsg, Error> {
-        let Assembling { welcome: w, header, buf, .. } = self;
-        if buf.len() as u64 != header.bytes {
-            return Err(Error::Protocol(format!("a snapshot of {} bytes, {} said", buf.len(), header.bytes)));
+    /// The payload is as long as the header said and matches its checksum.
+    fn verify(&self) -> Result<(), Error> {
+        if self.buf.len() as u64 != self.header.bytes {
+            return Err(Error::Protocol(format!("a snapshot of {} bytes, {} said", self.buf.len(), self.header.bytes)));
         }
-        let digest: [u8; 32] = Sha256::digest(buf.as_slice()).into();
-        if digest != header.sha256 {
+        let digest: [u8; 32] = Sha256::digest(self.buf.as_slice()).into();
+        if digest != self.header.sha256 {
             return Err(Error::Decode("a snapshot that doesn't match its checksum".into()));
         }
+        Ok(())
+    }
+
+    /// The welcome this snapshot completes (its held messages stay with the caller). Called once
+    /// [`verify`](Self::verify) passed and the server declared the snapshot final.
+    fn finish(self) -> Result<ServerMsg, Error> {
+        let Assembling { welcome: w, header, buf, .. } = self;
         let catch_up = match header.format {
             SnapshotFormat::Changes => CatchUp::Snapshot(crate::message::from_postcard(&buf)?),
             SnapshotFormat::Packed => CatchUp::Packed(buf),

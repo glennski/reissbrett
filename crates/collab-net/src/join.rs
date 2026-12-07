@@ -429,7 +429,7 @@ fn take_one(mut m: ServerMsg, cfg: &GuestConfig, inbox: &Inbox, seen: &mut Seen,
         // Answers for managing and library connections, and to a join code: not this one's.
         ServerMsg::Pong | ServerMsg::Admin(_) | ServerMsg::Library(_) | ServerMsg::Plugins(_) | ServerMsg::Resolved { .. } => {}
         // Assembled by `take` above; one that gets here is out of place and means nothing.
-        ServerMsg::SnapshotChunk(_) | ServerMsg::SnapshotRestart(_) => {}
+        ServerMsg::SnapshotChunk(_) | ServerMsg::SnapshotRestart(_) | ServerMsg::SnapshotDone { .. } => {}
     }
     Taken::Continue
 }

@@ -1137,6 +1137,14 @@ pub enum ServerMsg {
     /// The server began the snapshot over (its log no longer reaches back to the one just sent,
     /// so the batches since can't follow it): drop what has arrived and take these chunks instead.
     SnapshotRestart(SnapshotHeader),
+    /// The snapshot `snapshot_id` is final: the client's last acknowledgement came and the log still
+    /// reaches back to the snapshot's revision, so the batches after it follow (none, when there
+    /// are none). Only then does the client hand on the welcome, so a [`SnapshotRestart`](Self::SnapshotRestart)
+    /// can still replace a snapshot that is whole but out of date. Appended last so earlier
+    /// postcard discriminants remain unchanged.
+    SnapshotDone {
+        snapshot_id: u64,
+    },
 }
 
 /// (days since 1970-01-01, seconds-of-day, nanos) → (proleptic Gregorian year, the same wall-clock

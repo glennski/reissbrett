@@ -63,8 +63,8 @@ impl Server {
         self.finish_transfer(from)
     }
 
-    /// Client `id` has the whole snapshot: send it what was accepted after the snapshot's revision,
-    /// in order, which is what everyone else got live.
+    /// Client `id` has the whole snapshot: tell it the snapshot is final and send what was accepted
+    /// after the snapshot's revision, in order, which is what everyone else got live.
     fn finish_transfer(&mut self, id: u32) -> Vec<Outgoing> {
         let Some(transfer) = self.transfers.remove(&id) else { return Vec::new() };
         // The log holds every batch after `floor`.
@@ -73,17 +73,15 @@ impl Server {
             return self.restart_transfer(id, &transfer);
         }
         let (design_review, context, motion) = (self.design_review.contains(&id), self.context.contains(&id), self.motion.contains(&id));
-        self.log
-            .iter()
-            .filter(|a| a.seq > transfer.seq())
-            .map(|a| {
-                let mut a = a.clone();
-                if !(design_review && context && motion) {
-                    a.changes = Change::without_unread(std::mem::take(&mut a.changes), design_review, context, motion);
-                }
-                Outgoing::To(id, ServerMsg::Changes(a))
-            })
-            .collect()
+        let done = Outgoing::To(id, ServerMsg::SnapshotDone { snapshot_id: transfer.id() });
+        let batches = self.log.iter().filter(|a| a.seq > transfer.seq()).map(|a| {
+            let mut a = a.clone();
+            if !(design_review && context && motion) {
+                a.changes = Change::without_unread(std::mem::take(&mut a.changes), design_review, context, motion);
+            }
+            Outgoing::To(id, ServerMsg::Changes(a))
+        });
+        std::iter::once(done).chain(batches).collect()
     }
 
     /// The batches after `old`'s revision are no longer in the log: begin a snapshot of the

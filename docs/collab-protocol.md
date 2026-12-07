@@ -306,6 +306,7 @@ Server → client:
 | `Library {ready {access} \| library {version, archive} \| unchanged {version} \| empty \| published {version} \| usage [{usage, updated}] \| failed {reason} \| noted \| detached [{detached, updated}] \| actions [{week, component, insertions, detachments}] \| assets [{file, styles, variables}] \| assetActions [{week, component, insertions, detachments}]}` | A library connection's answer: the link is right (with its access), the library (a `.figcraft` archive holding it), no newer version, no library yet, kept, the usage reports, or why not; then (newer) a detach report kept, and the detach reports. |
 | `SnapshotChunk {snapshot_id, index, data}` | One bounded piece of the snapshot a `Chunked` welcome announced, in order, at most `window` of them ahead of the client's acknowledgements. |
 | `SnapshotRestart {header}` | The server's log no longer reaches back to the snapshot just sent, so the batches since can't follow it: drop what has arrived and take the chunks of this new snapshot instead. |
+| `SnapshotDone {snapshot_id}` | The client's last acknowledgement of this snapshot came and the log still reaches back to its revision: the client hands on the welcome now, and the batches after it follow. |
 | `Signal {client_id, signal: {kind, text}}` | Someone's cursor chat or spotlight, cleaned by the server; `ready` (about the client itself, after its welcome): signals may be sent. Only to clients whose hello announced `signals`. |
 | `Hosting {open, operator, terms, idle_secs, max_file_mb, expires?}` | The answer to `OpenHosting`, and after a welcome to clients whose hello announced `hosting`: anyone may publish, how to reach the operator, the terms (a URL), how long files published without the key are kept unopened, the largest file, and this file's expiry (seconds since 1970). |
 | `Admin {hosted {file, edit, view, owner, expires?} \| listing [row] \| reports [report] \| blocked [ip]}` | A file published without the key with its links and owner token (shown once), and the answers to the later managing requests. |
@@ -1087,13 +1088,14 @@ unchunked welcome (`unpack`'s inflated-size limit, the delta decoder's node and 
 
 **Changes while the snapshot travels.** The server keeps the batches it orders in its log as
 before, but sends **none** of them to a client that is still receiving, so that client needs no
-unbounded buffer. When the client acknowledges the last chunk, the server sends every batch in its
-log after the snapshot's `seq`, in order (filtered for clients that don't read some document parts
-as in any catch-up). The client applies the welcome (at `header.seq`) and then those batches like
-any live ones, so everyone converges. If the log no longer reaches back to `seq` (a very busy file,
-or a very slow client), the server answers the last acknowledgement with `SnapshotRestart {header}`
-and the chunks of a snapshot of the current state instead, and the client starts over; the held
-messages are kept.
+unbounded buffer. When the client acknowledges the last chunk, the server sends `SnapshotDone
+{snapshot_id}` and then every batch in its log after the snapshot's `seq`, in order (filtered for
+clients that don't read some document parts as in any catch-up). The client holds the finished
+welcome until `SnapshotDone` arrives, applies it (at `header.seq`) and then those batches like any
+live ones, so everyone converges. If the log no longer reaches back to `seq` (a very busy file, or a
+very slow client), the server answers the last acknowledgement with `SnapshotRestart {header}` and
+the chunks of a snapshot of the current state instead (no `SnapshotDone`), and the client starts
+over, though its snapshot was whole; the held messages are kept.
 
 **Resume, duplicates and reconnects.** A connection that drops before the snapshot is whole has
 applied nothing: the client keeps the client id and secret from the welcome and resumes with a

@@ -267,7 +267,8 @@ fn lose_the_race(max_snapshot_restarts: u32, stop_at: u32) -> (u32, Option<Strin
             break;
         }
         for reply in rx.feed(m).unwrap().reply {
-            if !rx.receiving() {
+            // The last acknowledgement: before the server hears it, batches are ordered.
+            if rx.progress().is_some_and(|(have, all)| have == all) {
                 for n in 0..3 {
                     edit(&mut server, &mut a, frame, &format!("Busy {restarts}.{n}"));
                 }
