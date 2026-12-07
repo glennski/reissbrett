@@ -1,8 +1,10 @@
 //! The Context tab (RSB-115): every context entry of the file in one list, with the one editor
 //! that all of them share. An entry is a Markdown note that sits only in the rail, free on a page,
 //! or bound to a layer; an icon says which. Titles are optional ("Context 1" stands in), the text
-//! is stored as Markdown, and a formatting toolbar and a preview serve headings, lists, bold,
-//! italic, links and code blocks.
+//! is stored as Markdown. The text is edited in one field with two views of it: Formatted (the
+//! Markdown source laid out with its formatting, edited in place, see [`crate::markdown_live`]) and
+//! Markdown (the source as written). A formatting toolbar serves headings, lists, bold, italic,
+//! links and code blocks in both.
 //!
 //! The panel changes nothing itself: every change is a `context.*` command (`context.add`,
 //! `context.edit`, `context.place`, `context.bind`, `context.unbind`, `context.toRail`,
@@ -11,8 +13,8 @@
 //! loses the keyboard, after a pause, or before another command runs, so one burst of typing is one
 //! undo step. The cards on the canvas are drawn by [`crate::context_cards`].
 
-use egui::text::{CCursor, CCursorRange};
-use egui::{Align, CornerRadius, Id, Key, Modifiers, Rect, Sense, Ui, pos2, vec2};
+use egui::text::{CCursor, CCursorRange, LayoutJob, TextFormat};
+use egui::{Align, Color32, CornerRadius, Id, Key, Margin, Modifiers, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 use reissbrett_doc::{ContextEntry, ContextSite, Document, MAX_CONTEXT_MARKDOWN, MAX_CONTEXT_TITLE, NodeId};
 use serde_json::{Value, json};
 
@@ -20,14 +22,23 @@ use crate::a11y::{self, Tip};
 use crate::i18n::{tr, trf, trn};
 use crate::icons::{self, Icon};
 use crate::theme::{Tokens, regular, semibold};
-use crate::{FigApp, LeftTab, markdown, widgets};
+use crate::{FigApp, LeftTab, markdown, markdown_live, widgets};
 
 const PAD: f32 = 16.0;
 const ROW_H: f32 = 44.0;
 /// Typing that has not been sent to the document for this long (seconds) is sent.
 const IDLE_SECS: f64 = 0.8;
-/// The editor's height in text rows.
-const EDITOR_ROWS: usize = 9;
+/// The editor field of the design (page 15): its corner radius, the toolbar's height, the status
+/// line's, the text's inset, the least height of the field, and the size of a toolbar button.
+const FIELD_RADIUS: u8 = 20;
+const TOOLBAR_H: f32 = 44.0;
+const STATUS_H: f32 = 28.0;
+const TEXT_INSET: i8 = 12;
+const FIELD_MIN_H: f32 = 360.0;
+const TOOL: f32 = 28.0;
+/// What the panel's other parts take of its height (search, list row, title, mode switch, notes and
+/// buttons): the field gets the rest, and never less than [`FIELD_MIN_H`].
+const AROUND_FIELD_H: f32 = 280.0;
 
 /// Which field of the editor takes the keyboard on the next frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -77,8 +88,9 @@ pub struct ContextUi {
     selected: Option<(u64, u64)>,
     buf: Option<Buffer>,
     pub query: String,
-    /// The editor shows the formatted text instead of the field.
-    pub preview: bool,
+    /// The editor shows the Markdown source. Off: the formatted view, which is edited in place;
+    /// both show the one text, so the cursor, the selection and the undo history carry over.
+    pub markdown: bool,
     pub focus: Option<Focus>,
     /// Scroll the list to this entry once.
     scroll_to: Option<u64>,
@@ -113,7 +125,7 @@ pub fn inspect(app: &FigApp) -> Value {
     json!({
         "selected": c.selected(uid),
         "query": c.query,
-        "preview": c.preview,
+        "mode": if c.markdown { "markdown" } else { "formatted" },
         "pending": c.buf.as_ref().is_some_and(|b| b.dirty),
         "text": c.buf.as_ref().map(|b| b.text.clone()),
         "title": c.buf.as_ref().map(|b| b.title.clone()),
@@ -418,9 +430,6 @@ pub fn show(app: &mut FigApp, ui: &mut Ui) {
     });
     if let Some(id) = toggle {
         select(app, if selected == Some(id) { None } else { Some(id) });
-        if selected != Some(id) {
-            app.ui.context.preview = false;
-        }
     }
     if let Some(id) = jump {
         show_on_canvas(app, &ctx, id);
@@ -526,6 +535,20 @@ impl Format {
         }
     }
 
+    /// Whether the text at the selection has this format (the button reads as pressed).
+    fn pressed(self, a: &markdown_live::Active) -> bool {
+        match self {
+            Format::Heading => a.heading > 0,
+            Format::Bold => a.bold,
+            Format::Italic => a.italic,
+            Format::Link => a.link,
+            Format::Code => a.code,
+            Format::CodeBlock => false,
+            Format::Bullets => a.bullets,
+            Format::Numbers => a.numbers,
+        }
+    }
+
     /// The edit this makes to `text` with the selection `from..to`.
     fn apply(self, text: &str, from: usize, to: usize) -> markdown::Edit {
         match self {
@@ -549,32 +572,131 @@ fn text_id(id: u64) -> Id {
     Id::unique(("context-text", id))
 }
 
-/// A toolbar button drawn with a glyph in the theme's font: named by its tip for screen readers.
-fn tool_button(ui: &mut Ui, t: &Tokens, f: Format, enabled: bool, width: f32) -> egui::Response {
-    let (rect, resp) = ui.allocate_exact_size(vec2(width, 24.0), if enabled { Sense::click() } else { Sense::hover() });
-    if enabled && resp.hovered() {
-        ui.painter().rect_filled(rect, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
+/// One toolbar button in `r` (28 pt, R8): a glyph in the theme's font, named by its tip for screen
+/// readers, and pressed (a filled, outlined shape, not only a colour) while the format is on.
+fn tool_button(ui: &mut Ui, t: &Tokens, r: Rect, index: usize, f: Format, on: bool) -> egui::Response {
+    let resp = ui.interact(r, ui.scope_id().with(("context-format", index)), Sense::click());
+    if on {
+        ui.painter().rect_filled(r, CornerRadius::same(8), t.selected_row);
+        ui.painter().rect_stroke(r, CornerRadius::same(8), Stroke::new(1.0, t.border_strong), StrokeKind::Inside);
+    } else if resp.hovered() {
+        ui.painter().rect_filled(r, CornerRadius::same(8), t.hover);
     }
-    let color = if enabled { t.text } else { t.text_tertiary };
     let font = match f {
-        Format::Bold | Format::Heading => semibold(12.0),
-        Format::Code | Format::CodeBlock => egui::FontId::monospace(11.0),
-        _ => regular(12.0),
+        Format::Bold | Format::Heading => semibold(13.0),
+        Format::Code | Format::CodeBlock => egui::FontId::monospace(12.0),
+        _ => regular(13.0),
     };
-    ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, f.glyph(), font, color);
-    let tip = f.tip();
-    if enabled {
-        let resp = resp.tip(tip);
-        a11y::ring_around(ui, rect, &resp);
-        resp
-    } else {
-        // Still the button it is, named as its label starts: the reason is its description.
-        let reason = tr("Switch to Write to format the text");
-        a11y::button(&resp, tip);
-        a11y::disabled(&resp);
-        a11y::describe(&resp, reason);
-        resp.on_hover_text(reason)
+    ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, f.glyph(), font, t.text);
+    let resp = resp.tip(f.tip());
+    a11y::toggle(&resp, f.tip(), on);
+    a11y::ring_around(ui, r, &resp);
+    resp
+}
+
+/// The toolbar in `bar`: as many buttons as fit, the rest in a "More" menu. Returns the one used.
+fn toolbar(ui: &mut Ui, t: &Tokens, bar: Rect, active: &markdown_live::Active) -> Option<Format> {
+    const SIDE: f32 = 6.0;
+    let mut picked = None;
+    let all = Format::ALL.len();
+    let fit = ((bar.width() - SIDE * 2.0) / TOOL).floor() as usize;
+    let direct = if fit >= all { all } else { fit.saturating_sub(1).max(1) };
+    let y = bar.center().y - TOOL / 2.0;
+    let mut x = bar.min.x + SIDE;
+    for (i, f) in Format::ALL.iter().take(direct).enumerate() {
+        let r = Rect::from_min_size(pos2(x, y), vec2(TOOL, TOOL));
+        if tool_button(ui, t, r, i, *f, f.pressed(active)).clicked() {
+            picked = Some(*f);
+        }
+        x += TOOL;
     }
+    if direct < all {
+        let r = Rect::from_min_size(pos2(x, y), vec2(TOOL, TOOL));
+        let resp = ui.interact(r, ui.scope_id().with("context-format-more"), Sense::click());
+        if resp.hovered() {
+            ui.painter().rect_filled(r, CornerRadius::same(8), t.hover);
+        }
+        ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, "…", regular(13.0), t.text);
+        a11y::menu_button(&resp, tr("More formatting"), a11y::menu_open(&resp));
+        a11y::ring_around(ui, r, &resp);
+        let resp = resp.on_hover_text(tr("More formatting"));
+        crate::right::menu_popup(&resp).show(|ui| {
+            for f in &Format::ALL[direct..] {
+                let (name, key) = a11y::split_tip(f.tip());
+                if crate::right::menu_item(ui, name, key.unwrap_or("")) {
+                    picked = Some(*f);
+                    ui.close();
+                }
+            }
+        });
+    }
+    picked
+}
+
+/// How a run of the Markdown source is drawn in the formatted view: the styles it has, a mark of
+/// the formatting not at all (a 1 pt transparent glyph: it keeps its place in the text, so cursor
+/// and selection index the same characters as in the Markdown view), a quiet mark in the dim colour.
+fn run_format(r: &markdown_live::Run, t: &Tokens) -> TextFormat {
+    use crate::markdown_live::Mark;
+    if r.mark == Mark::Hidden {
+        return TextFormat { font_id: regular(1.0), color: Color32::TRANSPARENT, ..TextFormat::default() };
+    }
+    let s = r.style;
+    // 18/24 for the main heading, 13/20 for the rest (a sub-heading is semi bold).
+    let (size, line) = if s.heading == 1 { (18.0, 24.0) } else { (13.0, 20.0) };
+    let font = if s.code || s.block_code {
+        egui::FontId::monospace(size - 0.5)
+    } else if s.bold || s.heading > 0 {
+        semibold(size)
+    } else {
+        regular(size)
+    };
+    let color = match (r.mark, s.link) {
+        (Mark::Dim, _) => t.text_tertiary,
+        (_, true) => t.accent_text,
+        _ => t.text,
+    };
+    let mut f = TextFormat { font_id: font, color, line_height: Some(line), italics: s.italic, ..TextFormat::default() };
+    if s.link && r.mark == Mark::Text {
+        f.underline = Stroke::new(1.0, color);
+    }
+    if s.code && r.mark == Mark::Text {
+        f.background = t.hover;
+    }
+    f
+}
+
+/// The formatted view's layout of `src`; `caret` reveals the markup of the link it is in.
+fn live_job(src: &str, caret: Option<usize>, t: &Tokens, wrap: f32) -> LayoutJob {
+    if src.is_empty() {
+        return LayoutJob::simple(String::new(), regular(13.0), t.text, wrap);
+    }
+    let mut job = LayoutJob::default();
+    job.wrap.max_width = wrap;
+    for r in markdown_live::runs(src, caret) {
+        job.append(&src[r.bytes.clone()], 0.0, run_format(&r, t));
+    }
+    job
+}
+
+/// The cursor of text field `id` as (primary, secondary) character indexes.
+fn cursor_range(ctx: &egui::Context, id: Id) -> Option<(usize, usize)> {
+    egui::TextEdit::load_state(ctx, id).and_then(|s| s.cursor.char_range()).map(|r| (r.primary.index.0, r.secondary.index.0))
+}
+
+/// Put `edit` into the buffer: its text (kept within the limit), the cursor where it says, and the
+/// keyboard back in the text. Returns whether the text had to be cut.
+fn put(ctx: &egui::Context, te_id: Id, buf: &mut Buffer, edit: markdown::Edit, now: f64) -> bool {
+    buf.text = edit.text;
+    let cut = clip_bytes(&mut buf.text, MAX_CONTEXT_MARKDOWN);
+    buf.dirty = true;
+    buf.last_edit = now;
+    let end = buf.text.chars().count();
+    let mut st = egui::TextEdit::load_state(ctx, te_id).unwrap_or_default();
+    st.cursor.set_char_range(Some(CCursorRange::two(CCursor::new(edit.from.min(end)), CCursor::new(edit.to.min(end)))));
+    egui::TextEdit::store_state(ctx, te_id, st);
+    ctx.memory_mut(|m| m.request_focus(te_id));
+    cut
 }
 
 /// Keep `s` within `max` bytes, cut at a character.
@@ -590,8 +712,9 @@ fn clip_bytes(s: &mut String, max: usize) -> bool {
     true
 }
 
-/// The editor of the open entry, under its row: title, toolbar, text (or its preview) and the
-/// buttons that place, link, show, return and delete it. Returns the entry to jump to on the canvas.
+/// The editor of the open entry, under its row: title, the mode switch, the field (toolbar, text,
+/// status) and the buttons that place, link, show, return and delete it. Returns the entry to jump
+/// to on the canvas.
 fn editor(app: &mut FigApp, ui: &mut Ui, ctx: &egui::Context, t: &Tokens, row: &Row) -> Option<u64> {
     let now = ctx.input(|i| i.time);
     let id = row.id;
@@ -628,33 +751,21 @@ fn editor(app: &mut FigApp, ui: &mut Ui, ctx: &egui::Context, t: &Tokens, row: &
         }
         ui.add_space(8.0);
 
-        // Write or Preview.
-        let mode = usize::from(app.ui.context.preview);
-        if let Some(i) = widgets::segmented_text(ui, &[tr("Write"), tr("Preview")], mode) {
-            commit(app, &mut buf);
-            app.ui.context.preview = i == 1;
+        // Formatted or Markdown: two views of the one text. The same text field serves both, so the
+        // cursor, the selection and the undo history carry over.
+        if let Some(i) = widgets::segmented_text(ui, &[tr("Formatted"), tr("Markdown")], usize::from(app.ui.context.markdown)) {
+            app.ui.context.markdown = i == 1;
         }
         ui.add_space(6.0);
+        let formatted = !app.ui.context.markdown;
 
-        // The formatting toolbar.
-        let writing = !app.ui.context.preview;
+        let focused = ui.memory(|m| m.has_focus(te_id));
+        let (from, to) = selection(ctx, te_id, &buf.text);
+        let active = markdown_live::active(&buf.text, from, to);
         let mut format = None;
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 2.0;
-            // The buttons share the row (up to 26 pt each): the last one never meets the panel's edge.
-            let gaps = 2.0 * (Format::ALL.len() as f32 - 1.0);
-            let width = ((ui.available_width() - gaps) / Format::ALL.len() as f32).clamp(18.0, 26.0);
-            for f in Format::ALL {
-                if tool_button(ui, t, f, writing, width).clicked() {
-                    format = Some(f);
-                }
-            }
-        });
-        ui.add_space(4.0);
 
         // Keys while the text has the keyboard.
-        let focused = ui.memory(|m| m.has_focus(te_id));
-        if focused && writing {
+        if focused {
             let key = |ui: &Ui, mods: Modifiers, k: Key| ui.input_mut(|i| i.consume_key(mods, k));
             if key(ui, Modifiers::COMMAND, Key::B) {
                 format = Some(Format::Bold);
@@ -666,48 +777,71 @@ fn editor(app: &mut FigApp, ui: &mut Ui, ctx: &egui::Context, t: &Tokens, row: &
                 format = Some(Format::Heading);
             }
         }
-        if let (Some(f), true) = (format, writing) {
-            let (from, to) = selection(ctx, te_id, &buf.text);
-            let edit = f.apply(&buf.text, from, to);
-            buf.text = edit.text;
-            if clip_bytes(&mut buf.text, MAX_CONTEXT_MARKDOWN) {
-                status = Some(trf("The text is cut at {kb} KB", &[("kb", &(MAX_CONTEXT_MARKDOWN / 1024))]));
+        // Next to a hidden mark, and at the end of a list item, the keys do what the formatted text
+        // looks like they do (the Markdown view is the plain field).
+        if focused && formatted && from == to {
+            let hid = markdown_live::hidden(&markdown_live::runs(&buf.text, Some(from)));
+            let plain_key = |ui: &Ui, k: Key| ui.input(|i| i.key_pressed(k) && i.modifiers == Modifiers::NONE);
+            let (k, edit) = if plain_key(ui, Key::Backspace) {
+                (Key::Backspace, markdown_live::backspace(&buf.text, &hid, from))
+            } else if plain_key(ui, Key::Delete) {
+                (Key::Delete, markdown_live::delete_forward(&buf.text, &hid, from))
+            } else if plain_key(ui, Key::Enter) {
+                (Key::Enter, markdown_live::continue_list(&buf.text, from))
+            } else {
+                (Key::Escape, None)
+            };
+            if let Some(edit) = edit {
+                ui.input_mut(|i| i.consume_key(Modifiers::NONE, k));
+                if put(ctx, te_id, &mut buf, edit, now) {
+                    status = Some(trf("The text is cut at {kb} KB", &[("kb", &(MAX_CONTEXT_MARKDOWN / 1024))]));
+                }
             }
-            buf.dirty = true;
-            buf.last_edit = now;
-            let mut st = egui::TextEdit::load_state(ctx, te_id).unwrap_or_default();
-            st.cursor.set_char_range(Some(CCursorRange::two(CCursor::new(edit.from), CCursor::new(edit.to))));
-            egui::TextEdit::store_state(ctx, te_id, st);
-            ctx.memory_mut(|m| m.request_focus(te_id));
-            // A toolbar action is one undo step of its own.
-            commit(app, &mut buf);
         }
 
-        // The text or its preview.
-        egui::Frame::NONE.fill(t.field).corner_radius(CornerRadius::same(crate::theme::RADIUS_CONTROL)).inner_margin(egui::Margin::same(8)).show(
-            ui,
-            |ui| {
-                ui.set_width(w - 16.0);
-                if app.ui.context.preview {
-                    if buf.text.trim().is_empty() {
-                        ui.label(egui::RichText::new(tr("Nothing to preview yet")).font(regular(11.0)).color(t.text_secondary));
+        // The field: toolbar, divider, the scrolling text, status line.
+        let field_h = (ui.clip_rect().height() - AROUND_FIELD_H).max(FIELD_MIN_H);
+        let ring = if focused { t.focus } else { t.border };
+        let field_w = ui.available_width();
+        egui::Frame::NONE.fill(t.field).stroke(Stroke::new(1.0, ring)).corner_radius(CornerRadius::same(FIELD_RADIUS)).show(ui, |ui| {
+            let inner_w = field_w - 2.0;
+            ui.set_width(inner_w);
+            ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
+            a11y::container(ui, egui::accesskit::Role::Group, tr("Context text editor"));
+            let (bar, _) = ui.allocate_exact_size(vec2(inner_w, TOOLBAR_H), Sense::hover());
+            if let Some(f) = toolbar(ui, t, bar, &active) {
+                format = Some(f);
+            }
+            let (rule, _) = ui.allocate_exact_size(vec2(inner_w, 1.0), Sense::hover());
+            let inset = f32::from(TEXT_INSET);
+            ui.painter()
+                .line_segment([pos2(rule.min.x + inset, rule.center().y), pos2(rule.max.x - inset, rule.center().y)], Stroke::new(1.0, t.border));
+            let body_h = (field_h - TOOLBAR_H - 1.0 - STATUS_H).max(FIELD_MIN_H - TOOLBAR_H - 1.0 - STATUS_H);
+            let text_w = inner_w - inset * 2.0 - 8.0;
+            let caret = cursor_range(ctx, te_id).map(|c| c.0);
+            egui::ScrollArea::vertical().id_salt(("context-field", id)).max_height(body_h).auto_shrink([false, false]).show(ui, |ui| {
+                egui::Frame::NONE.inner_margin(Margin::same(TEXT_INSET)).show(ui, |ui| {
+                    let mut layouter = |ui: &Ui, text: &dyn egui::TextBuffer, wrap: f32| {
+                        let job = live_job(text.as_str(), caret, t, wrap);
+                        ui.fonts_mut(|f| f.layout_job(job))
+                    };
+                    let hint = if formatted {
+                        tr("Write here. Select text and use the toolbar, or ⌘B and ⌘I, to format it.")
                     } else {
-                        markdown::show(ui, &buf.text, markdown::MAX_BLOCKS);
-                    }
-                } else {
-                    let out = egui::TextEdit::multiline(&mut buf.text)
+                        tr("Write Markdown: # heading, - list, **bold**, *italic*, [link](https://…)")
+                    };
+                    let edit = egui::TextEdit::multiline(&mut buf.text)
                         .id(te_id)
                         .frame(egui::Frame::NONE)
-                        .font(regular(12.0))
-                        .hint_text(
-                            egui::RichText::new(tr("Write Markdown: # heading, - list, **bold**, *italic*, [link](https://…)"))
-                                .color(t.text_tertiary),
-                        )
-                        .desired_rows(EDITOR_ROWS)
-                        .desired_width(w - 16.0)
-                        .show(ui);
+                        .margin(Margin::same(0))
+                        .font(if formatted { regular(13.0) } else { egui::FontId::monospace(12.0) })
+                        .hint_text(egui::RichText::new(hint).color(t.text_tertiary))
+                        .min_size(vec2(text_w, body_h - f32::from(TEXT_INSET) * 2.0))
+                        .desired_width(text_w);
+                    let out = if formatted { edit.layouter(&mut layouter).show(ui) } else { edit.show(ui) };
                     let resp = out.response.response;
-                    a11y::text(&resp, tr("Markdown text"), &buf.text);
+                    let name = if formatted { tr("Formatted text") } else { tr("Markdown text") };
+                    a11y::multiline(&resp, name, &buf.text);
                     if resp.changed() {
                         buf.dirty = true;
                         buf.last_edit = now;
@@ -722,9 +856,68 @@ fn editor(app: &mut FigApp, ui: &mut Ui, ctx: &egui::Context, t: &Tokens, row: &
                     if resp.lost_focus() {
                         commit(app, &mut buf);
                     }
+                    // The cursor never rests inside a hidden mark: it hops over it.
+                    if formatted && let Some(r) = out.cursor_range {
+                        let (p, q) = (r.primary.index.0, r.secondary.index.0);
+                        if p == q {
+                            let prev_id = te_id.with("previous-caret");
+                            let prev = ui.data(|d| d.get_temp::<usize>(prev_id)).unwrap_or(p);
+                            let hid = markdown_live::hidden(&markdown_live::runs(&buf.text, Some(p)));
+                            let at = markdown_live::snap_caret(&hid, prev, p);
+                            if at != p {
+                                let mut st = egui::TextEdit::load_state(ctx, te_id).unwrap_or_default();
+                                st.cursor.set_char_range(Some(CCursorRange::one(CCursor::new(at))));
+                                egui::TextEdit::store_state(ctx, te_id, st);
+                            }
+                            if at != prev || at != p {
+                                // The markup of the link the cursor entered or left shows or hides.
+                                ctx.request_repaint();
+                            }
+                            ui.data_mut(|d| d.insert_temp(prev_id, at));
+                        }
+                    }
+                });
+            });
+            // The status line: the mode, or the address of the link under the cursor with a way to
+            // open it (a click in a link only moves the cursor).
+            let (line, _) = ui.allocate_exact_size(vec2(inner_w, STATUS_H), Sense::hover());
+            let link = markdown_live::link_at(&buf.text, from);
+            let mut open_w = 0.0;
+            if let Some(url) = link.as_deref().filter(|u| markdown::openable(u)) {
+                let label = tr("Open link");
+                let galley = ui.painter().layout_no_wrap(label.to_string(), regular(11.0), t.text);
+                open_w = galley.size().x + 16.0;
+                let r = Rect::from_min_max(pos2(line.max.x - open_w - 6.0, line.min.y + 2.0), pos2(line.max.x - 6.0, line.max.y - 2.0));
+                let resp = ui.interact(r, ui.scope_id().with("context-open-link"), Sense::click());
+                if resp.hovered() {
+                    ui.painter().rect_filled(r, CornerRadius::same(8), t.hover);
                 }
-            },
-        );
+                ui.painter().galley(pos2(r.min.x + 8.0, r.center().y - galley.size().y / 2.0), galley, t.text);
+                a11y::named_button(&resp, label);
+                a11y::ring_around(ui, r, &resp);
+                if resp.on_hover_text(url).clicked() {
+                    ctx.open_url(egui::OpenUrl::new_tab(url));
+                }
+                open_w += 6.0;
+            }
+            let text = match &link {
+                Some(url) => trf("Link: {url}", &[("url", url)]),
+                None if formatted => tr("Formatted · edited in place").to_string(),
+                None => tr("Markdown · source text").to_string(),
+            };
+            let shown = widgets::elide_font(ui, &text, (inner_w - open_w - inset * 2.0).max(20.0), regular(11.0));
+            ui.painter().text(pos2(line.min.x + inset, line.center().y), egui::Align2::LEFT_CENTER, shown, regular(11.0), t.text_secondary);
+        });
+        // A toolbar button or a key: one edit of the text, one undo step of its own.
+        if let Some(f) = format {
+            let (from, to) = selection(ctx, te_id, &buf.text);
+            let edit = f.apply(&buf.text, from, to);
+            if put(ctx, te_id, &mut buf, edit, now) {
+                status = Some(trf("The text is cut at {kb} KB", &[("kb", &(MAX_CONTEXT_MARKDOWN / 1024))]));
+            }
+            commit(app, &mut buf);
+            ctx.request_repaint();
+        }
         ui.add_space(8.0);
 
         // Where it sits, and what can be done with it.

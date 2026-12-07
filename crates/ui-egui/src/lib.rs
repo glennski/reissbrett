@@ -540,6 +540,7 @@ pub use control::{ControlReply, ControlRequest, RequestGate, RequestState};
 mod app;
 mod clock;
 mod markdown;
+mod markdown_live;
 mod open;
 mod selection_cache;
 mod services;

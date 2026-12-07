@@ -1234,6 +1234,14 @@ pub fn text(resp: &Response, label: &str, value: &str) {
     });
 }
 
+/// A multi-line text box (the Context editor, the agent's request box) with its `value`.
+pub fn multiline(resp: &Response, label: &str, value: &str) {
+    node(resp, label, |n| {
+        n.set_role(Role::MultilineTextInput);
+        n.set_value(value);
+    });
+}
+
 /// A dropdown showing `value`, open when `expanded`.
 pub fn combo(resp: &Response, label: &str, value: &str, expanded: bool) {
     // An unlabelled dropdown goes by what it shows.

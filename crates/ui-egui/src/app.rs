@@ -363,7 +363,10 @@ impl FigApp {
             let w = (ui.available_width() - MOBILE_STRIP).max(0.0);
             (if left_open { w } else { 0.0 }, w)
         } else {
-            fit_panels(ui.available_width(), left_open.then_some(self.ui.left_width), right_open.then_some(self.ui.right_width))
+            // The Agent's chat is 360 pt wide where the other panels are 240 (RSB-150).
+            let chat = self.ui.left_tab == LeftTab::Agent && !self.ui.versions.open;
+            let asked = if chat { crate::chat::pane_width(self.ui.left_width) } else { self.ui.left_width };
+            fit_panels(ui.available_width(), left_open.then_some(asked), right_open.then_some(self.ui.right_width))
         };
         let rows = ui.available_rect_before_wrap().y_range();
         let mut edges: Vec<(&str, f32, f32, f32)> = Vec::new();
