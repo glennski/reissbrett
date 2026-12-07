@@ -8,6 +8,13 @@
 name = "English"
 
 [ui]
+"AI agents" = "AI agents"
+"Editing" = "Editing"
+"General" = "General"
+"More categories" = "More categories"
+"Preview agent changes" = "Preview agent changes"
+"Sharing" = "Sharing"
+"Show dot grid" = "Show dot grid"
 "% of all commits" = "% of all commits"
 "(no longer published)" = "(no longer published)"
 "({n} warnings: some entries were skipped)" = { one = "({n} warning: some entries were skipped)", other = "({n} warnings: some entries were skipped)" }
