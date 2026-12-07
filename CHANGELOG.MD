@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.20.1] - unreleased
+
+Version 0.20.1 makes the server's sign-in for AI apps easier on clients that don't register the way
+ChatGPT does, so Claude can connect to a Reißbrett server (for example in Docker) over MCP.
+
+### Fixed
+- **Claude could not connect to the server's MCP address.** Claude registers itself asking for a
+  client secret and a scope of its own (`claudeai`), sends that secret to the token endpoint and
+  repeats its scope when it refreshes; the server refused all three and the connection broke off.
+  It now takes a registration that asks for `client_secret_post` or `client_secret_basic` (the client
+  stays a public one with PKCE, and is told so), leaves out scopes it does not know instead of failing
+  (the token says what was granted), ignores a secret or `Authorization: Basic` header at the token
+  endpoint, and accepts the server's address as the `resource` with or without a trailing slash. A
+  `GET` on `/mcp` without a token now gets the same `401` sign-in pointer as a `POST`. Apps that
+  connected before, ChatGPT included, keep their access and need nothing done.
+- **The server log shows where a sign-in stopped.** `event=oauth_register`, `oauth_allowed`,
+  `oauth_token`, `mcp_initialize` and `mcp_token_refused` now say what each step saw.
+
+### Known gaps
+- This was written against Claude's published requirements and tested with its requests replayed;
+  it was not verified against a live Claude connector. If Claude still fails, the log lines above
+  say at which step.
+- Claude's "client ID metadata document" way of identifying itself (an `https` address as client id)
+  is not offered: Claude falls back to registering itself, which is what is fixed here.
+
 ## [0.20.0] - unreleased
 
 Version 0.20.0 adds a font manager and a much smaller font core, a Context tab for notes next to the
