@@ -62,16 +62,19 @@ pub(super) fn batch_rename_dialog(app: &mut FigApp, ctx: &Context) {
         ui.set_width(320.0);
         ui.label(RichText::new(trn("{n} layers", n, &[])).color(t.text_secondary));
         ui.add_space(6.0);
-        let r = ui.add(egui::TextEdit::singleline(&mut b.find).hint_text(tr("Match (empty: the whole name)")).desired_width(300.0));
-        crate::widgets::select_all_on_focus(ui, &r, &b.find);
+        let r = crate::widgets::text_input(ui, egui::Id::unique("batch_rename_match"), &mut b.find, 320.0, tr("Match (empty: the whole name)"));
+        crate::a11y::text(&r, tr("Match (empty: the whole name)"), &b.find);
+        ui.add_space(6.0);
         if crate::widgets::checkbox(ui, b.regex, tr("Regular expression")) {
             b.regex = !b.regex;
         }
-        let to = ui.add(egui::TextEdit::singleline(&mut b.to).hint_text(tr("Rename to")).desired_width(300.0));
-        crate::widgets::select_all_on_focus(ui, &to, &b.to);
+        ui.add_space(6.0);
+        let to = crate::widgets::text_input(ui, egui::Id::unique("batch_rename_to"), &mut b.to, 320.0, tr("Rename to"));
+        crate::a11y::text(&to, tr("Rename to"), &b.to);
+        ui.add_space(6.0);
         ui.horizontal(|ui| {
             for (label, code) in [(tr("Current name"), "$&"), (tr("Number ↑"), "$n"), (tr("Number ↓"), "$N")] {
-                if ui.button(label).clicked() {
+                if crate::widgets::button(ui, label, false, true).clicked() {
                     b.to.push_str(code);
                     to.request_focus();
                 }

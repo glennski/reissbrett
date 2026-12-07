@@ -466,42 +466,43 @@ fn take_focus(focus: &mut bool, resp: &egui::Response) {
 /// Asks the user to turn downloading fonts on (the setting every Craft app shares): `Some(true)`
 /// when they allow it, `Some(false)` for Not now.
 pub(crate) fn consent_prompt(ui: &mut egui::Ui, t: &Tokens) -> Option<bool> {
-    ui.add_space(10.0);
-    crate::widgets::separator(ui);
-    ui.add_space(6.0);
-    ui.label(RichText::new(tr("Allow downloading fonts?")).strong());
-    let what = if cfg!(target_arch = "wasm32") {
-        tr(
-            "Free fonts come from Google Fonts and Noto. Your browser fetches a font from cdn.jsdelivr.net (or raw.githubusercontent.com, GitHub) only when you download it; those sites see your internet address. Each file is checked against the font index and kept in this browser. Nothing is downloaded until you allow it.",
-        )
-    } else {
-        tr(
-            "Free fonts come from Google Fonts and Noto, through jsDelivr and GitHub. Each file is checked against the font index before it is installed into Reißbrett's font cache folder. Nothing is downloaded until you allow it.",
-        )
-    };
-    ui.add(egui::Label::new(RichText::new(what).color(t.text_secondary).font(regular(11.0))).wrap());
-    if !cfg!(target_arch = "wasm32") {
-        // The privacy note the browser's text says in its own words: whoever serves a file sees who asks.
-        ui.add(
-            egui::Label::new(
-                RichText::new(tr("jsDelivr and GitHub see your internet address when you download a font."))
-                    .color(t.text_secondary)
-                    .font(regular(11.0)),
+    ui.add_space(8.0);
+    crate::dialogs::inset_box(ui, t, |ui| {
+        let head = ui.label(RichText::new(tr("Allow downloading fonts?")).font(crate::theme::semibold(12.0)).color(t.text));
+        crate::a11y::heading(&head, tr("Allow downloading fonts?"), 2);
+        let what = if cfg!(target_arch = "wasm32") {
+            tr(
+                "Free fonts come from Google Fonts and Noto. Your browser fetches a font from cdn.jsdelivr.net (or raw.githubusercontent.com, GitHub) only when you download it; those sites see your internet address. Each file is checked against the font index and kept in this browser. Nothing is downloaded until you allow it.",
             )
-            .wrap(),
-        );
-    }
-    ui.add_space(6.0);
-    ui.horizontal(|ui| {
-        if crate::widgets::button(ui, tr("Allow and download"), true, true).clicked() {
-            Some(true)
-        } else if crate::widgets::button(ui, tr("Not now"), false, true).clicked() {
-            Some(false)
         } else {
-            None
+            tr(
+                "Free fonts come from Google Fonts and Noto, through jsDelivr and GitHub. Each file is checked against the font index before it is installed into Reißbrett's font cache folder. Nothing is downloaded until you allow it.",
+            )
+        };
+        ui.add(egui::Label::new(RichText::new(what).color(t.text_secondary).font(regular(11.0))).wrap());
+        if !cfg!(target_arch = "wasm32") {
+            // The privacy note the browser's text says in its own words: whoever serves a file sees who asks.
+            ui.add(
+                egui::Label::new(
+                    RichText::new(tr("jsDelivr and GitHub see your internet address when you download a font."))
+                        .color(t.text_secondary)
+                        .font(regular(11.0)),
+                )
+                .wrap(),
+            );
         }
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            if crate::widgets::button(ui, tr("Allow and download"), true, true).clicked() {
+                Some(true)
+            } else if crate::widgets::button(ui, tr("Not now"), false, true).clicked() {
+                Some(false)
+            } else {
+                None
+            }
+        })
+        .inner
     })
-    .inner
 }
 
 /// Replace (RSB-113): `font.replace` with the replacement chosen for `family`; the window keeps the
