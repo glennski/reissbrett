@@ -4,6 +4,7 @@
 use egui::{Align2, Color32, CornerRadius, Id, Rect, Response, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 
 use crate::a11y::{self, Tip};
+use crate::anim;
 pub use crate::field_math::{Rel, Typed, eval, parse, stepped};
 use crate::i18n::{tr, tr_noop};
 use crate::icons::{self, Icon};
@@ -1076,11 +1077,21 @@ pub fn dropdown(ui: &mut Ui, label: &str, width: f32, lead: Option<Icon>) -> Res
 pub fn dropdown_lead(ui: &mut Ui, label: &str, width: f32, lead: Option<DropLead>) -> Response {
     let t = Tokens::get(ui.ctx());
     let (rect, resp) = ui.allocate_exact_size(vec2(width, FIELD_H), Sense::click());
-    a11y::combo(&resp, "", label, a11y::menu_open(&resp));
+    let open = a11y::menu_open(&resp);
+    a11y::combo(&resp, "", label, open);
     let bg = t.field;
     ui.painter().rect_filled(rect, CornerRadius::same(FIELD_RADIUS), bg);
-    if resp.hovered() {
-        ui.painter().rect_stroke(rect, CornerRadius::same(FIELD_RADIUS), Stroke::new(1.0, t.field_hover_border), StrokeKind::Inside);
+    let hover = anim::hover(ui, &resp, true);
+    if hover > 0.0 {
+        ui.painter().rect_stroke(
+            rect,
+            CornerRadius::same(FIELD_RADIUS),
+            Stroke::new(1.0, t.field_hover_border.gamma_multiply(hover)),
+            StrokeKind::Inside,
+        );
+    }
+    if anim::keyboard_focus(ui, &resp) {
+        anim::focus_ring(ui.painter(), rect, FIELD_RADIUS, t.focus);
     }
     let inset = content_inset(width);
     let mut x = rect.min.x + inset;
@@ -1101,10 +1112,13 @@ pub fn dropdown_lead(ui: &mut Ui, label: &str, width: f32, lead: Option<DropLead
     let shown = elide(ui, label, rect.max.x - inset - 12.0 - 4.0 - x);
     let galley = ui.painter().layout_no_wrap(shown.clone(), regular(CONTROL_FONT), t.text);
     ui.painter().galley(pos2(x, rect.center().y - galley.size().y / 2.0), galley, t.text);
-    icons::paint(
-        ui.painter(),
+    // The chevron turns over when the menu opens.
+    let pose = if open { anim::Pose::Up } else { anim::Pose::Down };
+    anim::chevron(
+        ui,
+        resp.id.with("anim-chevron"),
         Rect::from_center_size(pos2(rect.max.x - inset - 6.0, rect.center().y), vec2(12.0, 12.0)),
-        Icon::Chevron,
+        pose,
         t.icon_secondary,
     );
     if shown != label { resp.on_hover_text(label) } else { resp }
@@ -1210,6 +1224,15 @@ fn segments(
     let w = cell * names.len() as f32;
     let (rect, _) = ui.allocate_exact_size(vec2(w, FIELD_H), Sense::hover());
     ui.painter().rect_filled(rect, CornerRadius::same(FIELD_RADIUS), t.field);
+    // The raised cell is 2 in from the track: the concentric radius, 8 less 2. It glides to the
+    // chosen cell and sits under every cell's icon.
+    let cell_radius = crate::theme::concentric(FIELD_RADIUS, 2.0, FIELD_H - 4.0);
+    if let Some(a) = active.filter(|a| *a < names.len()) {
+        let x = anim::slide(ui.ctx(), ui.scope_id().with("seg-raised"), rect.min.x + a as f32 * cell, anim::TOGGLE_MS);
+        let raised = Rect::from_min_size(pos2(x, rect.min.y), vec2(cell, FIELD_H)).shrink(2.0);
+        ui.painter().rect_filled(raised, cell_radius, t.panel);
+        ui.painter().rect_stroke(raised, cell_radius, Stroke::new(1.0, t.border), StrokeKind::Inside);
+    }
     let mut out = None;
     for (i, name) in names.iter().enumerate() {
         let r = Rect::from_min_size(pos2(rect.min.x + i as f32 * cell, rect.min.y), vec2(cell, FIELD_H));
@@ -1218,13 +1241,9 @@ fn segments(
             resp = resp.on_hover_text(*name);
         }
         a11y::toggle(&resp, name, active == Some(i));
-        // The raised cell is 2 in from the track: the concentric radius, 8 less 2.
-        let cell_radius = crate::theme::concentric(FIELD_RADIUS, 2.0, r.height() - 4.0);
-        if active == Some(i) {
-            ui.painter().rect_filled(r.shrink(2.0), cell_radius, t.panel);
-            ui.painter().rect_stroke(r.shrink(2.0), cell_radius, Stroke::new(1.0, t.border), StrokeKind::Inside);
-        } else if resp.hovered() {
-            ui.painter().rect_filled(r.shrink(2.0), cell_radius, t.hover);
+        let hover = anim::hover(ui, &resp, active != Some(i));
+        if hover > 0.0 {
+            ui.painter().rect_filled(r.shrink(2.0), cell_radius, t.hover.gamma_multiply(hover));
         }
         paint(ui, r, i, active == Some(i), &t);
         if resp.clicked() {
@@ -1242,11 +1261,17 @@ pub fn disclosure(ui: &mut Ui, label: &str, open: bool) -> bool {
     let galley = ui.painter().layout_no_wrap(label.to_string(), regular(11.0), t.text_secondary);
     let (rect, resp) = ui.allocate_exact_size(vec2(galley.size().x + 22.0, FIELD_H), Sense::click());
     a11y::disclosure(&resp, label, open);
-    if resp.hovered() {
-        ui.painter().rect_filled(rect, CornerRadius::same(4), t.hover);
+    let hover = anim::hover(ui, &resp, true);
+    if hover > 0.0 {
+        ui.painter().rect_filled(rect, CornerRadius::same(4), t.hover.gamma_multiply(hover));
     }
     let chevron = Rect::from_center_size(pos2(flip_x(rtl, rect, rect.min.x + 8.0), rect.center().y), vec2(10.0, 10.0));
-    icons::paint(ui.painter(), chevron, disclosure_icon(open, rtl), t.icon_secondary);
+    let pose = match (open, rtl) {
+        (true, _) => anim::Pose::Down,
+        (false, true) => anim::Pose::Left,
+        (false, false) => anim::Pose::Right,
+    };
+    anim::chevron(ui, resp.id.with("anim-chevron"), chevron, pose, t.icon_secondary);
     let x = if rtl { rect.max.x - 18.0 - galley.size().x } else { rect.min.x + 18.0 };
     ui.painter().galley(pos2(x, rect.center().y - galley.size().y / 2.0), galley, t.text_secondary);
     resp.clicked()
@@ -1361,8 +1386,9 @@ pub fn icon_glyph_rect(button: Rect) -> Rect {
 pub fn icon_button_at(ui: &mut Ui, id: Id, rect: Rect, icon: Icon, tip: &str) -> bool {
     let t = Tokens::get(ui.ctx());
     let resp = ui.interact(rect, id, Sense::click()).tip(tip);
-    if resp.hovered() {
-        ui.painter().rect_filled(rect, CornerRadius::same(FIELD_RADIUS), t.hover);
+    let hover = anim::hover(ui, &resp, true);
+    if hover > 0.0 {
+        ui.painter().rect_filled(rect, CornerRadius::same(FIELD_RADIUS), t.hover.gamma_multiply(hover));
     }
     icons::paint(ui.painter(), icon_glyph_rect(rect), icon, t.icon);
     resp.clicked()
@@ -1608,11 +1634,14 @@ pub fn checkbox_tri(ui: &mut Ui, state: Option<bool>, label: &str) -> bool {
     a11y::checkbox_tri(&resp, label, state);
     let rtl = rtl(ui);
     let b = flip_rect(rtl, rect, Rect::from_min_size(pos2(rect.min.x, rect.center().y - 7.0), vec2(14.0, 14.0)));
-    if state != Some(false) {
-        ui.painter().rect_filled(b, CornerRadius::same(3), t.accent);
-        icons::paint(ui.painter(), b.shrink(1.5), if state.is_some() { Icon::Check } else { Icon::Minus }, t.accent_on);
-    } else {
-        ui.painter().rect_stroke(b, CornerRadius::same(3), Stroke::new(1.0, t.border_strong), StrokeKind::Inside);
+    // Checking confirms in 100 ms: the fill comes in and the outline goes.
+    let on = anim::fade(ui.ctx(), resp.id.with("anim-on"), state != Some(false), anim::TOGGLE_MS);
+    if on > 0.0 {
+        ui.painter().rect_filled(b, CornerRadius::same(3), t.accent.gamma_multiply(on));
+        icons::paint(ui.painter(), b.shrink(1.5), if state.is_some() { Icon::Check } else { Icon::Minus }, t.accent_on.gamma_multiply(on));
+    }
+    if on < 1.0 {
+        ui.painter().rect_stroke(b, CornerRadius::same(3), Stroke::new(1.0, t.border_strong.gamma_multiply(1.0 - on)), StrokeKind::Inside);
     }
     let (x, align) = if rtl { (b.min.x - 8.0, Align2::RIGHT_CENTER) } else { (b.max.x + 8.0, Align2::LEFT_CENTER) };
     ui.painter().text(pos2(x, rect.center().y), align, label, regular(CONTROL_FONT), t.text);
@@ -1626,11 +1655,14 @@ pub fn radio(ui: &mut Ui, on: bool, label: &str) -> bool {
     a11y::radio(&resp, label, on);
     let rtl = rtl(ui);
     let c = pos2(flip_x(rtl, rect, rect.min.x + 7.0), rect.center().y);
-    if on {
-        ui.painter().circle_filled(c, 7.0, t.accent);
-        ui.painter().circle_filled(c, 2.5, t.accent_on);
-    } else {
-        ui.painter().circle_stroke(c, 6.5, Stroke::new(1.0, if resp.hovered() { crate::theme::ACCENT } else { t.border_strong }));
+    let shown = anim::fade(ui.ctx(), resp.id.with("anim-on"), on, anim::TOGGLE_MS);
+    if shown > 0.0 {
+        ui.painter().circle_filled(c, 7.0, t.accent.gamma_multiply(shown));
+        ui.painter().circle_filled(c, 2.5, t.accent_on.gamma_multiply(shown));
+    }
+    if shown < 1.0 {
+        let ring = if resp.hovered() { crate::theme::ACCENT } else { t.border_strong };
+        ui.painter().circle_stroke(c, 6.5, Stroke::new(1.0, ring.gamma_multiply(1.0 - shown)));
     }
     let align = if rtl { Align2::RIGHT_CENTER } else { Align2::LEFT_CENTER };
     ui.painter().text(pos2(flip_x(rtl, rect, rect.min.x + 22.0), rect.center().y), align, label, regular(CONTROL_FONT), t.text);
@@ -1647,17 +1679,24 @@ pub fn button(ui: &mut Ui, label: &str, primary: bool, enabled: bool) -> Respons
     let width = ((galley.size().x + 2.0 * INSET) / 4.0).ceil() * 4.0;
     let (rect, resp) = ui.allocate_exact_size(vec2(width, FIELD_H), sense);
     a11y::button(&resp, label);
-    let (fill, text) = match (enabled, primary, resp.hovered()) {
-        (false, true, _) => (t.field, t.text_tertiary),
-        (false, false, _) => (Color32::TRANSPARENT, t.text_tertiary),
-        (true, true, false) => (t.accent, t.accent_on),
-        (true, true, true) => (t.accent_hover, t.accent_on),
-        (true, false, false) => (Color32::TRANSPARENT, t.text),
-        (true, false, true) => (t.hover, t.text),
+    // Rest, hovered and label colours; the fill moves between rest and hovered in 80 ms and a
+    // press returns a primary button to its calmer rest fill in 60.
+    let (rest, lit, text) = match (enabled, primary) {
+        (false, true) => (t.field, t.field, t.text_tertiary),
+        (false, false) => (Color32::TRANSPARENT, Color32::TRANSPARENT, t.text_tertiary),
+        (true, true) => (t.accent, t.accent_hover, t.accent_on),
+        (true, false) => (Color32::TRANSPARENT, t.hover, t.text),
     };
+    let press = anim::press(ui, &resp, enabled);
+    let fill = anim::mix(anim::mix(rest, lit, anim::hover(ui, &resp, enabled)), if primary { rest } else { lit }, press);
     ui.painter().rect_filled(rect, CornerRadius::same(FIELD_RADIUS), fill);
+    // The cursor's glow, clipped to the button; the keyboard gets the ring instead.
+    anim::glow(ui, &resp, rect, f32::from(FIELD_RADIUS), text, enabled, press);
     if !primary {
         ui.painter().rect_stroke(rect, CornerRadius::same(FIELD_RADIUS), Stroke::new(1.0, t.border_strong), StrokeKind::Inside);
+    }
+    if enabled && anim::keyboard_focus(ui, &resp) {
+        anim::focus_ring(ui.painter(), rect, FIELD_RADIUS, t.focus);
     }
     ui.painter().text(rect.center(), Align2::CENTER_CENTER, label, regular(CONTROL_FONT), text);
     resp
