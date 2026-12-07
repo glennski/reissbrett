@@ -66,6 +66,7 @@ mod branches;
 mod events;
 mod host;
 mod join;
+mod link;
 mod sync;
 mod types;
 mod unified;
@@ -164,6 +165,8 @@ pub struct Live {
     /// The id of the file of your account this session is (`account.files.open`): it is saved on
     /// the server as you edit, so it has nothing to save, and it has no invite link to share.
     pub account: Option<String>,
+    /// A link to a place in the file that is waiting for the file (`link.open`).
+    pending_link: Option<link::PendingLink>,
 }
 
 /// What's kept of a session you joined once it can't go on by itself. The tab stays yours to work

@@ -160,6 +160,7 @@ impl Session {
             self.live_follow_apply(id);
             self.live_kept(id);
             self.live_account_saved(id);
+            self.live_link_apply(id);
         }
         self.online_recoveries();
         true

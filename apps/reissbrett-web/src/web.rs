@@ -77,6 +77,7 @@ pub fn start() {
                     // home screen), as the desktop app does without a file; so does a page that
                     // only presents. Otherwise the session starts with one new document.
                     let account = account.filter(|_| present.is_none());
+                    let signed_in = account.is_some();
                     // An account's page starts on the home screen, with its files: a new file is
                     // made in the account, not in the page.
                     let mut session = if app_bridge.is_some() || present.is_some() || account.is_some() { Session::empty() } else { Session::new() };
@@ -113,6 +114,13 @@ pub fn start() {
                         reissbrett_ui_egui::view_only::open(&mut fig, &name, read, start);
                     } else if let Some(link) = crate::query::join_link(&hash) {
                         reissbrett_ui_egui::live::open_invite(&mut fig, &decoded(link));
+                    } else if signed_in && let Some(link) = crate::query::open_query(&query()) {
+                        // `/?open=<file>&…`: a link to a place in a file of the account. Whoever isn't
+                        // signed in was sent through the sign-in form to get here; the server decides
+                        // whether this account may open the file.
+                        if fig.run("link.open", serde_json::json!({"link": link})).is_none() {
+                            log::warn!("reissbrett-web: the link in the address wasn't opened");
+                        }
                     }
                     // `?control`: `window.reissbrett`, the page's control channel (crate::api), opt-in.
                     if crate::query::control(&query()) {
