@@ -132,9 +132,8 @@ fn what_was_given_is_still_there_after_the_server_restarts() {
     f.invite("cy@example.com", "view");
     let bo = f.bo.clone();
     f.hello(&bo).unwrap();
-    let root = f.store.root_for_tests();
     drop(f.store);
-    let cfg = crate::config::Config { accounts: true, data: root, ..config(f._dir.path()) };
+    let cfg = crate::config::Config { accounts: true, data: f._dir.path().join("data"), ..config(f._dir.path()) };
     let mut again = Store::open(&cfg.data, cfg.store()).unwrap();
     again.use_accounts(f.accounts.clone());
     let shown = again.account_access(&f.ada, &f.file).unwrap();

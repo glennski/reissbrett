@@ -64,7 +64,7 @@ mod owned;
 mod shared;
 pub(crate) mod team;
 
-pub use access::{AccessList, InvitationInfo};
+pub use access::{AccessList, INVITE_LIFE, InvitationInfo};
 pub use library::library_name;
 pub use owned::{AccountError, AccountFile};
 pub use shared::SharedStore;

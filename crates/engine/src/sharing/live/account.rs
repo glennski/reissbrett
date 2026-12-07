@@ -97,7 +97,7 @@ impl Session {
     }
 
     /// Which account the server's files are asked about, or why none is.
-    fn signed(&self, cmd: &str) -> Result<Signed> {
+    pub(super) fn signed(&self, cmd: &str) -> Result<Signed> {
         self.live
             .account
             .clone()
@@ -352,6 +352,7 @@ fn delete(s: &mut Session, p: &Value) -> Result<Value> {
 /// The account commands (`account.*`).
 pub fn specs() -> Vec<CommandSpec> {
     let mut list = files_specs();
+    list.extend(super::access::specs());
     list.extend(super::unified::specs());
     list
 }
