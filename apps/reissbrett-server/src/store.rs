@@ -54,6 +54,7 @@ use crate::codes::{self, Sealed};
 use crate::directory::{Directory, DirectoryConfig};
 use crate::disk::{self, ACTIONS, ASSET_ACTIONS, LIBRARY, LINKS, LOG, LOG_HEADER, META, SNAPSHOT, USAGE};
 
+mod access;
 mod backend;
 mod files;
 mod journal;
@@ -63,6 +64,7 @@ mod owned;
 mod shared;
 pub(crate) mod team;
 
+pub use access::{AccessList, InvitationInfo};
 pub use library::library_name;
 pub use owned::{AccountError, AccountFile};
 pub use shared::SharedStore;
@@ -209,6 +211,12 @@ struct Meta {
     /// have none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     account: Option<String>,
+    /// Other accounts the owner gave access to (`access.rs`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    members: Vec<access::Member>,
+    /// Invitations by email address that no account has accepted yet (`access.rs`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    invites: Vec<access::Invitation>,
 }
 
 impl Meta {
