@@ -284,7 +284,7 @@ pub(crate) fn header(ui: &mut Ui, t: &Tokens, title: &str, name: &str, mode: &mu
     let modes = [(Mode::SideBySide, tr("Side by side")), (Mode::Overlay, tr("Overlay"))];
     let labels = [modes[0].1, modes[1].1];
     let switch = Rect::from_min_size(pos2(close.min.x - 8.0 - 240.0, r.center().y - widgets::FIELD_H / 2.0), vec2(240.0, widgets::FIELD_H));
-    let active = modes.iter().position(|(m, _)| m == mode).unwrap_or(0);
+    let active = modes.iter().position(|(m, _)| *m == *mode).unwrap_or(0);
     let picked = ui.scope_builder(egui::UiBuilder::new().max_rect(switch).layout(egui::Layout::left_to_right(egui::Align::Center)), |ui| {
         widgets::segmented_text(ui, &labels, active)
     });

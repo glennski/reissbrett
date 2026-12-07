@@ -211,7 +211,8 @@ fn vote_popup(app: &mut FigApp, anchor: &egui::Response) {
         let secondary = Tokens::get(ui.ctx()).text_secondary;
         widgets::label(ui, tr("Question"), secondary);
         let field = egui::Id::unique("board_vote_question_field");
-        if let Some(v) = widgets::text_field(ui, field, &question, ui.available_width(), tr("What is the vote about?")) {
+        let width = ui.available_width();
+        if let Some(v) = widgets::text_field(ui, field, &question, width, tr("What is the vote about?")) {
             // Longer than the vote takes: cut here, and the counter says so.
             question = v.chars().take(VOTE_QUESTION_MAX).collect();
         }
