@@ -154,6 +154,7 @@ fn top_bar(p: &mut Presenter, ui: &mut Ui, bar: Rect, now: f64, chrome: Chrome) 
             (BarAction::Close, tr_noop("Close preview"), Icon::Close),
             (BarAction::Present, tr_noop("Present"), Icon::Play),
             (BarAction::Restart, tr_noop("Restart"), Icon::Reset),
+            (BarAction::CopyLink, tr_noop("Copy link"), Icon::Link),
         ]
     } else if chrome.view_only {
         // Nothing to close to, and nothing that changes the file.
