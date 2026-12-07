@@ -1231,8 +1231,10 @@ fn segments(
     // cells' names): two controls in one ui must not pull one value to two places.
     let cell_radius = crate::theme::concentric(FIELD_RADIUS, 2.0, FIELD_H - 4.0);
     if let Some(a) = active.filter(|a| *a < names.len()) {
-        let x = anim::slide(ui.ctx(), ui.scope_id().with(("seg-raised", names)), rect.min.x + a as f32 * cell, anim::TOGGLE_MS);
-        let raised = Rect::from_min_size(pos2(x, rect.min.y), vec2(cell, FIELD_H)).shrink(2.0);
+        // Glides by its offset in the control, not by where the control is on screen: scrolling or
+        // resizing the panel moves the control, and must not set the highlight gliding after it.
+        let offset = anim::slide(ui.ctx(), ui.scope_id().with(("seg-raised", names)), a as f32 * cell, anim::TOGGLE_MS);
+        let raised = Rect::from_min_size(pos2(rect.min.x + offset, rect.min.y), vec2(cell, FIELD_H)).shrink(2.0);
         ui.painter().rect_filled(raised, cell_radius, t.panel);
         ui.painter().rect_stroke(raised, cell_radius, Stroke::new(1.0, t.border), StrokeKind::Inside);
     }

@@ -395,7 +395,15 @@ fn check_request(cx: &Ctx, base: &str, q: &Pairs) -> Result<Request, Refused> {
         return Err(fail("invalid_request", "PKCE with code_challenge_method=S256 is required"));
     }
     let allowed = parse_scope(&client.scope).unwrap_or_default();
-    let scope = granted_scopes(q.get("scope"), &allowed);
+    // Asking for a scope this server knows but the client never registered for is an error, not a
+    // wish for the default: a client that asked for the read-only scope must not end up with an
+    // editing token.
+    let asked = q.get("scope");
+    let known = |w: &str| SCOPES.contains(&w);
+    if asked.split_whitespace().any(known) && !asked.split_whitespace().any(|w| allowed.contains(&w)) {
+        return Err(fail("invalid_scope", "this client isn't registered for the scope it asked for"));
+    }
+    let scope = granted_scopes(asked, &allowed);
     let resource = q.get("resource");
     if !resource.is_empty() && !is_this_server(resource, base) {
         return Err(fail("invalid_target", "resource isn't this server"));

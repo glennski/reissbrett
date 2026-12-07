@@ -236,3 +236,18 @@ fn the_engine_commands_reach_the_host_and_refuse_what_they_do_not_take() {
     assert!(unknown.to_string().contains("unknown parameter"), "{unknown}");
     reissbrett_engine::agent_connections::uninstall();
 }
+
+#[test]
+fn what_a_call_names_wins_over_the_catalog_and_an_address_cannot_hide_its_host() {
+    let f = fixture("names");
+    f.open_router();
+    f.person_uses_the_picker();
+    f.call("agent.openrouter.catalog", json!({})).expect("catalog");
+    let set = f.call("agent.provider.set", json!({"name": "OpenRouter", "model": "lab/good", "contextWindow": 32_000, "priceIn": 1.5})).expect("set");
+    assert_eq!(set["provider"]["contextWindow"], 32_000, "the number that was given stays");
+    assert_eq!(set["provider"]["priceIn"], 1.5);
+    // A backslash reads as a path separator to some clients: the address would lead somewhere else.
+    for url in ["https://evil.example\\@openrouter.ai", "https://openrouter.ai\\.evil.example"] {
+        assert!(matches!(f.call("agent.provider.set", json!({"name": "odd", "baseUrl": url, "model": "x"})), Err(HostError::Bad(_))), "{url}");
+    }
+}

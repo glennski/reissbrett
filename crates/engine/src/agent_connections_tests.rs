@@ -49,5 +49,24 @@ fn without_a_host_the_commands_say_so_and_a_key_never_comes_back_or_stays_in_the
     let batch = json!({"commands": [{"command": "agent.provider.set", "params": params("fine")}]});
     s.execute("command.batch", &batch).expect("batch");
     assert!(s.journal.iter().all(|(_, p)| !p.to_string().contains(KEY)), "a batch keeps no key either");
+
+    // A session held to folders reaches none of them: the settings file is outside its roots.
+    let dir = std::env::temp_dir().join(format!("rb-agent-confined-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.to_string_lossy().to_string();
+    let roots = Arc::new(crate::file_access::Roots::new(std::slice::from_ref(&path), std::slice::from_ref(&path)).unwrap());
+    let calls = [
+        ("agent.provider.list", json!({})),
+        ("agent.provider.set", json!({"name": "x", "model": "m"})),
+        ("agent.provider.remove", json!({"name": "x"})),
+        ("agent.model.set", json!({"model": "m"})),
+        ("agent.model.favorite", json!({"model": "m"})),
+        ("agent.openrouter.catalog", json!({})),
+    ];
+    for (command, params) in calls {
+        let e = crate::file_access::confined(Some(&roots), || s.execute(command, &params)).unwrap_err();
+        assert!(matches!(&e, EngineError::Disabled(cmd, why) if cmd == command && why == super::CONFINED), "{command}: {e}");
+    }
+    std::fs::remove_dir_all(&dir).ok();
     uninstall();
 }

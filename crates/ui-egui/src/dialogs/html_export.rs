@@ -36,7 +36,8 @@ pub(super) fn html_export_dialog(app: &mut FigApp, ctx: &egui::Context) {
     let mut open = true;
     let mut export = false;
     let mut cancel = false;
-    window(tr("Export prototype as HTML"), ctx).open(&mut open).show(ctx, |ui| {
+    let id = egui::Id::unique("html_export_window");
+    let shown = window(tr("Export prototype as HTML"), ctx).id(id).open(&mut open).show(ctx, |ui| {
         ui.set_width(340.0);
         let text = |ui: &mut egui::Ui, s: &str, color: egui::Color32| {
             let resp = ui.add(egui::Label::new(RichText::new(s).font(regular(12.0)).color(color)).wrap());
@@ -70,6 +71,7 @@ pub(super) fn html_export_dialog(app: &mut FigApp, ctx: &egui::Context) {
             cancel = crate::widgets::button(ui, tr("Cancel"), false, true).clicked();
         });
     });
+    super::name_close_button(ctx, egui::LayerId::new(egui::Order::Middle, id), shown.map(|w| w.response.rect), tr("Export prototype as HTML"));
     if export {
         crate::menus::export_prototype_html(app);
     }

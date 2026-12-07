@@ -962,3 +962,25 @@ fn a_client_that_was_told_the_default_port_is_still_this_server() {
         assert_eq!(status(&mut b, bad), "invalid_target", "{bad}");
     }
 }
+
+/// A client that registered for `mcp` and asks for the read-only development scope gets an error,
+/// not the `mcp` it didn't ask for: a client that wanted to only read must not be handed an editing token.
+#[test]
+fn asking_for_a_scope_the_client_has_no_part_in_is_refused_not_widened() {
+    let dir = TempDir::new("oauth-scope-no-widen");
+    let (server, _cfg) = serve(&dir);
+    let addr = server.addr();
+    let body = json!({"client_name": "Reader", "redirect_uris": [REDIRECT], "token_endpoint_auth_method": "none", "scope": "mcp"}).to_string();
+    let r = request(addr, "POST", "/oauth/register", &[("Content-Type", "application/json")], body.as_bytes());
+    assert_eq!(r.status, 201, "{}", r.text());
+    let client = r.json()["client_id"].as_str().unwrap().to_string();
+    let target = authorize_target(&client, REDIRECT, "mcp.dev", "s", &challenge(VERIFIER));
+    let mut b = Browser::new(addr);
+    b.sign_in("ada@example.com", PASSWORD, &target);
+    let r = b.get(&target);
+    let said = format!("{} {}", r.location(), r.text());
+    assert!(r.status != 200 && said.contains("invalid_scope"), "{} {said}", r.status);
+    // What it registered for still works.
+    let ok = b.get(&authorize_target(&client, REDIRECT, "mcp", "s", &challenge(VERIFIER)));
+    assert_eq!(ok.status, 200);
+}

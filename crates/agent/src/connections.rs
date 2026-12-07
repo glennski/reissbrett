@@ -51,7 +51,7 @@ fn env_allows(value: Option<&str>) -> bool {
 pub const NO_CONSENT: &str = "reading OpenRouter's model list needs the person's permission, and no command can give it: they give it by opening the model picker in the Agent tab once, or whoever starts this process sets REISSBRETT_ALLOW_AGENT_CATALOG=1";
 
 /// How long a catalog request is waited for before the call answers `loading` (the request goes on).
-const WAIT: Duration = Duration::from_secs(20);
+const WAIT: Duration = Duration::from_secs(4);
 /// Rows a catalog answer has unless `limit` says otherwise, and at most.
 const DEFAULT_LIMIT: usize = 25;
 const MAX_LIMIT: usize = 200;
@@ -185,7 +185,11 @@ impl Connections {
         };
         wanted.apply(&mut provider)?;
         let check = match &wanted.model {
-            Some(model) => Some(self.apply_model(&mut provider, model)?),
+            Some(model) => {
+                let check = self.apply_model(&mut provider, model)?;
+                wanted.apply_values(&mut provider);
+                Some(check)
+            }
             None => None,
         };
         let view_of = provider.clone();
@@ -538,23 +542,9 @@ impl Wanted {
         Ok(Provider::new(&self.name, kind, self.base_url.as_deref().unwrap_or("")))
     }
 
-    /// Put what was given on `provider` (the model is applied separately).
-    fn apply(&self, provider: &mut Provider) -> Result<(), HostError> {
-        if let Some(kind) = self.kind {
-            provider.kind = kind;
-        }
-        if let Some(url) = &self.base_url {
-            provider.base_url.clone_from(url);
-        }
-        if let Some(key) = &self.api_key {
-            if provider.kind.is_cli() && !key.is_empty() {
-                return Err(bad("a command-line connection signs in with its own program, not with a key"));
-            }
-            provider.api_key.clone_from(key);
-        }
-        if !provider.kind.is_cli() && provider.base_url.trim().is_empty() {
-            return Err(bad("`baseUrl` is the endpoint's address (https://…)"));
-        }
+    /// The sizes, prices and switches that were given. Run again after a model was applied, so what
+    /// the caller named wins over what the catalog says of the model.
+    fn apply_values(&self, provider: &mut Provider) {
         if let Some(n) = self.context_window {
             provider.context_window = n;
         }
@@ -573,6 +563,26 @@ impl Wanted {
         if let Some(n) = self.price_out {
             provider.price_out = n;
         }
+    }
+
+    /// Put what was given on `provider` (the model is applied separately).
+    fn apply(&self, provider: &mut Provider) -> Result<(), HostError> {
+        if let Some(kind) = self.kind {
+            provider.kind = kind;
+        }
+        if let Some(url) = &self.base_url {
+            provider.base_url.clone_from(url);
+        }
+        if let Some(key) = &self.api_key {
+            if provider.kind.is_cli() && !key.is_empty() {
+                return Err(bad("a command-line connection signs in with its own program, not with a key"));
+            }
+            provider.api_key.clone_from(key);
+        }
+        if !provider.kind.is_cli() && provider.base_url.trim().is_empty() {
+            return Err(bad("`baseUrl` is the endpoint's address (https://…)"));
+        }
+        self.apply_values(provider);
         // The app drops a secured connection with neither a key nor a model as unfinished.
         let model_given = self.model.as_deref().is_some_and(|m| !m.is_empty());
         if !provider.kind.is_cli()
@@ -601,7 +611,8 @@ fn preset_name(id: &str) -> Result<String, HostError> {
 fn check_url(url: &str) -> Result<(), HostError> {
     let rest = url.strip_prefix("https://").or_else(|| url.strip_prefix("http://"));
     match rest {
-        Some(host) if !host.is_empty() && !url.chars().any(char::is_whitespace) => Ok(()),
+        // A backslash is a path separator to some clients and not to others: no address needs one.
+        Some(host) if !host.is_empty() && !url.chars().any(|c| c.is_whitespace() || c == '\\') => Ok(()),
         _ => Err(bad("`baseUrl` must be an http:// or https:// address without spaces")),
     }
 }

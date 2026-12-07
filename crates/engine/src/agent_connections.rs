@@ -53,7 +53,17 @@ pub fn uninstall() {
     *HOST.write().unwrap_or_else(PoisonError::into_inner) = None;
 }
 
+/// What a confined session (`--automation-read-root`/`--automation-write-root`) is told: the settings
+/// file lives, with its keys, outside the folders it was given.
+pub const CONFINED: &str =
+    "the AI agent's connections (and their keys) are kept in the app's settings folder, outside the folders this session may use";
+
 fn dispatch(id: &'static str, p: &Value) -> Result<Value> {
+    // The host reads and writes `agents.json` itself, outside any root: a session held to folders
+    // gets none of it (else it could repoint a connection and have the saved key sent elsewhere).
+    if crate::file_access::current().is_some() {
+        return Err(EngineError::Disabled(id.into(), CONFINED.into()));
+    }
     let host = HOST.read().unwrap_or_else(PoisonError::into_inner).clone();
     let Some(host) = host else { return Err(EngineError::Disabled(id.into(), NO_HOST.into())) };
     let key = p.get("apiKey").and_then(Value::as_str).filter(|k| !k.is_empty());

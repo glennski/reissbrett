@@ -107,10 +107,14 @@ impl Worker {
             let ctx = ctx.clone();
             let spawned = std::thread::Builder::new().name("reissbrett-covers".into()).spawn(move || {
                 while let Ok(job) = jobs.recv() {
-                    // A picture that crashes the decoder is one card without a cover, not a crash.
-                    if let Ok(reply) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(job)))
-                        && done_tx.send(reply).is_err()
-                    {
+                    // A picture that crashes the decoder is one card without a cover, not a crash; the
+                    // job still answers (as failed), or the one that waits for it would wait for good.
+                    let failed = match &job {
+                        Job::Decode(id, version, _) => Reply::Decoded(id.clone(), *version, None),
+                        Job::Render(uid, revision, _) => Reply::Rendered(*uid, *revision, CoverRender::Failed),
+                    };
+                    let reply = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(job))).unwrap_or(failed);
+                    if done_tx.send(reply).is_err() {
                         break;
                     }
                     ctx.request_repaint();

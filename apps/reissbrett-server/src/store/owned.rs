@@ -163,11 +163,12 @@ impl Store {
             role = self.role_of(&account.id, file);
         }
         let Some((access, owner)) = role else { return Err(NOT_YOURS.into()) };
+        // The owner's link is as it always was; a member's names the role the account has, so a
+        // changed role ends the connection ([`Self::still_admitted`]). It is the account's own role,
+        // not the one the token is held to, or a reading token would be cut off at the next check.
+        let link = if owner { format!("{LINK}{origin}") } else { format!("{LINK}{origin}:{}", access.id()) };
         // A token made for reading (the development MCP) is admitted as a viewer, whatever the role.
         let access = if read_only { Access::View } else { access };
-        // The owner's link is as it always was; a member's names the role it was admitted with, so
-        // a changed role ends the connection ([`Self::still_admitted`]).
-        let link = if owner { format!("{LINK}{origin}") } else { format!("{LINK}{origin}:{}", access.id()) };
         Ok(Admission { access, link: Some(link) })
     }
 

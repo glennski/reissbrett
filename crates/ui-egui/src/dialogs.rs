@@ -387,9 +387,11 @@ pub fn show(app: &mut FigApp, ctx: &Context) {
             ui.set_width(300.0);
             let r = crate::widgets::text_input(ui, egui::Id::unique("find_text"), &mut find, 300.0, tr("Find"));
             crate::a11y::text(&r, tr("Find"), &find);
+            crate::widgets::select_all_on_focus(ui, &r, &find);
             ui.add_space(6.0);
             let r = crate::widgets::text_input(ui, egui::Id::unique("find_replace_text"), &mut replace, 300.0, tr("Replace with"));
             crate::a11y::text(&r, tr("Replace with"), &replace);
+            crate::widgets::select_all_on_focus(ui, &r, &replace);
             ui.add_space(12.0);
             ui.horizontal(|ui| {
                 if crate::widgets::button(ui, tr("Find"), false, true).clicked() {

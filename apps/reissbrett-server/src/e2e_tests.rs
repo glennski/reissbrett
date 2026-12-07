@@ -249,3 +249,27 @@ fn the_development_profiles_hello_admits_a_viewer_and_the_editing_one_an_editor(
     accounts.revoke_family(&pair.family);
     assert!(store.admit(&file, &reading).is_err());
 }
+
+/// A member who is an editor of someone else's file reads it through the development profile as a
+/// viewer, and that connection isn't cut at the next check for not having the role it was admitted
+/// with: the link names the member's own role, the token's read-only limit is applied on top.
+#[test]
+fn a_members_read_only_connection_survives_the_next_check() {
+    let dir = TempDir::new("e2e-dev-member");
+    let cfg = Config { accounts: true, data: dir.path().join("data"), ..config(dir.path()) };
+    std::fs::create_dir_all(&cfg.data).unwrap();
+    let accounts = Arc::new(Accounts::open(&cfg.data).unwrap());
+    let ada = accounts.add("Ada", "ada@example.com", PASSWORD, true, 1).unwrap();
+    let bob = accounts.add("Bob", "bob@example.com", PASSWORD, false, 1).unwrap();
+    let mut store = Store::open(&cfg.data, cfg.store()).unwrap();
+    store.use_accounts(accounts.clone());
+    let file = store.create_account_file(&ada.id, "Shared").unwrap().id;
+    store.invite_to_file(&ada, &file, "bob@example.com", "edit").unwrap();
+    let now = crate::store::now();
+    let pair = accounts.issue_scoped(&bob, "client", "mcp.dev", now).unwrap();
+    let reading = accounts.agent_token_for(&bob, &pair.family, true, now).unwrap();
+    let admitted = store.admit(&file, &reading).unwrap();
+    assert_eq!(admitted.access, reissbrett_collab::message::Access::View);
+    let link = admitted.link.expect("an account's connection has a link");
+    assert!(store.still_valid(&file, &link).is_ok(), "the member's role is still what it was");
+}

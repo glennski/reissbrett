@@ -166,7 +166,7 @@ pub fn page_url(base_url: &str, offset: usize) -> String {
 /// Whether `provider` is a connection to OpenRouter (by its host, not its name).
 pub fn is_openrouter(provider: &Provider) -> bool {
     let rest = provider.base_url.trim().split_once("://").map_or(provider.base_url.trim(), |(_, r)| r);
-    let host = rest.split(['/', '?', '#']).next().unwrap_or_default().rsplit('@').next().unwrap_or_default();
+    let host = rest.split(['/', '\\', '?', '#']).next().unwrap_or_default().rsplit('@').next().unwrap_or_default();
     let host = host.split(':').next().unwrap_or_default().to_ascii_lowercase();
     host == "openrouter.ai" || host.ends_with(".openrouter.ai")
 }
