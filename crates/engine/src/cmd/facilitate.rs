@@ -258,13 +258,11 @@ fn start_vote(s: &mut Session, p: &Value, cmd: &str) -> Result<()> {
         }
         other => return Err(bad(cmd, format!("unknown `on` `{other}` (all|stickies|selection)"))),
     };
-    let question = match string(p, "question") {
-        Some(q) if q.chars().count() > VOTE_QUESTION_MAX => {
-            return Err(bad(cmd, format!("`question` is at most {VOTE_QUESTION_MAX} characters")));
-        }
-        Some(q) => q.trim().to_string(),
-        None => String::new(),
-    };
+    // The question as kept (without the spaces around it) is what the limit counts.
+    let question = string(p, "question").map(|q| q.trim().to_string()).unwrap_or_default();
+    if question.chars().count() > VOTE_QUESTION_MAX {
+        return Err(bad(cmd, format!("`question` is at most {VOTE_QUESTION_MAX} characters")));
+    }
     let by = crate::board::author(s);
     let doc = s.doc_mut()?;
     doc.votes.clear();
