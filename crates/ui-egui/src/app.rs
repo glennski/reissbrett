@@ -363,7 +363,10 @@ impl FigApp {
             let w = (ui.available_width() - MOBILE_STRIP).max(0.0);
             (if left_open { w } else { 0.0 }, w)
         } else {
-            fit_panels(ui.available_width(), left_open.then_some(self.ui.left_width), right_open.then_some(self.ui.right_width))
+            // Developer Mode's inspector is at least its own width: it holds code and specs.
+            let right_wanted =
+                if self.ui.right_tab == RightTab::Inspect { self.ui.right_width.max(crate::dev_mode::INSPECTOR_WIDTH) } else { self.ui.right_width };
+            fit_panels(ui.available_width(), left_open.then_some(self.ui.left_width), right_open.then_some(right_wanted))
         };
         let rows = ui.available_rect_before_wrap().y_range();
         let mut edges: Vec<(&str, f32, f32, f32)> = Vec::new();
