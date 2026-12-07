@@ -197,10 +197,18 @@ pub enum BoardShape {
     PredefinedProcess,
     ManualInput,
     InternalStorage,
+    // Flowchart and diagram symbols, added after those: new ones go last.
+    Queue,
+    File,
+    Folder,
+    MultipleDocuments,
+    Shield,
+    SummingJunction,
+    Or,
 }
 
 impl BoardShape {
-    pub const ALL: [BoardShape; 23] = [
+    pub const ALL: [BoardShape; 30] = [
         BoardShape::Rectangle,
         BoardShape::RoundedRectangle,
         BoardShape::Ellipse,
@@ -224,6 +232,13 @@ impl BoardShape {
         BoardShape::PredefinedProcess,
         BoardShape::ManualInput,
         BoardShape::InternalStorage,
+        BoardShape::Queue,
+        BoardShape::File,
+        BoardShape::Folder,
+        BoardShape::MultipleDocuments,
+        BoardShape::Shield,
+        BoardShape::SummingJunction,
+        BoardShape::Or,
     ];
 
     /// The id used in commands and saved files, and the English name shown in the UI.
@@ -252,6 +267,13 @@ impl BoardShape {
             BoardShape::PredefinedProcess => ("predefinedProcess", "Predefined process"),
             BoardShape::ManualInput => ("manualInput", "Manual input"),
             BoardShape::InternalStorage => ("internalStorage", "Internal storage"),
+            BoardShape::Queue => ("queue", "Queue"),
+            BoardShape::File => ("file", "File"),
+            BoardShape::Folder => ("folder", "Folder"),
+            BoardShape::MultipleDocuments => ("multipleDocuments", "Multiple documents"),
+            BoardShape::Shield => ("shield", "Shield"),
+            BoardShape::SummingJunction => ("summingJunction", "Summing junction"),
+            BoardShape::Or => ("or", "OR"),
         }
     }
 
@@ -315,6 +337,13 @@ impl BoardShape {
             BoardShape::Document => document(w, h),
             BoardShape::PredefinedProcess => with_lines(w, h, &[[0.1, 0.0, 0.1, 1.0], [0.9, 0.0, 0.9, 1.0]]),
             BoardShape::InternalStorage => with_lines(w, h, &[[0.12, 0.0, 0.12, 1.0], [0.0, 0.12, 1.0, 0.12]]),
+            BoardShape::Queue => queue(w, h),
+            BoardShape::File => file(w, h),
+            BoardShape::Folder => poly(&[(0.0, 0.0), (0.38, 0.0), (0.5, 0.16), (1.0, 0.16), (1.0, 1.0), (0.0, 1.0)]),
+            BoardShape::MultipleDocuments => multiple_documents(w, h),
+            BoardShape::Shield => shield(w, h),
+            BoardShape::SummingJunction => circle_with_lines(w, h, &[[0.1464, 0.1464, 0.8536, 0.8536], [0.8536, 0.1464, 0.1464, 0.8536]]),
+            BoardShape::Or => circle_with_lines(w, h, &[[0.5, 0.0, 0.5, 1.0], [0.0, 0.5, 1.0, 0.5]]),
             BoardShape::SpeechBubble => {
                 // A rounded body over the bottom fifth, with a tail down to the left.
                 let (b, c) = (h * 0.8, r * 0.14);
@@ -361,6 +390,12 @@ impl BoardShape {
             BoardShape::PredefinedProcess => [0.08, 0.14, 0.08, 0.14],
             BoardShape::ManualInput => [0.3, 0.08, 0.08, 0.08],
             BoardShape::InternalStorage => [0.18, 0.08, 0.08, 0.18],
+            BoardShape::Queue => [0.06, 0.1, 0.06, 0.24],
+            BoardShape::File => [0.28, 0.08, 0.08, 0.08],
+            BoardShape::Folder => [0.24, 0.08, 0.08, 0.08],
+            BoardShape::MultipleDocuments => [0.22, 0.16, 0.2, 0.1],
+            BoardShape::Shield => [0.2, 0.14, 0.26, 0.14],
+            BoardShape::SummingJunction | BoardShape::Or => [0.2, 0.2, 0.2, 0.2],
         }
     }
 }
@@ -400,6 +435,62 @@ fn database(w: f64, h: f64) -> BezPath {
     p.move_to((0.0, ry));
     p.curve_to((0.0, ry + k), (rx - kx, 2.0 * ry), (rx, 2.0 * ry));
     p.curve_to((rx + kx, 2.0 * ry), (w, ry + k), (w, ry));
+    p
+}
+
+/// A cylinder lying on its side: the database turned a quarter, its near rim on the left.
+fn queue(w: f64, h: f64) -> BezPath {
+    reissbrett_geom::Affine::new([0.0, 1.0, 1.0, 0.0, 0.0, 0.0]) * database(h, w)
+}
+
+/// A page with its top right corner folded over (the fold is drawn as lines, not a region).
+fn file(w: f64, h: f64) -> BezPath {
+    let mut p = BezPath::new();
+    p.move_to((0.0, 0.0));
+    p.line_to((w * 0.72, 0.0));
+    p.line_to((w, h * 0.28));
+    p.line_to((w, h));
+    p.line_to((0.0, h));
+    p.close_path();
+    p.move_to((w * 0.72, 0.0));
+    p.line_to((w * 0.72, h * 0.28));
+    p.line_to((w, h * 0.28));
+    p
+}
+
+/// A page with another behind it, showing at its top and right.
+fn multiple_documents(w: f64, h: f64) -> BezPath {
+    let mut p = reissbrett_geom::Affine::translate((0.0, h * 0.12)) * document(w * 0.88, h * 0.88);
+    p.move_to((w * 0.12, h * 0.12));
+    p.line_to((w * 0.12, 0.0));
+    p.line_to((w, 0.0));
+    p.line_to((w, h * 0.76));
+    p.line_to((w * 0.88, h * 0.76));
+    p
+}
+
+/// A heater shield: a flat top rising to a point in the middle, sides curving down to a point.
+fn shield(w: f64, h: f64) -> BezPath {
+    let mut p = BezPath::new();
+    p.move_to((w * 0.5, 0.0));
+    p.curve_to((w * 0.62, h * 0.1), (w * 0.82, h * 0.14), (w, h * 0.14));
+    p.line_to((w, h * 0.5));
+    p.curve_to((w, h * 0.78), (w * 0.72, h * 0.92), (w * 0.5, h));
+    p.curve_to((w * 0.28, h * 0.92), (0.0, h * 0.78), (0.0, h * 0.5));
+    p.line_to((0.0, h * 0.14));
+    p.curve_to((w * 0.18, h * 0.14), (w * 0.38, h * 0.1), (w * 0.5, 0.0));
+    p.close_path();
+    p
+}
+
+/// An ellipse with straight `lines` across it (`[x0, y0, x1, y1]` in the unit box), drawn as
+/// lines, not regions.
+fn circle_with_lines(w: f64, h: f64, lines: &[[f64; 4]]) -> BezPath {
+    let mut p = Ellipse::from_rect(Rect::new(0.0, 0.0, w, h)).to_path(0.1);
+    for [x0, y0, x1, y1] in lines {
+        p.move_to((x0 * w, y0 * h));
+        p.line_to((x1 * w, y1 * h));
+    }
     p
 }
 
