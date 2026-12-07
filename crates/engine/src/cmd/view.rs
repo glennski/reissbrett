@@ -488,6 +488,13 @@ pub fn specs() -> Vec<CommandSpec> {
         spec!("pref.highlightHover", "Highlight layers on hover", "{on?}", false, |s, p| pref(s, p, |x| &mut x.highlight_on_hover)),
         spec!("pref.renameDuplicates", "Rename duplicated layers", "{on?}", false, |s, p| pref(s, p, |x| &mut x.rename_duplicates)),
         spec!("pref.showDimensions", "Show dimensions on objects", "{on?}", false, |s, p| pref(s, p, |x| &mut x.show_dimensions)),
+        spec!(
+            "pref.canvasDots",
+            "Show dot grid",
+            "{on?}  a faint grid of dots on the design canvas behind the page's layers (a layer that covers it hides the dots under it; they thin out when zoomed far out); on by default, kept between runs. A view setting only: it adds no layer to the file and is not in exports or file covers; the board grid (`board.grid`) is separate → {on}",
+            false,
+            |s, p| pref(s, p, |x| &mut x.canvas_dots)
+        ),
         spec!("pref.numberKeysOpacity", "Use number keys for opacity", "{on?}", false, |s, p| pref(s, p, |x| &mut x.number_keys_opacity)),
         spec!(
             "pref.scrollWheelZoom",

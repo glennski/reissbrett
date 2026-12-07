@@ -43,3 +43,16 @@ fn a_saved_board_grid_survives_hand_edits() {
     let back: Prefs = serde_json::from_value(json!({"board_grid": {"style": "graph", "spacing": -5, "major": 400}})).unwrap();
     assert_eq!(back.board_grid, BoardGrid { style: GridStyle::Graph, spacing: 4.0, major: 12, ..BoardGrid::default() });
 }
+
+/// The design canvas's dot grid (`pref.canvasDots`) is on for settings saved before it existed,
+/// switches off and on, and is kept with the other preferences.
+#[test]
+fn the_canvas_dot_grid_is_on_unless_the_user_turned_it_off() {
+    let old: Prefs = serde_json::from_value(json!({"nudge_small": 3.0})).unwrap();
+    assert!(old.canvas_dots, "settings without the key keep the grid on");
+    let mut s = Session::new();
+    assert_eq!(s.execute("pref.canvasDots", &json!({"on": false})).unwrap(), json!({"on": false}));
+    let back: Prefs = serde_json::from_str(&serde_json::to_string(&s.prefs).unwrap()).unwrap();
+    assert!(!back.canvas_dots, "the choice is kept");
+    assert_eq!(s.execute("pref.canvasDots", &json!({})).unwrap(), json!({"on": true}), "no `on`: toggles");
+}

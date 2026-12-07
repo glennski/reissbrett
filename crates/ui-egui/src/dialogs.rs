@@ -349,6 +349,7 @@ pub fn show(app: &mut FigApp, ctx: &Context) {
                     (tr("Highlight layers on hover"), prefs.highlight_on_hover, "pref.highlightHover"),
                     (tr("Rename duplicated layers"), prefs.rename_duplicates, "pref.renameDuplicates"),
                     (tr("Show dimensions on objects"), prefs.show_dimensions, "pref.showDimensions"),
+                    (tr("Show dot grid"), prefs.canvas_dots, "pref.canvasDots"),
                     (tr("Use number keys for opacity"), prefs.number_keys_opacity, "pref.numberKeysOpacity"),
                     (tr("Scroll wheel zoom"), prefs.scroll_wheel_zoom, "pref.scrollWheelZoom"),
                     (tr("Invert zoom direction"), prefs.invert_zoom, "pref.invertZoom"),

@@ -667,7 +667,7 @@ const LINE_MIN_GAP: f64 = 10.0;
 pub fn dots(app: &FigApp, bg: Color32, t: &Tokens) -> Option<reissbrett_render::Dots> {
     let ds = app.session.ds().ok()?;
     if !reissbrett_engine::board::is_board(&ds.doc) {
-        return None;
+        return canvas_dots(app, bg, t);
     }
     let g = app.session.prefs.board_grid.clone().sanitized();
     let lines = match g.style {
@@ -680,8 +680,7 @@ pub fn dots(app: &FigApp, bg: Color32, t: &Tokens) -> Option<reissbrett_render::
     let zoom = ds.view.zoom;
     let min_gap = if lines { LINE_MIN_GAP } else { DOT_MIN_GAP };
     let (step, fade) = grid_spacing(zoom, g.spacing, major, min_gap)?;
-    let dark_page = 0.2126 * f32::from(bg.r()) + 0.7152 * f32::from(bg.g()) + 0.0722 * f32::from(bg.b()) < 128.0;
-    let ink = if dark_page == t.dark { t.text } else { t.bg };
+    let (dark_page, ink) = mark_ink(bg, t);
     // Lines cover more of the page than dots, so they start fainter.
     let base = if dark_page { 0.22 } else { 0.18 } * if lines { 0.6 } else { 1.0 };
     let alpha = (base * g.contrast as f32).clamp(0.0, 1.0);
@@ -693,6 +692,36 @@ pub fn dots(app: &FigApp, bg: Color32, t: &Tokens) -> Option<reissbrett_render::
     let k = g.size;
     let size = if lines { k.max(0.5) / zoom } else { (1.5 * zoom.sqrt()).clamp(1.0, 3.0) * k / zoom };
     Some(reissbrett_render::Dots { step, size, color: color(alpha), faded: color(faded), lines, major })
+}
+
+/// Whether the page colour `bg` is dark, and the theme's ink that shows on it: dark marks on a
+/// light page, light ones on a dark page.
+fn mark_ink(bg: Color32, t: &Tokens) -> (bool, Color32) {
+    let dark_page = 0.2126 * f32::from(bg.r()) + 0.7152 * f32::from(bg.g()) + 0.0722 * f32::from(bg.b()) < 128.0;
+    (dark_page, if dark_page == t.dark { t.text } else { t.bg })
+}
+
+/// How far apart the design canvas's dots are on the page (page units), at 100 % and wherever the
+/// view is zoomed in; zoomed out they thin out by halves ([`grid_spacing`]).
+const CANVAS_DOT_SPACING: f64 = 24.0;
+
+/// The faint dot grid under a design page (Preferences ▸ Show dot grid, `pref.canvasDots`): small
+/// round-looking marks in the theme's ink at a low strength, so an opaque layer the colour of the
+/// page still shows by the dots it hides. `None` with the preference off, and on a page whose
+/// colour isn't opaque (the transparency checkerboard shows there). Drawn by the canvas render
+/// under the layers, so exports and covers, which never get it, stay clean.
+fn canvas_dots(app: &FigApp, bg: Color32, t: &Tokens) -> Option<reissbrett_render::Dots> {
+    if !app.session.prefs.canvas_dots || bg.a() < 255 {
+        return None;
+    }
+    let zoom = app.session.ds().ok()?.view.zoom;
+    let (step, fade) = grid_spacing(zoom, CANVAS_DOT_SPACING, 2, DOT_MIN_GAP)?;
+    let (dark_page, ink) = mark_ink(bg, t);
+    let alpha = if dark_page { 0.22 } else { 0.18 };
+    let color = |a: f32| reissbrett_color::Color::from_rgba8(ink.r(), ink.g(), ink.b(), (a * 255.0).round() as u8);
+    // About a point and a half across on screen, growing a little zoomed in.
+    let size = (1.5 * zoom.sqrt()).clamp(1.0, 3.0) / zoom;
+    Some(reissbrett_render::Dots { step, size, color: color(alpha), faded: color(alpha * fade), lines: false, major: 2 })
 }
 
 /// The grid's spacing on the page at `zoom`, starting from `base` and multiplied by `major` until

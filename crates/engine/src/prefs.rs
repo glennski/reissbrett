@@ -136,6 +136,10 @@ pub struct Prefs {
     /// The board canvas's background grid (`board.grid`).
     #[serde(deserialize_with = "crate::board_grid::read")]
     pub board_grid: crate::board_grid::BoardGrid,
+    /// A dotted grid shows on the design canvas behind the page's layers (`pref.canvasDots`), as a
+    /// view setting of this app: it is not part of the file and not in exports or covers. On by
+    /// default, also for settings saved before it existed. Boards have their own (`board.grid`).
+    pub canvas_dots: bool,
     /// Recently run actions (the Actions palette's Recents), newest first, at most
     /// [`MAX_RECENT_ACTIONS`]. Entries are `command:<id>`, `plugin:<plugin>/<command>` or
     /// `widget:<plugin>`.
@@ -199,6 +203,7 @@ impl Default for Prefs {
             view: BTreeMap::new(),
             design_review_ignored: BTreeMap::new(),
             board_grid: Default::default(),
+            canvas_dots: true,
             recent_actions: Vec::new(),
             team_libraries: Vec::new(),
             shortcuts: BTreeMap::new(),

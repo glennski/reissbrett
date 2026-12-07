@@ -279,9 +279,13 @@ fn a_board_page_has_a_dot_grid_under_its_layers_thinned_out_zoomed_out() {
     }
     assert_eq!(dot_spacing(0.0), None);
     assert_eq!(dot_spacing(f64::NAN), None);
-    // Design files have none.
-    let d = Ui::new(Session::new());
-    assert!(crate::board_bar::dots(&d.app, bg, &t).is_none());
+    // A design file has the canvas's own dots instead, until Show dot grid is off; a page colour
+    // that isn't opaque shows the transparency checkerboard and no dots.
+    let mut d = Ui::new(Session::new());
+    assert!(crate::board_bar::dots(&d.app, bg, &t).is_some(), "on by default");
+    assert!(crate::board_bar::dots(&d.app, egui::Color32::from_rgba_unmultiplied(255, 255, 255, 128), &t).is_none());
+    d.app.session.execute("pref.canvasDots", &json!({"on": false})).unwrap();
+    assert!(crate::board_bar::dots(&d.app, bg, &t).is_none(), "off");
 }
 
 #[test]
