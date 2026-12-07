@@ -87,8 +87,8 @@ fn rows_inside_a_selected_component_take_a_tone_of_its_row() {
         // selection's `selected_row` too.
         assert!(rect_under(&shapes, t.component_row, button), "the component's own row (dark {dark})");
         assert!(rect_under(&shapes, t.component_row_child, label), "the row inside it (dark {dark})");
-        assert!(!rect_under(&shapes, t.selected_row, button), "not the plain selection's row (dark {dark})");
-        assert!(!rect_under(&shapes, t.selected_row_child, label), "not the plain selection's child tone (dark {dark})");
+        assert!(!rect_under(&shapes, crate::layers::selected_fill(&t), button), "not the plain selection's row (dark {dark})");
+        assert!(!rect_under(&shapes, crate::layers::child_fill(&t), label), "not the plain selection's child tone (dark {dark})");
     }
 }
 
