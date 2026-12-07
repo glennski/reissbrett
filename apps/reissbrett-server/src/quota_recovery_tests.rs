@@ -7,7 +7,8 @@ use reissbrett_collab::{Client, NoRecompute, Outgoing, Server};
 use reissbrett_collab_net::hub::Backend;
 use reissbrett_doc::{NodeId, NodeKind};
 
-use crate::store::Store;
+use crate::config::Config;
+use crate::store::{Store, StoreConfig};
 use crate::test_util::{TempDir, config, snapshot};
 
 /// A client in `server` (as the hub would let it in).
@@ -88,6 +89,25 @@ fn a_file_over_its_quota_can_be_shrunk_and_then_takes_edits_again() {
     // still doesn't fit.
     assert!(add_layer(&mut store, &file, &mut server, &mut client, "fits again").is_ok());
     assert!(Backend::room(&mut store, &file, &server, 2 << 20).is_err(), "the quota still holds for what would grow the file");
+}
+
+#[test]
+fn how_large_a_deleting_batch_a_full_file_takes_follows_shrink_batch_kib() {
+    let dir = TempDir::new("shrink-limit");
+    let file = {
+        let mut store = Store::open(dir.path(), config(dir.path()).store()).unwrap();
+        store.publish("Full", &snapshot("Full")).unwrap().0.id
+    };
+    for kib in [0u64, 1, 8] {
+        // The file is over this quota from the start.
+        let c = Config { shrink_batch_kib: kib, ..config(dir.path()) };
+        let mut store = Store::open(dir.path(), StoreConfig { max_file_bytes: 64, ..c.store() }).unwrap();
+        let server = Backend::open(&mut store, &file).unwrap();
+        let limit = (kib << 10) as usize;
+        assert!(Backend::room_to_shrink(&mut store, &file, &server, limit + 1).is_err(), "kib={kib}: past the setting");
+        assert_eq!(Backend::room_to_shrink(&mut store, &file, &server, limit).is_ok(), kib > 0, "kib={kib}: at the setting");
+        assert!(Backend::room(&mut store, &file, &server, 1).is_err(), "kib={kib}: whatever could grow the file stays refused");
+    }
 }
 
 #[test]

@@ -245,6 +245,50 @@ fn a_log_that_no_longer_reaches_back_starts_the_snapshot_over() {
     assert_eq!(opened(welcome).document(), server.document());
 }
 
+/// A joining client that loses the race against a busy file at the end of every transfer: three
+/// batches are ordered before the server hears the last acknowledgement, and the log holds two.
+/// Returns how many times its snapshot was started over (at most `stop_at`) and the refusal that
+/// ended it, if there was one.
+fn lose_the_race(max_snapshot_restarts: u32, stop_at: u32) -> (u32, Option<String>) {
+    let (doc, frame) = big_doc(20, 150);
+    let mut server = Server::new(doc, "tok", Limits { max_snapshot_restarts, ..limits(2) });
+    let mut a = plain_client(&mut server);
+    let (b, outs) = server.join(hello(None)).unwrap();
+    let mut rx = SnapshotReceiver::new(CHUNK, 1 << 30);
+    let mut queue: VecDeque<ServerMsg> = for_me(&outs, b).into();
+    let mut restarts = 0;
+    while let Some(m) = queue.pop_front() {
+        match &m {
+            ServerMsg::Refused { reason } => return (restarts, Some(reason.clone())),
+            ServerMsg::SnapshotRestart(_) => restarts += 1,
+            _ => {}
+        }
+        if restarts >= stop_at {
+            break;
+        }
+        for reply in rx.feed(m).unwrap().reply {
+            if !rx.receiving() {
+                for n in 0..3 {
+                    edit(&mut server, &mut a, frame, &format!("Busy {restarts}.{n}"));
+                }
+            }
+            queue.extend(for_me(&server.receive(b, reply), b));
+        }
+    }
+    (restarts, None)
+}
+
+#[test]
+fn a_cap_on_snapshot_restarts_refuses_the_one_past_it_and_zero_never_does() {
+    let (restarts, refused) = lose_the_race(2, 10);
+    assert_eq!(restarts, 2, "two restarts are allowed");
+    let reason = refused.expect("the third is refused, with a reason the client can show");
+    assert!(reason.contains("max_snapshot_restarts"), "{reason}");
+
+    let (restarts, refused) = lose_the_race(0, 5);
+    assert_eq!((restarts, refused), (5, None), "0: never capped");
+}
+
 #[test]
 fn a_duplicate_or_stale_chunk_changes_nothing_and_a_gap_ends_the_exchange() {
     let (doc, _) = big_doc(20, 150);

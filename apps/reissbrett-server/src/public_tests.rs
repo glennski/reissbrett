@@ -612,6 +612,42 @@ fn the_batches_kept_for_reconnecting_apps_follow_max_log_mb() {
 }
 
 #[test]
+fn the_snapshot_settings_reach_the_limits_that_are_applied() {
+    let set = |f: fn(&mut Config)| {
+        let mut c = Config::default();
+        f(&mut c);
+        c
+    };
+    // The defaults are the compiled ones: 1 MiB chunks, 4 MiB deleting batches, restarts uncapped.
+    let d = Config::default();
+    assert_eq!(d.store().core.snapshot_chunk_bytes, reissbrett_collab::Limits::default().snapshot_chunk_bytes);
+    assert_eq!((d.store().shrink_batch_bytes, d.store().core.max_snapshot_restarts), (4 << 20, 0));
+
+    // A setting, from the file or the environment, is what the core and the store get.
+    let mut c = set(|c| c.snapshot_chunk_kib = 256);
+    c.apply_env(|k| (k == "REISSBRETT_SERVER_MAX_SNAPSHOT_RESTARTS").then(|| "3".into())).unwrap();
+    c.apply_env(|k| (k == "REISSBRETT_SERVER_SHRINK_BATCH_KIB").then(|| "512".into())).unwrap();
+    c.check().unwrap();
+    let (core, store) = (c.store().core, c.store());
+    assert_eq!((core.snapshot_chunk_bytes, core.max_snapshot_restarts, store.shrink_batch_bytes), (256 << 10, 3, 512 << 10));
+    // Open to the public too.
+    assert_eq!(Config { open_publish: true, ..c.clone() }.store().core.snapshot_chunk_bytes, 256 << 10);
+
+    // Out of range: refused before the server starts, naming the key.
+    for (name, bad) in [
+        ("snapshot_chunk_kib", set(|c| c.snapshot_chunk_kib = 3)),
+        ("snapshot_chunk_kib", set(|c| c.snapshot_chunk_kib = 16385)),
+        ("shrink_batch_kib", set(|c| c.shrink_batch_kib = 65537)),
+    ] {
+        assert!(bad.check().is_err_and(|e| e.contains(name)), "{name}");
+    }
+    assert!(set(|c| c.shrink_batch_kib = 0).check().is_ok(), "0 turns the exception off");
+    // A chunk size the app doesn't take by default is worth a word at startup.
+    assert!(set(|c| c.snapshot_chunk_kib = 8192).warnings().join(" ").contains("snapshot_chunk_kib"));
+    assert!(Config::default().warnings().is_empty());
+}
+
+#[test]
 fn large_files_warn_the_operator() {
     let public_url = Some("wss://reissbrett.example.com/".into());
     let warns = |open_publish, mb| {

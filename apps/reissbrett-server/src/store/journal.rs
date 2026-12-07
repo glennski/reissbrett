@@ -3,18 +3,15 @@ use super::{
     now, write_json,
 };
 
-/// The largest batch (bytes on the wire) that is let through a file at its quota because it only
-/// removes things: deleting layers and removing entries takes a few dozen bytes each, and a batch
-/// this large is already a very big clean-up, while it can't grow the file by more than its size.
-const SHRINK_BATCH_BYTES: u64 = 4 << 20;
-
 impl Store {
     /// Whether `file` has room for about `n` more bytes: its cap, and for a file published
     /// without the key its address's share and everyone's. A log that took it over its cap is
     /// compacted first (the state may be smaller than its history).
     ///
     /// `shrinking`: the batch only deletes layers or removes entries, so it can only make the file
-    /// smaller. Such a batch of at most [`SHRINK_BATCH_BYTES`] is let through a file that is at or
+    /// smaller. Such a batch of at most [`StoreConfig::shrink_batch_bytes`] (the `shrink_batch_kib` setting,
+    /// 4 MiB by default: deleting layers and removing entries takes a few dozen bytes each, so that
+    /// is already a very big clean-up, and it can't grow the file by more than its size) is let through a file that is at or
     /// over a quota (its own, its address's share or the server's), which is how a file that is
     /// already too large is brought back under it: the quotas stay what they are for every batch
     /// that could grow the file. Only a full disk still refuses it. After it is taken the log is
@@ -25,7 +22,7 @@ impl Store {
         }
         // Nothing to make room for: it only takes bytes away (the compaction that follows it,
         // `Store::shrunk`, is what counts).
-        if shrinking && n <= SHRINK_BATCH_BYTES {
+        if shrinking && n <= self.cfg.shrink_batch_bytes {
             return Ok(());
         }
         let max = self.cfg.max_file_bytes;
