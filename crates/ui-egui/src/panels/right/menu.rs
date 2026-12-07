@@ -177,6 +177,8 @@ fn lit_row(
     let w = ui.available_width().max(menu_row_width(lead + text.size().x, trail).ceil());
     let (r, resp) = ui.allocate_exact_size(vec2(w, 26.0), Sense::click());
     a11y::menu_item(&resp, label, shortcut, None);
+    // The rows of an opening menu fade in one after another (restored below).
+    let opacity = crate::anim::menu_row_in(ui, r, &resp);
     // The keyboard's item is highlighted like the hovered one.
     a11y::own_focus(&resp);
     let hovered = lit || resp.hovered() || resp.has_focus();
@@ -203,6 +205,7 @@ fn lit_row(
     // In RTL, anchor right-aligned trailing artwork near the reading end (left) so it stays opposite the label.
     let art_r = if rtl && art_w > 0.0 { Rect::from_min_max(r.min, pos2((r.min.x + art_w + MENU_PAD).min(r.max.x), r.max.y)) } else { r };
     art(ui.painter(), art_r, col);
+    ui.set_opacity(opacity);
     resp
 }
 

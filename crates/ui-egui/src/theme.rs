@@ -347,8 +347,9 @@ fn tokens_id() -> egui::Id {
     egui::Id::unique("reissbrett_tokens")
 }
 
-/// egui's default for how long hover fades and openings animate.
-const ANIMATION_TIME: f32 = 0.2;
+/// How long egui fades a popup, menu or window in and runs its own hover fades: the dropdown
+/// surface time of the micro-animation rules ([`crate::anim`], RSB-162).
+const ANIMATION_TIME: f32 = crate::anim::SURFACE_S;
 
 /// Install tokens and egui visuals.
 pub fn apply(ctx: &Context, t: Tokens) {
