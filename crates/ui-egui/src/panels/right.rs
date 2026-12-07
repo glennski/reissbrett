@@ -17,7 +17,7 @@ use crate::i18n::{tr, trf, trn};
 use crate::icons::{self, Icon};
 use crate::list_drag::{ListDrag, move_flags, remove_flags};
 use crate::style_picker::{self, StyleSlot};
-use crate::theme::{COMPONENT, Tokens, regular, semibold};
+use crate::theme::{COMPONENT, HEADING_INSET, Tokens, WORKSPACE_INSET, regular, semibold};
 use crate::widgets::{self, Edit, FIELD_H, FieldEdit, Lead, PAD};
 use crate::{FigApp, RightTab};
 
@@ -301,9 +301,9 @@ fn design(app: &mut FigApp, ui: &mut Ui) {
     }
     crate::selection_cache::show(&shown, &sel);
     header(app, ui, &shown, &sel);
-    widgets::separator(ui);
+    widgets::divider(ui);
     if crate::mind_outline::section(app, ui, &shown, &sel) {
-        widgets::separator(ui);
+        widgets::divider(ui);
     }
     // Editing a vector with points selected, the points' fields stand in for the layer's position
     // and dimensions.
@@ -315,41 +315,41 @@ fn design(app: &mut FigApp, ui: &mut Ui) {
             crate::section_panel::section(app, ui, &shown, &sel);
             if app.session.tool.tool == reissbrett_engine::ToolId::Scale {
                 crate::scale_panel::section(app, ui, &shown, &sel);
-                widgets::separator(ui);
+                widgets::divider(ui);
             }
             position(app, ui, &doc, &shown, &sel);
         }
     }
-    widgets::separator(ui);
+    widgets::divider(ui);
     if !points_selected {
         crate::layout_panel::layout_section(app, ui, &shown, &sel);
-        widgets::separator(ui);
+        widgets::divider(ui);
     }
     if vector_edit_none && arc_section(app, ui, &shown, &sel) || points_section(app, ui, &shown, &sel) {
-        widgets::separator(ui);
+        widgets::divider(ui);
     }
     appearance(app, ui, &shown, &sel);
-    widgets::separator(ui);
+    widgets::divider(ui);
     if variable_modes(app, ui, &shown, &sel) {
-        widgets::separator(ui);
+        widgets::divider(ui);
     }
     if crate::selection_cache::with_nodes(&shown, &sel, |it| it.flatten().any(|n| matches!(n.kind, NodeKind::Text(_)))) {
         crate::typography::typography(app, ui, &shown, &sel);
-        widgets::separator(ui);
+        widgets::divider(ui);
     }
     paints(app, ui, &shown, &sel, true);
-    widgets::separator(ui);
+    widgets::divider(ui);
     paints(app, ui, &shown, &sel, false);
-    widgets::separator(ui);
+    widgets::divider(ui);
     effects(app, ui, &shown, &sel);
-    widgets::separator(ui);
+    widgets::divider(ui);
     if crate::motion_inspector::section(app, ui, &shown, &sel) {
-        widgets::separator(ui);
+        widgets::divider(ui);
     }
     crate::selection_colors::section(app, ui, &shown, &sel);
     if crate::selection_cache::every(&shown, &sel, |n| n.kind.is_frame_like()) {
         grids(app, ui, &shown, &sel);
-        widgets::separator(ui);
+        widgets::divider(ui);
     }
     crate::export_panel::section(app, ui, &shown, &sel);
 }
@@ -417,9 +417,9 @@ fn page_section(app: &mut FigApp, ui: &mut Ui, doc: &Document) {
             }
         }
     }
-    widgets::separator(ui);
+    widgets::divider(ui);
     if page_variable_modes(app, ui, doc, page) {
-        widgets::separator(ui);
+        widgets::divider(ui);
     }
     widgets::section_header(ui, tr("Color profile"), &[], false);
     row(ui, 32.0, |ui| {
@@ -435,7 +435,7 @@ fn page_section(app: &mut FigApp, ui: &mut Ui, doc: &Document) {
             }
         });
     });
-    widgets::separator(ui);
+    widgets::divider(ui);
     // Local variables & styles.
     let vars = doc.variables.variables.iter().filter(|v| !reissbrett_engine::library::is_remote_variable(doc, &v.id)).count();
     widgets::section_header(ui, tr("Local variables"), &[], vars == 0);
@@ -447,10 +447,10 @@ fn page_section(app: &mut FigApp, ui: &mut Ui, doc: &Document) {
             app.ui.variables.get_or_insert_with(Default::default);
         }
     });
-    widgets::separator(ui);
+    widgets::divider(ui);
     widgets::section_header(ui, tr("Local styles"), &[], reissbrett_engine::library::local_styles(doc).next().is_none());
     crate::style_picker::local_styles(app, ui, doc);
-    widgets::separator(ui);
+    widgets::divider(ui);
     crate::export_panel::page_section(app, ui, doc, page);
 }
 
@@ -479,6 +479,9 @@ fn label_hover(resp: egui::Response, named: Option<&Node>, shown: &str, label: &
 
 /// Draw the selection header: type name (or Mixed), frame/group conversion, orientation
 /// swap and frame presets, component/mask/boolean quick actions, and instance details.
+/// The selection title's text size (the design's 14 pt name beside the type icon).
+const SELECTION_FONT: f32 = 14.0;
+
 fn header(app: &mut FigApp, ui: &mut Ui, doc: &Document, sel: &[NodeId]) {
     let t = Tokens::get(ui.ctx());
     let named = named_component(doc, sel);
@@ -512,15 +515,15 @@ fn header(app: &mut FigApp, ui: &mut Ui, doc: &Document, sel: &[NodeId]) {
     // The handoff icon also fits beside the frame controls at the panel minimum.
     // A name keeps clear of the three quick actions on the right.
     let max_label_width = if is_frame {
-        (w - 202.0).clamp(40.0, 120.0)
+        (w - 210.0).clamp(40.0, 120.0)
     } else if named.is_some() {
-        (w - 132.0).clamp(40.0, 200.0)
+        (w - 140.0).clamp(40.0, 200.0)
     } else {
         92.0
     };
     let elided = is_frame || is_group || named.is_some();
-    let shown = if elided { widgets::elide_font(ui, &label, max_label_width, semibold(13.0)) } else { label.clone() };
-    let text_width = || ui.painter().layout_no_wrap(shown.clone(), semibold(13.0), t.text).size().x;
+    let shown = if elided { widgets::elide_font(ui, &label, max_label_width, semibold(SELECTION_FONT)) } else { label.clone() };
+    let text_width = || ui.painter().layout_no_wrap(shown.clone(), semibold(SELECTION_FONT), t.text).size().x;
     let label_width = match named {
         Some(_) => text_width() + 38.0,
         None if elided => text_width() + 28.0,
@@ -543,7 +546,7 @@ fn header(app: &mut FigApp, ui: &mut Ui, doc: &Document, sel: &[NodeId]) {
         None => lr.min.x + 8.0,
     };
     let align = if rtl { Align2::RIGHT_CENTER } else { Align2::LEFT_CENTER };
-    let label_rect = ui.painter().text(pos2(fx(text_x), lr.center().y), align, &shown, semibold(13.0), t.text);
+    let label_rect = ui.painter().text(pos2(fx(text_x), lr.center().y), align, &shown, semibold(SELECTION_FONT), t.text);
     if is_frame || is_group {
         let chevron_x = if rtl { label_rect.left() - 8.0 } else { label_rect.right() + 8.0 };
         icons::paint(ui.painter(), Rect::from_center_size(pos2(chevron_x, lr.center().y), vec2(10.0, 10.0)), Icon::Chevron, t.icon_secondary);
@@ -591,7 +594,8 @@ fn header(app: &mut FigApp, ui: &mut Ui, doc: &Document, sel: &[NodeId]) {
         });
     }
     // Quick actions on the right.
-    let mut x = r.max.x - 8.0;
+    // The actions end where the title starts, [`HEADING_INSET`] from the pane (inside the surface's own gutter).
+    let mut x = r.max.x - (HEADING_INSET - WORKSPACE_INSET);
     let actions = [
         (Icon::Component, tr("Create component"), "component.create"),
         (Icon::Mask, tr("Use as mask"), "object.mask"),

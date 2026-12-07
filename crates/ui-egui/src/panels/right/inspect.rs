@@ -8,11 +8,11 @@ use super::{
 /// variable it comes from. Clicking a row copies its value.
 pub(crate) fn inspect_section(app: &mut FigApp, ui: &mut Ui, s: &reissbrett_engine::devinspect::Section) {
     let t = Tokens::get(ui.ctx());
-    widgets::separator(ui);
+    widgets::divider(ui);
     let (hr, _) = ui.allocate_exact_size(vec2(ui.available_width(), 32.0), Sense::hover());
     let rtl = widgets::rtl(ui);
     let align = if rtl { Align2::RIGHT_CENTER } else { Align2::LEFT_CENTER };
-    ui.painter().text(pos2(widgets::flip_x(rtl, hr, hr.min.x + PAD), hr.center().y), align, tr(s.title), semibold(11.0), t.text);
+    ui.painter().text(pos2(widgets::flip_x(rtl, hr, hr.min.x + PAD), hr.center().y), align, tr(s.title), semibold(widgets::CONTROL_FONT), t.text);
     for p in &s.rows {
         prop_row(app, ui, p);
     }
@@ -86,7 +86,7 @@ const ASSET_THUMB: f32 = 40.0;
 /// export settings.
 fn inspect_assets(app: &mut FigApp, ui: &mut Ui, doc: &Document, assets: &[reissbrett_engine::devinspect::Asset]) {
     let t = Tokens::get(ui.ctx());
-    widgets::separator(ui);
+    widgets::divider(ui);
     let export_all = [(Icon::Export, tr("Export all"))];
     let all = widgets::section_header(ui, tr("Assets"), if assets.is_empty() { &[] } else { &export_all }, false).is_some();
     if assets.is_empty() {
@@ -233,7 +233,7 @@ pub(super) fn inspect(app: &mut FigApp, ui: &mut Ui) {
     let lang = ui.data(|d| d.get_temp::<usize>(lang_id)).and_then(|i| CodeLang::ALL.get(i).copied()).unwrap_or_default();
     // A component tried with other property values: its code replaces the layer's below.
     let played = crate::dev_mode::playground_section(app, ui, &doc, first, lang);
-    widgets::separator(ui);
+    widgets::divider(ui);
     let copy = widgets::section_header(ui, tr("Code"), &[(Icon::Export, tr("Copy"))], false).is_some();
     // Pixels or rem (of a 16 px root) for the web languages.
     let rem_id = Id::unique("inspect_rem");

@@ -153,5 +153,5 @@ pub fn section(app: &mut FigApp, ui: &mut Ui, doc: &Document, sel: &[NodeId]) {
         });
     }
     ui.add_space(4.0);
-    widgets::separator(ui);
+    widgets::divider(ui);
 }
