@@ -63,6 +63,90 @@ pub struct Tokens {
     /// The ring around the control with the keyboard (keyboard navigation): at least 3:1 against
     /// the panels and the canvas.
     pub focus: Color32,
+    /// The global icon rail (and, on Home, the main menu): outside the workspace, darker than the
+    /// canvas. Dark: Zinc 950; light: Zinc 200 (the design's `UI/rail`).
+    pub rail: Color32,
+    /// A hovered item on the rail: it must stand out from [`Tokens::rail`], which the ordinary
+    /// `hover` tone does not in the light theme.
+    pub rail_hover: Color32,
+    /// The app's outer shell: the top bar and the 8 pt gutter around the workspace (the design's
+    /// `UI/app-chrome`).
+    pub chrome: Color32,
+    /// Semi-transparent panel surface (88 % dark, 90 % light) for a material that lets what is
+    /// behind show through. egui cannot blur what is behind a surface, so the panels paint the
+    /// opaque `panel` instead and this token is for surfaces drawn over the canvas.
+    pub glass_panel: Color32,
+    /// The dialogs' and popovers' surface (95 %).
+    pub glass_dialog: Color32,
+}
+
+/// `c` with its opacity set to `alpha` (0 to 1), for the glass tokens.
+fn with_alpha(c: Color32, alpha: f32) -> Color32 {
+    Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), (alpha.clamp(0.0, 1.0) * 255.0).round() as u8)
+}
+
+/// Radius of a compact control: a field, button, dropdown or menu row (the design's `radius/control`).
+pub const RADIUS_CONTROL: u8 = 8;
+/// Radius of a panel's visible surface inside the workspace: [`RADIUS_WORKSPACE`] less
+/// [`WORKSPACE_INSET`] (the design's `radius/panel`).
+pub const RADIUS_PANEL: u8 = 20;
+/// Radius of the workspace's clip and of Home's content area (the design's `radius/panel-clip`).
+pub const RADIUS_WORKSPACE: u8 = 28;
+/// The gutter between the outer shell and the workspace, and between a pane and its visible
+/// surface (the design's `shell/workspace-inset`).
+pub const WORKSPACE_INSET: f32 = 8.0;
+/// The inset of a panel's header from its pane (the design's `panel/heading-inset`): the surface's
+/// own inset plus 16 pt inside it.
+pub const HEADING_INSET: f32 = 24.0;
+
+/// The radius of a surface nested in one of radius `outer`, `inset` in from it: `max(0, outer -
+/// inset)`, never more than half the shorter edge of the nested surface (`shorter_edge`), so both
+/// outlines share one centre of curvature.
+pub fn concentric_radius(outer: f32, inset: f32, shorter_edge: f32) -> f32 {
+    (outer - inset).max(0.0).min((shorter_edge / 2.0).max(0.0))
+}
+
+/// [`concentric_radius`] as the radius a painter takes.
+pub fn concentric(outer: u8, inset: f32, shorter_edge: f32) -> egui::CornerRadius {
+    egui::CornerRadius::same(concentric_radius(f32::from(outer), inset, shorter_edge).round().clamp(0.0, 255.0) as u8)
+}
+
+/// Round the four corners of `rect` (radius `radius`, at most half its shorter edge) by painting
+/// what lies outside the rounded outline in `outside`, the colour of the surface behind. egui
+/// clips only to rectangles, so a rounded clip is drawn this way, over everything the rectangle
+/// holds: call it after the contents. The edge is softened with a hairline in the same colour.
+pub fn round_corners(painter: &egui::Painter, rect: egui::Rect, radius: f32, outside: Color32) {
+    let r = radius.min(rect.width() / 2.0).min(rect.height() / 2.0);
+    if r < 0.5 || outside == Color32::TRANSPARENT {
+        return;
+    }
+    const STEPS: usize = 10;
+    let corners = [
+        (rect.left_top(), egui::pos2(rect.min.x + r, rect.min.y + r), std::f32::consts::PI),
+        (egui::pos2(rect.max.x, rect.min.y), egui::pos2(rect.max.x - r, rect.min.y + r), std::f32::consts::PI * 1.5),
+        (rect.right_bottom(), egui::pos2(rect.max.x - r, rect.max.y - r), 0.0),
+        (egui::pos2(rect.min.x, rect.max.y), egui::pos2(rect.min.x + r, rect.max.y - r), std::f32::consts::FRAC_PI_2),
+    ];
+    let mut mesh = egui::epaint::Mesh::default();
+    for (corner, centre, from) in corners {
+        let arc: Vec<egui::Pos2> = (0..=STEPS)
+            .map(|i| {
+                let a = from + std::f32::consts::FRAC_PI_2 * i as f32 / STEPS as f32;
+                centre + egui::vec2(a.cos(), a.sin()) * r
+            })
+            .collect();
+        let base = mesh.vertices.len() as u32;
+        mesh.colored_vertex(corner, outside);
+        for p in &arc {
+            mesh.colored_vertex(*p, outside);
+        }
+        for i in 0..STEPS as u32 {
+            mesh.add_triangle(base, base + 1 + i, base + 2 + i);
+        }
+        // A hairline along the arc, so its edge is antialiased.
+        painter.add(egui::Shape::line(arc, Stroke::new(1.0, outside)));
+    }
+    painter.add(egui::Shape::mesh(mesh));
 }
 
 /// Reißbrett's signature cyan for solid surfaces on dark ones (cyan 400).
@@ -192,7 +276,13 @@ impl Tokens {
             menu_text: ZINC_50,
             menu_hover: ACCENT,
             menu_dim: ZINC_400,
-            focus: CYAN_700,
+            // Neutral: the keyboard ring is ink on the page, not an accent.
+            focus: ZINC_900,
+            rail: ZINC_200,
+            rail_hover: ZINC_300,
+            chrome: ZINC_200,
+            glass_panel: with_alpha(ZINC_50, 0.90),
+            glass_dialog: with_alpha(ZINC_50, 0.95),
         }
     }
 
@@ -238,7 +328,12 @@ impl Tokens {
             menu_text: ZINC_50,
             menu_hover: ACCENT,
             menu_dim: ZINC_400,
-            focus: BRAND,
+            focus: ZINC_50,
+            rail: ZINC_950,
+            rail_hover: ZINC_800,
+            chrome: ZINC_950,
+            glass_panel: with_alpha(ZINC_800, 0.88),
+            glass_dialog: with_alpha(ZINC_800, 0.95),
         }
     }
 
@@ -268,7 +363,8 @@ pub fn apply_with(ctx: &Context, t: Tokens, reduce_motion: bool) {
     ctx.global_style_mut(|s| {
         s.spacing.item_spacing = egui::vec2(8.0, 6.0);
         s.spacing.button_padding = egui::vec2(8.0, 4.0);
-        s.spacing.interact_size = egui::vec2(24.0, 24.0);
+        // A compact control is 28 pt high (the design's `control/field-height`).
+        s.spacing.interact_size = egui::vec2(24.0, crate::widgets::FIELD_H);
         s.spacing.menu_margin = egui::Margin::same(8);
         s.spacing.window_margin = egui::Margin::same(12);
         s.text_styles = [
@@ -298,20 +394,22 @@ pub(crate) const SCROLL_HANDLE_HOVER_OPACITY: f32 = 0.7;
 fn visuals(t: Tokens) -> Visuals {
     let mut v = if t.dark { Visuals::dark() } else { Visuals::light() };
     v.panel_fill = t.panel;
-    v.window_fill = t.panel;
+    v.window_fill = t.glass_dialog;
     v.extreme_bg_color = t.field;
     v.faint_bg_color = t.hover;
     v.override_text_color = Some(t.text);
     v.window_stroke = Stroke::new(1.0, t.border);
-    v.window_corner_radius = egui::CornerRadius::same(13);
-    v.menu_corner_radius = egui::CornerRadius::same(13);
+    // A dialog is a panel-sized surface (R20); a menu's rows are controls (R8) 4 in from its edge,
+    // so its outline is the concentric 12.
+    v.window_corner_radius = egui::CornerRadius::same(RADIUS_PANEL);
+    v.menu_corner_radius = egui::CornerRadius::same(RADIUS_CONTROL + 4);
     v.selection.bg_fill = t.accent.gamma_multiply(0.3);
     // Also the colour of selected text on that highlight (and a focused text box's outline): the
     // theme's readable cyan, not the darker one that sinks into the dark theme's highlight.
     v.selection.stroke = Stroke::new(1.0, t.accent_text);
     v.hyperlink_color = t.accent_text;
     for w in [&mut v.widgets.inactive, &mut v.widgets.hovered, &mut v.widgets.active, &mut v.widgets.open, &mut v.widgets.noninteractive] {
-        w.corner_radius = egui::CornerRadius::same(5);
+        w.corner_radius = egui::CornerRadius::same(RADIUS_CONTROL);
         w.fg_stroke = Stroke::new(1.0, t.text);
     }
     v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, t.border);

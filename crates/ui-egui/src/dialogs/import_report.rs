@@ -243,7 +243,7 @@ pub(crate) fn show_retry(app: &mut FigApp, ctx: &egui::Context) {
                     let t = Tokens::get(ctx);
                     ui.painter().rect_stroke(
                         button.rect.expand(2.0),
-                        egui::CornerRadius::same(5),
+                        egui::CornerRadius::same(crate::theme::RADIUS_CONTROL),
                         egui::Stroke::new(2.0, t.accent_text),
                         egui::StrokeKind::Outside,
                     );

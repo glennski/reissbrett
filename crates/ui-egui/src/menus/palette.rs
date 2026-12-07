@@ -232,7 +232,7 @@ fn draw_row(ui: &mut Ui, t: &Tokens, row: &ActionRow, highlighted: bool) -> egui
     let mut label_x = r.min.x + 10.0;
     if let Some(letter) = row.tile {
         let tile = Rect::from_center_size(pos2(r.min.x + 20.0, r.center().y), vec2(18.0, 18.0));
-        ui.painter().rect_filled(tile, CornerRadius::same(5), t.hover);
+        ui.painter().rect_filled(tile, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
         ui.painter().text(tile.center(), Align2::CENTER_CENTER, letter.to_string(), regular(11.0), t.text);
         label_x = r.min.x + 38.0;
     }

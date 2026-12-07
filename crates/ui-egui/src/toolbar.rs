@@ -307,9 +307,9 @@ fn actions_button(app: &mut FigApp, ui: &mut Ui, x: f32, cy: f32, t: &Tokens) ->
     // The Actions button reads on while its panel is open; clicking it again closes it.
     let open = app.ui.palette.is_some();
     if open {
-        ui.painter().rect_filled(r, CornerRadius::same(5), t.accent);
+        ui.painter().rect_filled(r, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.accent);
     } else if resp.hovered() {
-        ui.painter().rect_filled(r, CornerRadius::same(5), t.hover);
+        ui.painter().rect_filled(r, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
     }
     icons::paint(ui.painter(), glyph_rect(r), Icon::Actions, if open { t.accent_on } else { t.icon });
     if resp.clicked() {
@@ -328,7 +328,7 @@ fn mode_switcher(app: &mut FigApp, ui: &mut Ui, x: f32, cy: f32, t: &Tokens) {
         crate::RightTab::Inspect => 3,
     };
     let seg = Rect::from_min_size(pos2(x, cy - TOOL_CELL / 2.0), vec2(4.0 * TOOL_CELL, TOOL_CELL));
-    ui.painter().rect_filled(seg, CornerRadius::same(5), t.field);
+    ui.painter().rect_filled(seg, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.field);
     for (i, (icon, tip)) in modes.iter().enumerate() {
         let r = Rect::from_min_size(pos2(seg.min.x + i as f32 * TOOL_CELL, seg.min.y), vec2(TOOL_CELL, TOOL_CELL));
         let resp = ui.interact(r, ui.scope_id().with(("mode", i)), Sense::click()).on_hover_text(*tip);
@@ -337,7 +337,7 @@ fn mode_switcher(app: &mut FigApp, ui: &mut Ui, x: f32, cy: f32, t: &Tokens) {
             // The current mode lifts with a plain inset, no outline.
             ui.painter().rect_filled(r.shrink(2.0), CornerRadius::same(3), t.panel);
         } else if resp.hovered() {
-            ui.painter().rect_filled(r, CornerRadius::same(5), t.hover);
+            ui.painter().rect_filled(r, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
         }
         icons::paint(
             ui.painter(),
@@ -567,7 +567,7 @@ pub(crate) fn tool_cell(ui: &mut Ui, t: &Tokens, r: Rect, id: impl egui::AsIdSal
     } else {
         Color32::TRANSPARENT
     };
-    ui.painter().rect_filled(r, CornerRadius::same(5), bg);
+    ui.painter().rect_filled(r, CornerRadius::same(crate::theme::RADIUS_CONTROL), bg);
     icons::paint(ui.painter(), glyph_rect(r), icon, if active { t.accent_on } else { t.icon });
     resp
 }
@@ -611,7 +611,7 @@ fn options_flyout(app: &mut FigApp, ui: &mut Ui, g: &Group, bottom_left: egui::P
             a11y::menu_item(&resp, tr(c.label), "", Some(c.on));
             a11y::own_focus(&resp);
             if c.on || resp.hovered() || resp.has_focus() {
-                ui.painter().rect_filled(r, CornerRadius::same(5), t.menu_hover);
+                ui.painter().rect_filled(r, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.menu_hover);
             }
             crate::board_bar::paint_choice(ui.painter(), r.shrink(5.0), &c.mark, t.menu_text);
             if resp.clicked() {
@@ -647,7 +647,7 @@ fn flyout(app: &mut FigApp, ui: &mut Ui, g: &Group, bottom_left: egui::Pos2) {
             // The keyboard's item is highlighted like the hovered one.
             a11y::own_focus(&resp);
             if resp.hovered() || resp.has_focus() {
-                ui.painter().rect_filled(r, CornerRadius::same(5), t.menu_hover);
+                ui.painter().rect_filled(r, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.menu_hover);
             }
             if *tid == app.session.tool.tool {
                 icons::paint(ui.painter(), Rect::from_center_size(pos2(r.min.x + 10.0, r.center().y), vec2(12.0, 12.0)), Icon::Check, t.menu_text);

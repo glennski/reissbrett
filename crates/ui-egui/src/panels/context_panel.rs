@@ -553,7 +553,7 @@ fn text_id(id: u64) -> Id {
 fn tool_button(ui: &mut Ui, t: &Tokens, f: Format, enabled: bool, width: f32) -> egui::Response {
     let (rect, resp) = ui.allocate_exact_size(vec2(width, 24.0), if enabled { Sense::click() } else { Sense::hover() });
     if enabled && resp.hovered() {
-        ui.painter().rect_filled(rect, CornerRadius::same(5), t.hover);
+        ui.painter().rect_filled(rect, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
     }
     let color = if enabled { t.text } else { t.text_tertiary };
     let font = match f {
@@ -684,43 +684,47 @@ fn editor(app: &mut FigApp, ui: &mut Ui, ctx: &egui::Context, t: &Tokens, row: &
         }
 
         // The text or its preview.
-        egui::Frame::NONE.fill(t.field).corner_radius(CornerRadius::same(5)).inner_margin(egui::Margin::same(8)).show(ui, |ui| {
-            ui.set_width(w - 16.0);
-            if app.ui.context.preview {
-                if buf.text.trim().is_empty() {
-                    ui.label(egui::RichText::new(tr("Nothing to preview yet")).font(regular(11.0)).color(t.text_secondary));
+        egui::Frame::NONE.fill(t.field).corner_radius(CornerRadius::same(crate::theme::RADIUS_CONTROL)).inner_margin(egui::Margin::same(8)).show(
+            ui,
+            |ui| {
+                ui.set_width(w - 16.0);
+                if app.ui.context.preview {
+                    if buf.text.trim().is_empty() {
+                        ui.label(egui::RichText::new(tr("Nothing to preview yet")).font(regular(11.0)).color(t.text_secondary));
+                    } else {
+                        markdown::show(ui, &buf.text, markdown::MAX_BLOCKS);
+                    }
                 } else {
-                    markdown::show(ui, &buf.text, markdown::MAX_BLOCKS);
-                }
-            } else {
-                let out = egui::TextEdit::multiline(&mut buf.text)
-                    .id(te_id)
-                    .frame(egui::Frame::NONE)
-                    .font(regular(12.0))
-                    .hint_text(
-                        egui::RichText::new(tr("Write Markdown: # heading, - list, **bold**, *italic*, [link](https://…)")).color(t.text_tertiary),
-                    )
-                    .desired_rows(EDITOR_ROWS)
-                    .desired_width(w - 16.0)
-                    .show(ui);
-                let resp = out.response.response;
-                a11y::text(&resp, tr("Markdown text"), &buf.text);
-                if resp.changed() {
-                    buf.dirty = true;
-                    buf.last_edit = now;
-                    if clip_bytes(&mut buf.text, MAX_CONTEXT_MARKDOWN) {
-                        status = Some(trf("The text is cut at {kb} KB", &[("kb", &(MAX_CONTEXT_MARKDOWN / 1024))]));
+                    let out = egui::TextEdit::multiline(&mut buf.text)
+                        .id(te_id)
+                        .frame(egui::Frame::NONE)
+                        .font(regular(12.0))
+                        .hint_text(
+                            egui::RichText::new(tr("Write Markdown: # heading, - list, **bold**, *italic*, [link](https://…)"))
+                                .color(t.text_tertiary),
+                        )
+                        .desired_rows(EDITOR_ROWS)
+                        .desired_width(w - 16.0)
+                        .show(ui);
+                    let resp = out.response.response;
+                    a11y::text(&resp, tr("Markdown text"), &buf.text);
+                    if resp.changed() {
+                        buf.dirty = true;
+                        buf.last_edit = now;
+                        if clip_bytes(&mut buf.text, MAX_CONTEXT_MARKDOWN) {
+                            status = Some(trf("The text is cut at {kb} KB", &[("kb", &(MAX_CONTEXT_MARKDOWN / 1024))]));
+                        }
+                    }
+                    if app.ui.context.focus == Some(Focus::Text) {
+                        resp.request_focus();
+                        app.ui.context.focus = None;
+                    }
+                    if resp.lost_focus() {
+                        commit(app, &mut buf);
                     }
                 }
-                if app.ui.context.focus == Some(Focus::Text) {
-                    resp.request_focus();
-                    app.ui.context.focus = None;
-                }
-                if resp.lost_focus() {
-                    commit(app, &mut buf);
-                }
-            }
-        });
+            },
+        );
         ui.add_space(8.0);
 
         // Where it sits, and what can be done with it.

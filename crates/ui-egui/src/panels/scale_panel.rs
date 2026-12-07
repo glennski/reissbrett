@@ -126,7 +126,7 @@ fn scale_about(b: reissbrett_geom::Rect, anchor: (u8, u8), k: f64) -> Option<(f6
 fn anchor_picker(ui: &mut Ui, cur: (u8, u8)) -> Option<(u8, u8)> {
     let t = Tokens::get(ui.ctx());
     let (r, _) = ui.allocate_exact_size(vec2(48.0, 48.0), Sense::hover());
-    ui.painter().rect_filled(r, CornerRadius::same(5), t.field);
+    ui.painter().rect_filled(r, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.field);
     let mut out = None;
     for row in 0..3u8 {
         for col in 0..3u8 {
@@ -145,7 +145,7 @@ fn anchor_picker(ui: &mut Ui, cur: (u8, u8)) -> Option<(u8, u8)> {
             }
         }
     }
-    ui.painter().rect_stroke(r, CornerRadius::same(5), Stroke::new(1.0, t.border), StrokeKind::Inside);
+    ui.painter().rect_stroke(r, CornerRadius::same(crate::theme::RADIUS_CONTROL), Stroke::new(1.0, t.border), StrokeKind::Inside);
     out
 }
 

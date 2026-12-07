@@ -147,13 +147,14 @@ pub(crate) fn raise_window_with_keyboard(ctx: &Context, windows: &[egui::Id]) {
     }
 }
 
-/// A window styled like the dialogs that the user can move.
+/// A window styled like the dialogs that the user can move: the dialog material (95 % of the panel
+/// colour; egui cannot blur what is behind it), R20 and 24 pt of outer space.
 pub(crate) fn floating<'a>(title: &'a str, ctx: &Context) -> egui::Window<'a> {
     let t = Tokens::get(ctx);
     egui::Window::new(title)
         .collapsible(false)
         .resizable(false)
-        .frame(egui::Frame::window(&ctx.global_style()).fill(t.panel).inner_margin(egui::Margin::same(20)))
+        .frame(egui::Frame::window(&ctx.global_style()).fill(t.glass_dialog).inner_margin(egui::Margin::same(24)))
 }
 
 /// The About window's tabs.
@@ -192,7 +193,7 @@ pub(crate) fn tab_strip<T: Copy + PartialEq>(ui: &mut egui::Ui, t: &Tokens, tabs
             let (r, resp) = ui.allocate_exact_size(vec2(galley.size().x + 16.0, 24.0), Sense::click());
             crate::a11y::tab(&resp, label, active);
             if active || resp.hovered() {
-                ui.painter().rect_filled(r, CornerRadius::same(5), t.hover);
+                ui.painter().rect_filled(r, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
             }
             ui.painter().galley(egui::pos2(r.min.x + 8.0, r.center().y - galley.size().y / 2.0), galley, t.text);
             if resp.clicked() {

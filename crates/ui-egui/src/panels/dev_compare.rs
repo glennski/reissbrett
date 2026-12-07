@@ -281,10 +281,10 @@ pub(crate) fn header(ui: &mut Ui, t: &Tokens, title: &str, name: &str, mode: &mu
         let on = *mode == *m;
         crate::a11y::tab(&resp, label, on);
         if on {
-            ui.painter().rect_filled(cell, CornerRadius::same(5), t.field);
-            ui.painter().rect_stroke(cell, CornerRadius::same(5), Stroke::new(1.0, t.border), StrokeKind::Inside);
+            ui.painter().rect_filled(cell, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.field);
+            ui.painter().rect_stroke(cell, CornerRadius::same(crate::theme::RADIUS_CONTROL), Stroke::new(1.0, t.border), StrokeKind::Inside);
         } else if resp.hovered() {
-            ui.painter().rect_filled(cell, CornerRadius::same(5), t.hover);
+            ui.painter().rect_filled(cell, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
         }
         ui.painter().galley(cell.center() - g.size() / 2.0, g, if on { t.text } else { t.text_secondary });
         if resp.clicked() {
@@ -436,9 +436,9 @@ pub(crate) fn change_row(
     let resp = resp.on_hover_text(tip);
     crate::a11y::list_item(&resp, &format!("{} {name}", tr(kind.label())), selected);
     if selected {
-        ui.painter().rect_filled(row.shrink2(vec2(8.0, 1.0)), CornerRadius::same(5), t.selected_row);
+        ui.painter().rect_filled(row.shrink2(vec2(8.0, 1.0)), CornerRadius::same(crate::theme::RADIUS_CONTROL), t.selected_row);
     } else if resp.hovered() {
-        ui.painter().rect_filled(row.shrink2(vec2(8.0, 1.0)), CornerRadius::same(5), t.hover);
+        ui.painter().rect_filled(row.shrink2(vec2(8.0, 1.0)), CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
     }
     let col = kind_color(t, kind);
     let tag = ui.painter().layout_no_wrap(tr(kind.label()).into(), semibold(9.0), col);

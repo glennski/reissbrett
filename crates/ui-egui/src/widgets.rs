@@ -16,7 +16,33 @@ pub mod font_preview;
 pub mod style_picker;
 
 pub const ROW_H: f32 = 32.0;
-pub const FIELD_H: f32 = 24.0;
+/// A compact control's height (the design's `control/field-height`; it was 24 before 0.21).
+pub const FIELD_H: f32 = 28.0;
+/// A compact control's corner radius ([`crate::theme::RADIUS_CONTROL`]); a search field is a pill.
+pub const FIELD_RADIUS: u8 = crate::theme::RADIUS_CONTROL;
+/// The text size of a control's label and value (a 16 pt line, centred in the control).
+pub const CONTROL_FONT: f32 = 12.0;
+/// A normal field's or text button's side inset (`control/content-inset`).
+pub const INSET: f32 = 12.0;
+/// A narrow number or format field's side inset (`control/content-inset-tight`).
+pub const INSET_TIGHT: f32 = 8.0;
+/// A search field's side inset (`control/search-inset`).
+pub const INSET_SEARCH: f32 = 16.0;
+/// A field narrower than this takes the tight inset.
+pub const TIGHT_BELOW: f32 = 88.0;
+/// From a stacked field's label to the field (`control/label-gap`), and from the field to its hint.
+pub const LABEL_GAP: f32 = 6.0;
+pub const HINT_GAP: f32 = 4.0;
+
+/// The inset of the text in a field `width` wide: 12, or 8 in the dense property columns.
+pub fn content_inset(width: f32) -> f32 {
+    if width < TIGHT_BELOW { INSET_TIGHT } else { INSET }
+}
+
+/// The radius of a pill (a search field) of height `height`.
+pub fn pill(height: f32) -> CornerRadius {
+    CornerRadius::same((height / 2.0).clamp(0.0, 255.0) as u8)
+}
 pub const PAD: f32 = 16.0;
 /// A section's right margin: 8. The panel's grid is `16 | 88 | 8 | 88 | 8 | 24 | 8`: a 240 pt
 /// panel, its content 16 in from the left and 8 from the right, two 88 pt columns, an 8 pt gutter
@@ -411,15 +437,25 @@ fn paint_number_field_lead(ui: &mut Ui, lead: &Lead, lead_rect: Rect, rect: Rect
     match lead {
         Lead::Text(s) => {
             // Whole points: egui rounds wrap width to GUI_ROUNDING, which wraps a fractional label column.
-            let galley = crate::bidi::name_galley(ui.painter(), s, regular(11.0), t.text_secondary, (lead_w - 12.0).ceil());
+            let galley = crate::bidi::name_galley(
+                ui.painter(),
+                s,
+                regular(CONTROL_FONT),
+                t.text_secondary,
+                (lead_w - content_inset(rect.width()) - 4.0).ceil(),
+            );
             // A label cut short shows whole on hover.
             if galley.elided {
                 lead_resp.clone().on_hover_text(*s);
             }
-            ui.painter().galley(pos2(lead_rect.min.x + 8.0, rect.center().y - galley.size().y / 2.0), galley, t.text_secondary);
+            ui.painter().galley(
+                pos2(lead_rect.min.x + content_inset(rect.width()), rect.center().y - galley.size().y / 2.0),
+                galley,
+                t.text_secondary,
+            );
         }
         Lead::Icon(i, _) => {
-            icons::paint(ui.painter(), Rect::from_center_size(lead_rect.center() + vec2(1.0, 0.0), vec2(14.0, 14.0)), *i, t.icon_secondary);
+            icons::paint(ui.painter(), Rect::from_center_size(lead_rect.center(), vec2(14.0, 14.0)), *i, t.icon_secondary);
         }
         Lead::None | Lead::Named(_) => {}
     }
@@ -447,7 +483,7 @@ fn number_field_impl(
     }
     let mut out: Option<Edit> = None;
     let lead_w = match lead {
-        Lead::None | Lead::Named(_) => 6.0,
+        Lead::None | Lead::Named(_) => content_inset(width),
         Lead::Text(s) => text_lead_width(ui, s, width),
         Lead::Icon(..) => 24.0,
     };
@@ -475,11 +511,11 @@ fn number_field_impl(
     // The label scrubs with the pointer; the keyboard stops at the value only.
     let lead_resp = ui.interact(lead_rect, id.with("lead"), Sense::CLICK | Sense::DRAG);
     let hovered = field_resp.hovered() || lead_resp.hovered() || editing.is_some();
-    ui.painter().rect_filled(rect, CornerRadius::same(5), t.field);
+    ui.painter().rect_filled(rect, CornerRadius::same(FIELD_RADIUS), t.field);
     if editing.is_some() {
-        ui.painter().rect_stroke(rect, CornerRadius::same(5), Stroke::new(1.0, crate::theme::ACCENT), StrokeKind::Inside);
+        ui.painter().rect_stroke(rect, CornerRadius::same(FIELD_RADIUS), Stroke::new(1.0, crate::theme::ACCENT), StrokeKind::Inside);
     } else if hovered {
-        ui.painter().rect_stroke(rect, CornerRadius::same(5), Stroke::new(1.0, t.field_hover_border), StrokeKind::Inside);
+        ui.painter().rect_stroke(rect, CornerRadius::same(FIELD_RADIUS), Stroke::new(1.0, t.field_hover_border), StrokeKind::Inside);
     }
     paint_number_field_lead(ui, &lead, lead_rect, rect, lead_w, &lead_resp, &t);
     if lead_resp.hovered() || lead_resp.dragged() || (alt_now && editing.is_none() && field_resp.hovered()) || (alt_scrub && field_resp.dragged()) {
@@ -574,10 +610,10 @@ fn number_field_impl(
             let te = egui::TextEdit::singleline(&mut text)
                 .id(id.with("te"))
                 .frame(egui::Frame::NONE)
-                .font(regular(11.0))
+                .font(regular(CONTROL_FONT))
                 .desired_width(edit_rect.width() - 6.0)
                 .align(egui::Align2::LEFT_CENTER);
-            // TextEdit already reserves the theme's 24 pt interaction height. Insetting its
+            // TextEdit already reserves the theme's interaction height (a field's 28 pt). Insetting its
             // top would move its baseline below the centered value painted while idle.
             let mut child = ui.new_child(egui::UiBuilder::new().max_rect(edit_rect));
             let r = child.add(te);
@@ -651,7 +687,7 @@ fn number_field_impl(
             };
             let col = if value.is_some() { t.text } else { t.text_secondary };
             // A value too long for its room ends in "…", so a cut number never reads as another.
-            crate::bidi::paint_name(ui.painter(), pos2(edit_rect.min.x, rect.center().y), &s, regular(11.0), col, edit_rect.width());
+            crate::bidi::paint_name(ui.painter(), pos2(edit_rect.min.x, rect.center().y), &s, regular(CONTROL_FONT), col, edit_rect.width());
         }
     }
     // The variable button shows while the pointer is over a bindable field.
@@ -676,8 +712,9 @@ fn number_field_impl(
 /// The width a text label takes at the start of a field `field_w` wide: the label as drawn plus
 /// its padding, leaving the value room for a few characters (a longer label ends in an ellipsis).
 pub(crate) fn text_lead_width(ui: &Ui, label: &str, field_w: f32) -> f32 {
-    let text = ui.painter().layout_no_wrap(label.to_string(), regular(11.0), Color32::PLACEHOLDER).size().x;
-    (12.0 + text).min(field_w - 32.0).max(24.0)
+    let text = ui.painter().layout_no_wrap(label.to_string(), regular(CONTROL_FONT), Color32::PLACEHOLDER).size().x;
+    // The label starts at the field's inset and is followed by 4 before the value.
+    (content_inset(field_w) + text + 4.0).min(field_w - 32.0).max(24.0)
 }
 
 /// A field bound to a variable: the lead, then the variable's name in a chip; the chip opens the
@@ -687,15 +724,22 @@ pub fn bound_field(ui: &mut Ui, id: Id, lead: Lead, rect: Rect, name: &str) -> O
     let t = Tokens::get(ui.ctx());
     let resp = ui.interact(rect, id.with("bound"), Sense::click());
     a11y::combo(&resp, lead.name(), name, false);
-    ui.painter().rect_filled(rect, CornerRadius::same(5), t.field);
+    ui.painter().rect_filled(rect, CornerRadius::same(FIELD_RADIUS), t.field);
     if resp.hovered() {
-        ui.painter().rect_stroke(rect, CornerRadius::same(5), Stroke::new(1.0, t.field_hover_border), StrokeKind::Inside);
+        ui.painter().rect_stroke(rect, CornerRadius::same(FIELD_RADIUS), Stroke::new(1.0, t.field_hover_border), StrokeKind::Inside);
     }
     let lead_w = match lead {
         Lead::None | Lead::Named(_) => 4.0,
         Lead::Text(s) => {
             let w = text_lead_width(ui, s, rect.width());
-            crate::bidi::paint_name(ui.painter(), pos2(rect.min.x + 8.0, rect.center().y), s, regular(11.0), t.text_secondary, w - 12.0);
+            crate::bidi::paint_name(
+                ui.painter(),
+                pos2(rect.min.x + content_inset(rect.width()), rect.center().y),
+                s,
+                regular(CONTROL_FONT),
+                t.text_secondary,
+                w - content_inset(rect.width()) - 4.0,
+            );
             w
         }
         Lead::Icon(i, _) => {
@@ -709,7 +753,7 @@ pub fn bound_field(ui: &mut Ui, id: Id, lead: Lead, rect: Rect, name: &str) -> O
     ui.painter().rect_stroke(chip, CornerRadius::same(4), Stroke::new(1.0, t.border), StrokeKind::Inside);
     // Grouped names ("size/card") show their last part; the tooltip has the full name.
     let short = name.rsplit('/').next().unwrap_or(name);
-    let galley = ui.painter().layout_no_wrap(short.to_string(), regular(11.0), t.text);
+    let galley = ui.painter().layout_no_wrap(short.to_string(), regular(CONTROL_FONT), t.text);
     ui.painter().with_clip_rect(chip.shrink2(vec2(5.0, 0.0))).galley(pos2(chip.min.x + 5.0, chip.center().y - galley.size().y / 2.0), galley, t.text);
     let dresp = ui.interact(dr, id.with("detach"), Sense::click()).tip(tr("Detach variable"));
     if resp.hovered() || dresp.hovered() || dresp.has_focus() {
@@ -756,12 +800,12 @@ pub fn multiline_field(ui: &mut Ui, id: Id, value: &str, hint: &str, rows: usize
     ui.horizontal(|ui| {
         ui.add_space(PAD);
         let w = ui.available_width() - PAD;
-        let r = egui::Frame::NONE.fill(t.field).corner_radius(CornerRadius::same(5)).inner_margin(egui::Margin::same(6)).show(ui, |ui| {
+        let r = egui::Frame::NONE.fill(t.field).corner_radius(CornerRadius::same(FIELD_RADIUS)).inner_margin(egui::Margin::same(6)).show(ui, |ui| {
             ui.add(
                 egui::TextEdit::multiline(&mut text)
                     .id(te)
                     .frame(egui::Frame::NONE)
-                    .font(regular(11.0))
+                    .font(regular(CONTROL_FONT))
                     .hint_text(hint)
                     .desired_rows(rows)
                     .desired_width(w - 12.0),
@@ -815,11 +859,11 @@ fn text_field_in(ui: &mut Ui, id: Id, value: &str, rect: Rect, placeholder: &str
     let resp = ui.interact(rect, id.with("click"), field_sense(editing.is_some()));
     let shown = if secret { std::borrow::Cow::Owned("•".repeat(value.chars().count())) } else { std::borrow::Cow::Borrowed(value) };
     a11y::text(&resp, name, &shown);
-    ui.painter().rect_filled(rect, CornerRadius::same(5), t.field);
+    ui.painter().rect_filled(rect, CornerRadius::same(FIELD_RADIUS), t.field);
     if editing.is_some() {
-        ui.painter().rect_stroke(rect, CornerRadius::same(5), Stroke::new(1.0, crate::theme::ACCENT), StrokeKind::Inside);
+        ui.painter().rect_stroke(rect, CornerRadius::same(FIELD_RADIUS), Stroke::new(1.0, crate::theme::ACCENT), StrokeKind::Inside);
     } else if resp.hovered() {
-        ui.painter().rect_stroke(rect, CornerRadius::same(5), Stroke::new(1.0, t.field_hover_border), StrokeKind::Inside);
+        ui.painter().rect_stroke(rect, CornerRadius::same(FIELD_RADIUS), Stroke::new(1.0, t.field_hover_border), StrokeKind::Inside);
     }
     let started = editing.is_none() && resp.clicked();
     if started {
@@ -857,9 +901,10 @@ fn text_field_in(ui: &mut Ui, id: Id, value: &str, rect: Rect, placeholder: &str
             let (s, col) = if value.is_empty() { (placeholder, t.text_tertiary) } else { (&*shown, t.text) };
             // Long text ends in an ellipsis inside the field; hovering shows the whole value (not
             // of a secret one: that is a key).
-            let fitted = elide(ui, s, rect.width() - 16.0);
-            let painter = ui.painter().with_clip_rect(rect.shrink2(vec2(8.0, 0.0)));
-            painter.text(pos2(rect.min.x + 8.0, rect.center().y), Align2::LEFT_CENTER, &fitted, regular(11.0), col);
+            let inset = content_inset(rect.width());
+            let fitted = elide(ui, s, rect.width() - 2.0 * inset);
+            let painter = ui.painter().with_clip_rect(rect.shrink2(vec2(inset, 0.0)));
+            painter.text(pos2(rect.min.x + inset, rect.center().y), Align2::LEFT_CENTER, &fitted, regular(CONTROL_FONT), col);
             if fitted != s && !secret && !value.is_empty() {
                 resp.on_hover_text(value);
             }
@@ -874,17 +919,22 @@ fn text_field_in(ui: &mut Ui, id: Id, value: &str, rect: Rect, placeholder: &str
 /// editor is more than a line of text, and in a box of one line's height the text hangs below the
 /// middle (#1703).
 pub(crate) fn field_editor(ui: &mut Ui, rect: Rect, id: Id, text: &mut String, hint: &str, password: bool) -> Response {
+    field_editor_inset(ui, rect, id, text, hint, password, content_inset(rect.width()))
+}
+
+/// [`field_editor`] with the text `inset` in from each side of `rect` (a search field's is its own).
+pub(crate) fn field_editor_inset(ui: &mut Ui, rect: Rect, id: Id, text: &mut String, hint: &str, password: bool, inset: f32) -> Response {
     let t = Tokens::get(ui.ctx());
-    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect.shrink2(vec2(8.0, 0.0))));
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect.shrink2(vec2(inset, 0.0))));
     let r = child.add(
         egui::TextEdit::singleline(text)
             .id(id)
             .frame(egui::Frame::NONE)
             .password(password)
             .align(Align2::LEFT_CENTER)
-            .font(regular(11.0))
-            .hint_text(egui::RichText::new(hint).font(regular(11.0)).color(t.text_tertiary))
-            .desired_width(rect.width() - 16.0)
+            .font(regular(CONTROL_FONT))
+            .hint_text(egui::RichText::new(hint).font(regular(CONTROL_FONT)).color(t.text_tertiary))
+            .desired_width((rect.width() - 2.0 * inset).max(0.0))
             .min_size(vec2(0.0, rect.height())),
     );
     select_all_on_focus(ui, &r, text);
@@ -895,11 +945,27 @@ pub(crate) fn field_editor(ui: &mut Ui, rect: Rect, id: Id, text: &mut String, h
 /// accent outline while it has the keyboard.
 pub(crate) fn search_box(ui: &mut Ui, field: Rect, id: Id, text: &mut String, hint: &str) -> Response {
     let t = Tokens::get(ui.ctx());
-    ui.painter().rect_filled(field, CornerRadius::same(5), t.field);
-    icons::paint(ui.painter(), Rect::from_center_size(pos2(field.min.x + 12.0, field.center().y), vec2(12.0, 12.0)), Icon::Search, t.icon_secondary);
-    let r = field_editor(ui, Rect::from_min_max(pos2(field.min.x + 16.0, field.min.y), field.max), id, text, hint, false);
+    // A pill: its ends are half its height, the magnifier sits in a square 12 pt slot 16 in from
+    // the edge, and the text follows it.
+    ui.painter().rect_filled(field, pill(field.height()), t.field);
+    icons::paint(
+        ui.painter(),
+        Rect::from_center_size(pos2(field.min.x + INSET_SEARCH + 6.0, field.center().y), vec2(12.0, 12.0)),
+        Icon::Search,
+        t.icon_secondary,
+    );
+    let text_from = field.min.x + INSET_SEARCH + 12.0 + 8.0;
+    let r = field_editor_inset(
+        ui,
+        Rect::from_min_max(pos2(text_from, field.min.y), pos2((field.max.x - INSET_SEARCH).max(text_from), field.max.y)),
+        id,
+        text,
+        hint,
+        false,
+        0.0,
+    );
     if r.has_focus() {
-        ui.painter().rect_stroke(field, CornerRadius::same(5), Stroke::new(1.0, crate::theme::ACCENT), egui::StrokeKind::Inside);
+        ui.painter().rect_stroke(field, pill(field.height()), Stroke::new(1.0, crate::theme::ACCENT), egui::StrokeKind::Inside);
     }
     r
 }
@@ -910,12 +976,12 @@ pub(crate) fn search_box(ui: &mut Ui, field: Rect, id: Id, text: &mut String, hi
 pub fn text_input(ui: &mut Ui, id: Id, text: &mut String, width: f32, hint: &str) -> Response {
     let t = Tokens::get(ui.ctx());
     let (rect, _) = ui.allocate_exact_size(vec2(width, FIELD_H), Sense::hover());
-    ui.painter().rect_filled(rect, CornerRadius::same(5), t.field);
+    ui.painter().rect_filled(rect, CornerRadius::same(FIELD_RADIUS), t.field);
     let r = field_editor(ui, rect, id, text, hint, false);
     if r.has_focus() {
-        ui.painter().rect_stroke(rect, CornerRadius::same(5), Stroke::new(1.0, crate::theme::ACCENT), StrokeKind::Inside);
+        ui.painter().rect_stroke(rect, CornerRadius::same(FIELD_RADIUS), Stroke::new(1.0, crate::theme::ACCENT), StrokeKind::Inside);
     } else if ui.rect_contains_pointer(rect) {
-        ui.painter().rect_stroke(rect, CornerRadius::same(5), Stroke::new(1.0, t.field_hover_border), StrokeKind::Inside);
+        ui.painter().rect_stroke(rect, CornerRadius::same(FIELD_RADIUS), Stroke::new(1.0, t.field_hover_border), StrokeKind::Inside);
     }
     r
 }
@@ -1008,11 +1074,12 @@ pub fn dropdown_lead(ui: &mut Ui, label: &str, width: f32, lead: Option<DropLead
     let (rect, resp) = ui.allocate_exact_size(vec2(width, FIELD_H), Sense::click());
     a11y::combo(&resp, "", label, a11y::menu_open(&resp));
     let bg = t.field;
-    ui.painter().rect_filled(rect, CornerRadius::same(5), bg);
+    ui.painter().rect_filled(rect, CornerRadius::same(FIELD_RADIUS), bg);
     if resp.hovered() {
-        ui.painter().rect_stroke(rect, CornerRadius::same(5), Stroke::new(1.0, t.field_hover_border), StrokeKind::Inside);
+        ui.painter().rect_stroke(rect, CornerRadius::same(FIELD_RADIUS), Stroke::new(1.0, t.field_hover_border), StrokeKind::Inside);
     }
-    let mut x = rect.min.x + 8.0;
+    let inset = content_inset(width);
+    let mut x = rect.min.x + inset;
     match lead {
         Some(DropLead::Icon(i)) => {
             icons::paint(ui.painter(), Rect::from_center_size(pos2(x + 6.0, rect.center().y), vec2(14.0, 14.0)), i, t.icon_secondary);
@@ -1026,16 +1093,22 @@ pub fn dropdown_lead(ui: &mut Ui, label: &str, width: f32, lead: Option<DropLead
     }
     // One line: a label longer than the field (a variable font style like "SemiBold SemiCondensed",
     // a long translation) ends with an ellipsis and shows in full on hover.
-    let shown = elide(ui, label, rect.max.x - x - 20.0);
-    let galley = ui.painter().layout_no_wrap(shown.clone(), regular(11.0), t.text);
+    // The chevron has a square 12 pt slot at the inset; the label ends 4 before it.
+    let shown = elide(ui, label, rect.max.x - inset - 12.0 - 4.0 - x);
+    let galley = ui.painter().layout_no_wrap(shown.clone(), regular(CONTROL_FONT), t.text);
     ui.painter().galley(pos2(x, rect.center().y - galley.size().y / 2.0), galley, t.text);
-    icons::paint(ui.painter(), Rect::from_center_size(pos2(rect.max.x - 10.0, rect.center().y), vec2(12.0, 12.0)), Icon::Chevron, t.icon_secondary);
+    icons::paint(
+        ui.painter(),
+        Rect::from_center_size(pos2(rect.max.x - inset - 6.0, rect.center().y), vec2(12.0, 12.0)),
+        Icon::Chevron,
+        t.icon_secondary,
+    );
     if shown != label { resp.on_hover_text(label) } else { resp }
 }
 
-/// `s` shortened with an ellipsis to fit `max_w` on one line at the UI's 11 px.
+/// `s` shortened with an ellipsis to fit `max_w` on one line at a control's 12 px.
 pub fn elide(ui: &Ui, s: &str, max_w: f32) -> String {
-    elide_font(ui, s, max_w, regular(11.0))
+    elide_font(ui, s, max_w, regular(CONTROL_FONT))
 }
 
 /// [`elide`] in `font`.
@@ -1113,7 +1186,7 @@ pub fn segmented_text(ui: &mut Ui, labels: &[&str], active: usize) -> Option<usi
     let cell = (ui.available_width() / labels.len().max(1) as f32).floor();
     segments(ui, labels, Some(active), cell, false, |ui, r, i, on, t| {
         let label = labels.get(i).copied().unwrap_or_default();
-        let font = if on { semibold(11.0) } else { regular(11.0) };
+        let font = if on { semibold(CONTROL_FONT) } else { regular(CONTROL_FONT) };
         let shown = elide_font(ui, label, r.width() - 12.0, font.clone());
         ui.painter().text(r.center(), Align2::CENTER_CENTER, shown, font, if on { t.text } else { t.text_secondary });
     })
@@ -1132,7 +1205,7 @@ fn segments(
     let t = Tokens::get(ui.ctx());
     let w = cell * names.len() as f32;
     let (rect, _) = ui.allocate_exact_size(vec2(w, FIELD_H), Sense::hover());
-    ui.painter().rect_filled(rect, CornerRadius::same(5), t.field);
+    ui.painter().rect_filled(rect, CornerRadius::same(FIELD_RADIUS), t.field);
     let mut out = None;
     for (i, name) in names.iter().enumerate() {
         let r = Rect::from_min_size(pos2(rect.min.x + i as f32 * cell, rect.min.y), vec2(cell, FIELD_H));
@@ -1141,11 +1214,13 @@ fn segments(
             resp = resp.on_hover_text(*name);
         }
         a11y::toggle(&resp, name, active == Some(i));
+        // The raised cell is 2 in from the track: the concentric radius, 8 less 2.
+        let cell_radius = crate::theme::concentric(FIELD_RADIUS, 2.0, r.height() - 4.0);
         if active == Some(i) {
-            ui.painter().rect_filled(r.shrink(2.0), CornerRadius::same(4), t.panel);
-            ui.painter().rect_stroke(r.shrink(2.0), CornerRadius::same(4), Stroke::new(1.0, t.border), StrokeKind::Inside);
+            ui.painter().rect_filled(r.shrink(2.0), cell_radius, t.panel);
+            ui.painter().rect_stroke(r.shrink(2.0), cell_radius, Stroke::new(1.0, t.border), StrokeKind::Inside);
         } else if resp.hovered() {
-            ui.painter().rect_filled(r.shrink(2.0), CornerRadius::same(4), t.hover);
+            ui.painter().rect_filled(r.shrink(2.0), cell_radius, t.hover);
         }
         paint(ui, r, i, active == Some(i), &t);
         if resp.clicked() {
@@ -1229,7 +1304,7 @@ pub fn section_header_resp(ui: &mut Ui, title: &str, buttons: &[(Icon, &str)], d
         let r = flip_rect(rtl, rect, Rect::from_min_size(pos2(x - 24.0, rect.center().y - 12.0), vec2(24.0, 24.0)));
         let resp = ui.interact(r, ui.scope_id().with(("hdr", title, i)), Sense::click()).tip(*tip);
         if resp.hovered() {
-            ui.painter().rect_filled(r, CornerRadius::same(5), t.hover);
+            ui.painter().rect_filled(r, CornerRadius::same(FIELD_RADIUS), t.hover);
         }
         icons::paint(ui.painter(), icon_glyph_rect(r), *icon, t.icon);
         if resp.clicked() {
@@ -1283,7 +1358,7 @@ pub fn icon_button_at(ui: &mut Ui, id: Id, rect: Rect, icon: Icon, tip: &str) ->
     let t = Tokens::get(ui.ctx());
     let resp = ui.interact(rect, id, Sense::click()).tip(tip);
     if resp.hovered() {
-        ui.painter().rect_filled(rect, CornerRadius::same(5), t.hover);
+        ui.painter().rect_filled(rect, CornerRadius::same(FIELD_RADIUS), t.hover);
     }
     icons::paint(ui.painter(), icon_glyph_rect(rect), icon, t.icon);
     resp.clicked()
@@ -1335,8 +1410,8 @@ pub fn drag_ghost(ctx: &egui::Context, at: egui::Pos2, galley: std::sync::Arc<eg
     ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
     let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, Id::unique("drag_ghost")));
     let r = Rect::from_min_size(at + vec2(14.0, 10.0), galley.size() + vec2(16.0, 8.0));
-    painter.rect_filled(r, CornerRadius::same(5), t.panel);
-    painter.rect_stroke(r, CornerRadius::same(5), Stroke::new(1.0, crate::theme::ACCENT), StrokeKind::Inside);
+    painter.rect_filled(r, CornerRadius::same(FIELD_RADIUS), t.panel);
+    painter.rect_stroke(r, CornerRadius::same(FIELD_RADIUS), Stroke::new(1.0, crate::theme::ACCENT), StrokeKind::Inside);
     painter.galley(r.min + vec2(8.0, 4.0), galley, t.text);
 }
 
@@ -1376,7 +1451,7 @@ pub fn paint_field(
 ) -> (Response, Option<FieldEdit>) {
     let t = Tokens::get(ui.ctx());
     let (r, _) = ui.allocate_exact_size(vec2(width, FIELD_H), Sense::hover());
-    ui.painter().rect_filled(r, CornerRadius::same(5), t.field);
+    ui.painter().rect_filled(r, CornerRadius::same(FIELD_RADIUS), t.field);
     let sw = Rect::from_min_size(pos2(r.min.x + 4.0, r.center().y - 8.0), vec2(16.0, 16.0));
     paint_swatch(ui.painter(), sw, paint);
     let swatch = ui.interact(sw.expand(2.0), id, Sense::click()).tip(tr("Edit colour"));
@@ -1525,7 +1600,7 @@ pub fn checkbox_tri(ui: &mut Ui, state: Option<bool>, label: &str) -> bool {
         ui.painter().rect_stroke(b, CornerRadius::same(3), Stroke::new(1.0, t.border_strong), StrokeKind::Inside);
     }
     let (x, align) = if rtl { (b.min.x - 8.0, Align2::RIGHT_CENTER) } else { (b.max.x + 8.0, Align2::LEFT_CENTER) };
-    ui.painter().text(pos2(x, rect.center().y), align, label, regular(11.0), t.text);
+    ui.painter().text(pos2(x, rect.center().y), align, label, regular(CONTROL_FONT), t.text);
     resp.clicked()
 }
 
@@ -1543,7 +1618,7 @@ pub fn radio(ui: &mut Ui, on: bool, label: &str) -> bool {
         ui.painter().circle_stroke(c, 6.5, Stroke::new(1.0, if resp.hovered() { crate::theme::ACCENT } else { t.border_strong }));
     }
     let align = if rtl { Align2::RIGHT_CENTER } else { Align2::LEFT_CENTER };
-    ui.painter().text(pos2(flip_x(rtl, rect, rect.min.x + 22.0), rect.center().y), align, label, regular(11.0), t.text);
+    ui.painter().text(pos2(flip_x(rtl, rect, rect.min.x + 22.0), rect.center().y), align, label, regular(CONTROL_FONT), t.text);
     resp.clicked()
 }
 
@@ -1551,9 +1626,11 @@ pub fn radio(ui: &mut Ui, on: bool, label: &str) -> bool {
 /// button is grey with dim text (still readable) and never reports clicks.
 pub fn button(ui: &mut Ui, label: &str, primary: bool, enabled: bool) -> Response {
     let t = Tokens::get(ui.ctx());
-    let galley = ui.painter().layout_no_wrap(label.to_string(), regular(11.0), t.text);
+    let galley = ui.painter().layout_no_wrap(label.to_string(), regular(CONTROL_FONT), t.text);
     let sense = if enabled { Sense::click() } else { Sense::hover() };
-    let (rect, resp) = ui.allocate_exact_size(vec2(galley.size().x + 24.0, FIELD_H), sense);
+    // At least the whole label and 12 on each side, rounded up to a multiple of 4.
+    let width = ((galley.size().x + 2.0 * INSET) / 4.0).ceil() * 4.0;
+    let (rect, resp) = ui.allocate_exact_size(vec2(width, FIELD_H), sense);
     a11y::button(&resp, label);
     let (fill, text) = match (enabled, primary, resp.hovered()) {
         (false, true, _) => (t.field, t.text_tertiary),
@@ -1563,11 +1640,11 @@ pub fn button(ui: &mut Ui, label: &str, primary: bool, enabled: bool) -> Respons
         (true, false, false) => (Color32::TRANSPARENT, t.text),
         (true, false, true) => (t.hover, t.text),
     };
-    ui.painter().rect_filled(rect, CornerRadius::same(5), fill);
+    ui.painter().rect_filled(rect, CornerRadius::same(FIELD_RADIUS), fill);
     if !primary {
-        ui.painter().rect_stroke(rect, CornerRadius::same(5), Stroke::new(1.0, t.border_strong), StrokeKind::Inside);
+        ui.painter().rect_stroke(rect, CornerRadius::same(FIELD_RADIUS), Stroke::new(1.0, t.border_strong), StrokeKind::Inside);
     }
-    ui.painter().text(rect.center(), Align2::CENTER_CENTER, label, regular(11.0), text);
+    ui.painter().text(rect.center(), Align2::CENTER_CENTER, label, regular(CONTROL_FONT), text);
     resp
 }
 

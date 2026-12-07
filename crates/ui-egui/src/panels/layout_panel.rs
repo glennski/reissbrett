@@ -290,7 +290,7 @@ fn add_slot(ui: &mut Ui, label: &str, tip: &str, width: f32) -> egui::Response {
     let (r, resp) = ui.allocate_exact_size(vec2(width, FIELD_H), Sense::click());
     let resp = resp.tip(tip);
     let border = if resp.hovered() { t.field_hover_border } else { t.border };
-    ui.painter().rect_stroke(r, CornerRadius::same(5), Stroke::new(1.0, border), StrokeKind::Inside);
+    ui.painter().rect_stroke(r, CornerRadius::same(crate::theme::RADIUS_CONTROL), Stroke::new(1.0, border), StrokeKind::Inside);
     icons::paint(ui.painter(), Rect::from_center_size(pos2(r.min.x + 12.0, r.center().y), vec2(10.0, 10.0)), Icon::Plus, t.icon_secondary);
     ui.painter().text(pos2(r.min.x + 22.0, r.center().y), Align2::LEFT_CENTER, label, regular(11.0), t.text_secondary);
     resp
@@ -303,7 +303,7 @@ fn alignment(app: &mut FigApp, ui: &mut Ui, ids: &[NodeId], l: &AutoLayout) {
     let grid_mode = l.mode == LayoutMode::Grid;
     block(ui, 76.0, 6.0, |ui| {
         let (grid, _) = ui.allocate_exact_size(vec2(72.0, 64.0), Sense::hover());
-        ui.painter().rect_filled(grid, CornerRadius::same(5), t.field);
+        ui.painter().rect_filled(grid, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.field);
         let horizontal = l.mode != LayoutMode::Vertical;
         let cur_main = match l.main_align {
             MainAlign::Min => 0,

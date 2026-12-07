@@ -17,7 +17,7 @@ pub(super) fn caption(ui: &mut Ui, s: &str) {
 pub(super) fn text_seg(ui: &mut Ui, salt: &str, items: &[(&str, &str)], active: Option<usize>, width: f32) -> Option<usize> {
     let t = Tokens::get(ui.ctx());
     let (rect, _) = ui.allocate_exact_size(vec2(width, FIELD_H), Sense::hover());
-    ui.painter().rect_filled(rect, CornerRadius::same(5), t.field);
+    ui.painter().rect_filled(rect, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.field);
     let cell = width / items.len().max(1) as f32;
     let mut out = None;
     for (i, (label, tip)) in items.iter().enumerate() {

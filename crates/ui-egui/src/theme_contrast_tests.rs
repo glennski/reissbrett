@@ -37,6 +37,9 @@ fn text_reads_on_every_surface_it_lands_on() {
             ("hovered row", t.hover),
             ("pressed row", t.pressed),
             ("tab bar", t.tab_bar),
+            ("rail", t.rail),
+            ("hovered rail item", t.rail_hover),
+            ("app chrome", t.chrome),
             ("selected row", t.selected_row),
             ("selected row's child", t.selected_row_child),
             ("component row", t.component_row),
@@ -101,7 +104,8 @@ fn status_and_component_hues_stay_apart_from_the_accent() {
         d.min(360.0 - d)
     };
     for (theme, t) in both() {
-        for accent in [t.accent, t.accent_hover, t.accent_text, t.focus] {
+        // The focus ring is neutral (below), so it has no hue to keep apart.
+        for accent in [t.accent, t.accent_hover, t.accent_text] {
             for (name, other) in
                 [("danger", t.danger), ("warning", t.warning), ("success", t.success), ("component", t.component), ("padding grip", t.padding_grip)]
             {
@@ -109,5 +113,25 @@ fn status_and_component_hues_stay_apart_from_the_accent() {
                 assert!(gap >= 30.0, "{theme}: {accent:?} is only {gap:.0} degrees of hue from {name} {other:?}");
             }
         }
+    }
+}
+
+/// The keyboard ring is ink on the page, not an accent: it has next to no chroma, and reads on the
+/// rail and the app chrome as well as on the panels.
+#[test]
+fn the_focus_ring_is_neutral_and_reads_on_the_shell_too() {
+    for (theme, t) in both() {
+        assert!(Oklch::from_color(color(t.focus)).c < 0.03, "{theme}: the focus ring {:?} is not neutral", t.focus);
+        reads(theme, "focus ring", t.focus, &[("rail", t.rail), ("app chrome", t.chrome), ("canvas", t.canvas)], 3.0);
+    }
+}
+
+/// The rail is darker than the canvas in both themes, and the chrome is one with it.
+#[test]
+fn the_rail_is_darker_than_the_canvas() {
+    for (theme, t) in both() {
+        let luma = |c: Color32| color(c).luminance();
+        assert!(luma(t.rail) < luma(t.canvas), "{theme}: the rail {:?} is not darker than the canvas {:?}", t.rail, t.canvas);
+        assert_eq!(t.rail, t.chrome, "{theme}: the shell is one surface");
     }
 }
