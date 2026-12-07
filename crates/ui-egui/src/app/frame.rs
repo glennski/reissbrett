@@ -1,6 +1,6 @@
 use super::{
-    Arc, CJK_CHANGES, FigApp, LEFT_PANEL, MobilePanel, PANEL_DEFAULT, RIGHT_PANEL, RightTab, TOAST_SECS, ToastClock, Value, a11y, cjk, i18n, icons,
-    json, repaint_in, theme,
+    Arc, CJK_CHANGES, FigApp, LEFT_PANEL, MobilePanel, PANEL_DEFAULT, RIGHT_DEFAULT, RIGHT_PANEL, RightTab, TOAST_SECS, ToastClock, Value, a11y, cjk,
+    i18n, icons, json, repaint_in, theme,
 };
 use crate::notices::Origin;
 
@@ -197,8 +197,10 @@ impl FigApp {
     /// Set the widths asked for this window's side panels (within their limits); the main
     /// window's are kept in the preferences.
     pub fn set_panel_widths(&mut self, left: f32, right: f32) {
-        let within = |w: f32, range: std::ops::RangeInclusive<f32>| if w.is_finite() { w.clamp(*range.start(), *range.end()) } else { PANEL_DEFAULT };
-        (self.ui.left_width, self.ui.right_width) = (within(left, LEFT_PANEL), within(right, RIGHT_PANEL));
+        let within = |w: f32, range: std::ops::RangeInclusive<f32>, default: f32| {
+            if w.is_finite() { w.clamp(*range.start(), *range.end()) } else { default }
+        };
+        (self.ui.left_width, self.ui.right_width) = (within(left, LEFT_PANEL, PANEL_DEFAULT), within(right, RIGHT_PANEL, RIGHT_DEFAULT));
         if self.windows.current == 0 {
             self.session.prefs.panel_widths = (self.ui.left_width, self.ui.right_width);
         }
@@ -219,7 +221,7 @@ impl FigApp {
             ui.painter().vline(x, rows, egui::Stroke::new(2.0, theme::ACCENT));
         }
         if resp.double_clicked() {
-            return Some(PANEL_DEFAULT);
+            return Some(if grows > 0.0 { PANEL_DEFAULT } else { RIGHT_DEFAULT });
         }
         // The edge stays under the pointer where it was grabbed (also back from past a limit).
         let at = resp.interact_pointer_pos().filter(|_| resp.dragged())?;

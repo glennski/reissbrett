@@ -4,7 +4,9 @@ use super::clock::{
 };
 use super::open::open_extensions;
 use super::services::{DialogFuture, PickFuture, Picked, RepaintWaker, Services};
-use super::state::{LEFT_PANEL, LeftTab, MOBILE_STRIP, MobilePanel, NARROW_WIDTH, PANEL_DEFAULT, RIGHT_PANEL, RightTab, TitleBar, fit_panels};
+use super::state::{
+    LEFT_PANEL, LeftTab, MOBILE_STRIP, MobilePanel, NARROW_WIDTH, PANEL_DEFAULT, RIGHT_DEFAULT, RIGHT_PANEL, RightTab, TitleBar, fit_panels,
+};
 use super::{
     Arc, Done, FigApp, NodeId, OsStr, Path, PathBuf, PendingAck, PendingDialog, Poll, Session, TaskContext, UiState, Value, Waker, a11y, branch_ui,
     canvas, cjk, comments, cursors, dev_compare, dialogs, frame_stats, home, home_recents, i18n, icons, import_report, json, layers, live, menus,
@@ -28,8 +30,10 @@ impl FigApp {
         // Widths saved under other limits are clamped to the current ones, not rejected; one that
         // isn't finite falls back to the default.
         let (left_width, right_width) = session.prefs.panel_widths;
-        let within = |w: f32, range: std::ops::RangeInclusive<f32>| if w.is_finite() { w.clamp(*range.start(), *range.end()) } else { PANEL_DEFAULT };
-        let (left_width, right_width) = (within(left_width, LEFT_PANEL), within(right_width, RIGHT_PANEL));
+        let within = |w: f32, range: std::ops::RangeInclusive<f32>, default: f32| {
+            if w.is_finite() { w.clamp(*range.start(), *range.end()) } else { default }
+        };
+        let (left_width, right_width) = (within(left_width, LEFT_PANEL, PANEL_DEFAULT), within(right_width, RIGHT_PANEL, RIGHT_DEFAULT));
         let pages_height = session.prefs.pages_height;
         Self {
             ui: UiState { left_width, right_width, pages_height, ..UiState::default() },

@@ -76,7 +76,7 @@ fn combine_ui(app: &mut FigApp, ui: &mut Ui, doc: &Document, sel: &[NodeId]) {
     }
     row(ui, 32.0, |ui| {
         let label = crate::i18n::command("component.combineVariants", "Combine as variants");
-        if widgets::dropdown(ui, &label, 160.0, Some(Icon::ComponentSet)).clicked() {
+        if widgets::dropdown(ui, &label, 192.0, Some(Icon::ComponentSet)).clicked() {
             app.run("component.combineVariants", json!({"ids": sel}));
         }
     });

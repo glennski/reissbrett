@@ -181,7 +181,7 @@ impl Default for Prefs {
             invert_zoom: false,
             wheel_steps_fields: false,
             theme: "system".into(),
-            panel_widths: (240.0, 240.0),
+            panel_widths: (240.0, 272.0),
             pages_height: None,
             language: "system".into(),
             user_name: cmd::comment::DEFAULT_AUTHOR.into(),

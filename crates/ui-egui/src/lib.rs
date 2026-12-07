@@ -555,7 +555,8 @@ pub use services::{
 };
 use services::{DialogDone, PickFuture, Picked, RepaintWaker};
 pub use state::{
-    AutoSaveEncoding, CANVAS_MIN, LEFT_PANEL, LeftTab, MobilePanel, NARROW_WIDTH, PANEL_DEFAULT, RIGHT_PANEL, RightTab, TitleBar, fit_panels,
+    AutoSaveEncoding, CANVAS_MIN, LEFT_PANEL, LeftTab, MobilePanel, NARROW_WIDTH, PANEL_DEFAULT, RIGHT_DEFAULT, RIGHT_PANEL, RightTab, TitleBar,
+    fit_panels,
 };
 
 /// A native dialog in flight. The app keeps working while it is open, so its result goes to the
@@ -872,7 +873,7 @@ impl Default for UiState {
     fn default() -> Self {
         Self {
             left_width: PANEL_DEFAULT,
-            right_width: PANEL_DEFAULT,
+            right_width: RIGHT_DEFAULT,
             right_panel_rect: None,
             field_selection: None,
             right_tab: RightTab::Design,

@@ -664,7 +664,10 @@ fn toolbar(ui: &mut Ui, t: &Tokens, view: View, sort: Sort, with_created: bool) 
         }
     });
     let label = tr(sort.key.label());
-    let w = (ui.painter().layout_no_wrap(label.to_string(), regular(11.0), t.text).size().x + 40.0).max(110.0);
+    let w = (ui.painter().layout_no_wrap(label.to_string(), regular(widgets::CONTROL_FONT), t.text).size().x
+        + 2.0 * widgets::content_inset(f32::MAX)
+        + 20.0)
+        .max(110.0);
     let menu = Rect::from_min_size(pos2(toggle.min.x - 8.0 - w, row.min.y), vec2(w, widgets::FIELD_H));
     ui.scope_builder(egui::UiBuilder::new().max_rect(menu), |ui| {
         let resp = widgets::dropdown(ui, label, w, None);

@@ -1,6 +1,6 @@
 use super::{
-    Done, FigApp, LeftTab, MobilePanel, NodeId, PANEL_DEFAULT, RightTab, Value, comments, dev_compare, dialogs, home, import_report, json, layers,
-    live, menus, missing_fonts, plugins_ui, present, tabs, updates_ui, versions,
+    Done, FigApp, LeftTab, MobilePanel, NodeId, PANEL_DEFAULT, RIGHT_DEFAULT, RightTab, Value, comments, dev_compare, dialogs, home, import_report,
+    json, layers, live, menus, missing_fonts, plugins_ui, present, tabs, updates_ui, versions,
 };
 
 impl FigApp {
@@ -236,7 +236,7 @@ impl FigApp {
                     let reset = left.is_none() && right.is_none();
                     self.set_panel_widths(
                         left.unwrap_or(if reset { PANEL_DEFAULT } else { self.ui.left_width }),
-                        right.unwrap_or(if reset { PANEL_DEFAULT } else { self.ui.right_width }),
+                        right.unwrap_or(if reset { RIGHT_DEFAULT } else { self.ui.right_width }),
                     );
                     self.services.save_prefs(&self.session.prefs);
                 }

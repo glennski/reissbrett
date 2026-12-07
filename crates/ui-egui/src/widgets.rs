@@ -48,11 +48,13 @@ pub fn content_inset(width: f32) -> f32 {
 pub fn pill(height: f32) -> CornerRadius {
     CornerRadius::same((height / 2.0).clamp(0.0, 255.0) as u8)
 }
-pub const PAD: f32 = 16.0;
-/// A section's right margin: 8. The panel's grid is `16 | 88 | 8 | 88 | 8 | 24 | 8`: a 240 pt
-/// panel, its content 16 in from the left and 8 from the right, two 88 pt columns, an 8 pt gutter
-/// between them and 8 + 24 + 8 for the buttons at a row's end. Reißbrett's own: the columns are
-/// equal, and the buttons sit on the same 24 pt rhythm as the icon buttons the panel already has.
+/// A section's left margin: 8, the same as the right one.
+pub const PAD: f32 = 8.0;
+/// A section's right margin: 8. The panel's content is 224 pt wide (a 240 pt panel less the 8 pt
+/// its surface stands in on each side), and its grid is `8 | 84 | 8 | 84 | 8 | 24 | 8`: two equal
+/// field columns with an 8 pt gutter between them and 8 + 24 + 8 for the buttons at a row's end.
+/// Reißbrett's own: the buttons sit on the same 24 pt rhythm as the icon buttons the panel already
+/// has.
 pub const PAD_RIGHT: f32 = 8.0;
 /// Between the panel's grid columns.
 pub const GUTTER: f32 = 8.0;

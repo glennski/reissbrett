@@ -98,7 +98,7 @@ fn setting_row(app: &mut FigApp, ui: &mut Ui, ids: &[NodeId], i: usize, e: &Expo
     row(ui, 32.0, |ui| {
         // Tighter spacing so the advanced options and remove buttons fit beside the fields.
         ui.spacing_mut().item_spacing.x = 4.0;
-        let (format_w, button, gap) = (54.0, 22.0, ui.spacing().item_spacing.x);
+        let (format_w, button, gap) = (64.0, 22.0, ui.spacing().item_spacing.x);
         let size_w = e.format.is_raster().then_some(52.0);
         let suffix_w = (ui.available_width() - size_w.map_or(0.0, |w| w + gap) - format_w - button * 2.0 - gap * 3.0).max(32.0);
         if let Some(size_w) = size_w {
@@ -375,7 +375,7 @@ fn preview(app: &mut FigApp, ui: &mut Ui, doc: &Document, id: NodeId, settings: 
     *preview_idx = active_idx;
     let setting = settings.get(active_idx).cloned().or_else(|| doc.node(id).and_then(|n| n.exports.first()).cloned()).unwrap_or_default();
     row(ui, 28.0, |ui| {
-        let selector_w = if settings.len() > 1 { 80.0 } else { 0.0 };
+        let selector_w = if settings.len() > 1 { 100.0 } else { 0.0 };
         let toggle_w = (ui.available_width() - selector_w).max(40.0);
         let (r, resp) = ui.allocate_exact_size(vec2(toggle_w, FIELD_H), Sense::click());
         if resp.hovered() {

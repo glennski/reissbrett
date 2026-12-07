@@ -99,7 +99,9 @@ pub(super) struct Columns {
 /// as the room shrinks. `state` is for the desktop only (the page has no copies to say anything
 /// of).
 pub(super) fn columns(width: f32, desktop: bool) -> Columns {
-    let width = if width.is_finite() { width.max(NAME_X + MORE_W + EDGE) } else { NAME_X + MORE_W + EDGE };
+    // Never narrower than the mark, a little room for the name, the gap and the menu button.
+    let least = NAME_X + 24.0 + GAP + MORE_W + EDGE;
+    let width = if width.is_finite() { width.max(least) } else { least };
     let more = (width - EDGE - MORE_W, width - EDGE);
     // The text columns end here at the latest.
     let right = more.0 - GAP;
