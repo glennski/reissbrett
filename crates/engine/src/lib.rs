@@ -81,6 +81,7 @@ pub use dev::dev_measurements;
 pub use dev::dev_resources;
 pub use dev::devcompare;
 pub use dev::devinspect;
+pub use dev::handoff;
 pub use dev::responsive;
 pub use dev::tailwind;
 pub use dev::visual_compare;

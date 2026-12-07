@@ -12,6 +12,12 @@
 //! as it happens. A workspace ends after it has been idle for half an hour (the files stay as they
 //! are on the server), when a newer one of the account's apps takes its place, or when the person
 //! ends the app's access.
+//!
+//! `/mcp/dev` is the same server as a read-only development profile (RSB-165): a token with the
+//! scope `mcp.dev` (or `mcp`) reaches it, its workspace offers only the tools that read a design
+//! (`reissbrett_mcp::Profile::DevRead`), and the session joins the files with a viewer's hello, so
+//! the file refuses an edit whatever a tool would try. Its workspace is kept apart from the app's
+//! editing one. `/mcp` takes `mcp` only: a token made for reading cannot edit.
 
 mod tools;
 
@@ -23,7 +29,7 @@ use std::time::Duration;
 
 use reissbrett_collab_net::hub::HttpResponse;
 use reissbrett_engine::file_access::Roots;
-use reissbrett_mcp::{Headless, SUPPORTED_VERSIONS, Server};
+use reissbrett_mcp::{Headless, Profile, SUPPORTED_VERSIONS, Server};
 use serde_json::{Value, json};
 
 use self::tools::AccountTools;
@@ -140,6 +146,8 @@ struct Entry {
     origin: String,
     jobs: Sender<Job>,
     last: u64,
+    /// The read-only development profile (`/mcp/dev`), kept apart from the app's editing workspace.
+    dev: bool,
 }
 
 /// The workspaces, the files they act on and how often each token asks.
@@ -207,13 +215,13 @@ impl Mcp {
     }
 
     /// End the workspace of `account` and `client` that `jobs` belongs to (its thread has stopped).
-    fn drop_dead(&self, account: &str, client: &str) {
-        self.workspaces.lock().unwrap_or_else(PoisonError::into_inner).retain(|e| !(e.account == account && e.client == client));
+    fn drop_dead(&self, account: &str, client: &str, dev: bool) {
+        self.workspaces.lock().unwrap_or_else(PoisonError::into_inner).retain(|e| !(e.account == account && e.client == client && e.dev == dev));
     }
 
     /// Where requests for the workspace of `granted`'s account and app go: the one it has, or a new
     /// one. `display` names its agent (a new workspace only); the flag says it is new.
-    fn workspace(&self, accounts: &Accounts, granted: &Granted, display: &str, at: u64) -> Result<(Sender<Job>, bool), HttpResponse> {
+    fn workspace(&self, accounts: &Accounts, granted: &Granted, display: &str, dev: bool, at: u64) -> Result<(Sender<Job>, bool), HttpResponse> {
         let who = &granted.account;
         let Some(local) = self.local else { return Err(HttpResponse::text(503, "MCP isn't set up on this server\n")) };
         let mut g = self.workspaces.lock().unwrap_or_else(PoisonError::into_inner);
@@ -224,7 +232,7 @@ impl Mcp {
             }
             fresh
         });
-        if let Some(e) = g.iter_mut().find(|e| e.account == who.id && e.client == granted.client) {
+        if let Some(e) = g.iter_mut().find(|e| e.account == who.id && e.client == granted.client && e.dev == dev) {
             if e.origin == granted.family {
                 e.last = at;
                 return Ok((e.jobs.clone(), false));
@@ -243,17 +251,18 @@ impl Mcp {
             return Err(HttpResponse::text(503, "too many MCP workspaces on this server; try again later\n"));
         }
         let (jobs, inbox) = channel();
-        let hello = accounts.agent_token(who, &granted.family, at).map_err(|e| {
+        // The development profile's hello admits the session to the file as a viewer.
+        let hello = accounts.agent_token_for(who, &granted.family, dev, at).map_err(|e| {
             log::error!("can't make a hello token: {e}");
             HttpResponse::text(500, "can't start a session\n")
         })?;
-        let env = Env { account: who.clone(), files: self.files.clone(), local, hello, agent: format!("{display} (for {})", who.name) };
+        let env = Env { account: who.clone(), files: self.files.clone(), local, hello, agent: format!("{display} (for {})", who.name), dev };
         std::thread::Builder::new().name("reissbrett-mcp-session".into()).spawn(move || run_session(&inbox, &env)).map_err(|e| {
             log::error!("can't start an MCP session: {e}");
             HttpResponse::text(500, "can't start a session\n")
         })?;
         log::info!("MCP workspace started for account {} (app {})", short(&who.id), short(&granted.client));
-        g.push(Entry { account: who.id.clone(), client: granted.client.clone(), origin: granted.family.clone(), jobs: jobs.clone(), last: at });
+        g.push(Entry { account: who.id.clone(), client: granted.client.clone(), origin: granted.family.clone(), jobs: jobs.clone(), last: at, dev });
         Ok((jobs, true))
     }
 }
@@ -267,6 +276,8 @@ struct Env {
     hello: String,
     /// The name its cursor and comments carry.
     agent: String,
+    /// The read-only development profile.
+    dev: bool,
 }
 
 /// The session's thread: the engine session lives here and answers one request at a time until
@@ -275,7 +286,8 @@ fn run_session(inbox: &Receiver<Job>, env: &Env) {
     let roots = Roots::new(&[], &[]).map(|r| r.with_allowed_servers(vec![format!("ws://{}/", env.local)]));
     let Ok(roots) = roots else { return };
     let tools = AccountTools::new(env.account.clone(), env.files.clone(), env.local, env.hello.clone());
-    let mut server = Server::new(Box::new(Headless::new())).with_roots(Some(roots)).with_extension(Box::new(tools));
+    let profile = if env.dev { Profile::DevRead } else { Profile::Full };
+    let mut server = Server::new(Box::new(Headless::new())).with_roots(Some(roots)).with_extension(Box::new(tools)).with_profile(profile);
     let name = json!({"command": "pref.userName", "params": {"name": env.agent.chars().take(64).collect::<String>()}});
     let _ = server.backend().call("engine.execute", name);
     while let Ok(job) = inbox.recv_timeout(Duration::from_secs(IDLE)) {
@@ -302,17 +314,22 @@ fn ask(jobs: &Sender<Job>, line: String) -> Result<Option<String>, Unanswered> {
     })
 }
 
+/// The path of the read-only development profile.
+pub const DEV_PATH: &str = "/mcp/dev";
+
 pub fn handle(cx: &Ctx, req: &Req) -> Option<HttpResponse> {
-    if req.http.path != "/mcp" {
-        return None;
-    }
+    let dev = match req.http.path.as_str() {
+        "/mcp" => false,
+        DEV_PATH => true,
+        _ => return None,
+    };
     Some(match req.http.method.as_str() {
-        "POST" => post(cx, req),
-        "DELETE" => delete(cx, req),
+        "POST" => post(cx, req, dev),
+        "DELETE" => delete(cx, req, dev),
         // There is no stream the server starts. A client that opens with `GET` (to listen) and has
         // no token yet is told how to sign in, as one that opens with `POST` is; with a token it
         // is told there is nothing to listen to.
-        "GET" => authenticate(cx, req).err().unwrap_or_else(not_a_stream),
+        "GET" => authenticate(cx, req, dev).err().unwrap_or_else(not_a_stream),
         _ => not_a_stream(),
     })
 }
@@ -334,8 +351,9 @@ fn wrong_origin(cx: &Ctx, req: &Req) -> bool {
 }
 
 /// The bearer token's owner, or the answer that tells the client how to sign in.
-fn authenticate(cx: &Ctx, req: &Req) -> Result<Granted, HttpResponse> {
-    let metadata = format!("{}/.well-known/oauth-protected-resource", cx.oauth.origin.base(req.http));
+fn authenticate(cx: &Ctx, req: &Req, dev: bool) -> Result<Granted, HttpResponse> {
+    let suffix = if dev { DEV_PATH } else { "" };
+    let metadata = format!("{}/.well-known/oauth-protected-resource{suffix}", cx.oauth.origin.base(req.http));
     let challenge = |error: &str| {
         let code = if error.is_empty() { String::new() } else { format!("error=\"{error}\", ") };
         format!("Bearer {code}resource_metadata=\"{metadata}\"")
@@ -352,20 +370,23 @@ fn authenticate(cx: &Ctx, req: &Req) -> Result<Granted, HttpResponse> {
         log::info!("event=mcp_token_refused reason=unknown_or_expired");
         return Err(HttpResponse::text(401, "the token is wrong, ran out or was revoked\n").with("WWW-Authenticate", &challenge("invalid_token")));
     };
-    if !granted.allows("mcp") {
+    // The development endpoint takes `mcp.dev`, or `mcp`, which is more; the editing one takes
+    // `mcp` only, so a token made for reading can't edit.
+    let (allowed, needed) = if dev { (granted.allows("mcp.dev") || granted.allows("mcp"), "mcp.dev") } else { (granted.allows("mcp"), "mcp") };
+    if !allowed {
         log::info!("event=mcp_token_refused reason=scope client={}", short(&granted.client));
-        let header = format!("Bearer error=\"insufficient_scope\", scope=\"mcp\", resource_metadata=\"{metadata}\"");
-        return Err(HttpResponse::text(403, "the token doesn't have the scope mcp\n").with("WWW-Authenticate", &header));
+        let header = format!("Bearer error=\"insufficient_scope\", scope=\"{needed}\", resource_metadata=\"{metadata}\"");
+        return Err(HttpResponse::text(403, &format!("the token doesn't have the scope {needed}\n")).with("WWW-Authenticate", &header));
     }
     Ok(granted)
 }
 
 /// The checks every request passes before its body is looked at.
-fn admit(cx: &Ctx, req: &Req) -> Result<Granted, HttpResponse> {
+fn admit(cx: &Ctx, req: &Req, dev: bool) -> Result<Granted, HttpResponse> {
     if wrong_origin(cx, req) {
         return Err(HttpResponse::text(403, "this endpoint isn't for web pages\n"));
     }
-    let granted = authenticate(cx, req)?;
+    let granted = authenticate(cx, req, dev)?;
     let token = req.http.header("authorization").and_then(|h| h.split_once(' ')).map_or("", |(_, t)| t.trim());
     if !cx.mcp.allow(&hash(token), now()) {
         return Err(HttpResponse::text(429, "slow down\n").with("Retry-After", "30"));
@@ -403,8 +424,8 @@ fn client_title(body: &Value) -> String {
     name("title").or_else(|| name("name")).unwrap_or("An AI agent").chars().filter(|c| !c.is_control()).take(48).collect()
 }
 
-fn post(cx: &Ctx, req: &Req) -> HttpResponse {
-    let granted = match admit(cx, req) {
+fn post(cx: &Ctx, req: &Req, dev: bool) -> HttpResponse {
+    let granted = match admit(cx, req, dev) {
         Ok(g) => g,
         Err(r) => return r,
     };
@@ -425,7 +446,7 @@ fn post(cx: &Ctx, req: &Req) -> HttpResponse {
     // A workspace whose thread stopped (idle, at the same moment) is replaced once.
     let mut said = Err(Unanswered::Ended);
     for _ in 0..2 {
-        let (jobs, created) = match cx.mcp.workspace(&cx.accounts, &granted, &display, at) {
+        let (jobs, created) = match cx.mcp.workspace(&cx.accounts, &granted, &display, dev, at) {
             Ok(w) => w,
             Err(r) => return r,
         };
@@ -439,7 +460,7 @@ fn post(cx: &Ctx, req: &Req) -> HttpResponse {
         if !matches!(said, Err(Unanswered::Ended)) {
             break;
         }
-        cx.mcp.drop_dead(&granted.account.id, &granted.client);
+        cx.mcp.drop_dead(&granted.account.id, &granted.client, dev);
     }
     answer(said, initialize, sent, &body)
 }
@@ -476,8 +497,8 @@ fn answer(said: Result<Option<String>, Unanswered>, initialize: bool, sent: Opti
 
 /// A client that ends its session lets go of the connection only: the workspace (and the files it
 /// has open) stays for the app's next one, until it has been idle.
-fn delete(cx: &Ctx, req: &Req) -> HttpResponse {
-    match admit(cx, req) {
+fn delete(cx: &Ctx, req: &Req, dev: bool) -> HttpResponse {
+    match admit(cx, req, dev) {
         Ok(_) => HttpResponse::new(204, "text/plain; charset=utf-8", ""),
         Err(r) => r,
     }

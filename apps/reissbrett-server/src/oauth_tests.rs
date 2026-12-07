@@ -255,7 +255,7 @@ fn the_metadata_documents_say_what_a_client_needs_to_find_everything() {
     assert_eq!(m["response_types_supported"], json!(["code"]));
     assert_eq!(m["token_endpoint_auth_methods_supported"], json!(["none"]));
     assert_eq!(m["grant_types_supported"], json!(["authorization_code", "refresh_token", "urn:ietf:params:oauth:grant-type:device_code"]));
-    assert_eq!(m["scopes_supported"], json!(["files", "mcp"]));
+    assert_eq!(m["scopes_supported"], json!(["files", "mcp", "mcp.dev"]));
     for path in ["/.well-known/oauth-protected-resource", "/.well-known/oauth-protected-resource/mcp"] {
         let p = request(server.addr(), "GET", path, &[], b"").json();
         assert_eq!(p["resource"], format!("{base}/mcp"));

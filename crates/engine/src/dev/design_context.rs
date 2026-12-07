@@ -117,7 +117,7 @@ fn derive(explicit: &mut Map<String, Value>, derived: &mut Map<String, Value>, k
 }
 
 /// Splits a layer's properties: a size or a position that layout decides isn't the designer's.
-fn split(doc: &Document, n: &Node, explicit: &mut Map<String, Value>) -> Map<String, Value> {
+pub(crate) fn split(doc: &Document, n: &Node, explicit: &mut Map<String, Value>) -> Map<String, Value> {
     let mut derived = Map::new();
     for key in DERIVED {
         derive(explicit, &mut derived, key);
@@ -337,7 +337,7 @@ pub(crate) fn referenced(doc: &Document, bound: &BTreeSet<String>, styles: &BTre
 }
 
 /// The shared styles the tree uses, with what each sets.
-fn styles_json(doc: &Document, ids: &BTreeSet<String>, missing: &mut Vec<Value>) -> Value {
+pub(crate) fn styles_json(doc: &Document, ids: &BTreeSet<String>, missing: &mut Vec<Value>) -> Value {
     let mut out = Map::new();
     for id in ids {
         match doc.styles.iter().find(|s| s.id == *id) {
@@ -351,7 +351,7 @@ fn styles_json(doc: &Document, ids: &BTreeSet<String>, missing: &mut Vec<Value>)
 }
 
 /// The components and sets the tree uses: their properties, variants and code.
-fn components_json(doc: &Document, ids: &BTreeSet<NodeId>) -> Value {
+pub(crate) fn components_json(doc: &Document, ids: &BTreeSet<NodeId>) -> Value {
     let mut out = Map::new();
     for id in ids {
         let Some(n) = doc.node(*id) else { continue };

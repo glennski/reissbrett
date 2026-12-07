@@ -142,11 +142,12 @@ impl Store {
     pub(super) fn admit_account(&mut self, file: &str, token: &str) -> Result<Admission, String> {
         let owner = self.entry(file)?.meta.account.clone();
         let accounts = self.accounts.clone().ok_or(NOT_VALID)?;
-        let (account, origin) = accounts.admit(token, now()).ok_or(NOT_VALID)?;
+        let (account, origin, read_only) = accounts.admit_access(token, now()).ok_or(NOT_VALID)?;
         if owner.as_deref() != Some(account.id.as_str()) {
             return Err(NOT_YOURS.into());
         }
-        Ok(Admission { access: Access::Edit, link: Some(format!("{LINK}{origin}")) })
+        let access = if read_only { Access::View } else { Access::Edit };
+        Ok(Admission { access, link: Some(format!("{LINK}{origin}")) })
     }
 
     /// Whether the connection `link` made to `file` may go on ([`Backend::still_valid`]): the file
