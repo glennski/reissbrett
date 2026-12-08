@@ -290,9 +290,14 @@ fn sidebar(app: &mut FigApp, ui: &mut Ui, t: &Tokens, left: Rect) {
         let resp = ui.interact(r, ui.scope_id().with(("home_section", label)), Sense::click());
         let current = app.ui.home_view.file_query.trim().is_empty() && app.ui.home_view.section == section;
         a11y::tab(&resp, tr(label), current);
-        if current || resp.hovered() {
-            ui.painter().rect_filled(r, CornerRadius::same(crate::theme::RADIUS_CONTROL), if current { t.selected_row } else { t.rail_hover });
-        }
+        crate::anim::wash_on(
+            ui,
+            &resp,
+            current,
+            r,
+            CornerRadius::same(crate::theme::RADIUS_CONTROL),
+            if current { t.selected_row } else { t.rail_hover },
+        );
         focus_ring(ui, t, r, &resp, crate::theme::RADIUS_CONTROL);
         if crate::i18n::right_to_left() {
             icons::paint(ui.painter(), Rect::from_min_size(pos2(r.max.x - 26.0, r.center().y - 8.0), vec2(16.0, 16.0)), icon, t.icon);
@@ -315,9 +320,14 @@ fn sidebar(app: &mut FigApp, ui: &mut Ui, t: &Tokens, left: Rect) {
     let mut resp = ui.interact(r, ui.scope_id().with("home_preferences"), Sense::click());
     let current = app.ui.preferences;
     a11y::button(&resp, tr("Preferences"));
-    if current || resp.hovered() {
-        ui.painter().rect_filled(r, CornerRadius::same(crate::theme::RADIUS_CONTROL), if current { t.selected_row } else { t.rail_hover });
-    }
+    crate::anim::wash_on(
+        ui,
+        &resp,
+        current,
+        r,
+        CornerRadius::same(crate::theme::RADIUS_CONTROL),
+        if current { t.selected_row } else { t.rail_hover },
+    );
     focus_ring(ui, t, r, &resp, crate::theme::RADIUS_CONTROL);
     let key_label = reissbrett_engine::keymap::display("Cmd+,", crate::shortcuts::platform());
     if crate::i18n::right_to_left() {

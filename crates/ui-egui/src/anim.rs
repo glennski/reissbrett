@@ -112,6 +112,13 @@ pub fn hover(ui: &Ui, resp: &Response, enabled: bool) -> f32 {
     fade(ui.ctx(), resp.id.with("anim-hover"), on, if on { HOVER_MS } else { EXIT_MS })
 }
 
+/// How lit `resp` is, 0 to 1, for a highlight the caller decides (`on`): in over [`HOVER_MS`], out
+/// over [`EXIT_MS`]. The rows of a menu use it, where the pointer's aim or the keyboard, not only
+/// the hover, lights a row.
+pub fn lit(ui: &Ui, resp: &Response, on: bool) -> f32 {
+    fade(ui.ctx(), resp.id.with("anim-lit"), on, if on { HOVER_MS } else { EXIT_MS })
+}
+
 /// How pressed `resp` is, 0 to 1 ([`PRESS_MS`] in, [`EXIT_MS`] out); 0 when not `enabled`.
 pub fn press(ui: &Ui, resp: &Response, enabled: bool) -> f32 {
     let on = enabled && resp.is_pointer_button_down_on();
@@ -156,6 +163,15 @@ pub fn state_wash(ui: &Ui, resp: &Response, on: bool, rect: Rect, radius: impl I
     let pressed = crate::theme::Tokens::get(ui.ctx()).pressed;
     let wash = mix(hover_tone.gamma_multiply(h), pressed, p * (1.0 - s));
     ui.painter().rect_filled(rect, radius, mix(wash, on_tone, s));
+}
+
+/// The outline of a control the pointer is over: `stroke` fading in over [`HOVER_MS`] and out
+/// over [`EXIT_MS`], inside `rect`. Paints nothing at rest.
+pub fn ring(ui: &Ui, resp: &Response, rect: Rect, radius: impl Into<CornerRadius>, stroke: Stroke) {
+    let h = hover(ui, resp, true);
+    if h > 0.0 {
+        ui.painter().rect_stroke(rect, radius, Stroke::new(stroke.width, stroke.color.gamma_multiply(h)), StrokeKind::Inside);
+    }
 }
 
 /// `a` moved `t` (0 to 1) of the way to `b`.

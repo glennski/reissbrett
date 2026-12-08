@@ -730,9 +730,7 @@ pub fn bound_field(ui: &mut Ui, id: Id, lead: Lead, rect: Rect, name: &str) -> O
     let resp = ui.interact(rect, id.with("bound"), Sense::click());
     a11y::combo(&resp, lead.name(), name, false);
     ui.painter().rect_filled(rect, CornerRadius::same(FIELD_RADIUS), t.field);
-    if resp.hovered() {
-        ui.painter().rect_stroke(rect, CornerRadius::same(FIELD_RADIUS), Stroke::new(1.0, t.field_hover_border), StrokeKind::Inside);
-    }
+    crate::anim::ring(ui, &resp, rect, CornerRadius::same(FIELD_RADIUS), Stroke::new(1.0, t.field_hover_border));
     let lead_w = match lead {
         Lead::None | Lead::Named(_) => 4.0,
         Lead::Text(s) => {
@@ -863,8 +861,8 @@ fn text_field_in(ui: &mut Ui, id: Id, value: &str, rect: Rect, placeholder: &str
     ui.painter().rect_filled(rect, CornerRadius::same(FIELD_RADIUS), t.field);
     if editing.is_some() {
         ui.painter().rect_stroke(rect, CornerRadius::same(FIELD_RADIUS), Stroke::new(1.0, Tokens::get(ui.ctx()).focus), StrokeKind::Inside);
-    } else if resp.hovered() {
-        ui.painter().rect_stroke(rect, CornerRadius::same(FIELD_RADIUS), Stroke::new(1.0, t.field_hover_border), StrokeKind::Inside);
+    } else {
+        crate::anim::ring(ui, &resp, rect, CornerRadius::same(FIELD_RADIUS), Stroke::new(1.0, t.field_hover_border));
     }
     let started = editing.is_none() && resp.clicked();
     if started {

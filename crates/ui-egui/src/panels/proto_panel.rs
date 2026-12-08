@@ -1156,9 +1156,7 @@ fn animation_rows(app: &mut FigApp, ui: &mut Ui, node: NodeId, k: usize, it: &In
                     }
                     let w = ui.available_width().max(200.0);
                     let (r, rr) = ui.allocate_exact_size(vec2(w, 26.0), Sense::click());
-                    if rr.hovered() {
-                        ui.painter().rect_filled(r, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.menu_hover);
-                    }
+                    crate::anim::wash(ui, &rr, r, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.menu_hover);
                     let col = crate::anim::mix(t.text, t.menu_text, crate::anim::hover(ui, &rr, true));
                     curve(ui.painter(), Rect::from_min_size(pos2(r.min.x + 6.0, r.min.y + 4.0), vec2(28.0, 18.0)), *e, col, None);
                     ui.painter().text(pos2(r.min.x + 42.0, r.center().y), Align2::LEFT_CENTER, tr(e.label()), regular(11.5), col);

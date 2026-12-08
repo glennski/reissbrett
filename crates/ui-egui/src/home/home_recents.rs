@@ -969,11 +969,7 @@ fn list(ui: &mut Ui, t: &Tokens, recents: &mut Recents, files: &[Shown], now: u6
         recents.picture(&file.path, true, ui.input(|i| i.time));
         let selected = recents.selected.as_deref() == Some(file.path.as_str());
         let p = ui.painter();
-        if selected {
-            p.rect_filled(r, CornerRadius::same(5), t.selected_row);
-        } else if resp.hovered() {
-            p.rect_filled(r, CornerRadius::same(5), t.hover);
-        }
+        crate::anim::state_wash(ui, &resp, selected, r, CornerRadius::same(5), t.selected_row, t.hover);
         if resp.has_focus() && !selected {
             p.rect_stroke(r, CornerRadius::same(5), Stroke::new(2.0, t.focus), StrokeKind::Inside);
         }

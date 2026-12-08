@@ -200,9 +200,7 @@ pub(super) fn more_button(ui: &Ui, t: &Tokens, rect: Rect, f: &Row, busy: bool, 
     let label = trf("Actions for {name}", &[("name", &f.name)]);
     let resp = ui.interact(rect, Id::unique(("account_more", &f.id)), Sense::click()).tip(&label);
     a11y::menu_button(&resp, &label, a11y::menu_open(&resp));
-    if resp.hovered() {
-        ui.painter().rect_filled(rect, CornerRadius::same(5), t.pressed);
-    }
+    crate::anim::wash(ui, &resp, rect, CornerRadius::same(5), t.pressed);
     icons::paint(ui.painter(), widgets::icon_glyph_rect(rect), Icon::Dots, t.icon);
     crate::right::menu_popup(&resp).width(240.0).show(|ui| file_menu(ui, f, busy, act));
 }

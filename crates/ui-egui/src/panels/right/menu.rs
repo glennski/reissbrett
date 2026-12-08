@@ -186,9 +186,9 @@ fn lit_row(
     let opacity = crate::anim::menu_row_in(ui, r, &resp);
     // The keyboard's item is highlighted like the hovered one.
     a11y::own_focus(&resp);
-    let hovered = lit || resp.hovered() || resp.has_focus();
-    if hovered {
-        ui.painter().rect_filled(r, crate::theme::menu_row_radius(), t.menu_hover);
+    let shown = crate::anim::lit(ui, &resp, lit || resp.hovered() || resp.has_focus());
+    if shown > 0.0 {
+        ui.painter().rect_filled(r, crate::theme::menu_row_radius(), t.menu_hover.gamma_multiply(shown));
     }
     // These menus sit on the theme's popup fill: the theme's text, on the neutral highlight too.
     let col = t.text;

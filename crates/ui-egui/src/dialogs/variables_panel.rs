@@ -607,8 +607,8 @@ fn group_rows(app: &mut FigApp, ui: &mut Ui, view: &View, coll: &Collection, st:
         let on = st.group.as_ref() == g;
         if on {
             ui.painter().rect_filled(r, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
-        } else if resp.hovered() {
-            ui.painter().rect_stroke(r, CornerRadius::same(crate::theme::RADIUS_CONTROL), Stroke::new(1.0, t.border), StrokeKind::Inside);
+        } else {
+            crate::anim::ring(ui, &resp, r, CornerRadius::same(crate::theme::RADIUS_CONTROL), Stroke::new(1.0, t.border));
         }
         let depth = g.map_or(0, |g| g.matches('/').count());
         let x = r.min.x + 20.0 + depth as f32 * 12.0;
@@ -1295,7 +1295,7 @@ fn value_cell(app: &mut FigApp, ui: &mut Ui, view: &View, v: &Variable, coll: &C
         ui.painter().rect_filled(body, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.field);
         let chip = body.shrink2(vec2(3.0, 3.0));
         ui.painter().rect_filled(chip, CornerRadius::same(5), t.hover);
-        let border = if editable && resp.hovered() { t.border_strong } else { t.border };
+        let border = if editable { crate::anim::mix(t.border, t.border_strong, crate::anim::hover(ui, &resp, true)) } else { t.border };
         ui.painter().rect_stroke(chip, CornerRadius::same(5), Stroke::new(1.0, border), StrokeKind::Inside);
         icons::paint(
             ui.painter(),

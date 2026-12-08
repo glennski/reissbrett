@@ -388,9 +388,7 @@ struct Frame {
 fn menu_icon(ui: &mut Ui, rect: Rect, icon: Icon, tip: &str, on: bool) -> Response {
     let t = Tokens::get(ui.ctx());
     let resp = ui.interact(rect, ui.scope_id().with(("style_picker_btn", tip)), Sense::click()).tip(tip);
-    if on || resp.hovered() {
-        ui.painter().rect_filled(rect, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.menu_hover);
-    }
+    crate::anim::wash_on(ui, &resp, on, rect, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.menu_hover);
     let glyph = if (rect.width() - 24.0).abs() < 0.5 && (rect.height() - 24.0).abs() < 0.5 {
         crate::widgets::icon_glyph_rect(rect)
     } else {
@@ -571,7 +569,7 @@ fn style_grid(ui: &mut Ui, list: &[(&Style, Key)], applied: Option<&Key>, editab
                 let (r, resp) = ui.allocate_exact_size(cell, Sense::click());
                 match text_def(s) {
                     Some(def) => {
-                        let fill = if resp.hovered() { t.menu_hover } else { Color32::from_white_alpha(14) };
+                        let fill = crate::anim::mix(Color32::from_white_alpha(14), t.menu_hover, crate::anim::hover(ui, &resp, true));
                         ui.painter().rect_filled(r, CornerRadius::same(crate::theme::RADIUS_CONTROL), fill);
                         let sample_w = ui.painter().layout_no_wrap("Ag".into(), regular(18.0), t.menu_text).size().x;
                         text_sample(
@@ -755,9 +753,7 @@ fn listing(app: &FigApp, ui: &mut Ui, doc: &Document, p: &mut Picker, out: &mut 
                     // Searching shows every match, folders open.
                     let closed = q.is_empty() && app.ui.style_folds.contains(&fold);
                     let (r, resp) = ui.allocate_exact_size(vec2(W, ROW_H), Sense::click());
-                    if resp.hovered() {
-                        ui.painter().rect_filled(r, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.menu_hover);
-                    }
+                    crate::anim::wash(ui, &resp, r, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.menu_hover);
                     let chevron = Rect::from_center_size(pos2(r.min.x + 10.0, r.center().y), vec2(10.0, 10.0));
                     icons::paint(ui.painter(), chevron, if closed { Icon::ChevronRight } else { Icon::Chevron }, t.menu_dim);
                     let label = f.split('/').map(str::trim).collect::<Vec<_>>().join(" / ");

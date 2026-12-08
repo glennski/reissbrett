@@ -264,9 +264,7 @@ fn trigger(ui: &mut Ui, t: &Tokens, title: &str, subtitle: &str, chosen: bool) -
     let name = if chosen { trf("{model}, change model", &[("model", &title)]) } else { title.to_string() };
     a11y::named_button(&resp, &name);
     ui.painter().rect_filled(rect, CornerRadius::same(8), t.field);
-    if resp.hovered() {
-        ui.painter().rect_stroke(rect, CornerRadius::same(8), Stroke::new(1.0, t.field_hover_border), egui::StrokeKind::Inside);
-    }
+    crate::anim::ring(ui, &resp, rect, CornerRadius::same(8), Stroke::new(1.0, t.field_hover_border));
     let room = rect.width() - 40.0;
     let name = widgets::elide_font(ui, title, room, semibold(11.5));
     let sub = widgets::elide_font(ui, subtitle, room, regular(10.0));

@@ -202,8 +202,8 @@ fn row(ui: &mut Ui, t: &Tokens, row: &Row, width: f32, rebind: Option<&Rebind>) 
     // A row out of view in the scroll area is not painted (the list is long on the All tab); it
     // still takes the keyboard, and the area scrolls to it.
     let painted = ui.is_rect_visible(r);
-    if painted && (resp.hovered() || selected) {
-        ui.painter().rect_filled(r, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
+    if painted {
+        crate::anim::wash_on(ui, &resp, selected, r, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
     }
     if painted && selected {
         // The chosen command shows by its outline too, not only by its fill.

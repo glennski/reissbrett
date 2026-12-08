@@ -2938,8 +2938,9 @@ fn quiet_button(ui: &mut Ui, t: &Tokens, label: &str, hint: &str) -> bool {
 /// A tiny × button; `true` when clicked.
 fn small_x(ui: &mut Ui, t: &Tokens, name: &str) -> bool {
     let (rect, resp) = ui.allocate_exact_size(vec2(14.0, 14.0), Sense::click());
-    if resp.hovered() {
-        ui.painter().circle_filled(rect.center(), 7.0, t.hover);
+    let over = crate::anim::hover(ui, &resp, true);
+    if over > 0.0 {
+        ui.painter().circle_filled(rect.center(), 7.0, t.hover.gamma_multiply(over));
     }
     icons::paint(ui.painter(), rect.shrink(2.0), icons::Icon::Close, crate::anim::mix(t.icon_secondary, t.text, crate::anim::hover(ui, &resp, true)));
     a11y::named_button(&resp, name);

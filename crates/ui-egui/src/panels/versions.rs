@@ -439,9 +439,7 @@ fn version_row(ui: &mut Ui, row: &Row, last: bool, previewing: bool) -> Option<A
     let more = ui.interact(br, Id::unique(("version_more", &row.id)), Sense::click());
     let menu_open = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&more));
     if hovered || menu_open {
-        if more.hovered() || menu_open {
-            ui.painter().rect_filled(br, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.pressed);
-        }
+        crate::anim::wash_on(ui, &more, menu_open, br, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.pressed);
         icons::paint(ui.painter(), crate::widgets::icon_glyph_rect(br), Icon::Dots, t.icon);
     }
     let more = more.tip(tr("More"));
@@ -494,9 +492,7 @@ fn branch_row(ui: &mut Ui, b: &BranchRow) -> Option<Action> {
     let more = ui.interact(br, Id::unique(("branch_more", &b.id)), Sense::click());
     let menu_open = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&more));
     if hovered || menu_open {
-        if more.hovered() || menu_open {
-            ui.painter().rect_filled(br, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.pressed);
-        }
+        crate::anim::wash_on(ui, &more, menu_open, br, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.pressed);
         icons::paint(ui.painter(), crate::widgets::icon_glyph_rect(br), Icon::Dots, t.icon);
     }
     let more = more.tip(tr("More"));

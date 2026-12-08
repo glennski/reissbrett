@@ -275,7 +275,8 @@ pub(super) fn submenu_at<R>(ui: &mut Ui, options: SubmenuOptions<'_>, add: impl 
     // The open submenu's row stays highlighted while the pointer is in the submenu (not while it
     // rests on another row of this menu).
     let keep = open && !pending_elsewhere(ui.ctx(), &at);
-    paint_submenu_row(ui, r, label, keep || (resp.hovered() && !aim) || resp.has_focus(), t);
+    let highlight = crate::anim::lit(ui, &resp, keep || (resp.hovered() && !aim) || resp.has_focus());
+    paint_submenu_row(ui, r, label, highlight, t);
     if !open {
         return None;
     }
@@ -418,8 +419,9 @@ pub(super) fn indented_item(ui: &mut Ui, label: &str, shortcut: &str, enabled: b
     // The keyboard's item is highlighted like the hovered one.
     a11y::own_focus(&resp);
     let hov = plain_row_hover(ui, &resp) && enabled;
-    if hov {
-        ui.painter().rect_filled(r, crate::theme::menu_row_radius(), t.menu_hover);
+    let lit = crate::anim::lit(ui, &resp, hov);
+    if lit > 0.0 {
+        ui.painter().rect_filled(r, crate::theme::menu_row_radius(), t.menu_hover.gamma_multiply(lit));
     }
     let col = if enabled { t.menu_text } else { t.menu_dim };
     if checked {
@@ -439,9 +441,9 @@ pub(super) fn indented_item(ui: &mut Ui, label: &str, shortcut: &str, enabled: b
     resp.clicked()
 }
 
-fn paint_submenu_row(ui: &mut Ui, r: Rect, label: &str, highlight: bool, t: &Tokens) {
-    if highlight {
-        ui.painter().rect_filled(r, crate::theme::menu_row_radius(), t.menu_hover);
+fn paint_submenu_row(ui: &mut Ui, r: Rect, label: &str, highlight: f32, t: &Tokens) {
+    if highlight > 0.0 {
+        ui.painter().rect_filled(r, crate::theme::menu_row_radius(), t.menu_hover.gamma_multiply(highlight));
     }
     let galley = ui.painter().layout_no_wrap(label.to_string(), regular(12.0), t.menu_text);
     need_width(ui, 28.0 + galley.size().x + 28.0);

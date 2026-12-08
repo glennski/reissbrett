@@ -104,13 +104,14 @@ fn inspect_assets(app: &mut FigApp, ui: &mut Ui, doc: &Document, assets: &[reiss
     for a in assets {
         let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), ASSET_ROW_H), Sense::click());
         let resp = resp.tip(trf("Export {name}", &[("name", &a.name)]));
-        if resp.hovered() {
-            ui.painter().rect_filled(r.shrink2(vec2(8.0, 1.0)), CornerRadius::same(6), t.hover);
+        crate::anim::wash(ui, &resp, r.shrink2(vec2(8.0, 1.0)), CornerRadius::same(6), t.hover);
+        let over = crate::anim::hover(ui, &resp, true);
+        if over > 0.0 {
             icons::paint(
                 ui.painter(),
                 Rect::from_center_size(pos2(r.max.x - widgets::PAD_RIGHT - 6.0, r.center().y), vec2(12.0, 12.0)),
                 Icon::Export,
-                t.icon,
+                t.icon.gamma_multiply(over),
             );
         }
         // The preview, as exporting it paints it (a slice shows the page under it). Rows scrolled
@@ -146,12 +147,8 @@ fn inspect_assets(app: &mut FigApp, ui: &mut Ui, doc: &Document, assets: &[reiss
         let btn = Rect::from_min_size(pos2(x, r.min.y + 31.0), vec2(74.0, 20.0));
         let btn_resp = ui.interact(btn, Id::unique(("inspect_asset_format", a.id)), Sense::click());
         a11y::combo(&btn_resp, tr("Format"), fmt.label(), a11y::menu_open(&btn_resp));
-        if btn_resp.hovered() {
-            ui.painter().rect_filled(btn, CornerRadius::same(5), t.field);
-            ui.painter().rect_stroke(btn, CornerRadius::same(5), Stroke::new(1.0, t.field_hover_border), egui::StrokeKind::Inside);
-        } else {
-            ui.painter().rect_filled(btn, CornerRadius::same(5), t.field);
-        }
+        ui.painter().rect_filled(btn, CornerRadius::same(5), t.field);
+        crate::anim::ring(ui, &btn_resp, btn, CornerRadius::same(5), Stroke::new(1.0, t.field_hover_border));
         ui.painter().text(pos2(btn.min.x + 8.0, btn.center().y), Align2::LEFT_CENTER, fmt.label(), regular(11.0), t.text);
         icons::paint(ui.painter(), Rect::from_center_size(pos2(btn.max.x - 9.0, btn.center().y), vec2(10.0, 10.0)), Icon::Chevron, t.icon_secondary);
         menu_popup(&btn_resp).show(|ui| {

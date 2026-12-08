@@ -596,9 +596,7 @@ fn composer(ui: &mut Ui, id: Id, text: &mut String, hint: &str, people: &[String
         let mut chosen = None;
         for (k, name) in pick.names.iter().enumerate() {
             let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 26.0), Sense::click());
-            if k == pick.sel || resp.hovered() {
-                ui.painter().rect_filled(r, CornerRadius::same(5), if k == pick.sel { t.selected_row } else { t.hover });
-            }
+            crate::anim::wash_on(ui, &resp, k == pick.sel, r, CornerRadius::same(5), if k == pick.sel { t.selected_row } else { t.hover });
             avatar(ui.painter(), pos2(r.min.x + 14.0, r.center().y), 9.0, name);
             ui.painter().text(pos2(r.min.x + 30.0, r.center().y), Align2::LEFT_CENTER, name, regular(12.0), t.text);
             if resp.clicked() {
@@ -731,9 +729,7 @@ fn message(
                         for e in REACTIONS {
                             let on = m.reacted(e, cx.me);
                             let (r, resp) = ui.allocate_exact_size(vec2(28.0, 28.0), Sense::click());
-                            if on || resp.hovered() {
-                                ui.painter().rect_filled(r, CornerRadius::same(6), if on { t.selected_row } else { t.hover });
-                            }
+                            crate::anim::wash_on(ui, &resp, on, r, CornerRadius::same(6), if on { t.selected_row } else { t.hover });
                             ui.painter().text(r.center(), Align2::CENTER_CENTER, e, regular(16.0), t.text);
                             if resp.clicked() {
                                 let mut p = message_params(id, i);

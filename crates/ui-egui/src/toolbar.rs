@@ -677,9 +677,7 @@ fn options_flyout(app: &mut FigApp, ui: &mut Ui, g: &Group, bottom_left: egui::P
             let resp = ui.interact(r, ui.scope_id().with(("opt", g.key, i)), Sense::click()).on_hover_text(tr(c.label));
             a11y::menu_item(&resp, tr(c.label), "", Some(c.on));
             a11y::own_focus(&resp);
-            if c.on || resp.hovered() || resp.has_focus() {
-                ui.painter().rect_filled(r, crate::theme::menu_row_radius(), t.menu_hover);
-            }
+            crate::anim::wash_on(ui, &resp, c.on || resp.has_focus(), r, crate::theme::menu_row_radius(), t.menu_hover);
             crate::board_bar::paint_choice(ui.painter(), r.shrink(5.0), &c.mark, t.menu_text);
             if resp.clicked() {
                 chosen = Some((c.tool.unwrap_or(tool), c.params.clone()));
@@ -712,9 +710,7 @@ fn flyout(app: &mut FigApp, ui: &mut Ui, g: &Group, bottom_left: egui::Pos2) {
             a11y::menu_item(&resp, tr(tid.label()), tid.shortcut(), Some(*tid == app.session.tool.tool));
             // The keyboard's item is highlighted like the hovered one.
             a11y::own_focus(&resp);
-            if resp.hovered() || resp.has_focus() {
-                ui.painter().rect_filled(r, crate::theme::menu_row_radius(), t.menu_hover);
-            }
+            crate::anim::wash_on(ui, &resp, resp.has_focus(), r, crate::theme::menu_row_radius(), t.menu_hover);
             // The tool in use carries a check in its own column, so no label moves.
             if *tid == app.session.tool.tool {
                 icons::paint(ui.painter(), Rect::from_center_size(pos2(r.min.x + 14.0, r.center().y), vec2(12.0, 12.0)), Icon::Check, t.menu_text);

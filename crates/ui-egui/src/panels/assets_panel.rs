@@ -471,9 +471,7 @@ fn tiles(ui: &mut Ui, w: f32, src: &Source, list: &[Tile], thumbs: &Thumbs, want
                 Sense::click_and_drag(),
             );
             ui.painter().rect_filled(r, CornerRadius::same(6), t.field);
-            if resp.hovered() {
-                ui.painter().rect_stroke(r, CornerRadius::same(6), Stroke::new(1.0, COMPONENT), egui::StrokeKind::Inside);
-            }
+            crate::anim::ring(ui, &resp, r, CornerRadius::same(6), Stroke::new(1.0, COMPONENT));
             match thumbs.map.get(&(src.clone(), item.id)).and_then(Option::as_ref) {
                 Some(tex) => {
                     let size = tex.size_vec2();
