@@ -33,6 +33,8 @@ use crate::{FigApp, a11y::Region};
 
 /// The dock's height (the design's reference: 320).
 const DOCK_H: f32 = 320.0;
+/// The gap between the floating dock and the window's edges.
+const DOCK_GAP: f32 = 12.0;
 /// What the dock keeps at the least, in a window too short for its full height.
 const MIN_DOCK_H: f32 = 200.0;
 /// The header: a 28 pt control with 8 pt above and below.
@@ -496,21 +498,21 @@ pub fn show(app: &mut FigApp, ui: &mut Ui, allowed: bool) {
     }
     tick(app, &ctx, &doc);
     let t = Tokens::get(&ctx);
-    // The dock floats over the canvas colour: the panel's surface inset 8 on the left, right and
-    // below (the same gutter the side panes keep), rounded like them.
-    let inset = theme::WORKSPACE_INSET;
+    // The dock floats like the side panels: glass over a blurred canvas, 12 from the window on
+    // the left, right and below, rounded like them, no carrier strip under it (RSB-176).
+    let inset = DOCK_GAP;
+    let page_bg = crate::canvas::page_background(app, &ctx, &t);
     let height = dock_height(ui.available_height());
     let margin = Margin { left: inset as i8, right: inset as i8, top: 0, bottom: inset as i8 };
     let dock = egui::Panel::bottom("motion_timeline")
         .resizable(false)
         .exact_size(height + inset)
         .show_separator_line(false)
-        .frame(Frame::NONE.fill(t.canvas).inner_margin(margin))
+        .frame(Frame::NONE.inner_margin(margin))
         .show(ui, |ui| {
-            let surface = ui.max_rect();
-            ui.painter().rect_filled(surface, CornerRadius::same(theme::RADIUS_PANEL), t.panel);
+            let surface = crate::app::pane_surface(app, ui, &t);
             body(app, ui);
-            theme::round_corners(ui.painter(), surface, f32::from(theme::RADIUS_PANEL), t.canvas);
+            theme::round_corners(ui.painter(), surface, f32::from(theme::RADIUS_PANEL), page_bg);
         })
         .response
         .rect;

@@ -598,7 +598,7 @@ fn pane_frame(canvas_on_right: bool) -> egui::Frame {
 /// Paint a pane's visible surface, the area its frame leaves, rounded to [`theme::RADIUS_PANEL`]
 /// (the workspace's R28 less the inset); returns it. The panel's contents draw over it. The fill is
 /// the glass panel token over a blurred copy of the canvas (see `canvas::frost`).
-fn pane_surface(app: &FigApp, ui: &egui::Ui, t: &theme::Tokens) -> egui::Rect {
+pub(crate) fn pane_surface(app: &FigApp, ui: &egui::Ui, t: &theme::Tokens) -> egui::Rect {
     let surface = ui.max_rect();
     theme::float_shadow(ui.painter(), surface, theme::RADIUS_PANEL, t);
     // What the canvas shows around the view, blurred, under the glass.
