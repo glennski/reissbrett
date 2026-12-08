@@ -473,18 +473,7 @@ impl FigApp {
             theme::round_corners(ui.painter(), workspace, f32::from(theme::RADIUS_WORKSPACE), t.chrome);
             // The workspace's own hairline, and the floating panes' outline: what lets a pane
             // read as a plate that hovers over the workspace (the design's `UI/edge`).
-            for (surface, canvas_on_right) in surfaces {
-                // The canvas starts at the surface's edge, so the shadow it paints over on that
-                // side is painted again, now over the canvas, in the strip it spreads into.
-                let reach = 40.0;
-                let strip = if canvas_on_right {
-                    egui::Rect::from_min_max(egui::pos2(surface.max.x, surface.min.y), egui::pos2(surface.max.x + reach, surface.max.y))
-                } else {
-                    egui::Rect::from_min_max(egui::pos2(surface.min.x - reach, surface.min.y), egui::pos2(surface.min.x, surface.max.y))
-                };
-                theme::float_shadow(&ui.painter().with_clip_rect(strip), surface, theme::RADIUS_PANEL, &t);
-                theme::float_outline(ui.painter(), surface, theme::RADIUS_PANEL, &t);
-            }
+            float_panes(ui, &surfaces, &t);
             ui.painter().rect_stroke(
                 workspace,
                 egui::CornerRadius::same(theme::RADIUS_WORKSPACE),
@@ -566,6 +555,20 @@ pub(crate) fn right_tab_label(tab: RightTab) -> &'static str {
         RightTab::Design => i18n::tr("Design"),
         RightTab::Prototype => i18n::tr("Prototype"),
         RightTab::Inspect => i18n::tr("Developer Mode"),
+    }
+}
+
+/// The floating panes' shadow over the canvas and outline, once the canvas has drawn. The canvas
+/// starts at a surface's edge, so the shadow a pane painted before it is covered on that side: it
+/// is painted again, now over the canvas, in the strip it spreads into (`bool`: the canvas is on
+/// the surface's right).
+fn float_panes(ui: &egui::Ui, surfaces: &[(egui::Rect, bool)], t: &theme::Tokens) {
+    const REACH: f32 = 40.0;
+    for &(surface, canvas_on_right) in surfaces {
+        let (x0, x1) = if canvas_on_right { (surface.max.x, surface.max.x + REACH) } else { (surface.min.x - REACH, surface.min.x) };
+        let strip = egui::Rect::from_min_max(egui::pos2(x0, surface.min.y), egui::pos2(x1, surface.max.y));
+        theme::float_shadow(&ui.painter().with_clip_rect(strip), surface, theme::RADIUS_PANEL, t);
+        theme::float_outline(ui.painter(), surface, theme::RADIUS_PANEL, t);
     }
 }
 

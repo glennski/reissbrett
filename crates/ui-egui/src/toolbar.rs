@@ -6,7 +6,7 @@ use reissbrett_engine::vectoredit::VTool;
 use serde_json::json;
 
 use crate::FigApp;
-use crate::a11y::{self, Nav, Region, Tip};
+use crate::a11y::{self, Region, Tip};
 use crate::i18n::{tr, tr_noop, trf};
 use crate::icons::{self, Icon};
 use crate::theme::{Tokens, regular, semibold};
