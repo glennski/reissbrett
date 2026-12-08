@@ -35,6 +35,8 @@ use crate::{FigApp, a11y::Region};
 const DOCK_H: f32 = 320.0;
 /// The gap between the floating dock and the window's edges.
 const DOCK_GAP: f32 = 12.0;
+/// The most the time axis zooms in: the whole clip over this many axis widths.
+const ZOOM_MAX: f32 = 40.0;
 /// What the dock keeps at the least, in a window too short for its full height.
 const MIN_DOCK_H: f32 = 200.0;
 /// The header: a 28 pt control with 8 pt above and below.
@@ -103,6 +105,12 @@ pub struct MotionUi {
     /// The track the playhead's Add keyframe button and key act on.
     pub active: Option<(NodeId, String)>,
     pub drag: Option<KeyDrag>,
+    /// How far the time axis is zoomed in: 1 shows the whole clip (less is read as 1).
+    pub zoom: f32,
+    /// How far the zoomed axis is scrolled, in points from its start.
+    pub pan: f32,
+    /// The width of the room for the axis in the last frame (what the zoom is a multiple of).
+    pub axis_width: f32,
     pub easing: EasingUi,
     /// The last move of the playhead came from the keyboard: the time display is read out as it
     /// changes (a live region), which during playback or with the pointer would only be noise.
@@ -601,6 +609,42 @@ fn caption(ui: &mut Ui, text: &str) {
     ui.add(egui::Label::new(egui::RichText::new(text).font(regular(11.0)).color(t.text_secondary)).truncate());
 }
 
+/// The time axis for `view` (the room for it): `view` stretched by the zoom and moved by the pan.
+/// A scroll over `area` pans (a sideways scroll or Shift and the wheel), and a pinch or Cmd or
+/// Ctrl with the wheel zooms around the pointer. While the clip plays the axis follows the playhead.
+fn zoomed_axis(app: &mut FigApp, ui: &Ui, view: Rect, area: Rect, dur: f64) -> Rect {
+    let m = &mut app.ui.motion;
+    let mut zoom = m.zoom.clamp(1.0, ZOOM_MAX);
+    let mut pan = m.pan;
+    let over = ui.rect_contains_pointer(area);
+    if over {
+        let (scroll, shift, pinch, at) = ui.input(|i| (i.smooth_scroll_delta, i.modifiers.shift, i.zoom_delta(), i.pointer.hover_pos()));
+        let sideways = if scroll.x != 0.0 {
+            scroll.x
+        } else if shift {
+            scroll.y
+        } else {
+            0.0
+        };
+        pan -= sideways;
+        if (pinch - 1.0).abs() > f32::EPSILON {
+            let from = at.map_or(view.center().x, |p| p.x) - view.min.x;
+            let new = (zoom * pinch).clamp(1.0, ZOOM_MAX);
+            pan = (pan + from) * new / zoom - from;
+            zoom = new;
+        }
+    }
+    let max_pan = (view.width() * (zoom - 1.0)).max(0.0);
+    if m.playing && zoom > 1.0 {
+        let x = (m.time / dur.max(1.0)) as f32 * view.width() * zoom - pan;
+        if !(0.0..=view.width()).contains(&x) {
+            pan = (m.time / dur.max(1.0)) as f32 * view.width() * zoom - view.width() * 0.1;
+        }
+    }
+    (m.zoom, m.pan, m.axis_width) = (zoom, pan.clamp(0.0, max_pan), view.width());
+    Rect::from_min_size(pos2(view.min.x - m.pan, view.min.y), vec2(view.width() * zoom, view.height()))
+}
+
 /// The panel's contents.
 fn body(app: &mut FigApp, ui: &mut Ui) {
     a11y::container(ui, Role::Group, tr("Motion timeline"));
@@ -627,9 +671,12 @@ fn body(app: &mut FigApp, ui: &mut Ui) {
     // moves the time axis under the pointer that is dragging a keyframe.
     let right = full.max.x - INSPECTOR_W;
     let ruler = Rect::from_min_max(pos2(full.min.x + LABEL_W, header.max.y), pos2(right, header.max.y + RULER_H));
-    let axis = Rect::from_min_max(pos2(ruler.min.x + AXIS_INSET, ruler.min.y), pos2((right - AXIS_INSET).max(ruler.min.x + 96.0), ruler.max.y));
+    let view = Rect::from_min_max(pos2(ruler.min.x + AXIS_INSET, ruler.min.y), pos2((right - AXIS_INSET).max(ruler.min.x + 96.0), ruler.max.y));
     let rows_rect = Rect::from_min_max(pos2(full.min.x, ruler.max.y), pos2(right, foot.min.y));
     ui.painter().hline(egui::Rangef::new(full.min.x, right), ruler.max.y, Stroke::new(1.0, t.border));
+    // The axis is the whole clip laid out `zoom` times as wide as the room for it and scrolled by
+    // `pan`; what is outside `view` is clipped away where it is drawn.
+    let axis = zoomed_axis(app, ui, view, Rect::from_min_max(ruler.min, pos2(right, rows_rect.max.y)), dur);
     // The label column's head, level with the ruler.
     painted(
         ui,
@@ -641,11 +688,11 @@ fn body(app: &mut FigApp, ui: &mut Ui) {
         t.text_secondary,
     );
     focus |= ruler_widget(app, ui, ruler, axis, &clip, &rows);
-    focus |= rows_area(app, ui, rows_rect, axis, &clip, &rows);
+    focus |= rows_area(app, ui, rows_rect, view, axis, &clip, &rows);
     // The playhead over the ruler and, when there are tracks, the rows (an empty clip's guidance is
     // text the line would run through): a violet line and, on the ruler, its time.
     let x = time_to_x(axis, dur, app.ui.motion.time);
-    if (axis.min.x - 1.0..=axis.max.x + 1.0).contains(&x) {
+    if (view.min.x - 1.0..=view.max.x + 1.0).contains(&x) {
         let bottom = if rows.is_empty() { ruler.max.y } else { rows_rect.max.y };
         ui.painter().line_segment([pos2(x, ruler.min.y + 24.0), pos2(x, bottom)], Stroke::new(1.5, t.motion));
         let label = format!("{} ms", app.ui.motion.playhead_ms(clip.duration));
@@ -810,7 +857,10 @@ fn header_row(app: &mut FigApp, ui: &mut Ui, header: Rect, doc: &Document, clip:
     let now = app.clock.now();
     let close =
         Rect::from_center_size(pos2(header.max.x - 12.0 - widgets::FIELD_H / 2.0, header.center().y), vec2(widgets::FIELD_H, widgets::FIELD_H));
-    let controls = Rect::from_min_max(pos2(header.min.x + 12.0, header.min.y), pos2(close.min.x - 8.0, header.max.y));
+    // The zoom stands beside the X and does not scroll away with the other controls.
+    let zoom_w = if clip.is_some() { ZOOM_CONTROLS_W } else { 0.0 };
+    let zoom = Rect::from_min_max(pos2(close.min.x - 8.0 - zoom_w, header.min.y), pos2(close.min.x - 8.0, header.max.y));
+    let controls = Rect::from_min_max(pos2(header.min.x + 12.0, header.min.y), pos2(zoom.min.x - 8.0, header.max.y));
     ui.scope_builder(UiBuilder::new().max_rect(controls).layout(Layout::left_to_right(Align::Center)), |ui| {
         egui::ScrollArea::horizontal()
             .id_salt("motion_header")
@@ -820,11 +870,40 @@ fn header_row(app: &mut FigApp, ui: &mut Ui, header: Rect, doc: &Document, clip:
                 ui.horizontal_centered(|ui| header_controls(app, ui, now, doc, clip, focus));
             });
     });
+    if let Some(clip) = clip {
+        ui.scope_builder(UiBuilder::new().max_rect(zoom).layout(Layout::left_to_right(Align::Center)), |ui| zoom_controls(app, ui, clip));
+    }
     ui.scope_builder(UiBuilder::new().max_rect(close), |ui| {
         if icons::button(ui, Icon::Close, widgets::FIELD_H, false, tr("Close motion timeline")).clicked() {
             app.run("view.motion", json!({"on": false}));
         }
     });
+}
+
+/// Width the zoom slider and the fit button take beside the X.
+const ZOOM_CONTROLS_W: f32 = 250.0;
+
+/// The zoom of the time axis, beside the X so a narrow window does not scroll it away.
+fn zoom_controls(app: &mut FigApp, ui: &mut Ui, clip: &MotionClip) {
+    ui.spacing_mut().item_spacing.x = 8.0;
+    // How much of the clip the time axis shows: a slider (the whole clip at the left) and a button
+    // that fits it all again. Scrolling the axis sideways pans it, a pinch zooms.
+    let zoom_id = Id::unique("motion_zoom");
+    let level = f64::from(app.ui.motion.zoom.max(1.0).ln() / ZOOM_MAX.ln());
+    if let Some((Some(v), _)) = widgets::slider(ui, zoom_id, 0.0..=1.0, None, Some(level), 96.0, tr("Timeline zoom")) {
+        let old = app.ui.motion.zoom.max(1.0);
+        let new = ZOOM_MAX.powf(v as f32).clamp(1.0, ZOOM_MAX);
+        // Around the playhead, so what you are looking at stays under it.
+        let m = &mut app.ui.motion;
+        let width = m.axis_width.max(1.0);
+        let at = (m.time / f64::from(clip.duration).max(1.0)) as f32;
+        m.pan = (at * width * new - (at * width * old - m.pan)).max(0.0);
+        m.zoom = new;
+    }
+    if widgets::button(ui, tr("Fit all"), false, app.ui.motion.zoom > 1.0).clicked() {
+        app.ui.motion.zoom = 1.0;
+        app.ui.motion.pan = 0.0;
+    }
 }
 
 /// The header's controls, left to right.
@@ -1025,13 +1104,14 @@ fn ruler_widget(app: &mut FigApp, ui: &mut Ui, ruler: Rect, axis: Rect, clip: &M
     let ctx = ui.ctx().clone();
     let dur = f64::from(clip.duration);
     let step = tick_step(dur, axis.width(), 56.0);
+    let painter = ui.painter().with_clip_rect(ruler);
     for at in tick_times(dur, axis.width(), 56.0) {
         let x = time_to_x(axis, dur, at);
-        ui.painter().vline(x, egui::Rangef::new(ruler.max.y - 6.0, ruler.max.y), Stroke::new(1.0, t.border_strong));
+        painter.vline(x, egui::Rangef::new(ruler.max.y - 6.0, ruler.max.y), Stroke::new(1.0, t.border_strong));
         let label = tick_label(at, step);
         // The label at the end of the axis stands left of its tick: to the right it would run past the ruler.
         let (anchor, dx) = if x + 48.0 > ruler.max.x { (Align2::RIGHT_BOTTOM, -3.0) } else { (Align2::LEFT_BOTTOM, 3.0) };
-        ui.painter().text(pos2(x + dx, ruler.max.y - 4.0), anchor, label, regular(11.0), t.text_secondary);
+        painter.text(pos2(x + dx, ruler.max.y - 4.0), anchor, label, regular(11.0), t.text_secondary);
     }
     let id = Id::unique("motion_playhead");
     let resp = ui.interact(ruler, id, Sense::click_and_drag());
@@ -1107,7 +1187,7 @@ fn playhead_keys(app: &mut FigApp, ctx: &Context, clip: &MotionClip, rows: &[Row
 /// the name, the value at the playhead and the keyframes on the time axis. The rows scroll
 /// together, so a name stays level with its lane. Returns whether a control in them has the
 /// keyboard.
-fn rows_area(app: &mut FigApp, ui: &mut Ui, rect: Rect, axis: Rect, clip: &MotionClip, rows: &[Row]) -> bool {
+fn rows_area(app: &mut FigApp, ui: &mut Ui, rect: Rect, view: Rect, axis: Rect, clip: &MotionClip, rows: &[Row]) -> bool {
     let t = Tokens::get(ui.ctx());
     let ctx = ui.ctx().clone();
     let dur = f64::from(clip.duration);
@@ -1116,6 +1196,8 @@ fn rows_area(app: &mut FigApp, ui: &mut Ui, rect: Rect, axis: Rect, clip: &Motio
         return false;
     }
     let ticks = tick_times(dur, axis.width(), 56.0);
+    // What of the lanes shows: the room for the axis and half a keyframe at each end.
+    let shows = |r: Rect| Rect::from_min_max(pos2(view.min.x - KEY_FRAME / 2.0, r.min.y), pos2(view.max.x + KEY_FRAME / 2.0, r.max.y));
     let mut focus = false;
     let mut remove: Option<(NodeId, String)> = None;
     let mut next_focus: Option<KeyRef> = None;
@@ -1146,8 +1228,9 @@ fn rows_area(app: &mut FigApp, ui: &mut Ui, rect: Rect, axis: Rect, clip: &Motio
                 if active {
                     ui.painter().rect_filled(r, CornerRadius::ZERO, t.hover);
                 }
+                let lane_painter = ui.painter().with_clip_rect(shows(r).intersect(ui.clip_rect()));
                 for &at in &ticks {
-                    ui.painter().vline(time_to_x(axis, dur, at), r.y_range(), Stroke::new(1.0, t.border));
+                    lane_painter.vline(time_to_x(axis, dur, at), r.y_range(), Stroke::new(1.0, t.border));
                 }
                 // The name and the value at the playhead, and the button that takes the track away.
                 let remove_r = Rect::from_center_size(pos2(r.min.x + LABEL_W - 20.0, r.center().y), vec2(24.0, 24.0));
@@ -1179,7 +1262,7 @@ fn rows_area(app: &mut FigApp, ui: &mut Ui, rect: Rect, axis: Rect, clip: &Motio
                     remove = Some((row.node, row.property.clone()));
                 }
                 // The time axis: a press scrubs and picks the track.
-                let lane = Rect::from_min_max(pos2(axis.min.x - KEY_FRAME / 2.0, r.min.y), pos2(axis.max.x + KEY_FRAME / 2.0, r.max.y));
+                let lane = shows(r);
                 let bg = ui.interact(lane, name_id.with("lane"), Sense::CLICK | Sense::DRAG);
                 if bg.is_pointer_button_down_on() || bg.dragged() {
                     app.ui.motion.active = Some((row.node, row.property.clone()));
@@ -1191,7 +1274,7 @@ fn rows_area(app: &mut FigApp, ui: &mut Ui, rect: Rect, axis: Rect, clip: &Motio
                         pos2(time_to_x(axis, dur, f64::from(a)), r.center().y - 1.0),
                         pos2(time_to_x(axis, dur, f64::from(b)), r.center().y + 1.0),
                     );
-                    ui.painter().rect_filled(bar, CornerRadius::same(1), if live { t.border_strong } else { t.border });
+                    lane_painter.rect_filled(bar, CornerRadius::same(1), if live { t.border_strong } else { t.border });
                 }
                 for &(time, easing) in &row.keys {
                     let kr = KeyRef { node: row.node, property: row.property.clone(), time };
@@ -1199,6 +1282,16 @@ fn rows_area(app: &mut FigApp, ui: &mut Ui, rect: Rect, axis: Rect, clip: &Motio
                     let c = pos2(x, r.center().y);
                     // The keyframe's frame is 28 by 28 with the diamond in its middle.
                     let hit = Rect::from_center_size(c, vec2(KEY_FRAME, KEY_FRAME));
+                    // A keyframe the zoom has scrolled out of view is not drawn or hit; one the
+                    // keyboard moved to brings itself into view.
+                    let hit = hit.intersect(shows(r));
+                    if !hit.is_positive() {
+                        if app.ui.motion.focus_key.as_ref() == Some(&kr) {
+                            let at = (f64::from(time) / dur.max(1.0)) as f32 * axis.width();
+                            app.ui.motion.pan = (at - view.width() / 2.0).max(0.0);
+                        }
+                        continue;
+                    }
                     let id = Id::unique(("motion_key", row.node, row.property.as_str(), time));
                     let resp = ui.interact(hit, id, Sense::click_and_drag());
                     let selected = app.ui.motion.selected.as_ref() == Some(&kr);
@@ -1252,14 +1345,14 @@ fn rows_area(app: &mut FigApp, ui: &mut Ui, rect: Rect, axis: Rect, clip: &Motio
                     } else {
                         (t.text_secondary, Stroke::new(1.0, t.panel))
                     };
-                    diamond(ui.painter(), c, drawn, fill, edge);
+                    diamond(&lane_painter, c, drawn, fill, edge);
                     if easing != Easing::Linear {
-                        diamond(ui.painter(), c, drawn - 3.5, t.panel, Stroke::NONE);
+                        diamond(&lane_painter, c, drawn - 3.5, t.panel, Stroke::NONE);
                     }
                     a11y::ring_around(ui, Rect::from_center_size(c, vec2(20.0, 20.0)), &resp);
                     if let Some(d) = app.ui.motion.drag.as_ref().filter(|d| d.key == kr && d.to != time) {
                         let ghost = pos2(time_to_x(axis, dur, f64::from(d.to)), r.center().y);
-                        diamond(ui.painter(), ghost, 6.0, t.motion, Stroke::new(1.0, t.text));
+                        diamond(&lane_painter, ghost, 6.0, t.motion, Stroke::new(1.0, t.text));
                     }
                 }
             }

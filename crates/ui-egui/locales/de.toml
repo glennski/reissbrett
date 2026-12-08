@@ -2012,6 +2012,8 @@ status = "draft — needs native review"
 "Custom: {n} minutes" = "Eigene Dauer: {n} Minuten"
 "Duration" = "Dauer"
 "What is the vote about?" = "Worum geht es bei der Abstimmung?"
+"Timeline zoom" = "Zeitleiste zoomen"
+"Fit all" = "Alles einpassen"
 
 [commands]
 "align.bottom" = "Unten ausrichten"
