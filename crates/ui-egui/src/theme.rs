@@ -87,6 +87,13 @@ pub struct Tokens {
     pub tool_selected: Color32,
     /// Ink on [`Tokens::tool_selected`] (`UI/tool-selected-on`).
     pub tool_selected_on: Color32,
+    /// The 1 px edge of a text field: white at 10 % on the dark theme; on the light one a grey
+    /// that keeps 3:1 against the surface (RSB-174).
+    pub field_edge: Color32,
+    /// A checked box's fill (Zinc 700 on the dark theme, the tool colour on the light one) and
+    /// the tick on it (RSB-174).
+    pub check_fill: Color32,
+    pub check_mark: Color32,
     /// The thin outline of a floating surface: a panel, a popover, the toolbar (`UI/edge`).
     pub edge: Color32,
     /// A divider line (`UI/separator`): Zinc 400 or 500 at 20 %.
@@ -331,6 +338,9 @@ impl Tokens {
             glass_dialog: with_alpha(ZINC_50, 0.97),
             tool_selected: ZINC_900,
             tool_selected_on: ZINC_50,
+            field_edge: ZINC_500,
+            check_fill: ZINC_900,
+            check_mark: ZINC_50,
             edge: with_alpha(ZINC_900, 0.12),
             separator: with_alpha(ZINC_500, 0.20),
             modal_backdrop: with_alpha(ZINC_950, 0.30),
@@ -390,6 +400,9 @@ impl Tokens {
             glass_dialog: with_alpha(ZINC_900, 0.93),
             tool_selected: ZINC_50,
             tool_selected_on: ZINC_950,
+            field_edge: with_alpha(Color32::WHITE, 0.10),
+            check_fill: ZINC_700,
+            check_mark: ZINC_50,
             edge: with_alpha(Color32::WHITE, 0.10),
             separator: with_alpha(ZINC_400, 0.20),
             modal_backdrop: with_alpha(ZINC_950, 0.64),

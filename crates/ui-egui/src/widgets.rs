@@ -519,6 +519,7 @@ fn number_field_impl(
     let lead_resp = ui.interact(lead_rect, id.with("lead"), Sense::CLICK | Sense::DRAG);
     let hovered = field_resp.hovered() || lead_resp.hovered() || editing.is_some();
     ui.painter().rect_filled(rect, CornerRadius::same(FIELD_RADIUS), t.field);
+    ui.painter().rect_stroke(rect, CornerRadius::same(FIELD_RADIUS), Stroke::new(1.0, t.field_edge), StrokeKind::Inside);
     if editing.is_some() {
         ui.painter().rect_stroke(rect, CornerRadius::same(FIELD_RADIUS), Stroke::new(1.0, Tokens::get(ui.ctx()).focus), StrokeKind::Inside);
     } else if hovered {
@@ -1632,8 +1633,8 @@ pub fn checkbox_tri(ui: &mut Ui, state: Option<bool>, label: &str) -> bool {
     // Checking confirms in 100 ms: the fill comes in and the outline goes.
     let on = anim::fade(ui.ctx(), resp.id.with("anim-on"), state != Some(false), anim::TOGGLE_MS);
     if on > 0.0 {
-        ui.painter().rect_filled(b, CornerRadius::same(3), t.tool_selected.gamma_multiply(on));
-        icons::paint(ui.painter(), b.shrink(1.5), if state.is_some() { Icon::Check } else { Icon::Minus }, t.tool_selected_on.gamma_multiply(on));
+        ui.painter().rect_filled(b, CornerRadius::same(3), t.check_fill.gamma_multiply(on));
+        icons::paint(ui.painter(), b.shrink(1.5), if state.is_some() { Icon::Check } else { Icon::Minus }, t.check_mark.gamma_multiply(on));
     }
     if on < 1.0 {
         ui.painter().rect_stroke(b, CornerRadius::same(3), Stroke::new(1.0, t.border_strong.gamma_multiply(1.0 - on)), StrokeKind::Inside);
@@ -1678,9 +1679,10 @@ pub fn button(ui: &mut Ui, label: &str, primary: bool, enabled: bool) -> Respons
     // press returns a primary button to its calmer rest fill in 60.
     let (rest, lit, text) = match (enabled, primary) {
         (false, true) => (t.field, t.field, t.text_tertiary),
-        (false, false) => (Color32::TRANSPARENT, Color32::TRANSPARENT, t.text_tertiary),
+        (false, false) => (t.field, t.field, t.text_tertiary),
         (true, true) => (t.accent, t.accent_hover, t.accent_on),
-        (true, false) => (Color32::TRANSPARENT, t.hover, t.text),
+        // A secondary button is a filled field-coloured pill, brighter under the cursor.
+        (true, false) => (t.field, t.hover, t.text),
     };
     let press = anim::press(ui, &resp, enabled);
     let fill = anim::mix(anim::mix(rest, lit, anim::hover(ui, &resp, enabled)), if primary { rest } else { lit }, press);
