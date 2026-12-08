@@ -35,6 +35,7 @@ mod combo_menu;
 pub mod control;
 pub mod dialogs;
 pub mod framework;
+pub mod grow;
 pub mod home;
 pub mod i18n;
 pub mod icons;

@@ -154,6 +154,7 @@ impl FigApp {
         // New files take the theme's page colour (existing pages keep theirs).
         self.session.set_ui_dark(dark);
         theme::apply_with(ctx, if dark { theme::Tokens::dark() } else { theme::Tokens::light() }, self.reduce_motion());
+        crate::grow::install(ctx);
         if self.worker.is_none() {
             self.worker = Some(render_worker::Worker::new(ctx.clone()));
         }
@@ -389,6 +390,9 @@ impl FigApp {
         let (left_w, right_w) = self.panel_widths(ui.available_width(), narrow, left_open, right_open);
         let rows = ui.available_rect_before_wrap().y_range();
         let mut edges: Vec<(&str, f32, f32, f32)> = Vec::new();
+        // The panes' visible surfaces: they float, so their outline and shadow are laid over the
+        // workspace once the canvas has drawn.
+        let mut surfaces: Vec<egui::Rect> = Vec::new();
         // The x of the edge facing the canvas of a panel `w` wide on the window's start (left)
         // side, or its end side, and which way a drag to the right sizes it.
         let edge = |ui: &egui::Ui, start: bool, w: f32| {
@@ -414,6 +418,7 @@ impl FigApp {
                 a11y::region(&mut self.ui.nav, ui, a11y::Region::Layers, egui::accesskit::Role::Pane, label);
                 layers::left_panel(self, ui);
                 theme::round_corners(ui.painter(), surface, f32::from(theme::RADIUS_PANEL), t.canvas);
+                surfaces.push(surface);
             });
         }
         self.ui.right_panel_rect = None;
@@ -433,6 +438,7 @@ impl FigApp {
                 widgets::update_selection_snapshot(ui.ctx(), doc_uid, cur_sel);
                 right::right_panel(self, ui);
                 theme::round_corners(ui.painter(), surface, f32::from(theme::RADIUS_PANEL), t.canvas);
+                surfaces.push(surface);
             });
         }
         // The motion timeline at the bottom, under the canvas; ends playback and the preview when it can't show.
@@ -459,6 +465,17 @@ impl FigApp {
         // painting the shell's colour over its four corners, after the panes and the canvas.
         if !hidden {
             theme::round_corners(ui.painter(), workspace, f32::from(theme::RADIUS_WORKSPACE), t.chrome);
+            // The workspace's own hairline, and the floating panes' outline: what lets a pane
+            // read as a plate that hovers over the workspace (the design's `UI/edge`).
+            for surface in surfaces {
+                theme::float_outline(ui.painter(), surface, theme::RADIUS_PANEL, &t);
+            }
+            ui.painter().rect_stroke(
+                workspace,
+                egui::CornerRadius::same(theme::RADIUS_WORKSPACE),
+                egui::Stroke::new(1.0, t.edge),
+                egui::StrokeKind::Inside,
+            );
         }
         if narrow {
             // In the strip beside the open panel; with none open, on the Design panel's side.
@@ -556,9 +573,11 @@ fn pane_frame(t: &theme::Tokens) -> egui::Frame {
 }
 
 /// Paint a pane's visible surface, the area its frame leaves, rounded to [`theme::RADIUS_PANEL`]
-/// (the workspace's R28 less the inset); returns it. The panel's contents draw over it.
+/// (the workspace's R28 less the inset); returns it. The panel's contents draw over it. The fill is
+/// the glass panel token: translucent over the workspace behind it (not blurred; egui can't).
 fn pane_surface(ui: &egui::Ui, t: &theme::Tokens) -> egui::Rect {
     let surface = ui.max_rect();
-    ui.painter().rect_filled(surface, egui::CornerRadius::same(theme::RADIUS_PANEL), t.panel);
+    theme::float_shadow(ui.painter(), surface, theme::RADIUS_PANEL, t);
+    ui.painter().rect_filled(surface, egui::CornerRadius::same(theme::RADIUS_PANEL), t.glass_panel);
     surface
 }

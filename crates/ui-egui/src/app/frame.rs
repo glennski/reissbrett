@@ -218,7 +218,7 @@ impl FigApp {
         let resp = ui.interact(rect, id, egui::Sense::CLICK | egui::Sense::DRAG);
         if resp.hovered() || resp.dragged() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
-            ui.painter().vline(x, rows, egui::Stroke::new(2.0, theme::ACCENT));
+            ui.painter().vline(x, rows, egui::Stroke::new(2.0, theme::MARK));
         }
         if resp.double_clicked() {
             return Some(if grows > 0.0 { PANEL_DEFAULT } else { RIGHT_DEFAULT });

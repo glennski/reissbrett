@@ -599,8 +599,9 @@ fn pill(ui: &Ui, nav: &mut Nav, canvas: Rect, width: f32, t: &Tokens) -> Rect {
             Color32::from_black_alpha(a),
         );
     }
-    painter.rect_filled(rect, CornerRadius::same(PILL_RADIUS), t.panel);
-    painter.rect_stroke(rect, CornerRadius::same(PILL_RADIUS), Stroke::new(1.0, t.border), StrokeKind::Inside);
+    // Glass: the dialog's translucent fill, so the canvas shows faintly through (no blur yet).
+    painter.rect_filled(rect, CornerRadius::same(PILL_RADIUS), t.glass_dialog);
+    painter.rect_stroke(rect, CornerRadius::same(PILL_RADIUS), Stroke::new(1.0, t.edge), StrokeKind::Inside);
     rect
 }
 

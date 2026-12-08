@@ -243,7 +243,7 @@ fn readonly_field(ui: &mut Ui, t: &Tokens, rect: Rect, id: egui::Id, text: &str,
             .min_size(vec2(0.0, rect.height())),
     );
     if resp.has_focus() {
-        ui.painter().rect_stroke(rect, radius, egui::Stroke::new(1.0, crate::theme::ACCENT), egui::StrokeKind::Inside);
+        ui.painter().rect_stroke(rect, radius, egui::Stroke::new(1.0, crate::theme::MARK), egui::StrokeKind::Inside);
     } else if ui.rect_contains_pointer(rect) {
         ui.painter().rect_stroke(rect, radius, egui::Stroke::new(1.0, t.field_hover_border), egui::StrokeKind::Inside);
     }
