@@ -2,10 +2,7 @@
 
 use std::sync::{Arc, OnceLock};
 
-use crate::palette::{
-    self, CYAN_50, CYAN_100, CYAN_300, CYAN_600, CYAN_700, CYAN_900, CYAN_950, ZINC_50, ZINC_100, ZINC_200, ZINC_300, ZINC_400, ZINC_500, ZINC_600,
-    ZINC_700, ZINC_800, ZINC_900, ZINC_950,
-};
+use crate::palette::{self, ZINC_50, ZINC_100, ZINC_200, ZINC_300, ZINC_400, ZINC_500, ZINC_600, ZINC_700, ZINC_800, ZINC_900, ZINC_950};
 use egui::{Color32, Context, FontData, FontDefinitions, FontFamily, FontId, Stroke, TextStyle, Visuals};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -72,12 +69,24 @@ pub struct Tokens {
     /// The app's outer shell: the top bar and the 8 pt gutter around the workspace (the design's
     /// `UI/app-chrome`).
     pub chrome: Color32,
-    /// Semi-transparent panel surface (88 % dark, 90 % light) for a material that lets what is
-    /// behind show through. egui cannot blur what is behind a surface, so the panels paint the
-    /// opaque `panel` instead and this token is for surfaces drawn over the canvas.
+    /// Semi-transparent panel surface (72 % Zinc 900 dark, 90 % light) for a material that lets
+    /// what is behind show through (the design's `UI/glass-panel`). Not blurred: egui cannot blur
+    /// what is behind a surface, so the glass is the translucency alone (a known gap).
     pub glass_panel: Color32,
-    /// The dialogs' and popovers' surface (95 %).
+    /// The dialogs' and popovers' surface (dark 84 %, light 95 %).
     pub glass_dialog: Color32,
+    /// What marks the active tool, a checked box or a chosen radio: Zinc 50 on the dark theme,
+    /// Zinc 900 on the light one (the design's `UI/tool-selected`). Neutral: cyan is no general
+    /// accent any more.
+    pub tool_selected: Color32,
+    /// Ink on [`Tokens::tool_selected`] (`UI/tool-selected-on`).
+    pub tool_selected_on: Color32,
+    /// The thin outline of a floating surface: a panel, a popover, the toolbar (`UI/edge`).
+    pub edge: Color32,
+    /// A divider line (`UI/separator`): Zinc 400 or 500 at 20 %.
+    pub separator: Color32,
+    /// The veil behind a modal dialog (`UI/modal-backdrop`): the editor stays recognisable.
+    pub modal_backdrop: Color32,
 }
 
 /// `c` with its opacity set to `alpha` (0 to 1), for the glass tokens.
@@ -118,6 +127,18 @@ pub fn menu_row_radius() -> egui::CornerRadius {
 /// [`concentric_radius`] as the radius a painter takes.
 pub fn concentric(outer: u8, inset: f32, shorter_edge: f32) -> egui::CornerRadius {
     egui::CornerRadius::same(concentric_radius(f32::from(outer), inset, shorter_edge).round().clamp(0.0, 255.0) as u8)
+}
+
+/// The soft shadow of a surface that floats over the workspace. Paint it BEFORE the surface: the
+/// shadow shape is a blurred filled rectangle, so painted after, it would darken the surface.
+pub fn float_shadow(painter: &egui::Painter, rect: egui::Rect, radius: u8, t: &Tokens) {
+    let shadow = egui::Shadow { offset: [0, 4], blur: 14, spread: 0, color: Color32::from_black_alpha(if t.dark { 70 } else { 28 }) };
+    painter.add(shadow.as_shape(rect, egui::CornerRadius::same(radius)));
+}
+
+/// The hairline of [`Tokens::edge`] inside the edge of a floating surface, painted over it.
+pub fn float_outline(painter: &egui::Painter, rect: egui::Rect, radius: u8, t: &Tokens) {
+    painter.rect_stroke(rect, egui::CornerRadius::same(radius), Stroke::new(1.0, t.edge), egui::StrokeKind::Inside);
 }
 
 /// Round the four corners of `rect` (radius `radius`, at most half its shorter edge) by painting
@@ -166,9 +187,6 @@ pub const ACCENT: Color32 = palette::CYAN_675;
 /// Ink on the bright cyan surfaces (white would not have enough contrast).
 pub const ACCENT_ON: Color32 = palette::ZINC_950;
 
-/// The accent under the pointer in the light theme: a shade darker than `CYAN_600`, and the
-/// darkest one that keeps `ACCENT_ON` above 4.5:1 (4.65:1; `CYAN_650` reaches 4.47:1).
-const ACCENT_HOVER_LIGHT: Color32 = Color32::from_rgb(0x0d, 0x85, 0xa4);
 /// Id of the canvas overlays' cyan for this frame ([`set_canvas_page`]).
 const CANVAS_ACCENT: &str = "reissbrett-canvas-accent";
 /// Id of the page colour the canvas shows this frame ([`set_canvas_page`]).
@@ -264,15 +282,14 @@ impl Tokens {
             pressed: ZINC_200,
             field: ZINC_100,
             field_hover_border: ZINC_300,
-            // 3.7:1 on white, so a filled control shows against the panel; ink on it 5.5:1.
-            accent: CYAN_600,
-            // A shade darker under the pointer; its ink stays above 4.5:1.
-            accent_hover: ACCENT_HOVER_LIGHT,
-            accent_on: ACCENT_ON,
-            // Darker cyan keeps links and labels legible on white and selected rows.
-            accent_text: CYAN_700,
-            selected_row: CYAN_100,
-            selected_row_child: CYAN_50,
+            // Neutral (the design's `UI/accent`): Zinc 900 with Zinc 50 ink, a shade lighter
+            // under the pointer. Cyan is no general action, selection or navigation colour.
+            accent: ZINC_900,
+            accent_hover: ZINC_700,
+            accent_on: ZINC_50,
+            accent_text: ZINC_900,
+            selected_row: ZINC_200,
+            selected_row_child: ZINC_100,
             // A shade darker than the canvas purple: 5.5:1 on white, 4.7:1 on the selected
             // component row and 5.0:1 on a hovered row (the canvas purple reaches 3.8:1 and 4.1:1).
             component: COMPONENT_TEXT_LIGHT,
@@ -295,13 +312,18 @@ impl Tokens {
             menu_hover: ZINC_200,
             // 7.4:1 on the menu, so a shortcut or a disabled row still reads.
             menu_dim: ZINC_600,
-            // Neutral: the keyboard ring is ink on the page, not an accent.
-            focus: ZINC_900,
+            // Neutral (`UI/focus-ring`): 7:1 on the panel.
+            focus: ZINC_600,
             rail: ZINC_200,
             rail_hover: ZINC_300,
             chrome: ZINC_200,
             glass_panel: with_alpha(ZINC_50, 0.90),
             glass_dialog: with_alpha(ZINC_50, 0.95),
+            tool_selected: ZINC_900,
+            tool_selected_on: ZINC_50,
+            edge: with_alpha(ZINC_900, 0.12),
+            separator: with_alpha(ZINC_500, 0.20),
+            modal_backdrop: with_alpha(ZINC_950, 0.30),
         }
     }
 
@@ -320,14 +342,16 @@ impl Tokens {
             icon_secondary: ZINC_300,
             hover: ZINC_700,
             pressed: ZINC_600,
-            field: ZINC_700,
+            // The design's `UI/field`: darker than the panel it sits on.
+            field: ZINC_900,
             field_hover_border: ZINC_600,
-            accent: BRAND,
-            accent_hover: CYAN_300,
-            accent_on: ACCENT_ON,
-            accent_text: CYAN_300,
-            selected_row: CYAN_900,
-            selected_row_child: CYAN_950,
+            accent: ZINC_700,
+            accent_hover: ZINC_600,
+            accent_on: ZINC_50,
+            accent_text: ZINC_100,
+            selected_row: ZINC_700,
+            // Between the selected row and the panel.
+            selected_row_child: Color32::from_rgb(0x33, 0x33, 0x38),
             // 5.6:1 on the panel, 4.6:1 on the selected component row, 4.8:1 on a hovered row
             // (the canvas purple reaches 3.1:1 and 2.7:1, #1903).
             component: COMPONENT_TEXT_DARK,
@@ -347,12 +371,17 @@ impl Tokens {
             menu_text: ZINC_50,
             menu_hover: ZINC_700,
             menu_dim: ZINC_400,
-            focus: ZINC_50,
+            focus: ZINC_300,
             rail: ZINC_950,
             rail_hover: ZINC_800,
             chrome: ZINC_950,
-            glass_panel: with_alpha(ZINC_800, 0.88),
-            glass_dialog: with_alpha(ZINC_800, 0.95),
+            glass_panel: with_alpha(ZINC_900, 0.72),
+            glass_dialog: with_alpha(ZINC_900, 0.84),
+            tool_selected: ZINC_50,
+            tool_selected_on: ZINC_950,
+            edge: with_alpha(Color32::WHITE, 0.10),
+            separator: with_alpha(ZINC_400, 0.20),
+            modal_backdrop: with_alpha(ZINC_950, 0.64),
         }
     }
 

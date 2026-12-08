@@ -52,6 +52,10 @@ pub const RAIL_WIDTH: f32 = 56.0;
 /// Size of the rail's tab icons: 20 pt, which `icons::paint` draws at 20 pt at 100 % and 200 %
 /// display scale.
 const RAIL_ICON: f32 = 20.0;
+/// The round indicator of the active rail item (the design's `rail/indicator-size`).
+const RAIL_INDICATOR: f32 = 40.0;
+/// One rail item's height (the design's `rail/item-height`).
+const RAIL_ITEM: f32 = 68.0;
 
 /// A boolean operation's icon.
 pub fn op_icon(op: reissbrett_doc::BoolOp) -> Icon {
@@ -133,7 +137,7 @@ pub fn rail(app: &mut FigApp, ui: &mut Ui) -> bool {
         a11y::popup(&mut app.ui.nav, lresp.id, crate::menus::main_menu_id());
     }
     y += 44.0;
-    ui.painter().line_segment([pos2(r.min.x + 18.0, y), pos2(r.max.x - 18.0, y)], Stroke::new(1.0, t.border));
+    ui.painter().line_segment([pos2(r.min.x + 18.0, y), pos2(r.max.x - 18.0, y)], Stroke::new(1.0, t.separator));
     y += 12.0;
     let mut items = vec![
         (Icon::Page, tr("File"), Some(LeftTab::File)),
@@ -150,22 +154,26 @@ pub fn rail(app: &mut FigApp, ui: &mut Ui) -> bool {
         items.push((Icon::Actions, tr("Plugins"), Some(LeftTab::Plugins)));
     }
     for (icon, label, tab) in items {
-        let ir = Rect::from_center_size(pos2(r.center().x, y + 18.0), vec2(40.0, 36.0));
-        let hit = Rect::from_min_max(pos2(r.min.x, y), pos2(r.max.x, y + 56.0));
+        // The design's 68 pt slot: a 40 pt round indicator 4 pt in, the label under it.
+        let ir = Rect::from_center_size(pos2(r.center().x, y + 24.0), Vec2::splat(RAIL_INDICATOR));
+        let hit = Rect::from_min_max(pos2(r.min.x, y), pos2(r.max.x, y + RAIL_ITEM));
         let resp = ui.interact(hit, ui.scope_id().with(("rail", label)), Sense::click()).tip(label);
         focused |= resp.has_focus();
         let active = tab.is_some_and(|tb| tb == app.ui.left_tab && !app.ui.left_collapsed && !app.ui.versions.open);
         if tab.is_some() {
             a11y::tab(&resp, label, active);
         }
+        // The light rail is as light as the selected row: its active circle is the hover tone
+        // there, so it still shows (colour alone must not carry the state).
+        let round = CornerRadius::same((RAIL_INDICATOR / 2.0) as u8);
         if active {
-            ui.painter().rect_filled(ir, CornerRadius::same(6), t.selected_row);
+            ui.painter().rect_filled(ir, round, if t.dark { t.selected_row } else { t.rail_hover });
         } else if resp.hovered() {
-            ui.painter().rect_filled(ir, CornerRadius::same(6), t.rail_hover);
+            ui.painter().rect_filled(ir, round, if t.dark { t.rail_hover } else { t.rail_hover.gamma_multiply(0.55) });
         }
         icons::paint(ui.painter(), Rect::from_center_size(ir.center(), Vec2::splat(RAIL_ICON)), icon, if active { t.accent_text } else { t.icon });
-        let shown = crate::widgets::elide_font(ui, label, (r.width() - 6.0).max(0.0), regular(10.0));
-        ui.painter().text(pos2(r.center().x, y + 46.0), Align2::CENTER_CENTER, shown, regular(10.0), t.text);
+        let shown = crate::widgets::elide_font(ui, label, (r.width() - 6.0).max(0.0), regular(11.0));
+        ui.painter().text(pos2(r.center().x, y + 56.5), Align2::CENTER_CENTER, shown, regular(11.0), if active { t.text } else { t.text_secondary });
         if resp.clicked() {
             match tab {
                 Some(tb) => {
@@ -186,7 +194,7 @@ pub fn rail(app: &mut FigApp, ui: &mut Ui) -> bool {
                 }
             }
         }
-        y += 68.0;
+        y += RAIL_ITEM;
     }
     focused
 }
