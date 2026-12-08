@@ -72,9 +72,11 @@ pub struct Tokens {
     /// The app's outer shell: the top bar and the 8 pt gutter around the workspace (the design's
     /// `UI/app-chrome`).
     pub chrome: Color32,
-    /// Semi-transparent panel surface (72 % Zinc 900 dark, 90 % light) for a material that lets
-    /// what is behind show through (the design's `UI/glass-panel`). Not blurred: egui cannot blur
-    /// what is behind a surface, so the glass is the translucency alone (a known gap).
+    /// Semi-transparent panel surface (dark 90 %, light 90 %) for a material that lets what is
+    /// behind show through (the design's `UI/glass-panel`, which says 72 % dark). Not blurred: egui
+    /// cannot blur what is behind a surface, so the glass is the translucency alone (RSB-172). The
+    /// dark panel floats over the page's own background, which can be light, so its alpha is higher
+    /// than the design's until the blur exists: at 72 % the secondary text fell below 4.5:1.
     pub glass_panel: Color32,
     /// The dialogs' and popovers' surface (dark 93 %, light 97 %). The design says 84 % and 95 %
     /// with a blur of 40; until the blur exists (RSB-172) the alpha is higher so text behind stays unreadable.
@@ -384,7 +386,7 @@ impl Tokens {
             rail: ZINC_950,
             rail_hover: ZINC_800,
             chrome: ZINC_950,
-            glass_panel: with_alpha(ZINC_900, 0.72),
+            glass_panel: with_alpha(ZINC_900, 0.90),
             glass_dialog: with_alpha(ZINC_900, 0.93),
             tool_selected: ZINC_50,
             tool_selected_on: ZINC_950,

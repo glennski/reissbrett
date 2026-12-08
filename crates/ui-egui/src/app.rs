@@ -385,6 +385,12 @@ impl FigApp {
             shell_gutters(ui, t.chrome);
         }
         let workspace = ui.available_rect_before_wrap();
+        // The page's own background under the whole workspace: the floating panes hover over it,
+        // with no opaque strip of the shell's colour behind them.
+        let page_bg = canvas::page_background(self, &ctx, &t);
+        if !hidden {
+            ui.painter().rect_filled(workspace, 0.0, page_bg);
+        }
         // The panels are as wide as asked, less in a window too small for them and the canvas.
         let left_open = !hidden && !minimized && if narrow { mobile == Some(MobilePanel::Left) } else { !self.ui.left_collapsed };
         let (left_w, right_w) = self.panel_widths(ui.available_width(), narrow, left_open, right_open);
@@ -404,7 +410,7 @@ impl FigApp {
                 let (x, grows) = edge(ui, true, left_w);
                 edges.push(("left", x, left_w, grows));
             }
-            side(true, "left_panel").resizable(false).exact_size(left_w).show_separator_line(false).frame(pane_frame(&t)).show(ui, |ui| {
+            side(true, "left_panel").resizable(false).exact_size(left_w).show_separator_line(false).frame(pane_frame()).show(ui, |ui| {
                 let surface = pane_surface(ui, &t);
                 let label = match self.ui.left_tab {
                     _ if self.ui.versions.open => i18n::tr("Version history"),
@@ -417,7 +423,7 @@ impl FigApp {
                 };
                 a11y::region(&mut self.ui.nav, ui, a11y::Region::Layers, egui::accesskit::Role::Pane, label);
                 layers::left_panel(self, ui);
-                theme::round_corners(ui.painter(), surface, f32::from(theme::RADIUS_PANEL), t.canvas);
+                theme::round_corners(ui.painter(), surface, f32::from(theme::RADIUS_PANEL), page_bg);
                 surfaces.push(surface);
             });
         }
@@ -429,7 +435,7 @@ impl FigApp {
                 let (x, grows) = edge(ui, false, right_w);
                 edges.push(("right", x, right_w, grows));
             }
-            side(false, "right_panel").resizable(false).exact_size(right_w).show_separator_line(false).frame(pane_frame(&t)).show(ui, |ui| {
+            side(false, "right_panel").resizable(false).exact_size(right_w).show_separator_line(false).frame(pane_frame()).show(ui, |ui| {
                 let surface = pane_surface(ui, &t);
                 let label = right_tab_label(self.ui.right_tab);
                 a11y::region(&mut self.ui.nav, ui, a11y::Region::Properties, egui::accesskit::Role::Pane, label);
@@ -437,7 +443,7 @@ impl FigApp {
                 let cur_sel = self.session.selection().to_vec();
                 widgets::update_selection_snapshot(ui.ctx(), doc_uid, cur_sel);
                 right::right_panel(self, ui);
-                theme::round_corners(ui.painter(), surface, f32::from(theme::RADIUS_PANEL), t.canvas);
+                theme::round_corners(ui.painter(), surface, f32::from(theme::RADIUS_PANEL), page_bg);
                 surfaces.push(surface);
             });
         }
@@ -554,22 +560,23 @@ pub(crate) fn right_tab_label(tab: RightTab) -> &'static str {
     }
 }
 
-/// The gutter of the shell's colour around the workspace: [`theme::WORKSPACE_INSET`] on the four
-/// sides of what is left of the window once the top bar and the rail have their room. They are
-/// empty panels, so the workspace's own panes, canvas and timeline lay out inside them.
+/// The gutter of the shell's colour around the workspace: [`theme::WORKSPACE_INSET`] on the left,
+/// right and bottom of what is left of the window once the top bar and the rail have their room.
+/// There is none at the top: the tab capsules already leave 4 pt above and below them inside the
+/// bar, so a gutter there would put twice the space under the tabs than over them. They are empty
+/// panels, so the workspace's own panes, canvas and timeline lay out inside them.
 fn shell_gutters(ui: &mut egui::Ui, chrome: egui::Color32) {
     let size = theme::WORKSPACE_INSET;
     let gutter = || egui::Frame::NONE.fill(chrome);
-    egui::Panel::top("shell_gutter_top").exact_size(size).resizable(false).show_separator_line(false).frame(gutter()).show(ui, |_| {});
     egui::Panel::bottom("shell_gutter_bottom").exact_size(size).resizable(false).show_separator_line(false).frame(gutter()).show(ui, |_| {});
     egui::Panel::left("shell_gutter_left").exact_size(size).resizable(false).show_separator_line(false).frame(gutter()).show(ui, |_| {});
     egui::Panel::right("shell_gutter_right").exact_size(size).resizable(false).show_separator_line(false).frame(gutter()).show(ui, |_| {});
 }
 
-/// A context panel's pane: the canvas colour with the panel's surface inset
-/// [`theme::WORKSPACE_INSET`] inside it (see [`pane_surface`]).
-fn pane_frame(t: &theme::Tokens) -> egui::Frame {
-    egui::Frame::NONE.fill(t.canvas).inner_margin(egui::Margin::same(theme::WORKSPACE_INSET as i8))
+/// A context panel's pane: no fill of its own (the page shows through) and the panel's surface
+/// inset [`theme::WORKSPACE_INSET`] inside it (see [`pane_surface`]).
+fn pane_frame() -> egui::Frame {
+    egui::Frame::NONE.inner_margin(egui::Margin::same(theme::WORKSPACE_INSET as i8))
 }
 
 /// Paint a pane's visible surface, the area its frame leaves, rounded to [`theme::RADIUS_PANEL`]

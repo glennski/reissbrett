@@ -36,7 +36,7 @@ fn the_workspace_floats_inside_a_gutter_below_the_top_bar() {
         u.frame(vec![]);
         u.frame(vec![]);
         let canvas = u.app.canvas.rect;
-        assert!(canvas.min.y >= tabs::HEIGHT + WORKSPACE_INSET, "mirrored {mirrored}: the canvas starts at {}", canvas.min.y);
+        assert!(canvas.min.y >= tabs::HEIGHT, "mirrored {mirrored}: the canvas starts at {}", canvas.min.y);
         assert!(canvas.max.y <= u.screen.y - WORKSPACE_INSET, "mirrored {mirrored}: the canvas ends at {}", canvas.max.y);
         let (start, end) = (canvas.min.x, canvas.max.x);
         let (outer_start, outer_end) = if mirrored { (WORKSPACE_INSET, u.screen.x - layers::RAIL_WIDTH) } else { (layers::RAIL_WIDTH, u.screen.x) };

@@ -452,6 +452,19 @@ fn pointer_event(app: &FigApp, kind: PointerKind, pos: Pos2, m: &egui::Modifiers
     }
 }
 
+/// The page's background colour on screen (the canvas colour when there is no page). It also
+/// fills the workspace behind the floating side panels, so they hover over the page itself.
+pub(crate) fn page_background(app: &FigApp, ctx: &egui::Context, t: &Tokens) -> egui::Color32 {
+    app.session
+        .ds()
+        .ok()
+        .and_then(|ds| match ds.doc.node(ds.page).map(|n| &n.kind) {
+            Some(NodeKind::Page { background, .. }) => Some(doc_c32(ctx, *background)),
+            _ => None,
+        })
+        .unwrap_or(t.canvas)
+}
+
 /// Run one canvas pass: update the viewport size and first-fit zoom; handle pointer/key input
 /// and accessibility; draw the drop overlay, guides, live pointer and preedit; request/poll
 /// renders and upload the texture; draw the page background and last texture; then draw overlays,
@@ -521,15 +534,7 @@ pub fn show(app: &mut FigApp, ui: &mut Ui, worker: &mut Worker) {
     let max_texture_side = (ctx.input(|i| i.max_texture_side).min(16_384) as u32).saturating_sub(1).max(1);
     let t = Tokens::get(&ctx);
     // Page background (also behind a stale/partial texture).
-    let bg = app
-        .session
-        .ds()
-        .ok()
-        .and_then(|ds| match ds.doc.node(ds.page).map(|n| &n.kind) {
-            Some(NodeKind::Page { background, .. }) => Some(doc_c32(&ctx, *background)),
-            _ => None,
-        })
-        .unwrap_or(t.canvas);
+    let bg = page_background(app, &ctx, &t);
     let dots = crate::board_bar::dots(app, bg, &t);
     // An agent's change shows once its cursor has come (or at once: see `live::preview`).
     crate::live::preview::tick(app, &ctx);
