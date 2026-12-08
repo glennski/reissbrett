@@ -1175,7 +1175,7 @@ fn rows_area(app: &mut FigApp, ui: &mut Ui, rect: Rect, axis: Rect, clip: &Motio
                     crate::anim::wash(ui, &rm, remove_r, CornerRadius::same(theme::RADIUS_CONTROL), t.hover);
                     icons::paint(ui.painter(), widgets::icon_glyph_rect(remove_r), Icon::Close, t.icon_secondary.gamma_multiply(shown));
                 }
-                if rm.clicked() {
+                if rm.clicked() && shown > 0.5 {
                     remove = Some((row.node, row.property.clone()));
                 }
                 // The time axis: a press scrubs and picks the track.

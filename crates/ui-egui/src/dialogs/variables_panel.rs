@@ -7,6 +7,7 @@
 //! and write the variables JSON (or CSS). Everything goes through `variable.*` / `library.*`
 //! commands, so it's undoable and the same over MCP.
 
+use crate::dialogs::DialogExt;
 use egui::{Align2, Context, CornerRadius, Id, Rect, Sense, Stroke, StrokeKind, Ui, UiBuilder, pos2, vec2};
 use reissbrett_doc::{Collection, Document, PublishedLibrary, Variable, VariableType, VariableValue, Variables, scopes_for};
 use reissbrett_engine::library;
@@ -1440,14 +1441,11 @@ fn details(app: &mut FigApp, ctx: &Context, vars: &Variables, st: &mut Editor) {
     let t = Tokens::get(ctx);
     let max_h = dialog_max_height(ctx);
     let mut open = true;
-    egui::Window::new(tr("Edit variable"))
-        .id(Id::unique("variable_details"))
-        .open(&mut open)
-        .collapsible(false)
-        .resizable(false)
-        .default_width(280.0)
-        .frame(egui::Frame::window(&ctx.global_style()).fill(t.panel).inner_margin(egui::Margin::same(24)))
-        .show(ctx, |ui| {
+    egui::Window::new(tr("Edit variable")).id(Id::unique("variable_details")).collapsible(false).resizable(false).default_width(280.0).show_dialog(
+        ctx,
+        tr("Edit variable"),
+        &mut open,
+        |ui| {
             egui::ScrollArea::vertical().max_height(max_h).auto_shrink([false, true]).show(ui, |ui| {
                 ui.set_width(260.0);
                 widgets::label(ui, tr("Name"), t.text_secondary);
@@ -1503,7 +1501,8 @@ fn details(app: &mut FigApp, ctx: &Context, vars: &Variables, st: &mut Editor) {
                     });
                 }
             });
-        });
+        },
+    );
     if !open {
         st.details = None;
     }
@@ -1545,12 +1544,10 @@ fn bulk_details(app: &mut FigApp, ctx: &Context, vars: &Variables, st: &mut Edit
     let mut open = true;
     egui::Window::new(tr("Edit variables"))
         .id(Id::unique("variables_bulk_details"))
-        .open(&mut open)
         .collapsible(false)
         .resizable(false)
         .default_width(280.0)
-        .frame(egui::Frame::window(&ctx.global_style()).fill(t.panel).inner_margin(egui::Margin::same(24)))
-        .show(ctx, |ui| {
+        .show_dialog(ctx, tr("Edit variables"), &mut open, |ui| {
             egui::ScrollArea::vertical().max_height(max_h).auto_shrink([false, true]).show(ui, |ui| {
                 ui.set_width(260.0);
                 if let Some(i) = widgets::segmented_text(ui, &[tr("Details"), tr("Scope")], st.bulk_tab) {

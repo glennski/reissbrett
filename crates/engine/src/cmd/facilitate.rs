@@ -199,9 +199,11 @@ fn vote_cmd(s: &mut Session, p: &Value) -> Result<Value> {
 fn end_vote(s: &mut Session, cmd: &str) -> Result<()> {
     running(cmd, s.doc()?)?;
     let names = s.doc()?.votes.keys().filter_map(|k| voter_name(s, k).filter(|n| n != k).map(|n| (k.clone(), n))).collect();
-    let ended = now_ms();
+    let now = now_ms();
     let doc = s.doc_mut()?;
     if let Some(v) = doc.vote.as_mut() {
+        // A vote that ran out by itself ended when its time was up, not when somebody noticed.
+        let ended = v.ends.filter(|e| *e <= now).unwrap_or(now);
         v.ended = true;
         doc.vote_history.push(VoteRecord { vote: v.clone(), ballots: doc.votes.clone(), names, ended });
         let extra = doc.vote_history.len().saturating_sub(VOTE_HISTORY_MAX);

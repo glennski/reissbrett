@@ -802,17 +802,22 @@ pub fn multiline_field(ui: &mut Ui, id: Id, value: &str, hint: &str, rows: usize
     ui.horizontal(|ui| {
         ui.add_space(PAD);
         let w = ui.available_width() - PAD;
-        let r = egui::Frame::NONE.fill(t.field).corner_radius(CornerRadius::same(FIELD_RADIUS)).inner_margin(egui::Margin::same(6)).show(ui, |ui| {
-            ui.add(
-                egui::TextEdit::multiline(&mut text)
-                    .id(te)
-                    .frame(egui::Frame::NONE)
-                    .font(regular(CONTROL_FONT))
-                    .hint_text(hint)
-                    .desired_rows(rows)
-                    .desired_width(w - 12.0),
-            )
-        });
+        let r = egui::Frame::NONE
+            .fill(t.field)
+            .stroke(Stroke::new(1.0, t.field_edge))
+            .corner_radius(CornerRadius::same(FIELD_RADIUS))
+            .inner_margin(egui::Margin::same(6))
+            .show(ui, |ui| {
+                ui.add(
+                    egui::TextEdit::multiline(&mut text)
+                        .id(te)
+                        .frame(egui::Frame::NONE)
+                        .font(regular(CONTROL_FONT))
+                        .hint_text(hint)
+                        .desired_rows(rows)
+                        .desired_width(w - 12.0),
+                )
+            });
         crate::shortcuts::release_field_for_save(&r.inner);
         done = r.inner.lost_focus();
     });
@@ -860,6 +865,7 @@ fn text_field_in(ui: &mut Ui, id: Id, value: &str, rect: Rect, placeholder: &str
     let shown = if secret { std::borrow::Cow::Owned("•".repeat(value.chars().count())) } else { std::borrow::Cow::Borrowed(value) };
     a11y::text(&resp, name, &shown);
     ui.painter().rect_filled(rect, CornerRadius::same(FIELD_RADIUS), t.field);
+    ui.painter().rect_stroke(rect, CornerRadius::same(FIELD_RADIUS), Stroke::new(1.0, t.field_edge), StrokeKind::Inside);
     if editing.is_some() {
         ui.painter().rect_stroke(rect, CornerRadius::same(FIELD_RADIUS), Stroke::new(1.0, Tokens::get(ui.ctx()).focus), StrokeKind::Inside);
     } else {
@@ -1683,7 +1689,7 @@ pub fn button(ui: &mut Ui, label: &str, primary: bool, enabled: bool) -> Respons
         (false, false) => (t.field, t.field, t.text_tertiary),
         (true, true) => (t.accent, t.accent_hover, t.accent_on),
         // A secondary button is a filled field-coloured pill, brighter under the cursor.
-        (true, false) => (t.field, t.hover, t.text),
+        (true, false) => (t.field, if t.dark { t.hover } else { t.pressed }, t.text),
     };
     let press = anim::press(ui, &resp, enabled);
     let fill = anim::mix(anim::mix(rest, lit, anim::hover(ui, &resp, enabled)), if primary { rest } else { lit }, press);

@@ -164,7 +164,7 @@ pub(crate) fn close_circle(ui: &mut egui::Ui, rect: egui::Rect, title: &str) -> 
 
 /// A window shown as a dialog: the shared header (see [`header`]) instead of egui's title bar,
 /// content inset 24 on the left, right and below. `open` goes false when the header's close
-/// button is pressed or Escape is.
+/// button is pressed (Escape is handled by [`keys`], for the dialogs it lists).
 pub(crate) trait DialogExt<'a> {
     fn show_dialog<R>(
         self,
@@ -203,6 +203,8 @@ impl DialogExt<'_> for egui::Window<'_> {
             let painter = ui.painter().clone();
             let mut shapes: Vec<egui::Shape> = crate::canvas::published_frost_shape(ui.ctx(), surface, radius).into_iter().collect();
             shapes.push(egui::Shape::rect_filled(surface, CornerRadius::same(radius), t.glass_dialog));
+            // The frame's own outline lies under the glass, so it is drawn again over it.
+            shapes.push(egui::Shape::rect_stroke(surface, CornerRadius::same(radius), style.visuals.window_stroke, egui::StrokeKind::Inside));
             painter.set(glass, egui::Shape::Vec(shapes));
             close = header(ui, row, title);
             out

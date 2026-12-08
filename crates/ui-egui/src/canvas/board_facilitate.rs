@@ -53,7 +53,10 @@ pub fn show(app: &mut FigApp, ctx: &egui::Context, canvas: Rect) {
     // A vote with a time limit wakes the pill each second and closes itself when it is up.
     if let Some(ends) = doc.vote.as_ref().filter(|v| !v.ended).and_then(|v| v.ends) {
         if ends <= now {
-            if app.session.active_read_only().is_none() {
+            // Once for this vote, whatever the answer: a refusal is not asked again every frame.
+            let tried = egui::Id::unique(("board_vote_auto_end", ends));
+            if app.session.active_read_only().is_none() && !ctx.data(|d| d.get_temp::<bool>(tried).unwrap_or(false)) {
+                ctx.data_mut(|d| d.insert_temp(tried, true));
                 app.run("board.vote", json!({"action": "end"}));
             }
         } else {
@@ -200,8 +203,12 @@ fn vote_part(app: &mut FigApp, ui: &mut Ui, vote: VoteView, editable: bool, t: &
             if let Some(ends) = ends {
                 // The time left, as wide as the same clock in zeros so the pill keeps its size.
                 let text = facilitate::clock(ends.saturating_sub(facilitate::now_ms()));
+                let zeros: String = text.chars().map(|c| if c.is_ascii_digit() { '0' } else { c }).collect();
+                let w = ui.painter().layout_no_wrap(zeros, semibold(12.0), t.text).size().x;
                 ui.add_space(6.0);
-                ui.label(RichText::new(text).font(semibold(12.0)).color(t.text)).on_hover_text(tr("Time left in the vote"));
+                let (r, resp) = ui.allocate_exact_size(vec2(w + 2.0, CELL), egui::Sense::hover());
+                ui.painter().text(r.left_center(), Align2::LEFT_CENTER, text, semibold(12.0), t.text);
+                resp.on_hover_text(tr("Time left in the vote"));
             }
             ui.add_space(4.0);
             if editable && widgets::button(ui, tr("End vote"), true, true).clicked() {
