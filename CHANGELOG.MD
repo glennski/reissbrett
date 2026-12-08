@@ -1,5 +1,135 @@
 # Changelog
 
+## [0.21.0] - unreleased
+
+Version 0.21.0 is the redesign of the whole interface plus the work that came with it. The shell is
+neutral (Zinc greys, no cyan outside the canvas) with floating glass panels over a blurred copy of the
+canvas, capsule tabs and a round tool pill, and controls fade in and out instead of switching. On top of
+that: dialogs with one shared header, a timeline you can zoom, votes that close by themselves, a server
+that hands out file roles, invitations and links to a place in a file, and agent connections that are
+set up through commands.
+
+### Added
+- **Floating glass panels over a blurred canvas.** The side panels, the bottom toolbar, the motion
+  timeline, dialogs and popovers are glass: what is under them (the canvas around the view) shows
+  through as frosted colour, and a soft shadow and a hairline set them off from the page. No dark strip
+  lies between a panel and the canvas any more, and the tab bar has the same room above and below the
+  tabs. The blur is a downscaled copy that the canvas renders anyway, so it costs little. (RSB-172,
+  RSB-181)
+- **Micro-animations.** Hover, press and selection fade (80, 60 and 100 ms) across the interface, menus
+  and windows grow in a little, the segmented control's highlight glides, and a cursor glow follows the
+  pointer over buttons. With reduced motion switched on in the system there are no fades at all. (RSB-162,
+  RSB-180)
+- **Dialogs share one header.** Title on the left, a round close button on the right, 48 points high,
+  no rule under it; the close button is named "Close <title>" for screen readers. Secondary buttons are
+  filled, text fields have a 1 px edge, a checked box is filled. (RSB-174)
+- **Votes with a time limit.** *Voting session* asks for a duration: quick (2 minutes), medium
+  (15 minutes), until tomorrow, a number of minutes of your own, or no limit. The pill counts the time
+  down and the vote closes by itself, keeping its results; votes after the end are refused. `board.vote
+  start` takes `minutes` (1 to 10080) and reports `ends`. The vote dialogs are 360 points wide with a
+  header and a close button. (RSB-175)
+- **Zoom in the motion timeline.** A slider next to the transport zooms the time axis (up to 40
+  times), *Fit all* shows the whole clip again, a sideways scroll pans, a pinch or Cmd or Ctrl with
+  the wheel zooms around the pointer, and the axis follows the playhead while the clip plays. New
+  *Go to start* button. A track's remove cross appears on hover or with the keyboard. (RSB-176)
+  popover now shows who has access (you, the owner and everyone the owner gave a role) with the
+  roles view, comment and edit. The owner changes a role or removes a person; anyone can leave. The
+  server enforces the role when a person opens the file, and a role change or removal cuts an open
+  connection within seconds. *Invite by email* keeps an invitation for an address with a role; it is
+  accepted when an account with that address signs in (or asks for its files). Pending invitations
+  can be sent again (renewed for 14 days), given another role or revoked. Commands for CLI and MCP:
+  `account.access.list`, `.invite`, `.resend`, `.revoke`, `.setRole`, `.remove`; server routes under
+  `/api/v1/files/{id}/access`, `/invitations` and `/members` (`docs/server-accounts.md`). (RSB-167)
+- **Links to a place in a file.** *Copy link* and *Copy app link* in the Share popover, and *Copy link
+  to selection* in a file of your account, make a link to the file, to the selected layers, or to the
+  canvas position, and to the branch when a branch is shown; a developer option opens the Inspect
+  tab. The link holds ids only, no password or code: whoever opens it must sign in with an account
+  the file is shared with, and the server sends a person who is not signed in to the sign-in page and
+  back to the link. The browser form is `https://host/?open=<file>&branch=…&page=…&nodes=…&view=x,y,zoom`,
+  the app form `figcraft://open?server=…&file=…`; the existing join links are unchanged. Commands
+  `link.make`, `link.resolve` (reads a link without opening it) and `link.open`; `collab.join` takes
+  them too, and the MCP account endpoint has `resolve_link`. (RSB-164)
+
+- **Your files as a list or as cards.** The server-account list switches between cards and a list
+  with aligned columns (name, last modified, size, state), sorts by name or last modified from the
+  headers or a menu, and keeps the order and the chosen file across the switch. Cards show the cover of
+  their file (its first page, whole), asked for from the server one at a time; a file without one shows
+  a neutral placeholder. Server routes `GET` and `POST /api/v1/files/{id}/cover`, commands
+  `account.files.cover` and `account.files.setCover`. (RSB-136)
+- **Large files on a server with a storage quota.** Full snapshots travel as ordered, bounded chunks
+  with a negotiated size, window and checksum; a file at its quota can be shrunk by deletions and is
+  then compacted. Chunk size, shrink batch and restart cap are server settings. (RSB-138)
+- **Agent models and connections.** An OpenRouter model catalog and picker (search, capability filters,
+  favourites, recent, details, prices per million tokens, checks before a request), the Agent chat with
+  readable history, composer and running states, agent connections configured through `agent.*`
+  commands, and *Preview agent changes*: the canvas shows an agent's change after its cursor has come
+  and its area was drawn (Preferences ▸ AI agents, `pref.agentPreview`). (RSB-129, RSB-150, RSB-151)
+- **Read-only development MCP.** `reissbrett-cli mcp --dev` and the server's `/mcp/dev` endpoint give
+  an AI app a read-only profile with explicit file and branch targets, and Dev Mode hands over a
+  structured target, spec, preview and list of changes (`dev.target`, `dev.spec`, `dev.preview`,
+  `dev.changes`). (RSB-165, RSB-166, RSB-168, RSB-169)
+- **Preferences in categories, dot grid, constraints.** Preferences are tabs by category in the
+  window's title bar, the design canvas can show a faint dot grid (Preferences ▸ Show dot grid), and
+  the Position section has a constraints diagram with labelled Horizontal and Vertical selectors.
+  (RSB-133, RSB-134, RSB-135, RSB-137)
+- **Variables and libraries.** The variables table has fixed name and value columns, a toolbar above it
+  (search, order menu, Create variable) and a drag handle with an insertion line to reorder; library
+  usage shows layers and instances, files, insertions and detachments in labelled columns. (RSB-147,
+  RSB-148)
+- **Export and inspector.** JPG quality as a coupled slider and number field, a CMYK note saying no
+  profile is embedded, an *Export prototype as HTML* dialog that names what the file leaves out, and
+  visual controls for corner radii, stroke position, caps and joins. (RSB-141, RSB-156, RSB-157, RSB-158)
+- **Context, comments, Dev Mode.** Context fields edit formatted or as Markdown without loss, comments
+  and the Share dialog use the shared controls with honest view-only and copy states (and *Copy file
+  ID*), Dev Mode has an annotation button, a 360 point inspector and a restyled compare dialog.
+  (RSB-149, RSB-155, RSB-159)
+- **Window dialogs on the shared controls.** Fonts, download consent, rename, colour profile, the
+  shortcuts dialog (load and save: `pref.shortcutsExport`, `pref.shortcutsImport`), the Actions palette
+  and the plugin manager. (RSB-152, RSB-153, RSB-154)
+- **Boards.** A vote can ask a question of up to 200 characters, and new shapes: queue, file, folder,
+  multiple documents, shield, summing junction and OR. (RSB-160)
+- **Components.** Component states follow the design (description first, an *Add property* type menu,
+  *Add variant* under a selected variant). (RSB-146)
+
+### Changed
+- **Neutral accent.** The interface's greys are Tailwind Zinc 50 to 950, selections, the text cursor,
+  drop lines, file marks and unread dots are neutral. Cyan stays on the canvas (selection outlines,
+  handles). The timeline is violet. (RSB-139, RSB-173)
+- **New shell.** An outer top bar and rail, a rounded inner workspace, capsule document tabs, a round
+  rail indicator, Home as the widened rail, layer rows of 36 points, a tool pill with round tools,
+  menus and context menus as rounded surfaces with 28 point rows, controls 28 points high with radius
+  8. (RSB-140, RSB-144, RSB-145)
+
+### Known gaps
+- **Dialogs are not all redesigned.** Preferences, the Local variables window and a few others keep
+  their own title bars or sizes. Dialogs can be dragged from anywhere in them, not only from the
+  header. Escape closes only the dialogs that listed it before.
+- **Blur only where the canvas reaches.** The frosted copy covers the canvas around the view; beyond it
+  a surface shows the plain page colour. The canvas itself still ends at a panel's edge.
+- **Field edges.** The 1 px edge of a text field is white at 10 % on the dark theme, as designed; that
+  is under the 3:1 contrast WCAG asks of controls. The light theme meets it.
+- **Votes.** The end time is the starter's clock; a peer with a skewed clock ends or refuses early or
+  late. In a live session every editor tries once to end a vote that ran out, so a rare race can keep
+  the results twice. Opening a file whose timed vote ran out while it was closed ends the vote.
+- **Board redesign unfinished.** The running pill is not the 400 by 36 design with a countdown only,
+  there is no *Vote* button at the top right, and the sticky, connector, selection bar and mind map
+  node styles of the audit are not applied. (RSB-175)
+- **Motion panel.** No separate *Add track* button (a keyframe on the active track is added with *Add
+  keyframe*); the timeline's zoom and pan were checked only by looking at the window, not with a
+  recorded session or a touch screen. (RSB-176)
+- **Motion of the interface** was checked by screenshots of the end states and by tests of the fade
+  maths, not by a screen recording, and there are no close animations. (RSB-180)
+- **Not yet done from the design audit:** RSB-177 (inspector head, variables panel, menus), RSB-178 (AI,
+  context, Dev Mode, plugins) and RSB-179 (preferences, share and export, start) are still open.
+- **No email is sent.** The server has no mail delivery: an invitation is a record that waits for the
+  address, and the Share popover says so. Tell the person yourself, for example with the link. A mail
+  setting (SMTP) is not part of this version. (RSB-167)
+- **Design links: limits.** A link for a server on this computer is refused (nobody else could open
+  it). The Inspect option is honoured only in a window (a script is told `dev: true`), the link does
+  not pin a revision of the file, and a file opened from its offline copy on the desktop applies the
+  place once the live session is up. Copying relies on the system clipboard and cannot report a
+  failure. (RSB-164)
+
 ## [0.20.1] - 2026-12-07
 
 Version 0.20.1 makes the server's sign-in for AI apps easier on clients that don't register the way
@@ -44,23 +174,6 @@ listed here.
 
 ### Added
 - **Share a file with people, by role or by email.** In a file of your server account the Share
-  popover now shows who has access (you, the owner and everyone the owner gave a role) with the
-  roles view, comment and edit. The owner changes a role or removes a person; anyone can leave. The
-  server enforces the role when a person opens the file, and a role change or removal cuts an open
-  connection within seconds. *Invite by email* keeps an invitation for an address with a role; it is
-  accepted when an account with that address signs in (or asks for its files). Pending invitations
-  can be sent again (renewed for 14 days), given another role or revoked. Commands for CLI and MCP:
-  `account.access.list`, `.invite`, `.resend`, `.revoke`, `.setRole`, `.remove`; server routes under
-  `/api/v1/files/{id}/access`, `/invitations` and `/members` (`docs/server-accounts.md`). (RSB-167)
-- **Links to a place in a file.** *Copy link* and *Copy app link* in the Share popover, and *Copy link
-  to selection* in a file of your account, make a link to the file, to the selected layers, or to the
-  canvas position, and to the branch when a branch is shown; a developer option opens the Inspect
-  tab. The link holds ids only, no password or code: whoever opens it must sign in with an account
-  the file is shared with, and the server sends a person who is not signed in to the sign-in page and
-  back to the link. The browser form is `https://host/?open=<file>&branch=…&page=…&nodes=…&view=x,y,zoom`,
-  the app form `figcraft://open?server=…&file=…`; the existing join links are unchanged. Commands
-  `link.make`, `link.resolve` (reads a link without opening it) and `link.open`; `collab.join` takes
-  them too, and the MCP account endpoint has `resolve_link`. (RSB-164)
 - **Font manager.** Text ▸ Fonts opens a window with three tabs: the fonts installed on this machine,
   the font store (Google Fonts and Noto) and your own font files, which are listed where they are and
   not copied. A download always asks first. For scripts and the automation interface:
@@ -157,14 +270,6 @@ listed here.
 - **`variable.bind`** refuses a field that only starts like a list item key (`fills/1`). (RSB-126)
 
 ### Known gaps
-- **No email is sent.** The server has no mail delivery: an invitation is a record that waits for the
-  address, and the Share popover says so. Tell the person yourself, for example with the link. A mail
-  setting (SMTP) is not part of this version. (RSB-167)
-- **Design links: limits.** A link for a server on this computer is refused (nobody else could open
-  it). The Inspect option is honoured only in a window (a script is told `dev: true`), the link does
-  not pin a revision of the file, and a file opened from its offline copy on the desktop applies the
-  place once the live session is up. Copying relies on the system clipboard and cannot report a
-  failure. (RSB-164)
 - **Web fonts: storage limits are untested.** The browser run (Chrome, debug build) loaded a family
   from `cdn.jsdelivr.net` without a referrer, kept it across a reload without another request, took an
   uploaded font file and switched downloads off again. What happens when the browser's storage quota
