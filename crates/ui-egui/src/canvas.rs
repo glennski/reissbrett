@@ -513,7 +513,7 @@ struct PublishedFrost {
 }
 
 fn published_key() -> egui::Id {
-    egui::Id::new("reissbrett-published-frost")
+    egui::Id::unique("reissbrett-published-frost")
 }
 
 /// Hand the blurred canvas to the windows that are drawn after the canvas (they have no `FigApp`).

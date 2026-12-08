@@ -271,8 +271,17 @@ fn vote_popup(app: &mut FigApp, anchor: &egui::Response) {
 
 /// How long a vote may run: the choices of the duration menu, in minutes (`None`: until it is
 /// ended). The custom row asks for its own number.
-const DURATIONS: [(&str, Option<u32>); 4] =
-    [("Quick: 2 minutes", Some(2)), ("Medium: 15 minutes", Some(15)), ("Until tomorrow: 24 hours", Some(24 * 60)), ("No time limit", None)];
+const DURATIONS: [Option<u32>; 4] = [Some(2), Some(15), Some(24 * 60), None];
+
+/// The menu text of duration `i` of [`DURATIONS`].
+fn duration_label(i: usize) -> &'static str {
+    match i {
+        0 => tr("Quick: 2 minutes"),
+        1 => tr("Medium: 15 minutes"),
+        2 => tr("Until tomorrow: 24 hours"),
+        _ => tr("No time limit"),
+    }
+}
 const CUSTOM: usize = 4;
 
 /// The duration menu of the start dialog and, for "Custom", a minutes field. Returns the minutes
@@ -283,7 +292,7 @@ fn duration_choice(ui: &mut Ui) -> Option<u32> {
     let mut custom: u32 = ui.data(|d| d.get_temp(custom_id)).unwrap_or(30);
     let secondary = Tokens::get(ui.ctx()).text_secondary;
     widgets::label(ui, tr("Duration"), secondary);
-    let label = if pick == CUSTOM { trf("Custom: {n} minutes", &[("n", &custom)]) } else { tr(DURATIONS[pick].0).to_string() };
+    let label = if pick == CUSTOM { trf("Custom: {n} minutes", &[("n", &custom)]) } else { duration_label(pick).to_string() };
     let width = ui.available_width();
     // A popup inside the dialog's popover would close it, so the list opens in place.
     let open_id = egui::Id::unique("board_vote_duration_open");
@@ -294,8 +303,8 @@ fn duration_choice(ui: &mut Ui) -> Option<u32> {
         open = !open;
     }
     if open {
-        for (i, (name, _)) in DURATIONS.iter().enumerate() {
-            if crate::right::menu_item(ui, tr(name), "") {
+        for i in 0..DURATIONS.len() {
+            if crate::right::menu_item(ui, duration_label(i), "") {
                 pick = i;
                 open = false;
             }
@@ -316,7 +325,7 @@ fn duration_choice(ui: &mut Ui) -> Option<u32> {
         d.insert_temp(pick_id, pick);
         d.insert_temp(custom_id, custom);
     });
-    if pick == CUSTOM { Some(custom) } else { DURATIONS[pick].1 }
+    if pick == CUSTOM { Some(custom) } else { DURATIONS[pick] }
 }
 
 /// Ended votes' results, newest first with arrows to earlier ones: each object, most votes first,

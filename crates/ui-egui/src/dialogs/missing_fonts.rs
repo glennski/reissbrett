@@ -173,7 +173,7 @@ pub fn show(app: &mut FigApp, ctx: &egui::Context) {
     if focus {
         ctx.move_to_top(egui::LayerId::new(egui::Order::Middle, window_id()));
     }
-    let window = top_window(tr("Missing fonts"), ctx, MISSING_FONTS_AT)
+    top_window(tr("Missing fonts"), ctx, MISSING_FONTS_AT)
         .id(window_id())
         .show_dialog(ctx, tr("Missing fonts"), &mut open, |ui| clicks = body(ui, &t, shown, focus));
     let close = !open || clicks.close;

@@ -154,7 +154,7 @@ fn header(ui: &mut egui::Ui, row: egui::Rect, title: &str) -> bool {
 /// True when pressed.
 pub(crate) fn close_circle(ui: &mut egui::Ui, rect: egui::Rect, title: &str) -> bool {
     let t = Tokens::get(ui.ctx());
-    let resp = ui.interact(rect, ui.id().with(("dialog_close", title)), Sense::click());
+    let resp = ui.interact(rect, ui.scope_id().with(("dialog_close", title)), Sense::click());
     crate::a11y::named_button(&resp, &trf("Close {name}", &[("name", &title)]));
     ui.painter().circle_filled(rect.center(), 16.0, t.field);
     crate::anim::wash(ui, &resp, rect, CornerRadius::same(16), t.hover);
