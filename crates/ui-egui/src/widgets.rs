@@ -1,7 +1,7 @@
 //! Figma-style compact controls: number fields with scrub labels, text fields, dropdowns,
 //! segmented buttons, colour swatches and section headers.
 
-use egui::{Align2, Color32, CornerRadius, Id, Rect, Response, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
+use egui::{Align2, Color32, Context, CornerRadius, Id, Pos2, Rect, Response, Sense, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
 
 use crate::a11y::{self, Tip};
 use crate::anim;
@@ -519,7 +519,7 @@ fn number_field_impl(
     let lead_resp = ui.interact(lead_rect, id.with("lead"), Sense::CLICK | Sense::DRAG);
     let hovered = field_resp.hovered() || lead_resp.hovered() || editing.is_some();
     ui.painter().rect_filled(rect, CornerRadius::same(FIELD_RADIUS), t.field);
-    ui.painter().rect_stroke(rect, CornerRadius::same(FIELD_RADIUS), Stroke::new(1.0, t.field_edge), StrokeKind::Inside);
+    paint_field_edge(ui, rect, &t);
     if editing.is_some() {
         ui.painter().rect_stroke(rect, CornerRadius::same(FIELD_RADIUS), Stroke::new(1.0, Tokens::get(ui.ctx()).focus), StrokeKind::Inside);
     } else if hovered {
@@ -802,22 +802,18 @@ pub fn multiline_field(ui: &mut Ui, id: Id, value: &str, hint: &str, rows: usize
     ui.horizontal(|ui| {
         ui.add_space(PAD);
         let w = ui.available_width() - PAD;
-        let r = egui::Frame::NONE
-            .fill(t.field)
-            .stroke(Stroke::new(1.0, t.field_edge))
-            .corner_radius(CornerRadius::same(FIELD_RADIUS))
-            .inner_margin(egui::Margin::same(6))
-            .show(ui, |ui| {
-                ui.add(
-                    egui::TextEdit::multiline(&mut text)
-                        .id(te)
-                        .frame(egui::Frame::NONE)
-                        .font(regular(CONTROL_FONT))
-                        .hint_text(hint)
-                        .desired_rows(rows)
-                        .desired_width(w - 12.0),
-                )
-            });
+        let r = egui::Frame::NONE.fill(t.field).corner_radius(CornerRadius::same(FIELD_RADIUS)).inner_margin(egui::Margin::same(6)).show(ui, |ui| {
+            ui.add(
+                egui::TextEdit::multiline(&mut text)
+                    .id(te)
+                    .frame(egui::Frame::NONE)
+                    .font(regular(CONTROL_FONT))
+                    .hint_text(hint)
+                    .desired_rows(rows)
+                    .desired_width(w - 12.0),
+            )
+        });
+        paint_field_edge(ui, r.response.rect, &t);
         crate::shortcuts::release_field_for_save(&r.inner);
         done = r.inner.lost_focus();
     });
@@ -865,7 +861,7 @@ fn text_field_in(ui: &mut Ui, id: Id, value: &str, rect: Rect, placeholder: &str
     let shown = if secret { std::borrow::Cow::Owned("•".repeat(value.chars().count())) } else { std::borrow::Cow::Borrowed(value) };
     a11y::text(&resp, name, &shown);
     ui.painter().rect_filled(rect, CornerRadius::same(FIELD_RADIUS), t.field);
-    ui.painter().rect_stroke(rect, CornerRadius::same(FIELD_RADIUS), Stroke::new(1.0, t.field_edge), StrokeKind::Inside);
+    paint_field_edge(ui, rect, &t);
     if editing.is_some() {
         ui.painter().rect_stroke(rect, CornerRadius::same(FIELD_RADIUS), Stroke::new(1.0, Tokens::get(ui.ctx()).focus), StrokeKind::Inside);
     } else {
@@ -983,7 +979,7 @@ pub fn text_input(ui: &mut Ui, id: Id, text: &mut String, width: f32, hint: &str
     let t = Tokens::get(ui.ctx());
     let (rect, _) = ui.allocate_exact_size(vec2(width, FIELD_H), Sense::hover());
     ui.painter().rect_filled(rect, CornerRadius::same(FIELD_RADIUS), t.field);
-    ui.painter().rect_stroke(rect, CornerRadius::same(FIELD_RADIUS), Stroke::new(1.0, t.field_edge), StrokeKind::Inside);
+    paint_field_edge(ui, rect, &t);
     let r = field_editor(ui, rect, id, text, hint, false);
     if r.has_focus() {
         ui.painter().rect_stroke(rect, CornerRadius::same(FIELD_RADIUS), Stroke::new(1.0, Tokens::get(ui.ctx()).focus), StrokeKind::Inside);
@@ -1511,6 +1507,66 @@ pub fn paint_field(
     (swatch, opacity)
 }
 
+/// How far the pointer's light reaches along a field's edge: a tenth of the window's width.
+fn edge_reach(ctx: &Context) -> f32 {
+    (ctx.content_rect().width() * 0.10).clamp(60.0, 240.0)
+}
+
+/// The edge colour `distance` points from the pointer: `hot` under it, fading out softly to `base`
+/// at `reach` and beyond.
+fn edge_color(base: Color32, hot: Color32, distance: f32, reach: f32) -> Color32 {
+    let near = (1.0 - distance / reach.max(1.0)).clamp(0.0, 1.0);
+    crate::anim::mix(base, hot, near * near * (3.0 - 2.0 * near))
+}
+
+/// The outline of `rect` with rounded corners as a closed run of points, a point every `step`
+/// along the straight sides, so a colour can change along them.
+fn outline(rect: Rect, radius: f32, step: f32) -> Vec<Pos2> {
+    let r = radius.min(rect.width() / 2.0).min(rect.height() / 2.0);
+    let mut out = Vec::new();
+    let side = |out: &mut Vec<Pos2>, from: Pos2, to: Pos2| {
+        let n = ((to - from).length() / step).floor() as usize;
+        for i in 1..=n {
+            out.push(from + (to - from) * (i as f32 / (n + 1) as f32));
+        }
+    };
+    // Clockwise from the top left: each corner is a quarter arc, each side the points between.
+    let corners = [
+        (pos2(rect.max.x - r, rect.min.y + r), -90.0_f32),
+        (pos2(rect.max.x - r, rect.max.y - r), 0.0),
+        (pos2(rect.min.x + r, rect.max.y - r), 90.0),
+        (pos2(rect.min.x + r, rect.min.y + r), 180.0),
+    ];
+    let mut at = pos2(rect.min.x + r, rect.min.y);
+    for (centre, from) in corners {
+        let start = centre + Vec2::angled((from).to_radians()) * r;
+        side(&mut out, at, start);
+        for i in 0..=4 {
+            out.push(centre + Vec2::angled((from + 22.5 * i as f32).to_radians()) * r);
+        }
+        at = *out.last().unwrap_or(&start);
+    }
+    out
+}
+
+/// Paint a text field's 1 px edge in its quiet colour; the pointer lights it from a distance, like a
+/// small lamp: the stretch of edge nearest the pointer brightens and the light fades out along the
+/// edge (only the edge, nothing else of the field).
+pub(crate) fn paint_field_edge(ui: &Ui, rect: Rect, t: &Tokens) {
+    let radius = f32::from(FIELD_RADIUS);
+    let reach = edge_reach(ui.ctx());
+    let pointer = ui.input(|i| i.pointer.hover_pos());
+    let near = pointer.is_some_and(|p| rect.expand(reach).contains(p));
+    let Some(pointer) = pointer.filter(|_| near) else {
+        ui.painter().rect_stroke(rect, CornerRadius::same(FIELD_RADIUS), Stroke::new(1.0, t.field_edge), StrokeKind::Inside);
+        return;
+    };
+    let (base, hot) = (t.field_edge, t.field_edge_hot);
+    let stroke = egui::epaint::PathStroke::new_uv(1.0, move |_, at| edge_color(base, hot, at.distance(pointer), reach));
+    let points = outline(rect.shrink(0.5), radius, 3.0);
+    ui.painter().add(egui::Shape::Path(egui::epaint::PathShape::closed_line(points, stroke)));
+}
+
 /// A paint swatch (with checkerboard under transparent colours).
 pub fn swatch(ui: &mut Ui, paint: &reissbrett_color::Paint, size: f32) -> Response {
     swatch_named(ui, paint, size, tr("Color"))
@@ -1831,4 +1887,27 @@ pub fn sublabels(ui: &mut Ui, a: &str, b: Option<&str>) {
 /// Width of one of the two field columns in a panel `w` wide (leaving the icon column).
 pub fn col_width(w: f32) -> f32 {
     ((w - PAD - PAD_RIGHT - GUTTER * 2.0 - 24.0) / 2.0).max(40.0)
+}
+
+#[cfg(test)]
+mod edge_tests {
+    use super::*;
+
+    #[test]
+    fn the_pointer_lights_the_edge_near_it_and_the_light_fades_out_with_the_distance() {
+        let (base, hot) = (crate::palette::ZINC_700, crate::palette::ZINC_400);
+        let lum = |c: Color32| u32::from(c.r()) + u32::from(c.g()) + u32::from(c.b());
+        let reach = 140.0;
+        assert!(lum(edge_color(base, hot, 0.0, reach)) > lum(edge_color(base, hot, reach / 2.0, reach)));
+        assert!(lum(edge_color(base, hot, reach / 2.0, reach)) > lum(edge_color(base, hot, reach * 0.9, reach)));
+        assert_eq!(edge_color(base, hot, reach * 3.0, reach), base, "far away the edge stays as it was");
+    }
+
+    #[test]
+    fn the_outline_runs_round_the_field_without_leaving_it() {
+        let rect = Rect::from_min_size(pos2(10.0, 20.0), vec2(200.0, 28.0));
+        let points = outline(rect, 6.0, 3.0);
+        assert!(points.len() > 100, "a point every few points along the long sides");
+        assert!(points.iter().all(|p| rect.expand(0.01).contains(*p)));
+    }
 }

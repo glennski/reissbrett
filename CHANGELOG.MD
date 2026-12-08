@@ -22,7 +22,10 @@ set up through commands.
   RSB-180)
 - **Dialogs share one header.** Title on the left, a round close button on the right, 48 points high,
   no rule under it; the close button is named "Close <title>" for screen readers. Secondary buttons are
-  filled, text fields have a 1 px edge, a checked box is filled. (RSB-174)
+  filled, a checked box is filled. Text fields have a quiet 1 px edge (Zinc 700 on the dark theme)
+  that lights up like a small lamp where the pointer comes near: the stretch of edge closest to it
+  brightens and the light fades out along the edge, over about a tenth of the window's width. It
+  touches only the edge, not the field. (RSB-174)
 - **Votes with a time limit.** *Voting session* asks for a duration: quick (2 minutes), medium
   (15 minutes), until tomorrow, a number of minutes of your own, or no limit. The pill counts the time
   down and the vote closes by itself, keeping its results; votes after the end are refused. `board.vote
@@ -106,8 +109,9 @@ set up through commands.
   header. Escape closes only the dialogs that listed it before.
 - **Blur only where the canvas reaches.** The frosted copy covers the canvas around the view; beyond it
   a surface shows the plain page colour. The canvas itself still ends at a panel's edge.
-- **Field edges.** The 1 px edge of a text field is white at 10 % on the dark theme, as designed; that
-  is under the 3:1 contrast WCAG asks of controls. The light theme meets it.
+- **Field edges.** The resting 1 px edge of a text field on the dark theme (Zinc 700) is under the 3:1
+  contrast WCAG asks of controls; the pointer's light lifts it only near the pointer, and the light
+  does nothing for a keyboard user (the focus ring does). The light theme meets 3:1. (RSB-174)
 - **Votes.** The end time is the starter's clock; a peer with a skewed clock ends or refuses early or
   late. In a live session every editor tries once to end a vote that ran out, so a rare race can keep
   the results twice. Opening a file whose timed vote ran out while it was closed ends the vote.
