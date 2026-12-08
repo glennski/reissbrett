@@ -82,6 +82,8 @@ pub fn layout_section(app: &mut FigApp, ui: &mut Ui, doc: &Arc<Document>, sel: &
             }
         });
     }
+    // Room under the last row, like the Position section has, so a field does not touch the divider.
+    ui.add_space(crate::right::SECTION_END);
 }
 
 fn direction(app: &mut FigApp, ui: &mut Ui, ids: &[NodeId], l: &AutoLayout) {

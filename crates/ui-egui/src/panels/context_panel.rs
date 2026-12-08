@@ -462,7 +462,9 @@ fn name_y(row: Rect, has_preview: bool) -> f32 {
 fn list_row(ui: &mut Ui, t: &Tokens, row: &Row, open: bool, ids: &[Id], index: usize) -> egui::Response {
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), ROW_H), Sense::hover());
     let resp = ui.interact(rect, ids[index], Sense::click());
-    crate::anim::state_wash(ui, &resp, open, rect, CornerRadius::ZERO, t.selected_row, t.hover);
+    // An inset, rounded wash, not a block over the whole row.
+    let wash = rect.shrink2(vec2(PAD, 2.0));
+    crate::anim::state_wash(ui, &resp, open, wash, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.selected_row, t.hover);
     let icon = Rect::from_center_size(pos2(rect.min.x + PAD + 8.0, rect.center().y), vec2(16.0, 16.0));
     icons::paint(ui.painter(), icon, state_icon(row.site), if open { t.accent_text } else { t.icon });
     ui.interact(icon.expand(4.0), ids[index].with("state"), Sense::hover()).on_hover_text(row.state.as_str());
@@ -747,8 +749,8 @@ fn editor(app: &mut FigApp, ui: &mut Ui, ctx: &egui::Context, t: &Tokens, row: &
 
         // Formatted or Markdown: two views of the one text. The same text field serves both, so the
         // cursor, the selection and the undo history carry over.
-        if let Some(i) = widgets::segmented_text(ui, &[tr("Formatted"), tr("Markdown")], usize::from(app.ui.context.markdown)) {
-            app.ui.context.markdown = i == 1;
+        if let Some(i) = widgets::segmented_text(ui, &[tr("Markdown"), tr("Formatted")], usize::from(!app.ui.context.markdown)) {
+            app.ui.context.markdown = i == 0;
         }
         ui.add_space(6.0);
         let formatted = !app.ui.context.markdown;
@@ -960,7 +962,7 @@ fn actions(app: &mut FigApp, ui: &mut Ui, row: &Row, buf: &mut Buffer) -> Option
             {
                 jump = Some(id);
             }
-        } else if widgets::button(ui, tr("Place on canvas"), true, true).on_hover_text(tr("Put the entry on the page as a free card")).clicked() {
+        } else if widgets::button(ui, tr("Place on canvas"), false, true).on_hover_text(tr("Put the entry on the page as a free card")).clicked() {
             run = Some(("context.place", json!({"id": id}), trf("{name} is now a free card on the canvas", &[("name", &n)])));
         }
         let link_tip = match &layer_name {

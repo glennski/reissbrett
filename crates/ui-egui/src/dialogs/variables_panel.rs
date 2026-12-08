@@ -938,7 +938,7 @@ fn toolbar(app: &mut FigApp, ui: &mut Ui, view: &View, coll: &Collection, st: &m
             Some(trf("From the library \"{name}\": read-only", &[("name", &name)]))
         }
         (None, parent) => {
-            let create = widgets::button(&mut bar, tr("+ Create variable"), false, true);
+            let create = widgets::button(&mut bar, tr("+ Create variable"), true, true);
             create_menu(app, &create, view, coll, st);
             bar.add_space(8.0);
             parent.map(|parent| trf("Extends \"{name}\": overridden values are marked", &[("name", &parent.name)]))

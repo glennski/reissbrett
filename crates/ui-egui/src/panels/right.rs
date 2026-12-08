@@ -208,6 +208,8 @@ pub fn right_panel(app: &mut FigApp, ui: &mut Ui) {
             (tr("Zoom to 100%"), "view.zoom100"),
             (tr("Zoom to 200%"), "view.zoom200"),
             (tr("Zoom to selection"), "view.zoomSelection"),
+            (tr("Zoom to previous frame"), "view.prevFrame"),
+            (tr("Zoom to next frame"), "view.nextFrame"),
         ] {
             if menu_item(ui, label, crate::shortcuts::shortcut(cmd).unwrap_or("")) {
                 app.run(cmd, json!({}));
@@ -350,6 +352,9 @@ fn design(app: &mut FigApp, ui: &mut Ui) {
     crate::export_panel::section(app, ui, &shown, &sel);
 }
 
+/// The room under a section's last row, before the divider: a field never touches the line.
+pub(crate) const SECTION_END: f32 = 8.0;
+
 /// Draw the page section: background and colour profile, local variables/styles, and the
 /// page export section.
 fn page_section(app: &mut FigApp, ui: &mut Ui, doc: &Document) {
@@ -413,8 +418,10 @@ fn page_section(app: &mut FigApp, ui: &mut Ui, doc: &Document) {
             }
         }
     }
+    ui.add_space(SECTION_END);
     widgets::divider(ui);
     if page_variable_modes(app, ui, doc, page) {
+        ui.add_space(SECTION_END);
         widgets::divider(ui);
     }
     widgets::section_header(ui, tr("Color profile"), &[], false);
@@ -431,6 +438,7 @@ fn page_section(app: &mut FigApp, ui: &mut Ui, doc: &Document) {
             }
         });
     });
+    ui.add_space(SECTION_END);
     widgets::divider(ui);
     // Local variables & styles.
     let vars = doc.variables.variables.iter().filter(|v| !reissbrett_engine::library::is_remote_variable(doc, &v.id)).count();
@@ -443,9 +451,13 @@ fn page_section(app: &mut FigApp, ui: &mut Ui, doc: &Document) {
             app.ui.variables.get_or_insert_with(Default::default);
         }
     });
+    ui.add_space(SECTION_END);
     widgets::divider(ui);
     widgets::section_header(ui, tr("Local styles"), &[], reissbrett_engine::library::local_styles(doc).next().is_none());
     crate::style_picker::local_styles(app, ui, doc);
+    if reissbrett_engine::library::local_styles(doc).next().is_some() {
+        ui.add_space(SECTION_END);
+    }
     widgets::divider(ui);
     crate::export_panel::page_section(app, ui, doc, page);
 }
@@ -486,6 +498,7 @@ fn header(app: &mut FigApp, ui: &mut Ui, doc: &Document, sel: &[NodeId]) {
         Some(l) if sel.len() == 1 => tr(l).to_string(),
         // The plural ("Frames") is a key of its own.
         Some(l) => tr(&format!("{l}s")).to_string(),
+        None if sel.len() > 1 => trn("{n} layers", sel.len(), &[]).into(),
         None => tr("Mixed").into(),
     };
     let is_frame = sel.len() == 1 && sel.first().and_then(|i| doc.node(*i)).is_some_and(|n| matches!(n.kind, NodeKind::Frame));
