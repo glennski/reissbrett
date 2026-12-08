@@ -70,10 +70,10 @@ fn the_accent_reads_as_text_surface_and_ring() {
         ];
         // Links and labels in the accent.
         reads(theme, "accent text", t.accent_text, &surfaces, 4.5);
-        // The ring around the control with the keyboard, and a filled control's edge.
+        // The ring around the control with the keyboard. The accent is a neutral fill now (the
+        // design's Zinc 700 button on a Zinc 800 panel, 1.4:1): such a control is told by its label
+        // (below, 4.5:1) and its focus ring, not by its fill against the panel (a known gap, RSB-174).
         reads(theme, "focus ring", t.focus, &surfaces, 3.0);
-        reads(theme, "accent", t.accent, &surfaces[..2], 3.0);
-        reads(theme, "accent under the pointer", t.accent_hover, &surfaces[..2], 3.0);
         // Ink on the filled controls, at rest and under the pointer.
         reads(theme, "ink", t.accent_on, &[("accent", t.accent), ("accent under the pointer", t.accent_hover)], 4.5);
         // The menu's own colours.
@@ -97,21 +97,21 @@ fn the_constants_for_canvas_overlays_and_cyan_surfaces_read() {
 }
 
 #[test]
-fn status_and_component_hues_stay_apart_from_the_accent() {
-    let hue = |c: Color32| Oklch::from_color(color(c)).h;
-    let apart = |a: f32, b: f32| {
-        let d = (a - b).rem_euclid(360.0);
-        d.min(360.0 - d)
-    };
+fn the_accent_is_neutral_so_it_is_never_taken_for_a_status_or_component_colour() {
+    // Cyan is no general accent any more (RSB-139): the accent has next to no chroma, so no hue of
+    // danger, warning, success, the component purple or the padding grip can be mistaken for it.
     for (theme, t) in both() {
-        // The focus ring is neutral (below), so it has no hue to keep apart.
-        for accent in [t.accent, t.accent_hover, t.accent_text] {
-            for (name, other) in
-                [("danger", t.danger), ("warning", t.warning), ("success", t.success), ("component", t.component), ("padding grip", t.padding_grip)]
-            {
-                let gap = apart(hue(accent), hue(other));
-                assert!(gap >= 30.0, "{theme}: {accent:?} is only {gap:.0} degrees of hue from {name} {other:?}");
-            }
+        for (name, accent) in [("accent", t.accent), ("accent under the pointer", t.accent_hover), ("accent text", t.accent_text)] {
+            let chroma = Oklch::from_color(color(accent)).c;
+            assert!(chroma < 0.03, "{theme}: {name} {accent:?} has chroma {chroma:.3}: not neutral");
+        }
+        for (name, other) in
+            [("danger", t.danger), ("warning", t.warning), ("success", t.success), ("component", t.component), ("padding grip", t.padding_grip)]
+        {
+            assert!(
+                Oklch::from_color(color(other)).c > Oklch::from_color(color(t.accent)).c,
+                "{theme}: {name} {other:?} is no more colourful than the accent"
+            );
         }
     }
 }

@@ -387,7 +387,7 @@ fn playhead_lines(u: &mut Ui) -> Vec<f32> {
             _ => {}
         }
     }
-    let accent = crate::theme::Tokens::get(&u.ctx).component;
+    let accent = crate::theme::Tokens::get(&u.ctx).motion;
     let out = u.frame_output(vec![]);
     let mut lines = Vec::new();
     out.shapes.iter().for_each(|s| walk(&s.shape, accent, &mut lines));

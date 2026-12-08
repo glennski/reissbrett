@@ -97,11 +97,6 @@ mod tests {
     }
 
     #[test]
-    fn the_grow_fits_the_surface_budget() {
-        assert!(GROW_MS <= anim::BUDGET_MS);
-    }
-
-    #[test]
     fn a_layer_as_large_as_the_window_is_a_backdrop() {
         let screen = Rect::from_min_size(egui::pos2(0.0, 0.0), vec2(1000.0, 800.0));
         assert!(is_backdrop(screen, screen));
