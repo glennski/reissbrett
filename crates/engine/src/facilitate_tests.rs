@@ -365,3 +365,26 @@ fn a_vote_keeps_its_question() {
     let r = ex(&mut s, "board.vote", json!({"action": "start"}));
     assert_eq!(r["question"], json!(""), "no question asked, none kept");
 }
+
+#[test]
+fn a_vote_with_minutes_stops_taking_votes_when_its_time_is_up() {
+    let mut s = board();
+    let note = sticky(&mut s, 0.0, "a");
+    let started = ex(&mut s, "board.vote", json!({"action": "start", "minutes": 5}));
+    let ends = started["ends"].as_u64().expect("a timed vote says when it ends");
+    assert!(ends > crate::cmd::facilitate::now_ms(), "it ends in the future");
+    // Without minutes a vote runs until it is ended.
+    ex(&mut s, "board.vote", json!({"action": "end"}));
+    let open = ex(&mut s, "board.vote", json!({"action": "start"}));
+    assert!(open["ends"].is_null());
+    // Out of range minutes are refused, whole minutes only.
+    ex(&mut s, "board.vote", json!({"action": "end"}));
+    for bad in [json!(0), json!(10_081), json!(1.5)] {
+        assert!(s.execute("board.vote", &json!({"action": "start", "minutes": bad})).is_err(), "{bad}");
+    }
+    // Once the time is up, a vote is refused.
+    ex(&mut s, "board.vote", json!({"action": "start", "minutes": 1}));
+    s.doc_mut().unwrap().vote.as_mut().unwrap().ends = Some(1);
+    let late = s.execute("board.vote", &json!({"action": "cast", "id": note}));
+    assert!(matches!(late, Err(EngineError::Disabled(..))), "{late:?}");
+}
