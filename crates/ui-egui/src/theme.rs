@@ -34,6 +34,9 @@ pub struct Tokens {
     /// for text) on the panel, on a hovered row and on `component_row`. The canvas keeps
     /// [`COMPONENT`] for its outlines and labels.
     pub component: Color32,
+    /// The motion timeline's violet: the playhead, its time chip, keyframes (design: #A78BFA dark,
+    /// a deeper violet on light for 3:1 on the panel).
+    pub motion: Color32,
     /// A selected component's row in the Layers panel.
     pub component_row: Color32,
     /// The rows inside a selected component: a tone of its row (`selected_row_child` is the plain
@@ -73,7 +76,8 @@ pub struct Tokens {
     /// what is behind show through (the design's `UI/glass-panel`). Not blurred: egui cannot blur
     /// what is behind a surface, so the glass is the translucency alone (a known gap).
     pub glass_panel: Color32,
-    /// The dialogs' and popovers' surface (dark 84 %, light 95 %).
+    /// The dialogs' and popovers' surface (dark 93 %, light 97 %). The design says 84 % and 95 %
+    /// with a blur of 40; until the blur exists (RSB-172) the alpha is higher so text behind stays unreadable.
     pub glass_dialog: Color32,
     /// What marks the active tool, a checked box or a chosen radio: Zinc 50 on the dark theme,
     /// Zinc 900 on the light one (the design's `UI/tool-selected`). Neutral: cyan is no general
@@ -184,6 +188,9 @@ pub const BRAND: Color32 = palette::CYAN_400;
 /// Contrast-safe cyan (cyan 675) for thin selection outlines and white-on-cyan labels.
 /// It reaches 4.5:1 on white and 3:1 on the dark theme's panels and canvas.
 pub const ACCENT: Color32 = palette::CYAN_675;
+/// The neutral mark of the interface's own thin selections and drop lines (Zinc 500: 3:1 on both
+/// themes' panels). Cyan is no general accent any more (RSB-139); [`ACCENT`] stays for the canvas.
+pub const MARK: Color32 = palette::ZINC_500;
 /// Ink on the bright cyan surfaces (white would not have enough contrast).
 pub const ACCENT_ON: Color32 = palette::ZINC_950;
 
@@ -293,6 +300,7 @@ impl Tokens {
             // A shade darker than the canvas purple: 5.5:1 on white, 4.7:1 on the selected
             // component row and 5.0:1 on a hovered row (the canvas purple reaches 3.8:1 and 4.1:1).
             component: COMPONENT_TEXT_LIGHT,
+            motion: Color32::from_rgb(0x7C, 0x3A, 0xED),
             component_row: COMPONENT_ROW_LIGHT,
             component_row_child: COMPONENT_ROW_CHILD_LIGHT,
             danger: DANGER,
@@ -318,7 +326,7 @@ impl Tokens {
             rail_hover: ZINC_300,
             chrome: ZINC_200,
             glass_panel: with_alpha(ZINC_50, 0.90),
-            glass_dialog: with_alpha(ZINC_50, 0.95),
+            glass_dialog: with_alpha(ZINC_50, 0.97),
             tool_selected: ZINC_900,
             tool_selected_on: ZINC_50,
             edge: with_alpha(ZINC_900, 0.12),
@@ -355,6 +363,7 @@ impl Tokens {
             // 5.6:1 on the panel, 4.6:1 on the selected component row, 4.8:1 on a hovered row
             // (the canvas purple reaches 3.1:1 and 2.7:1, #1903).
             component: COMPONENT_TEXT_DARK,
+            motion: Color32::from_rgb(0xA7, 0x8B, 0xFA),
             component_row: COMPONENT_ROW_DARK,
             component_row_child: COMPONENT_ROW_CHILD_DARK,
             danger: DANGER,
@@ -376,7 +385,7 @@ impl Tokens {
             rail_hover: ZINC_800,
             chrome: ZINC_950,
             glass_panel: with_alpha(ZINC_900, 0.72),
-            glass_dialog: with_alpha(ZINC_900, 0.84),
+            glass_dialog: with_alpha(ZINC_900, 0.93),
             tool_selected: ZINC_50,
             tool_selected_on: ZINC_950,
             edge: with_alpha(Color32::WHITE, 0.10),

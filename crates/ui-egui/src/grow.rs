@@ -11,8 +11,8 @@
 
 use std::collections::HashMap;
 
-use egui::{Context, LayerId, Order, Rect, Ui, vec2};
 use egui::emath::TSTransform;
+use egui::{Context, LayerId, Order, Rect, Ui, vec2};
 
 use crate::anim;
 

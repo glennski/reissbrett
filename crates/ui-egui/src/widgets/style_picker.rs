@@ -593,7 +593,7 @@ fn style_grid(ui: &mut Ui, list: &[(&Style, Key)], applied: Option<&Key>, editab
                     ui.painter().rect_stroke(
                         r.expand(2.0),
                         CornerRadius::same(crate::theme::RADIUS_CONTROL),
-                        Stroke::new(2.0, crate::theme::ACCENT),
+                        Stroke::new(2.0, crate::theme::MARK),
                         egui::StrokeKind::Inside,
                     );
                 } else if resp.hovered() && !text {

@@ -645,13 +645,13 @@ fn body(app: &mut FigApp, ui: &mut Ui) {
     let x = time_to_x(axis, dur, app.ui.motion.time);
     if (axis.min.x - 1.0..=axis.max.x + 1.0).contains(&x) {
         let bottom = if rows.is_empty() { ruler.max.y } else { rows_rect.max.y };
-        ui.painter().line_segment([pos2(x, ruler.min.y + 24.0), pos2(x, bottom)], Stroke::new(1.5, t.component));
+        ui.painter().line_segment([pos2(x, ruler.min.y + 24.0), pos2(x, bottom)], Stroke::new(1.5, t.motion));
         let label = format!("{} ms", app.ui.motion.playhead_ms(clip.duration));
         let galley = ui.painter().layout_no_wrap(label, semibold(11.0), if t.dark { t.panel } else { egui::Color32::WHITE });
         let chip = Rect::from_center_size(pos2(x, ruler.min.y + 14.0), galley.size() + vec2(16.0, 8.0));
         let shift = (ruler.min.x - chip.min.x).max(0.0) - (chip.max.x - ruler.max.x).max(0.0);
         let chip = chip.translate(vec2(shift, 0.0));
-        ui.painter().rect_filled(chip, CornerRadius::same(theme::RADIUS_CONTROL), t.component);
+        ui.painter().rect_filled(chip, CornerRadius::same(theme::RADIUS_CONTROL), t.motion);
         ui.painter().galley(chip.center() - galley.size() / 2.0, galley, t.panel);
     }
     let column = Rect::from_min_max(pos2(right, header.max.y), pos2(full.max.x, foot.min.y));
@@ -1239,7 +1239,7 @@ fn rows_area(app: &mut FigApp, ui: &mut Ui, rect: Rect, axis: Rect, clip: &Motio
                     // for the selected one, so the selection is not told by colour alone.
                     let drawn = if selected { 7.5 } else { 6.0 };
                     let (fill, edge) = if selected {
-                        (t.component, Stroke::new(2.0, t.text))
+                        (t.motion, Stroke::new(2.0, t.text))
                     } else if live {
                         (t.icon, Stroke::new(1.0, t.panel))
                     } else {
@@ -1252,7 +1252,7 @@ fn rows_area(app: &mut FigApp, ui: &mut Ui, rect: Rect, axis: Rect, clip: &Motio
                     a11y::ring_around(ui, Rect::from_center_size(c, vec2(20.0, 20.0)), &resp);
                     if let Some(d) = app.ui.motion.drag.as_ref().filter(|d| d.key == kr && d.to != time) {
                         let ghost = pos2(time_to_x(axis, dur, f64::from(d.to)), r.center().y);
-                        diamond(ui.painter(), ghost, 6.0, t.component, Stroke::new(1.0, t.text));
+                        diamond(ui.painter(), ghost, 6.0, t.motion, Stroke::new(1.0, t.text));
                     }
                 }
             }
