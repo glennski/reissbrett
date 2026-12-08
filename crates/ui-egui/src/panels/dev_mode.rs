@@ -259,7 +259,12 @@ impl Callout {
     fn paint(self, painter: &egui::Painter, t: &Tokens, rect: Rect, color: Color32, pinned: &[(&Pinnable, Option<Prop>)], selected: bool) {
         painter.add(egui::epaint::Shadow { offset: [0, 2], blur: 8, spread: 0, color: t.shadow }.as_shape(rect, CornerRadius::same(6)));
         painter.rect_filled(rect, CornerRadius::same(6), t.panel);
-        painter.rect_stroke(rect, CornerRadius::same(6), Stroke::new(1.0, if selected { ACCENT } else { t.border_strong }), StrokeKind::Inside);
+        painter.rect_stroke(
+            rect,
+            CornerRadius::same(6),
+            Stroke::new(1.0, if selected { crate::theme::MARK } else { t.border_strong }),
+            StrokeKind::Inside,
+        );
         painter.rect_filled(Rect::from_min_size(rect.min + vec2(0.0, 6.0), vec2(3.0, rect.height() - 12.0)), CornerRadius::same(2), color);
         let x = rect.min.x + 12.0;
         let mut y = rect.min.y + 8.0;
@@ -1054,7 +1059,7 @@ pub fn categories_section(app: &mut FigApp, ui: &mut Ui) {
                         ui.painter().rect_stroke(
                             cr.expand(2.0),
                             CornerRadius::same(crate::theme::RADIUS_CONTROL),
-                            Stroke::new(1.5, ACCENT),
+                            Stroke::new(1.5, t.text),
                             StrokeKind::Inside,
                         );
                     }
