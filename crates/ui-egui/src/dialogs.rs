@@ -147,11 +147,18 @@ fn header(ui: &mut egui::Ui, row: egui::Rect, title: &str) -> bool {
     let t = Tokens::get(ui.ctx());
     ui.painter().text(egui::pos2(row.min.x + f32::from(DIALOG_PAD), row.center().y), Align2::LEFT_CENTER, title, semibold(12.0), t.text);
     let close = egui::Rect::from_center_size(egui::pos2(row.max.x - 32.0, row.center().y), vec2(32.0, 32.0));
-    let resp = ui.interact(close, ui.id().with(("dialog_close", title)), Sense::click());
+    close_circle(ui, close, title)
+}
+
+/// The round close button of a dialog or popover header in `rect` (32 pt): named "Close {title}".
+/// True when pressed.
+pub(crate) fn close_circle(ui: &mut egui::Ui, rect: egui::Rect, title: &str) -> bool {
+    let t = Tokens::get(ui.ctx());
+    let resp = ui.interact(rect, ui.id().with(("dialog_close", title)), Sense::click());
     crate::a11y::named_button(&resp, &trf("Close {name}", &[("name", &title)]));
-    ui.painter().circle_filled(close.center(), 16.0, t.field);
-    crate::anim::wash(ui, &resp, close, CornerRadius::same(16), t.hover);
-    crate::icons::paint(ui.painter(), crate::widgets::icon_glyph_rect(close), crate::icons::Icon::Close, t.icon);
+    ui.painter().circle_filled(rect.center(), 16.0, t.field);
+    crate::anim::wash(ui, &resp, rect, CornerRadius::same(16), t.hover);
+    crate::icons::paint(ui.painter(), crate::widgets::icon_glyph_rect(rect), crate::icons::Icon::Close, t.icon);
     resp.on_hover_text(tr("Close")).clicked()
 }
 

@@ -285,20 +285,27 @@ fn duration_choice(ui: &mut Ui) -> Option<u32> {
     widgets::label(ui, tr("Duration"), secondary);
     let label = if pick == CUSTOM { trf("Custom: {n} minutes", &[("n", &custom)]) } else { tr(DURATIONS[pick].0).to_string() };
     let width = ui.available_width();
+    // A popup inside the dialog's popover would close it, so the list opens in place.
+    let open_id = egui::Id::unique("board_vote_duration_open");
+    let mut open: bool = ui.data(|d| d.get_temp(open_id)).unwrap_or(false);
     let resp = widgets::dropdown(ui, &label, width, None);
-    crate::a11y::combo(&resp, tr("Duration"), &label, crate::a11y::menu_open(&resp));
-    crate::right::menu_popup(&resp).show(|ui| {
+    crate::a11y::combo(&resp, tr("Duration"), &label, open);
+    if resp.clicked() {
+        open = !open;
+    }
+    if open {
         for (i, (name, _)) in DURATIONS.iter().enumerate() {
             if crate::right::menu_item(ui, tr(name), "") {
                 pick = i;
-                ui.close();
+                open = false;
             }
         }
         if crate::right::menu_item(ui, tr("Custom…"), "") {
             pick = CUSTOM;
-            ui.close();
+            open = false;
         }
-    });
+    }
+    ui.data_mut(|d| d.insert_temp(open_id, open));
     if pick == CUSTOM {
         ui.horizontal(|ui| {
             widgets::label(ui, tr("Minutes"), secondary);
@@ -367,11 +374,12 @@ fn results_stepper(ui: &mut Ui, pick: usize, count: usize, secondary: Color32) -
 /// button on the right that closes the popover. No rule under it.
 fn dialog_header(ui: &mut Ui, title: &str, extra: impl FnOnce(&mut Ui)) {
     ui.horizontal(|ui| {
-        ui.set_min_height(32.0);
+        ui.set_min_height(40.0);
         ui.label(RichText::new(title).font(semibold(12.0)));
         extra(ui);
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if widgets::icon_button(ui, Icon::Close, tr("Close")) {
+            let (rect, _) = ui.allocate_exact_size(vec2(32.0, 32.0), egui::Sense::hover());
+            if crate::dialogs::close_circle(ui, rect, title) {
                 ui.close();
             }
         });
