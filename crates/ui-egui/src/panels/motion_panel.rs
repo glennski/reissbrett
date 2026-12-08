@@ -1167,8 +1167,14 @@ fn rows_area(app: &mut FigApp, ui: &mut Ui, rect: Rect, axis: Rect, clip: &Motio
                 let rm = ui.interact(remove_r, name_id.with("remove"), Sense::click());
                 let rm_name = trf("Remove track {name}", &[("name", &row.label)]);
                 a11y::button(&rm, &rm_name);
-                crate::anim::wash(ui, &rm, remove_r, CornerRadius::same(theme::RADIUS_CONTROL), t.hover);
-                icons::paint(ui.painter(), widgets::icon_glyph_rect(remove_r), Icon::Close, t.icon_secondary);
+                // No cross on every row at rest: it fades in with the pointer over the row or the
+                // keyboard on it (the button stays one for the keyboard and screen readers).
+                let near = ui.rect_contains_pointer(r) || rm.has_focus() || name.has_focus() || active;
+                let shown = crate::anim::fade(ui.ctx(), name_id.with("remove-shown"), near, crate::anim::HOVER_MS);
+                if shown > 0.0 {
+                    crate::anim::wash(ui, &rm, remove_r, CornerRadius::same(theme::RADIUS_CONTROL), t.hover);
+                    icons::paint(ui.painter(), widgets::icon_glyph_rect(remove_r), Icon::Close, t.icon_secondary.gamma_multiply(shown));
+                }
                 if rm.clicked() {
                     remove = Some((row.node, row.property.clone()));
                 }
