@@ -35,6 +35,7 @@ set up through commands.
   times), *Fit all* shows the whole clip again, a sideways scroll pans, a pinch or Cmd or Ctrl with
   the wheel zooms around the pointer, and the axis follows the playhead while the clip plays. New
   *Go to start* button. A track's remove cross appears on hover or with the keyboard. (RSB-176)
+- **Share a file with people, by role or by email.** In a file of your server account the Share
   popover now shows who has access (you, the owner and everyone the owner gave a role) with the
   roles view, comment and edit. The owner changes a role or removes a person; anyone can leave. The
   server enforces the role when a person opens the file, and a role change or removal cuts an open
@@ -103,6 +104,17 @@ set up through commands.
   menus and context menus as rounded surfaces with 28 point rows, controls 28 points high with radius
   8. (RSB-140, RSB-144, RSB-145)
 
+- **Smaller design-audit changes.** The zoom menu offers *Zoom to previous frame* and *Zoom to next
+  frame*; a selection of mixed layers says "3 layers" instead of "Mixed"; *Create variable* is a
+  filled button; in a context entry the Markdown view comes first, *Place on canvas* is a neutral
+  button and the selected row is inset and rounded instead of a block across the list. The preference
+  tabs, the HTML export dialog and the agent texts now have German texts. (RSB-177, RSB-178, RSB-179)
+
+### Fixed
+- **Right panel spacing.** Under the Layout section, the page section (background, colour profile,
+  local variables) and the local styles, a field or row no longer touches the divider below it.
+  (RSB-182)
+
 ### Known gaps
 - **Dialogs are not all redesigned.** Preferences, the Local variables window and a few others keep
   their own title bars or sizes. Dialogs can be dragged from anywhere in them, not only from the
@@ -123,8 +135,18 @@ set up through commands.
   recorded session or a touch screen. (RSB-176)
 - **Motion of the interface** was checked by screenshots of the end states and by tests of the fade
   maths, not by a screen recording, and there are no close animations. (RSB-180)
-- **Not yet done from the design audit:** RSB-177 (inspector head, variables panel, menus), RSB-178 (AI,
-  context, Dev Mode, plugins) and RSB-179 (preferences, share and export, start) are still open.
+- **Not yet done from the design audit (planned for 0.21.1).** The audit tickets are only partly
+  done, and these parts are open: the inspector head (layer name, copy link and menu instead of the
+  cut-off type menu), *Selection colors* after *Appearance*, the 240 point right panel, the variables
+  table's swatch column, `#` before a colour value, the default mode name and the *Manual* order label,
+  and the variables window clamped to the canvas (RSB-177); the AI welcome state without a model, the
+  model picker from the composer, the agents panel with *Pause all* and the task on an agent's cursor,
+  the Dev Mode head with its MCP card and the *Specs*, *Behaviour* and *Changes* views, a full-width
+  *Place on canvas*, and fewer shortcut groups (RSB-178); and the preferences window in the design's
+  size with five tabs, group cards and descriptions, the Share popover without a server session, version
+  history sections, and the paths in *Open files* on Home (RSB-179). The audit's menu changes (no
+  *Plugins* entry, a search capsule instead of *Actions…*, no agent items in the context menu) and the
+  macOS arrange and mask shortcuts are not changed: they alter behaviour and wait for a decision.
 - **No email is sent.** The server has no mail delivery: an invitation is a record that waits for the
   address, and the Share popover says so. Tell the person yourself, for example with the link. A mail
   setting (SMTP) is not part of this version. (RSB-167)
