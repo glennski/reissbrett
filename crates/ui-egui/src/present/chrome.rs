@@ -5,6 +5,7 @@ use super::{
     Align2, Color32, CornerRadius, Document, Easing, FigApp, HashSet, Icon, Id, NodeId, Pos2, PresentScale, Presenter, PrototypeSettings, Rect,
     Sense, Stroke, Tokens, Transition, Ui, icons, json, pos2, regular, tr, vec2, widgets,
 };
+use crate::dialogs::DialogExt;
 
 /// What the player's top bar asked for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -345,7 +346,7 @@ fn link_notice(app: &mut FigApp, p: &mut Presenter, ctx: &egui::Context, id: Id)
     let Some((url, skip, _)) = p.link_notice.as_mut() else { return };
     let t = Tokens::get(ctx);
     let (mut open, mut go, mut cancel) = (true, false, false);
-    crate::dialogs::window(tr("Leaving the prototype"), ctx).id(id).open(&mut open).show(ctx, |ui| {
+    crate::dialogs::window(tr("Leaving the prototype"), ctx).id(id).show_dialog(ctx, tr("Leaving the prototype"), &mut open, |ui| {
         ui.set_width(340.0);
         let what = if goes_to_a_website(url) {
             tr("This link opens a website outside the prototype:")

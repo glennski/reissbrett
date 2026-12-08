@@ -1,4 +1,5 @@
 use super::{ColorProfile, Context, FigApp, RichText, Tokens, json, regular, tr, trf, window};
+use crate::dialogs::DialogExt;
 
 /// File ▸ Color profile: pick sRGB or Display P3, then keep the colours' appearance (convert the
 /// values) or keep the values (reinterpret them in the new space).
@@ -12,7 +13,7 @@ pub(super) fn color_profile_dialog(app: &mut FigApp, ctx: &Context) {
     let mut open = true;
     let mut apply = None;
     let id = egui::Id::unique("color_profile_window");
-    let shown = window(tr("Color profile"), ctx).id(id).open(&mut open).show(ctx, |ui| {
+    window(tr("Color profile"), ctx).id(id).show_dialog(ctx, tr("Color profile"), &mut open, |ui| {
         ui.set_width(340.0);
         ui.label(RichText::new(tr("Color values in this file are in this color space.")).color(t.text_secondary).font(regular(11.0)));
         ui.add_space(8.0);
@@ -52,7 +53,6 @@ pub(super) fn color_profile_dialog(app: &mut FigApp, ctx: &Context) {
             }
         });
     });
-    super::name_close_button(ctx, egui::LayerId::new(egui::Order::Middle, id), shown.map(|w| w.response.rect), tr("Color profile"));
     app.ui.color_profile = open.then_some(chosen);
     if let Some(convert) = apply {
         app.run("file.colorProfile", json!({"profile": chosen.id(), "convert": convert}));

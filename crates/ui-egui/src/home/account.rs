@@ -6,6 +6,7 @@
 //! the list is asked for in the background each time the section shows again after a gap, and
 //! says so while it waits or when the server can't be reached.
 
+use crate::dialogs::DialogExt;
 use std::collections::HashSet;
 
 use egui::{Align2, Rect, RichText, Ui, pos2};
@@ -297,7 +298,7 @@ pub fn dialogs(app: &mut FigApp, ctx: &egui::Context) {
     let t = Tokens::get(ctx);
     if let Some((id, name)) = app.ui.home_view.account.remove.take() {
         let (mut open, mut cancel, mut go) = (true, false, false);
-        crate::dialogs::window(tr("Delete file"), ctx).id(egui::Id::unique("Delete account file")).open(&mut open).show(ctx, |ui| {
+        crate::dialogs::window(tr("Delete file"), ctx).id(egui::Id::unique("Delete account file")).show_dialog(ctx, tr("Delete file"), &mut open, |ui| {
             ui.set_width(380.0);
             ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
             widgets::label(ui, &trf("Delete {name} from your account?", &[("name", &name)]), t.text);
@@ -322,22 +323,27 @@ pub fn dialogs(app: &mut FigApp, ctx: &egui::Context) {
     if let Some((id, mut name)) = app.ui.home_view.account.rename.take() {
         let (mut open, mut cancel, mut go) = (true, false, false);
         let focus = std::mem::take(&mut app.ui.home_view.account.focus_rename);
-        crate::dialogs::window(tr("Rename file"), ctx).id(egui::Id::unique("Rename account file")).open(&mut open).show(ctx, |ui| {
-            ui.set_width(380.0);
-            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
-            widgets::label(ui, tr("The name in your list of files. The document inside keeps its own name."), t.text_secondary);
-            let resp = widgets::text_input(ui, egui::Id::unique("account_rename"), &mut name, 380.0, tr("File name"));
-            a11y::text(&resp, tr("File name"), &name);
-            if focus {
-                resp.request_focus();
-            }
-            go = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-            ui.add_space(4.0);
-            ui.horizontal(|ui| {
-                go |= widgets::button(ui, tr("Rename"), true, !name.trim().is_empty()).clicked();
-                cancel = widgets::button(ui, tr("Cancel"), false, true).clicked();
-            });
-        });
+        crate::dialogs::window(tr("Rename file"), ctx).id(egui::Id::unique("Rename account file")).show_dialog(
+            ctx,
+            tr("Rename file"),
+            &mut open,
+            |ui| {
+                ui.set_width(380.0);
+                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
+                widgets::label(ui, tr("The name in your list of files. The document inside keeps its own name."), t.text_secondary);
+                let resp = widgets::text_input(ui, egui::Id::unique("account_rename"), &mut name, 380.0, tr("File name"));
+                a11y::text(&resp, tr("File name"), &name);
+                if focus {
+                    resp.request_focus();
+                }
+                go = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    go |= widgets::button(ui, tr("Rename"), true, !name.trim().is_empty()).clicked();
+                    cancel = widgets::button(ui, tr("Cancel"), false, true).clicked();
+                });
+            },
+        );
         if go && !name.trim().is_empty() {
             app.run_background(ctx, RENAME, json!({"id": id, "name": name.trim()}), Box::new(|_, _, _| {}));
         } else if open && !cancel {

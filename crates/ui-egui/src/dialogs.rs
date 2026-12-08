@@ -107,30 +107,6 @@ pub(crate) fn top_window<'a>(title: &'a str, ctx: &Context, offset: egui::Vec2) 
 pub(crate) const FONTS_AT: egui::Vec2 = vec2(290.0, 120.0);
 pub(crate) const MISSING_FONTS_AT: egui::Vec2 = vec2(-250.0, 48.0);
 
-/// Gives the title-bar close button that egui draws for a window opened with `.open(..)` a
-/// translated name that says which window it closes ("Close Fonts"), as a button. egui names it
-/// "Close window", untranslated and the same on every window, and the app's own record of the
-/// control with the keyboard (`ui.inspect`) does not know it. `window` is the window's rectangle
-/// (what `show` returned); call it right after `show`.
-pub(crate) fn name_close_button(ctx: &Context, layer: egui::LayerId, window: Option<egui::Rect>, title: &str) {
-    let Some(window) = window else { return };
-    // The close button is the small square control nearest the window's top-right corner.
-    let found = ctx.viewport(|v| {
-        v.this_pass
-            .widgets
-            .get_layer(layer)
-            .filter(|w| w.sense.senses_click() && (w.rect.width() - w.rect.height()).abs() < 0.5 && w.rect.width() <= 32.0)
-            .min_by(|a, b| {
-                let d = |w: &egui::WidgetRect| w.rect.center().distance(window.right_top());
-                d(a).total_cmp(&d(b))
-            })
-            .map(|w| w.id)
-    });
-    if let Some(resp) = found.and_then(|id| ctx.read_response(id)) {
-        crate::a11y::named_button(&resp, &trf("Close {name}", &[("name", &title)]));
-    }
-}
-
 /// When the keyboard moves into one of `windows` (Tab, Shift+Tab, a command that asks for it), that
 /// window comes to the front: a control with the keyboard behind another window is hidden and
 /// Enter on it opens a popup nobody sees. Only a move raises it, so a click on the window in
@@ -157,6 +133,78 @@ pub(crate) fn floating<'a>(title: &'a str, ctx: &Context) -> egui::Window<'a> {
         .collapsible(false)
         .resizable(false)
         .frame(egui::Frame::window(&ctx.global_style()).fill(t.glass_dialog).inner_margin(egui::Margin::same(24)))
+}
+
+/// The height of a dialog's header row.
+const HEADER_H: f32 = 48.0;
+/// The space a dialog keeps left, right and below its content.
+const DIALOG_PAD: i8 = 24;
+
+/// A dialog's header, drawn in `row`: the title on the left (12 pt, semibold), a round close
+/// button on the right, no rule under it. True when the close button was pressed. The close
+/// button is named "Close {title}".
+fn header(ui: &mut egui::Ui, row: egui::Rect, title: &str) -> bool {
+    let t = Tokens::get(ui.ctx());
+    ui.painter().text(egui::pos2(row.min.x + f32::from(DIALOG_PAD), row.center().y), Align2::LEFT_CENTER, title, semibold(12.0), t.text);
+    let close = egui::Rect::from_center_size(egui::pos2(row.max.x - 32.0, row.center().y), vec2(32.0, 32.0));
+    let resp = ui.interact(close, ui.id().with(("dialog_close", title)), Sense::click());
+    crate::a11y::named_button(&resp, &trf("Close {name}", &[("name", &title)]));
+    ui.painter().circle_filled(close.center(), 16.0, t.field);
+    crate::anim::wash(ui, &resp, close, CornerRadius::same(16), t.hover);
+    crate::icons::paint(ui.painter(), crate::widgets::icon_glyph_rect(close), crate::icons::Icon::Close, t.icon);
+    resp.on_hover_text(tr("Close")).clicked()
+}
+
+/// A window shown as a dialog: the shared header (see [`header`]) instead of egui's title bar,
+/// content inset 24 on the left, right and below. `open` goes false when the header's close
+/// button is pressed or Escape is.
+pub(crate) trait DialogExt<'a> {
+    fn show_dialog<R>(
+        self,
+        ctx: &Context,
+        title: &str,
+        open: &mut bool,
+        add: impl FnOnce(&mut egui::Ui) -> R,
+    ) -> Option<egui::InnerResponse<Option<R>>>;
+}
+
+impl DialogExt<'_> for egui::Window<'_> {
+    fn show_dialog<R>(
+        self,
+        ctx: &Context,
+        title: &str,
+        open: &mut bool,
+        add: impl FnOnce(&mut egui::Ui) -> R,
+    ) -> Option<egui::InnerResponse<Option<R>>> {
+        let t = Tokens::get(ctx);
+        let style = ctx.global_style();
+        // The glass is painted by the content (over the blurred canvas), so the frame has none.
+        let frame = egui::Frame::window(&style).fill(egui::Color32::TRANSPARENT).inner_margin(egui::Margin::ZERO);
+        let radius = style.visuals.window_corner_radius.nw;
+        let mut close = false;
+        let shown = self.title_bar(false).frame(frame).show(ctx, |ui| {
+            let glass = ui.painter().add(egui::Shape::Noop);
+            // The header is drawn once the content has said how wide the dialog is.
+            let top = ui.cursor().min;
+            let title_w = ui.painter().layout_no_wrap(title.to_string(), semibold(12.0), t.text).size().x;
+            ui.set_min_width(title_w + 2.0 * f32::from(DIALOG_PAD) + 64.0);
+            ui.add_space(HEADER_H);
+            let out =
+                egui::Frame::NONE.inner_margin(egui::Margin { left: DIALOG_PAD, right: DIALOG_PAD, top: 0, bottom: DIALOG_PAD }).show(ui, add).inner;
+            let row = egui::Rect::from_min_max(top, egui::pos2(ui.min_rect().max.x, top.y + HEADER_H));
+            let surface = ui.min_rect();
+            let painter = ui.painter().clone();
+            let mut shapes: Vec<egui::Shape> = crate::canvas::published_frost_shape(ui.ctx(), surface, radius).into_iter().collect();
+            shapes.push(egui::Shape::rect_filled(surface, CornerRadius::same(radius), t.glass_dialog));
+            painter.set(glass, egui::Shape::Vec(shapes));
+            close = header(ui, row, title);
+            out
+        });
+        if close {
+            *open = false;
+        }
+        shown
+    }
 }
 
 /// A box of its own inside a dialog (a prompt, a confirmation, one family's details): the field
@@ -360,7 +408,7 @@ pub fn show(app: &mut FigApp, ctx: &Context) {
         let id = egui::Id::unique("about_window");
         // Never wider than the screen leaves room for (the dialog's margins and a gap at each side).
         let width = ABOUT_WIDTH.min((ctx.content_rect().width() - 96.0).max(320.0));
-        let shown = window(tr("About Reißbrett"), ctx).id(id).open(&mut open).show(ctx, |ui| {
+        window(tr("About Reißbrett"), ctx).id(id).show_dialog(ctx, tr("About Reißbrett"), &mut open, |ui| {
             ui.set_width(width);
             tab_strip(ui, &t, &AboutTab::ALL, AboutTab::label, &mut app.ui.about_tab);
             ui.add_space(12.0);
@@ -370,7 +418,6 @@ pub fn show(app: &mut FigApp, ctx: &Context) {
                 AboutTab::Models => crate::credits::models_ui(ui),
             }
         });
-        name_close_button(ctx, egui::LayerId::new(egui::Order::Middle, id), shown.map(|w| w.response.rect), tr("About Reißbrett"));
         if !open {
             app.ui.about = false;
         }
@@ -381,26 +428,30 @@ pub fn show(app: &mut FigApp, ctx: &Context) {
         let mut open = true;
         let mut action = None;
         let id = egui::Id::unique("Find and replace");
-        let shown = floating(tr("Find and replace"), ctx).id(id).open(&mut open).anchor(Align2::LEFT_TOP, vec2(260.0, 120.0)).show(ctx, |ui| {
-            ui.set_width(300.0);
-            let r = crate::widgets::text_input(ui, egui::Id::unique("find_text"), &mut find, 300.0, tr("Find"));
-            crate::a11y::text(&r, tr("Find"), &find);
-            crate::widgets::select_all_on_focus(ui, &r, &find);
-            ui.add_space(6.0);
-            let r = crate::widgets::text_input(ui, egui::Id::unique("find_replace_text"), &mut replace, 300.0, tr("Replace with"));
-            crate::a11y::text(&r, tr("Replace with"), &replace);
-            crate::widgets::select_all_on_focus(ui, &r, &replace);
-            ui.add_space(12.0);
-            ui.horizontal(|ui| {
-                if crate::widgets::button(ui, tr("Find"), false, true).clicked() {
-                    action = Some(false);
-                }
-                if crate::widgets::button(ui, tr("Replace all"), true, true).clicked() {
-                    action = Some(true);
-                }
-            });
-        });
-        name_close_button(ctx, egui::LayerId::new(egui::Order::Middle, id), shown.map(|w| w.response.rect), tr("Find and replace"));
+        floating(tr("Find and replace"), ctx).id(id).anchor(Align2::LEFT_TOP, vec2(260.0, 120.0)).show_dialog(
+            ctx,
+            tr("Find and replace"),
+            &mut open,
+            |ui| {
+                ui.set_width(300.0);
+                let r = crate::widgets::text_input(ui, egui::Id::unique("find_text"), &mut find, 300.0, tr("Find"));
+                crate::a11y::text(&r, tr("Find"), &find);
+                crate::widgets::select_all_on_focus(ui, &r, &find);
+                ui.add_space(6.0);
+                let r = crate::widgets::text_input(ui, egui::Id::unique("find_replace_text"), &mut replace, 300.0, tr("Replace with"));
+                crate::a11y::text(&r, tr("Replace with"), &replace);
+                crate::widgets::select_all_on_focus(ui, &r, &replace);
+                ui.add_space(12.0);
+                ui.horizontal(|ui| {
+                    if crate::widgets::button(ui, tr("Find"), false, true).clicked() {
+                        action = Some(false);
+                    }
+                    if crate::widgets::button(ui, tr("Replace all"), true, true).clicked() {
+                        action = Some(true);
+                    }
+                });
+            },
+        );
         if let Some(rep) = action
             && !find.is_empty()
         {

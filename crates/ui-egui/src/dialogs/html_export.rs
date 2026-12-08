@@ -3,6 +3,7 @@
 //! duration, easing or reduced-motion options to offer: the screens change at once, so the dialog
 //! counts the transitions this file would lose instead of showing switches that do nothing.
 
+use crate::dialogs::DialogExt;
 use egui::RichText;
 use reissbrett_doc::proto::Transition;
 use reissbrett_doc::{Document, NodeId};
@@ -37,7 +38,7 @@ pub(super) fn html_export_dialog(app: &mut FigApp, ctx: &egui::Context) {
     let mut export = false;
     let mut cancel = false;
     let id = egui::Id::unique("html_export_window");
-    let shown = window(tr("Export prototype as HTML"), ctx).id(id).open(&mut open).show(ctx, |ui| {
+    window(tr("Export prototype as HTML"), ctx).id(id).show_dialog(ctx, tr("Export prototype as HTML"), &mut open, |ui| {
         ui.set_width(340.0);
         let text = |ui: &mut egui::Ui, s: &str, color: egui::Color32| {
             let resp = ui.add(egui::Label::new(RichText::new(s).font(regular(12.0)).color(color)).wrap());
@@ -71,7 +72,6 @@ pub(super) fn html_export_dialog(app: &mut FigApp, ctx: &egui::Context) {
             cancel = crate::widgets::button(ui, tr("Cancel"), false, true).clicked();
         });
     });
-    super::name_close_button(ctx, egui::LayerId::new(egui::Order::Middle, id), shown.map(|w| w.response.rect), tr("Export prototype as HTML"));
     if export {
         crate::menus::export_prototype_html(app);
     }

@@ -3,6 +3,8 @@
 //! [`DialogHost`](craft_ui::dialog::DialogHost) ([`FigApp::framework_dialogs`]).
 
 use crate::FigApp;
+#[cfg(target_arch = "wasm32")]
+use crate::dialogs::DialogExt;
 
 #[cfg(target_arch = "wasm32")]
 use crate::i18n::tr;
@@ -184,7 +186,7 @@ pub(crate) fn show(app: &mut FigApp, ui: &mut egui::Ui) {
         let mut open = true;
         let mut close = false;
         let id = egui::Id::unique("update_window");
-        let shown = crate::dialogs::window(tr("Check for Updates"), &ctx).id(id).open(&mut open).show(&ctx, |ui| {
+        crate::dialogs::window(tr("Check for Updates"), &ctx).id(id).show_dialog(&ctx, tr("Check for Updates"), &mut open, |ui| {
             ui.set_width(320.0);
             if let Some(msg) = &app.updates_rt.status_message {
                 ui.add(egui::Label::new(msg.as_str()).wrap());
@@ -196,7 +198,6 @@ pub(crate) fn show(app: &mut FigApp, ui: &mut egui::Ui) {
                 }
             });
         });
-        crate::dialogs::name_close_button(&ctx, egui::LayerId::new(egui::Order::Middle, id), shown.map(|w| w.response.rect), tr("Check for Updates"));
         if !open || close {
             app.updates_rt.manual_window_open = false;
             app.updates_rt.status_message = None;

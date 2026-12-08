@@ -856,6 +856,9 @@ fn header_controls(app: &mut FigApp, ui: &mut Ui, now: f64, doc: &Document, clip
     if icons::button(ui, play.0, widgets::FIELD_H, app.ui.motion.playing, play.1).clicked() {
         app.ui.motion.play_or_pause(clip, now);
     }
+    if widgets::button(ui, tr("Go to start"), false, app.ui.motion.time > 0.0).clicked() {
+        app.ui.motion.jump(0.0, clip.duration, false);
+    }
     if widgets::button(ui, tr("Stop playback"), false, true).clicked() {
         app.ui.motion.stop();
         app.ui.motion.time = 0.0;

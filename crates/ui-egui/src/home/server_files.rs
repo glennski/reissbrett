@@ -4,6 +4,7 @@
 //! server's operator (`collab.manageFile` with the key). The key stays in this window only: it is
 //! never saved, and goes nowhere but its server.
 
+use crate::dialogs::DialogExt;
 use egui::{Id, Ui};
 use reissbrett_engine::live::with_key;
 use serde_json::{Value, json};
@@ -58,9 +59,14 @@ pub fn dialog(app: &mut FigApp, ctx: &egui::Context) {
     let asking = app.session.waiting_for(LIST);
     let mut open = true;
     let mut acts = Acts::default();
-    crate::dialogs::window(tr("Files on a server"), ctx).id(Id::unique("Files on a server")).open(&mut open).show(ctx, |ui| {
-        acts = body(ui, &t, &mut w, asking);
-    });
+    crate::dialogs::window(tr("Files on a server"), ctx).id(Id::unique("Files on a server")).show_dialog(
+        ctx,
+        tr("Files on a server"),
+        &mut open,
+        |ui| {
+            acts = body(ui, &t, &mut w, asking);
+        },
+    );
     // Escape closes it, unless the removal it asked about is in front.
     open &= app.ui.online.remove.is_some() || !ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
     let (server, key) = (w.server.trim().to_string(), w.key.trim().to_string());

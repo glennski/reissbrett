@@ -4,6 +4,7 @@
 //! browse, install from and update from). Everything runs through the engine's `plugin.*`,
 //! `plugin.directory.*` and `widget.*` commands.
 
+use crate::dialogs::DialogExt;
 use egui::{Align2, Context, CornerRadius, Id, RichText, Sense, Ui, vec2};
 use reissbrett_engine::plugin_directory::{API_VERSION, PluginEntry, compatible, installed_version, newer_version};
 use reissbrett_engine::plugins::{Access, InstalledPlugin, OpenPanel, Param, ParamKind, Placement};
@@ -267,11 +268,10 @@ fn panel_windows(app: &mut FigApp, ctx: &Context) {
         // Side by side leftwards from the properties panel, three to a row.
         let at = egui::pos2(right - PANEL_STEP * (i % 3) as f32, 52.0 + 28.0 * (i / 3) as f32);
         let window_id = Id::unique(("plugin_panel", id));
-        let window = floating(open.title(), ctx).id(window_id).pivot(Align2::RIGHT_TOP).default_pos(at).open(&mut keep).show(ctx, |ui| {
+        floating(open.title(), ctx).id(window_id).pivot(Align2::RIGHT_TOP).default_pos(at).show_dialog(ctx, open.title(), &mut keep, |ui| {
             ui.set_width(320.0);
             used = controls(ui, id, &open.panel.controls, &open.values, &t, FIELD_W);
         });
-        crate::dialogs::name_close_button(ctx, egui::LayerId::new(egui::Order::Middle, window_id), window.map(|w| w.response.rect), open.title());
         if !keep {
             actions.push((id.to_string(), None));
         } else {
@@ -355,7 +355,7 @@ fn manage_window(app: &mut FigApp, ctx: &Context) {
     let mut open = true;
     let mut asked = None;
     let mut tab = app.ui.plugins_manage.tab;
-    let shown = window(tr("Plugins"), ctx).id(Id::unique("Plugins")).open(&mut open).show(ctx, |ui| {
+    window(tr("Plugins"), ctx).id(Id::unique("Plugins")).show_dialog(ctx, tr("Plugins"), &mut open, |ui| {
         ui.set_width(MANAGE_W);
         tab_strip(ui, &t, &PluginsTab::ALL, PluginsTab::label, &mut tab);
         ui.add_space(12.0);
@@ -364,12 +364,6 @@ fn manage_window(app: &mut FigApp, ctx: &Context) {
             PluginsTab::Browse => browse_tab(app, ui, &t),
         };
     });
-    crate::dialogs::name_close_button(
-        ctx,
-        egui::LayerId::new(egui::Order::Middle, Id::unique("Plugins")),
-        shown.map(|w| w.response.rect),
-        tr("Plugins"),
-    );
     app.ui.plugins_manage.tab = tab;
     app.ui.plugins_window = open;
     match asked {
@@ -597,7 +591,7 @@ fn confirm_window(app: &mut FigApp, ctx: &Context, t: &Tokens) {
     let installing = app.session.waiting_for(INSTALL);
     let title = if update { tr("Update plugin") } else { tr("Install plugin") };
     let (mut open, mut install, mut cancel) = (true, false, false);
-    let shown = window(title, ctx).id(Id::unique("plugin_install_confirm")).open(&mut open).show(ctx, |ui| {
+    window(title, ctx).id(Id::unique("plugin_install_confirm")).show_dialog(ctx, title, &mut open, |ui| {
         ui.set_width(340.0);
         ui.label(RichText::new(format!("{} {}", e.name, e.version)).font(semibold(13.0)).color(t.text));
         widgets::label(ui, &trf("From {server}", &[("server", &server)]), t.text_secondary);
@@ -639,12 +633,6 @@ fn confirm_window(app: &mut FigApp, ctx: &Context, t: &Tokens) {
             cancel = widgets::button(ui, tr("Cancel"), false, true).clicked();
         });
     });
-    crate::dialogs::name_close_button(
-        ctx,
-        egui::LayerId::new(egui::Order::Middle, Id::unique("plugin_install_confirm")),
-        shown.map(|w| w.response.rect),
-        title,
-    );
     if !open || cancel {
         app.cancel_background(INSTALL);
         app.ui.plugins_manage.confirm = None;
@@ -711,7 +699,7 @@ fn form_window(app: &mut FigApp, ctx: &Context) {
     let mut pick = None;
     let label = command.label.trim_end_matches(['…', '.']).trim();
     let title = if label.contains(name.as_str()) { label.to_string() } else { format!("{name}: {label}") };
-    let shown = window(&title, ctx).id(Id::unique("plugin_form")).open(&mut open).show(ctx, |ui| {
+    window(&title, ctx).id(Id::unique("plugin_form")).show_dialog(ctx, &title, &mut open, |ui| {
         ui.set_width(320.0);
         for used in controls(ui, &format!("{}/{}", form.id, form.command), &command.params, &form.values, &t, FIELD_W) {
             match used {
@@ -727,12 +715,6 @@ fn form_window(app: &mut FigApp, ctx: &Context) {
             cancel = widgets::button(ui, tr("Cancel"), false, true).clicked();
         });
     });
-    crate::dialogs::name_close_button(
-        ctx,
-        egui::LayerId::new(egui::Order::Middle, Id::unique("plugin_form")),
-        shown.map(|w| w.response.rect),
-        &title,
-    );
     app.ui.plugin_form = (open && !submit && !cancel).then_some(form.clone());
     if let Some(control) = pick {
         app.open_picker(PickerTarget::PluginField { plugin: form.id.clone(), control, pending: None }, None);

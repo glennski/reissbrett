@@ -1,4 +1,5 @@
 use super::{Context, FigApp, NodeId, RichText, Tokens, json, tr, trn, window};
+use crate::dialogs::DialogExt;
 
 /// The Rename layers dialog's fields.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -58,7 +59,7 @@ pub(super) fn batch_rename_dialog(app: &mut FigApp, ctx: &Context) {
     let mut open = true;
     let mut cancel = false;
     let mut apply = false;
-    window(tr("Rename layers"), ctx).id(egui::Id::unique("Rename layers")).open(&mut open).show(ctx, |ui| {
+    window(tr("Rename layers"), ctx).id(egui::Id::unique("Rename layers")).show_dialog(ctx, tr("Rename layers"), &mut open, |ui| {
         ui.set_width(320.0);
         ui.label(RichText::new(trn("{n} layers", n, &[])).color(t.text_secondary));
         ui.add_space(6.0);

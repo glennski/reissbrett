@@ -13,6 +13,7 @@
 //! and it fades a few seconds after the last change (frames are asked for only until then).
 //! Spotlight: your avatar's menu asks everyone to follow you; a banner says so and stops it.
 
+use crate::dialogs::DialogExt;
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 
@@ -870,22 +871,27 @@ fn joining_dialog(app: &mut FigApp, ctx: &egui::Context) -> bool {
     let Some(failed) = join_progress(app) else { return false };
     let t = Tokens::get(ctx);
     let (mut open, mut cancel, mut retry) = (true, false, false);
-    crate::dialogs::window(tr("Join live session"), ctx).id(egui::Id::unique("Join live session")).open(&mut open).show(ctx, |ui| {
-        ui.set_width(380.0);
-        match &failed {
-            None => {
-                ui.horizontal(|ui| {
-                    ui.add(egui::Spinner::new().size(14.0));
-                    widgets::label(ui, tr("Joining live session…"), t.text);
-                });
+    crate::dialogs::window(tr("Join live session"), ctx).id(egui::Id::unique("Join live session")).show_dialog(
+        ctx,
+        tr("Join live session"),
+        &mut open,
+        |ui| {
+            ui.set_width(380.0);
+            match &failed {
+                None => {
+                    ui.horizontal(|ui| {
+                        ui.add(egui::Spinner::new().size(14.0));
+                        widgets::label(ui, tr("Joining live session…"), t.text);
+                    });
+                }
+                Some(reason) => widgets::label(ui, reason, t.danger),
             }
-            Some(reason) => widgets::label(ui, reason, t.danger),
-        }
-        ui.horizontal(|ui| {
-            retry = failed.is_some() && widgets::button(ui, tr("Try again"), true, true).clicked();
-            cancel = widgets::button(ui, tr("Cancel"), false, true).clicked();
-        });
-    });
+            ui.horizontal(|ui| {
+                retry = failed.is_some() && widgets::button(ui, tr("Try again"), true, true).clicked();
+                cancel = widgets::button(ui, tr("Cancel"), false, true).clicked();
+            });
+        },
+    );
     if retry {
         retry_join(app);
     } else if cancel || !open {
@@ -1382,19 +1388,24 @@ pub fn join_dialog(app: &mut FigApp, ctx: &egui::Context) {
     let mut cancel = false;
     let mut go = false;
     let focus = std::mem::take(&mut app.ui.live.focus_join);
-    crate::dialogs::window(tr("Join live session"), ctx).id(egui::Id::unique("Join live session")).open(&mut open).show(ctx, |ui| {
-        ui.set_width(380.0);
-        widgets::label(ui, tr("Type the join code you were given, or paste an invite link."), t.text);
-        ui.horizontal(|ui| {
-            go = join_field(app, ui, &mut link, egui::Id::unique("live_join_link"), 300.0, focus).is_some();
-            cancel = widgets::button(ui, tr("Cancel"), false, true).clicked();
-        });
-        name_row(app, ui, &t, egui::Id::unique("live_join_name"));
-        widgets::label(ui, tr("You'll get the shared file as a new tab and edit it together."), t.text_secondary);
-        if !app.session.live.can_host() {
-            widgets::label(ui, tr(BROWSER_NOTE), t.text_secondary);
-        }
-    });
+    crate::dialogs::window(tr("Join live session"), ctx).id(egui::Id::unique("Join live session")).show_dialog(
+        ctx,
+        tr("Join live session"),
+        &mut open,
+        |ui| {
+            ui.set_width(380.0);
+            widgets::label(ui, tr("Type the join code you were given, or paste an invite link."), t.text);
+            ui.horizontal(|ui| {
+                go = join_field(app, ui, &mut link, egui::Id::unique("live_join_link"), 300.0, focus).is_some();
+                cancel = widgets::button(ui, tr("Cancel"), false, true).clicked();
+            });
+            name_row(app, ui, &t, egui::Id::unique("live_join_name"));
+            widgets::label(ui, tr("You'll get the shared file as a new tab and edit it together."), t.text_secondary);
+            if !app.session.live.can_host() {
+                widgets::label(ui, tr(BROWSER_NOTE), t.text_secondary);
+            }
+        },
+    );
     if go {
         return;
     }
@@ -1461,60 +1472,65 @@ pub fn publish_dialog(app: &mut FigApp, ctx: &egui::Context) {
     let open_server = info.as_ref().is_some_and(|v| v["open"] == true);
     // A first look at an address already filled in.
     ask |= focus && !address.is_empty() && !keyed && info.is_none();
-    crate::dialogs::window(tr("Publish to server"), ctx).id(egui::Id::unique("Publish to server")).open(&mut open).show(ctx, |ui| {
-        ui.set_width(380.0);
-        widgets::label(
-            ui,
-            tr("Uploads this file to a Reißbrett server and keeps this tab in sync with it. You get a link to edit and a link to view."),
-            t.text,
-        );
-        widgets::label(ui, tr("Server address"), t.text_secondary);
-        let resp = ui.add(
-            egui::TextEdit::singleline(&mut form.server)
-                .hint_text("wss://server/ or ws://server:47900/?key=…")
-                .desired_width(380.0)
-                .id(egui::Id::unique("live_publish_server")),
-        );
-        // The address may carry the server key: it isn't read out.
-        a11y::text(&resp, tr("Server address"), "");
-        crate::widgets::select_all_on_focus(ui, &resp, &form.server);
-        if focus {
-            resp.request_focus();
-        }
-        let enter = |ui: &Ui| ui.input(|i| i.key_pressed(egui::Key::Enter));
-        // Leaving the field (or Enter) asks a server without a key whether it is open.
-        let left = resp.lost_focus() && !address.is_empty() && !keyed && info.is_none() && !asking;
-        go = resp.lost_focus() && enter(ui) && (keyed || open_server);
-        ask |= left;
-        match &info {
-            _ if keyed => widgets::label(ui, tr("Publishing with the server's key."), t.text_secondary),
-            _ if asking => widgets::label(ui, tr("Asking the server…"), t.text_secondary),
-            Some(v) if open_server => {
-                widgets::label(ui, tr("This server is open to the public: no key needed."), t.success);
-                hosting_lines(ui, &t, v);
+    crate::dialogs::window(tr("Publish to server"), ctx).id(egui::Id::unique("Publish to server")).show_dialog(
+        ctx,
+        tr("Publish to server"),
+        &mut open,
+        |ui| {
+            ui.set_width(380.0);
+            widgets::label(
+                ui,
+                tr("Uploads this file to a Reißbrett server and keeps this tab in sync with it. You get a link to edit and a link to view."),
+                t.text,
+            );
+            widgets::label(ui, tr("Server address"), t.text_secondary);
+            let resp = ui.add(
+                egui::TextEdit::singleline(&mut form.server)
+                    .hint_text("wss://server/ or ws://server:47900/?key=…")
+                    .desired_width(380.0)
+                    .id(egui::Id::unique("live_publish_server")),
+            );
+            // The address may carry the server key: it isn't read out.
+            a11y::text(&resp, tr("Server address"), "");
+            crate::widgets::select_all_on_focus(ui, &resp, &form.server);
+            if focus {
+                resp.request_focus();
             }
-            Some(_) => widgets::label(
-                ui,
-                tr("This server needs its key: add ?key=… to the address (`reissbrett-server key` prints it on the server's machine)."),
-                t.danger,
-            ),
-            None => widgets::label(
-                ui,
-                tr("Give the address of a server open to the public, or a server's address with its key (`reissbrett-server key` prints it)."),
-                t.text_secondary,
-            ),
-        }
-        widgets::label(ui, tr("File name"), t.text_secondary);
-        let nresp = ui.add(egui::TextEdit::singleline(&mut form.name).desired_width(380.0).id(egui::Id::unique("live_publish_name")));
-        a11y::text(&nresp, tr("File name"), &form.name);
-        crate::widgets::select_all_on_focus(ui, &nresp, &form.name);
-        go |= nresp.lost_focus() && enter(ui) && (keyed || open_server);
-        ui.add_space(4.0);
-        ui.horizontal(|ui| {
-            go |= widgets::button(ui, tr("Publish"), true, keyed || open_server).clicked();
-            cancel = widgets::button(ui, tr("Cancel"), false, true).clicked();
-        });
-    });
+            let enter = |ui: &Ui| ui.input(|i| i.key_pressed(egui::Key::Enter));
+            // Leaving the field (or Enter) asks a server without a key whether it is open.
+            let left = resp.lost_focus() && !address.is_empty() && !keyed && info.is_none() && !asking;
+            go = resp.lost_focus() && enter(ui) && (keyed || open_server);
+            ask |= left;
+            match &info {
+                _ if keyed => widgets::label(ui, tr("Publishing with the server's key."), t.text_secondary),
+                _ if asking => widgets::label(ui, tr("Asking the server…"), t.text_secondary),
+                Some(v) if open_server => {
+                    widgets::label(ui, tr("This server is open to the public: no key needed."), t.success);
+                    hosting_lines(ui, &t, v);
+                }
+                Some(_) => widgets::label(
+                    ui,
+                    tr("This server needs its key: add ?key=… to the address (`reissbrett-server key` prints it on the server's machine)."),
+                    t.danger,
+                ),
+                None => widgets::label(
+                    ui,
+                    tr("Give the address of a server open to the public, or a server's address with its key (`reissbrett-server key` prints it)."),
+                    t.text_secondary,
+                ),
+            }
+            widgets::label(ui, tr("File name"), t.text_secondary);
+            let nresp = ui.add(egui::TextEdit::singleline(&mut form.name).desired_width(380.0).id(egui::Id::unique("live_publish_name")));
+            a11y::text(&nresp, tr("File name"), &form.name);
+            crate::widgets::select_all_on_focus(ui, &nresp, &form.name);
+            go |= nresp.lost_focus() && enter(ui) && (keyed || open_server);
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                go |= widgets::button(ui, tr("Publish"), true, keyed || open_server).clicked();
+                cancel = widgets::button(ui, tr("Cancel"), false, true).clicked();
+            });
+        },
+    );
     if ask {
         ask_server(app, ctx, address.clone());
     }
@@ -1554,21 +1570,26 @@ fn published_dialog(app: &mut FigApp, ctx: &egui::Context) {
     let mut done = false;
     // The browser keeps only your name across reloads, so nothing remembers the token there.
     let note = if app.session.live.can_host() { OWNER_NOTE } else { BROWSER_OWNER_NOTE };
-    crate::dialogs::window(tr("File published"), ctx).id(egui::Id::unique("File published")).open(&mut open).show(ctx, |ui| {
-        ui.set_width(400.0);
-        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
-        widgets::label(ui, &trf("{name} is on the server.", &[("name", &p.name)]), t.text);
-        link_rows(app, ui, &[(tr("Owner token"), &owner, tr("Owner token copied"))]);
-        widgets::label(ui, tr(note), t.danger);
-        link_rows(app, ui, &[(tr("Edit link"), &p.edit, tr("Edit link copied")), (tr("View link"), &p.view, tr("View link copied"))]);
-        expiry_line(ui, &t, p.expires);
-        if let Some(h) = &hosting {
-            host_line(ui, &t, &h.operator, &h.terms);
-        }
-        widgets::label(ui, tr(PLAIN_NOTE), t.text_secondary);
-        ui.add_space(4.0);
-        done = widgets::button(ui, tr("Done"), true, true).clicked();
-    });
+    crate::dialogs::window(tr("File published"), ctx).id(egui::Id::unique("File published")).show_dialog(
+        ctx,
+        tr("File published"),
+        &mut open,
+        |ui| {
+            ui.set_width(400.0);
+            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
+            widgets::label(ui, &trf("{name} is on the server.", &[("name", &p.name)]), t.text);
+            link_rows(app, ui, &[(tr("Owner token"), &owner, tr("Owner token copied"))]);
+            widgets::label(ui, tr(note), t.danger);
+            link_rows(app, ui, &[(tr("Edit link"), &p.edit, tr("Edit link copied")), (tr("View link"), &p.view, tr("View link copied"))]);
+            expiry_line(ui, &t, p.expires);
+            if let Some(h) = &hosting {
+                host_line(ui, &t, &h.operator, &h.terms);
+            }
+            widgets::label(ui, tr(PLAIN_NOTE), t.text_secondary);
+            ui.add_space(4.0);
+            done = widgets::button(ui, tr("Done"), true, true).clicked();
+        },
+    );
     if !open || done {
         app.ui.live.owner = None;
     }

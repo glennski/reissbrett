@@ -1,3 +1,4 @@
+use crate::dialogs::DialogExt;
 use crate::i18n::tr_noop;
 use crate::panels::quality_field::quality_field;
 
@@ -154,7 +155,7 @@ pub(super) fn export_dialog(app: &mut FigApp, ctx: &Context) {
     // The dialog grows with the file (layers with settings, context entries): it scrolls inside the
     // screen, so its last lines (the context notice and the Markdown option) stay reachable.
     let max_height = (ctx.content_rect().height() - 120.0).max(160.0);
-    window(tr("Export"), ctx).open(&mut open).show(ctx, |ui| {
+    window(tr("Export"), ctx).show_dialog(ctx, tr("Export"), &mut open, |ui| {
         ui.set_width(320.0);
         egui::ScrollArea::vertical().id_salt("export_dialog_scroll").max_height(max_height).auto_shrink([false, true]).show(ui, |ui| {
             let caption = |ui: &mut egui::Ui, s: &str| {

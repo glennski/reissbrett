@@ -8,6 +8,7 @@
 //! callbacks run on the main thread but must be `Send`, so the desktop app keeps its [`FigApp`] in
 //! a thread-local ([`install`], [`with_app`]).
 
+use crate::dialogs::DialogExt;
 use std::cell::RefCell;
 
 use craft_ui::shell::embed::CloseDecision;
@@ -517,7 +518,7 @@ fn unsaved_question(ctx: &Context, names: &[String]) -> Option<CloseAnswer> {
     let t = crate::theme::Tokens::get(ctx);
     let mut open = true;
     let mut answer = None;
-    crate::dialogs::window(tr("Unsaved changes"), ctx).order(egui::Order::Foreground).open(&mut open).show(ctx, |ui| {
+    crate::dialogs::window(tr("Unsaved changes"), ctx).order(egui::Order::Foreground).show_dialog(ctx, tr("Unsaved changes"), &mut open, |ui| {
         ui.set_width(340.0);
         crate::widgets::label(ui, &trf("Unsaved changes in {names}. Save them before closing?", &[("names", &names.join(", "))]), t.text);
         ui.add_space(12.0);

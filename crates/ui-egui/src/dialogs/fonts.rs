@@ -18,6 +18,7 @@
 //! user's own font files are uploaded (a file picker, no folders) and kept there too, and Remove
 //! deletes both kinds. It reads `fonts::web_manager` where the desktop reads `fonts::manager`.
 
+use crate::dialogs::DialogExt;
 use std::collections::BTreeSet;
 
 use egui::{CornerRadius, Id, RichText, Sense, vec2};
@@ -192,8 +193,9 @@ pub fn show(app: &mut FigApp, ctx: &egui::Context) {
     let t = Tokens::get(ctx);
     let mut open = true;
     let mut action = None;
-    let window = top_window(tr("Fonts"), ctx, FONTS_AT).id(window_id()).open(&mut open).show(ctx, |ui| action = body(ui, &t, &mut shown, &embedding));
-    crate::dialogs::name_close_button(ctx, egui::LayerId::new(egui::Order::Middle, window_id()), window.map(|w| w.response.rect), tr("Fonts"));
+    top_window(tr("Fonts"), ctx, FONTS_AT)
+        .id(window_id())
+        .show_dialog(ctx, tr("Fonts"), &mut open, |ui| action = body(ui, &t, &mut shown, &embedding));
     let close = !open || matches!(action, Some(Action::Close));
     if !close {
         app.ui.fonts = Some(shown);

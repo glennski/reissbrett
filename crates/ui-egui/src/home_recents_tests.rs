@@ -329,10 +329,10 @@ fn a_click_selects_a_double_click_opens() {
     assert!(u.app.ui.home, "a click doesn't open");
     assert!(u.app.session.docs.is_empty());
     assert_eq!(file(&recents(&u), "pic")["selected"], true);
-    // The selection is drawn as an accent border.
+    // The selection is drawn as a 2-point border in the neutral mark colour (no cyan in the chrome).
     let s = settle(&mut u);
-    let border = s.iter().any(|s| matches!(s, Shape::Rect(r) if r.stroke.width == 2.0 && r.stroke.color == crate::theme::ACCENT));
-    assert!(border, "a 2-point accent border");
+    let border = s.iter().any(|s| matches!(s, Shape::Rect(r) if r.stroke.width == 2.0 && r.stroke.color == crate::theme::MARK));
+    assert!(border, "a 2-point border in the mark colour");
     double_click(&mut u, at);
     assert!(!u.app.ui.home, "a double-click opens");
     assert_eq!(u.app.session.ds().unwrap().path.as_deref(), Some(paths[0].as_str()));

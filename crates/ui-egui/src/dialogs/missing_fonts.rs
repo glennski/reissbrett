@@ -16,6 +16,7 @@
 //! A family the file carries itself (embedded fonts, RSB-113) is not missing: it is listed apart as
 //! *Provided by this document*, with the source "In document". It needs no download and no consent.
 
+use crate::dialogs::DialogExt;
 use std::collections::BTreeMap;
 
 use egui::RichText;
@@ -172,10 +173,9 @@ pub fn show(app: &mut FigApp, ctx: &egui::Context) {
     if focus {
         ctx.move_to_top(egui::LayerId::new(egui::Order::Middle, window_id()));
     }
-    let window =
-        top_window(tr("Missing fonts"), ctx, MISSING_FONTS_AT).id(window_id()).open(&mut open).show(ctx, |ui| clicks = body(ui, &t, shown, focus));
-    let layer = egui::LayerId::new(egui::Order::Middle, window_id());
-    crate::dialogs::name_close_button(ctx, layer, window.map(|w| w.response.rect), tr("Missing fonts"));
+    let window = top_window(tr("Missing fonts"), ctx, MISSING_FONTS_AT)
+        .id(window_id())
+        .show_dialog(ctx, tr("Missing fonts"), &mut open, |ui| clicks = body(ui, &t, shown, focus));
     let close = !open || clicks.close;
     if focus
         && clicks.focused

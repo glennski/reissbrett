@@ -1,6 +1,7 @@
 //! The import report: what a successful `.fig`, REST JSON or SVG import left out or changed, shown
 //! in a dialog window after the file opens, so the notes don't vanish with a toast.
 
+use crate::dialogs::DialogExt;
 use egui::RichText;
 use serde_json::{Value, json};
 
@@ -134,7 +135,7 @@ pub fn show(app: &mut FigApp, ctx: &egui::Context) {
     let t = Tokens::get(ctx);
     let mut open = true;
     let mut close_clicked = false;
-    crate::dialogs::window(tr("Import report"), ctx).open(&mut open).show(ctx, |ui| {
+    crate::dialogs::window(tr("Import report"), ctx).show_dialog(ctx, tr("Import report"), &mut open, |ui| {
         ui.set_width(420.0);
         ui.label(RichText::new(&report.name).strong());
         ui.label(if report.appended {

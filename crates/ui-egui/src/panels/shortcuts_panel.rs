@@ -10,6 +10,7 @@
 //! browser's download and upload); what a loaded file could not take is listed in a dialog of its
 //! own, and the commands it left out keep their keys.
 
+use crate::dialogs::DialogExt;
 use egui::{Align2, Context, CornerRadius, Event, Id, Key, Modifiers, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 use reissbrett_engine::keymap::{self, GESTURES, Group, KEYS, Platform};
 use serde_json::{Value, json};
@@ -641,7 +642,7 @@ fn import_dialog(app: &mut FigApp, ctx: &Context) {
     let id = Id::unique("shortcuts_import");
     let width = (ctx.content_rect().width() - 96.0).clamp(240.0, 420.0);
     let mut open = true;
-    let window = crate::dialogs::window(title, ctx).id(id).open(&mut open).show(ctx, |ui| {
+    let window = crate::dialogs::window(title, ctx).id(id).show_dialog(ctx, title, &mut open, |ui| {
         ui.set_width(width);
         ui.label(egui::RichText::new(i18n::trn("{n} shortcuts loaded", report.applied, &[])).font(semibold(14.0)).color(t.text));
         ui.add_space(6.0);
@@ -685,8 +686,6 @@ fn import_dialog(app: &mut FigApp, ctx: &Context) {
         });
         done
     });
-    let layer = egui::LayerId::new(egui::Order::Middle, id);
-    crate::dialogs::name_close_button(ctx, layer, window.as_ref().map(|w| w.response.rect), title);
     let done = window.and_then(|w| w.inner).unwrap_or(false);
     app.ui.shortcuts_import = (open && !done).then_some(ImportReport { focused: true, ..report });
 }

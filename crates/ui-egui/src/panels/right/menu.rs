@@ -110,6 +110,7 @@ impl Menu {
         let popup = if bar_clicked { self.0.close_behavior(egui::PopupCloseBehavior::IgnoreClicks) } else { self.0 };
         let rows_ui = egui::UiBuilder::new().scope_id(rows);
         popup.show(|ui| {
+            let glass = ui.painter().add(egui::Shape::Noop);
             let window = ui.ctx().content_rect().height();
             let max_height = (window - ui.style().spacing.menu_margin.sum().y - 2.0 * MENU_WINDOW_GAP).max(0.0);
             let rows_height = ui.scope_id().with("menu_rows_height");
@@ -132,6 +133,14 @@ impl Menu {
                 (inner, height)
             };
             ui.data_mut(|d| d.insert_temp(rows_height, height));
+            // The popover's glass lies over the blurred canvas, like a dialog's; the frame's own
+            // fill under it stays what shows when there is no blurred canvas.
+            let frame = ui.min_rect() + ui.style().spacing.menu_margin;
+            let radius = ui.style().visuals.menu_corner_radius;
+            if let Some(frost) = crate::canvas::published_frost_shape(ui.ctx(), frame, radius.nw) {
+                let fill = egui::Shape::rect_filled(frame, radius, Tokens::get(ui.ctx()).glass_dialog);
+                ui.painter().set(glass, egui::Shape::Vec(vec![frost, fill]));
+            }
             inner
         })
     }

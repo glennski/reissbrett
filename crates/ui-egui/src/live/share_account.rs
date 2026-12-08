@@ -10,6 +10,7 @@
 //! This server sends no email: the dialog says so where an invitation is made, instead of letting
 //! it look as if a message went out, and a pending invitation is shown as pending, never as access.
 
+use crate::dialogs::DialogExt;
 use std::time::Duration;
 
 use egui::{Align, CornerRadius, Layout, Margin, Rect, RichText, Sense, Ui, UiBuilder, pos2, vec2};
@@ -288,14 +289,13 @@ pub fn dialog(app: &mut FigApp, ctx: &egui::Context) {
     let title = if app.ui.right_tab == crate::RightTab::Inspect { tr("Share in Developer Mode") } else { tr("Share") };
     let id = egui::Id::unique("Share account file");
     let mut open = true;
-    let shown = crate::dialogs::top_window(title, ctx, vec2(0.0, 56.0)).id(id).open(&mut open).show(ctx, |ui| {
+    crate::dialogs::top_window(title, ctx, vec2(0.0, 56.0)).id(id).show_dialog(ctx, title, &mut open, |ui| {
         ui.set_width(width);
         // What doesn't fit scrolls; the title and its close button stay.
         egui::ScrollArea::vertical().max_height(max_h).auto_shrink([false, true]).show(ui, |ui| {
             content(app, ui, &t, &mut st, &file, &mut acts);
         });
     });
-    crate::dialogs::name_close_button(ctx, egui::LayerId::new(egui::Order::Middle, id), shown.map(|w| w.response.rect), title);
     st.open = open;
     app.ui.live.access = st;
     run(app, ctx, &file, acts);

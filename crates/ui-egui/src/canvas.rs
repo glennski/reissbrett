@@ -486,12 +486,50 @@ pub(crate) fn frost_backdrop(app: &FigApp, ppp: f32) -> Option<(egui::TextureId,
 /// `radius`; false when there is none to paint and the page colour stays.
 pub(crate) fn paint_frost(app: &FigApp, painter: &egui::Painter, surface: Rect, radius: u8) -> bool {
     let Some((texture, at)) = frost_backdrop(app, painter.ctx().pixels_per_point()) else { return false };
+    match frost_shape(texture, at, surface, radius) {
+        Some(shape) => {
+            painter.add(shape);
+            true
+        }
+        None => false,
+    }
+}
+
+fn frost_shape(texture: egui::TextureId, at: Rect, surface: Rect, radius: u8) -> Option<egui::Shape> {
     if !at.is_positive() {
-        return false;
+        return None;
     }
     let uv = frost::uv_under(at, surface);
-    painter.add(egui::epaint::RectShape::filled(surface, egui::CornerRadius::same(radius), Color32::WHITE).with_texture(texture, uv));
-    true
+    Some(egui::epaint::RectShape::filled(surface, egui::CornerRadius::same(radius), Color32::WHITE).with_texture(texture, uv).into())
+}
+
+/// What the dialogs and popovers' glass lies over: the canvas's blurred image and the pass it was
+/// published in (a window outlives the canvas when the home screen takes over).
+#[derive(Clone, Copy)]
+struct PublishedFrost {
+    texture: egui::TextureId,
+    at: Rect,
+    pass: u64,
+}
+
+fn published_key() -> egui::Id {
+    egui::Id::new("reissbrett-published-frost")
+}
+
+/// Hand the blurred canvas to the windows that are drawn after the canvas (they have no `FigApp`).
+fn publish_frost(app: &FigApp, ctx: &egui::Context) {
+    let value = frost_backdrop(app, ctx.pixels_per_point()).map(|(texture, at)| PublishedFrost { texture, at, pass: ctx.cumulative_pass_nr() });
+    ctx.data_mut(|d| d.insert_temp(published_key(), value));
+}
+
+/// The blurred canvas under `surface` as a shape, for a surface that has no `FigApp` in reach (a
+/// dialog): the image the canvas published this pass or the one before.
+pub(crate) fn published_frost_shape(ctx: &egui::Context, surface: Rect, radius: u8) -> Option<egui::Shape> {
+    let f = ctx.data(|d| d.get_temp::<Option<PublishedFrost>>(published_key()))??;
+    if ctx.cumulative_pass_nr().saturating_sub(f.pass) > 2 {
+        return None;
+    }
+    frost_shape(f.texture, f.at, surface, radius)
 }
 
 /// Run one canvas pass: update the viewport size and first-fit zoom; handle pointer/key input
@@ -503,6 +541,7 @@ pub fn show(app: &mut FigApp, ui: &mut Ui, worker: &mut Worker) {
     let old_rect = std::mem::replace(&mut app.canvas.rect, rect);
     let ctx = ui.ctx().clone();
     let ppp = ctx.pixels_per_point();
+    publish_frost(app, &ctx);
     let resp = ui.interact(rect, ui.scope_id().with("canvas"), Sense::click_and_drag());
     // Tab is the focused canvas's (next layer, pick select) only while Reißbrett's regions run; over
     // a dialog, the palette or the presenter it moves the focus.
