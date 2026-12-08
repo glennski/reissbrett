@@ -45,9 +45,9 @@ fn the_design_panel_is_on_the_left_and_the_layers_on_the_right() {
     let (left, right) = canvas(&u);
     assert_eq!(left, WORKSPACE_INSET + RIGHT_DEFAULT, "the Design panel after the shell's gutter, from the window's left edge");
     assert_eq!(right, WINDOW_W - layers::RAIL_WIDTH - WORKSPACE_INSET - PANEL_DEFAULT, "the layers panel, the gutter and the rail on the right");
-    // The panel's visible surface is inset from its pane.
+    // The panel's visible surface is inset from its pane, except on the side facing the canvas.
     let design = u.app.ui.right_panel_rect.expect("the Design panel drew");
-    assert_eq!((design.min.x, design.max.x), (2.0 * WORKSPACE_INSET, WORKSPACE_INSET + RIGHT_DEFAULT - WORKSPACE_INSET));
+    assert_eq!((design.min.x, design.max.x), (2.0 * WORKSPACE_INSET, WORKSPACE_INSET + RIGHT_DEFAULT));
     assert!(u.ctx.global_style().right_to_left, "egui's chrome mirrors too");
 }
 
@@ -57,7 +57,7 @@ fn an_english_window_is_as_it_was() {
     let (left, right) = canvas(&u);
     assert_eq!((left, right), (layers::RAIL_WIDTH + WORKSPACE_INSET + PANEL_DEFAULT, WINDOW_W - WORKSPACE_INSET - RIGHT_DEFAULT));
     let design = u.app.ui.right_panel_rect.expect("the Design panel drew");
-    assert_eq!((design.min.x, design.max.x), (WINDOW_W - RIGHT_DEFAULT, WINDOW_W - 2.0 * WORKSPACE_INSET));
+    assert_eq!((design.min.x, design.max.x), (WINDOW_W - RIGHT_DEFAULT - WORKSPACE_INSET, WINDOW_W - 2.0 * WORKSPACE_INSET));
     assert!(!u.ctx.global_style().right_to_left);
 }
 

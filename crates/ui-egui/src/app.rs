@@ -398,7 +398,7 @@ impl FigApp {
         let mut edges: Vec<(&str, f32, f32, f32)> = Vec::new();
         // The panes' visible surfaces: they float, so their outline and shadow are laid over the
         // workspace once the canvas has drawn.
-        let mut surfaces: Vec<egui::Rect> = Vec::new();
+        let mut surfaces: Vec<(egui::Rect, bool)> = Vec::new();
         // The x of the edge facing the canvas of a panel `w` wide on the window's start (left)
         // side, or its end side, and which way a drag to the right sizes it.
         let edge = |ui: &egui::Ui, start: bool, w: f32| {
@@ -410,7 +410,7 @@ impl FigApp {
                 let (x, grows) = edge(ui, true, left_w);
                 edges.push(("left", x, left_w, grows));
             }
-            side(true, "left_panel").resizable(false).exact_size(left_w).show_separator_line(false).frame(pane_frame()).show(ui, |ui| {
+            side(true, "left_panel").resizable(false).exact_size(left_w).show_separator_line(false).frame(pane_frame(!mirrored)).show(ui, |ui| {
                 let surface = pane_surface(self, ui, &t);
                 let label = match self.ui.left_tab {
                     _ if self.ui.versions.open => i18n::tr("Version history"),
@@ -424,7 +424,7 @@ impl FigApp {
                 a11y::region(&mut self.ui.nav, ui, a11y::Region::Layers, egui::accesskit::Role::Pane, label);
                 layers::left_panel(self, ui);
                 theme::round_corners(ui.painter(), surface, f32::from(theme::RADIUS_PANEL), page_bg);
-                surfaces.push(surface);
+                surfaces.push((surface, !mirrored));
             });
         }
         self.ui.right_panel_rect = None;
@@ -435,7 +435,7 @@ impl FigApp {
                 let (x, grows) = edge(ui, false, right_w);
                 edges.push(("right", x, right_w, grows));
             }
-            side(false, "right_panel").resizable(false).exact_size(right_w).show_separator_line(false).frame(pane_frame()).show(ui, |ui| {
+            side(false, "right_panel").resizable(false).exact_size(right_w).show_separator_line(false).frame(pane_frame(mirrored)).show(ui, |ui| {
                 let surface = pane_surface(self, ui, &t);
                 let label = right_tab_label(self.ui.right_tab);
                 a11y::region(&mut self.ui.nav, ui, a11y::Region::Properties, egui::accesskit::Role::Pane, label);
@@ -444,7 +444,7 @@ impl FigApp {
                 widgets::update_selection_snapshot(ui.ctx(), doc_uid, cur_sel);
                 right::right_panel(self, ui);
                 theme::round_corners(ui.painter(), surface, f32::from(theme::RADIUS_PANEL), page_bg);
-                surfaces.push(surface);
+                surfaces.push((surface, mirrored));
             });
         }
         // The motion timeline at the bottom, under the canvas; ends playback and the preview when it can't show.
@@ -473,7 +473,16 @@ impl FigApp {
             theme::round_corners(ui.painter(), workspace, f32::from(theme::RADIUS_WORKSPACE), t.chrome);
             // The workspace's own hairline, and the floating panes' outline: what lets a pane
             // read as a plate that hovers over the workspace (the design's `UI/edge`).
-            for surface in surfaces {
+            for (surface, canvas_on_right) in surfaces {
+                // The canvas starts at the surface's edge, so the shadow it paints over on that
+                // side is painted again, now over the canvas, in the strip it spreads into.
+                let reach = 40.0;
+                let strip = if canvas_on_right {
+                    egui::Rect::from_min_max(egui::pos2(surface.max.x, surface.min.y), egui::pos2(surface.max.x + reach, surface.max.y))
+                } else {
+                    egui::Rect::from_min_max(egui::pos2(surface.min.x - reach, surface.min.y), egui::pos2(surface.min.x, surface.max.y))
+                };
+                theme::float_shadow(&ui.painter().with_clip_rect(strip), surface, theme::RADIUS_PANEL, &t);
                 theme::float_outline(ui.painter(), surface, theme::RADIUS_PANEL, &t);
             }
             ui.painter().rect_stroke(
@@ -574,9 +583,13 @@ fn shell_gutters(ui: &mut egui::Ui, chrome: egui::Color32) {
 }
 
 /// A context panel's pane: no fill of its own (the page shows through) and the panel's surface
-/// inset [`theme::WORKSPACE_INSET`] inside it (see [`pane_surface`]).
-fn pane_frame() -> egui::Frame {
-    egui::Frame::NONE.inner_margin(egui::Margin::same(theme::WORKSPACE_INSET as i8))
+/// inset [`theme::WORKSPACE_INSET`] inside it (see [`pane_surface`]), except on the side that
+/// faces the canvas: the canvas starts at the surface's edge, with no strip between them that
+/// would lie over what the canvas shows there.
+fn pane_frame(canvas_on_right: bool) -> egui::Frame {
+    let inset = theme::WORKSPACE_INSET as i8;
+    let (left, right) = if canvas_on_right { (inset, 0) } else { (0, inset) };
+    egui::Frame::NONE.inner_margin(egui::Margin { left, right, top: inset, bottom: inset })
 }
 
 /// Paint a pane's visible surface, the area its frame leaves, rounded to [`theme::RADIUS_PANEL`]

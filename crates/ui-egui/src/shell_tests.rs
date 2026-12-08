@@ -45,16 +45,17 @@ fn the_workspace_floats_inside_a_gutter_below_the_top_bar() {
     }
 }
 
-/// A panel's visible surface is inset from its pane on every side, so its rounded corners follow
+/// A panel's visible surface is inset from its pane on every side but the one facing the canvas, so its rounded corners follow
 /// the workspace's.
 #[test]
-fn a_panels_surface_is_inset_from_its_pane() {
+fn a_panels_surface_is_inset_from_its_pane_except_where_it_meets_the_canvas() {
     let mut s = Session::new();
     s.execute("shape.rectangle", &json!({"x": 0, "y": 0, "width": 300, "height": 200})).unwrap();
     let u = Ui::new(s);
     let canvas = u.app.canvas.rect;
     let surface = u.app.ui.right_panel_rect.expect("the Design panel shows");
-    assert!(surface.min.x >= canvas.max.x + WORKSPACE_INSET, "the surface starts {} past the canvas", surface.min.x - canvas.max.x);
+    // No strip between them: it would lie over what the canvas shows there.
+    assert!((surface.min.x - canvas.max.x).abs() < 0.5, "the surface starts {} past the canvas", surface.min.x - canvas.max.x);
     assert!(surface.max.x <= u.screen.x - 2.0 * WORKSPACE_INSET, "the surface ends at {}", surface.max.x);
     assert!(surface.min.y >= canvas.min.y + WORKSPACE_INSET && surface.max.y <= canvas.max.y - WORKSPACE_INSET);
 }

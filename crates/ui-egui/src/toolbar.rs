@@ -36,6 +36,9 @@ const MODE_GLYPH: f32 = 14.0;
 /// The pill's corner radius (the design's action rail: R24). Its tool circles are the concentric
 /// 16 (24 less the 8 pt padding), a full circle on the 32 pt cell.
 const PILL_RADIUS: u8 = 24;
+/// How much of the panel material's opacity the pill keeps: it carries icons only, so it can let
+/// the blurred canvas show more than a panel, which carries text and fields.
+const PILL_GLASS: f32 = 0.85;
 /// A flyout's row width and height (the design's `Popovers/*Flyout`: 240 pt rows in 8 pt padding).
 const FLYOUT_ROW_W: f32 = 240.0;
 const FLYOUT_ROW_H: f32 = 28.0;
@@ -242,7 +245,7 @@ fn main_width(groups: &[Group], board: bool) -> f32 {
 fn main_toolbar(app: &mut FigApp, ui: &mut Ui, canvas: Rect, t: &Tokens, board: bool) {
     let groups = groups_for(app, board);
     let width = main_width(groups, board);
-    let rect = pill(ui, &mut app.ui.nav, canvas, width, t);
+    let rect = pill(ui, app, canvas, width, t);
     let cy = rect.center().y;
     let scroll = pill_scroll(ui, rect, width);
     let outer_clip = ui.clip_rect();
@@ -468,7 +471,7 @@ fn view_only_toolbar(app: &mut FigApp, ui: &mut Ui, why: &'static str) {
     let text = ui.painter().layout_no_wrap(label.to_string(), semibold(crate::widgets::CONTROL_FONT), t.text);
     let badge_w = 12.0 + 14.0 + 6.0 + text.size().x + 12.0;
     let width = PAD * 2.0 + tools.len() as f32 * (TOOL_CELL + GAP) + DIVIDER + GAP + badge_w;
-    let rect = pill(ui, &mut app.ui.nav, app.canvas.rect, width, &t);
+    let rect = pill(ui, app, app.canvas.rect, width, &t);
     let cy = rect.center().y;
     let mut x = rect.min.x + PAD;
     for &(tool, icon) in tools {
@@ -497,7 +500,7 @@ fn edit_toolbar(app: &mut FigApp, ui: &mut Ui, current: VTool) {
     let t = Tokens::get(ui.ctx());
     let canvas = app.canvas.rect;
     let width = VTool::ALL.len() as f32 * (TOOL_CELL + GAP) + PAD * 2.0 + DIVIDER + GAP + DONE_W;
-    let rect = pill(ui, &mut app.ui.nav, canvas, width, &t);
+    let rect = pill(ui, app, canvas, width, &t);
     let cy = rect.center().y;
     let mut x = rect.min.x + PAD;
     // Holding Cmd with the Move tool bends: show it.
@@ -549,7 +552,7 @@ fn builder_toolbar(app: &mut FigApp, ui: &mut Ui) {
     };
     let galley = ui.painter().layout_no_wrap(hint, regular(12.0), t.text_secondary);
     let width = PAD * 2.0 + 2.0 * (TOOL_CELL + GAP) + 2.0 * (DIVIDER + GAP) + galley.size().x + GAP + DONE_W;
-    let rect = pill(ui, &mut app.ui.nav, app.canvas.rect, width, &t);
+    let rect = pill(ui, app, app.canvas.rect, width, &t);
     let cy = rect.center().y;
     let mut x = rect.min.x + PAD;
     for (mode, icon, tip) in [("merge", Icon::ShapeBuilder, tr("Merge regions")), ("remove", Icon::ShapeBuilderRemove, tr("Remove regions"))] {
@@ -583,13 +586,13 @@ pub(crate) fn pill_rect(canvas: Rect, width: f32) -> Rect {
 
 /// The floating pill (shadow, panel, border) `width` wide at the bottom centre of the canvas: the
 /// toolbar region keyboard navigation moves through.
-fn pill(ui: &Ui, nav: &mut Nav, canvas: Rect, width: f32, t: &Tokens) -> Rect {
+fn pill(ui: &Ui, app: &mut FigApp, canvas: Rect, width: f32, t: &Tokens) -> Rect {
     let rect = pill_rect(canvas, width);
     // The pill takes the press and the drag over it: its buttons sense clicks only, and egui gives
     // a drag the canvas under them would sense to the canvas, so the pen placed an anchor there.
     // Not focusable: the keyboard walks the buttons, not the pill.
     ui.interact(rect, ui.scope_id().with("pill"), Sense::CLICK | Sense::DRAG);
-    a11y::area(nav, Region::Toolbar, rect);
+    a11y::area(&mut app.ui.nav, Region::Toolbar, rect);
     a11y::container_bounds(ui, rect);
     let painter = ui.painter();
     for (i, a) in [(6.0, 10u8), (3.0, 16), (1.0, 24)] {
@@ -599,8 +602,9 @@ fn pill(ui: &Ui, nav: &mut Nav, canvas: Rect, width: f32, t: &Tokens) -> Rect {
             Color32::from_black_alpha(a),
         );
     }
-    // Glass: the dialog's translucent fill, so the canvas shows faintly through (no blur yet).
-    painter.rect_filled(rect, CornerRadius::same(PILL_RADIUS), t.glass_dialog);
+    // Glass: the blurred canvas under the panel material, so what is below shows through frosted.
+    crate::canvas::paint_frost(app, painter, rect, PILL_RADIUS);
+    painter.rect_filled(rect, CornerRadius::same(PILL_RADIUS), t.glass_panel.gamma_multiply(PILL_GLASS));
     painter.rect_stroke(rect, CornerRadius::same(PILL_RADIUS), Stroke::new(1.0, t.edge), StrokeKind::Inside);
     rect
 }
