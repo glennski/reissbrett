@@ -632,9 +632,7 @@ pub fn people_bar(app: &mut FigApp, ui: &mut Ui, area: Rect) {
     let chev = Rect::from_center_size(pos2(x + R + 10.0, cy), vec2(16.0, 24.0));
     let cresp = ui.interact(chev, ui.scope_id().with("live_people"), Sense::click());
     a11y::menu_button(&cresp, tr("People in this file"), a11y::menu_open(&cresp));
-    if cresp.hovered() {
-        ui.painter().rect_filled(chev, CornerRadius::same(4), t.hover);
-    }
+    crate::anim::wash(ui, &cresp, chev, CornerRadius::same(4), t.hover);
     icons::paint(ui.painter(), Rect::from_center_size(chev.center(), vec2(10.0, 10.0)), Icon::Chevron, t.icon_secondary);
     clicked = people_menu(app, &cresp, (&me_name, me_fill), &peers, follow).or(clicked);
     if let Some(id) = clicked {

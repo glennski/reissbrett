@@ -136,7 +136,7 @@ pub fn right_panel(app: &mut FigApp, ui: &mut Ui) {
     let sw = (label.size().x + 24.0).max(56.0);
     let share = Rect::from_min_size(pos2(top.max.x - 16.0 - sw, top.center().y - 16.0), vec2(sw, 32.0));
     let sresp = ui.interact(share, ui.scope_id().with("share"), Sense::click()).tip(tr("Share: live session, export"));
-    ui.painter().rect_filled(share, CornerRadius::same(6), if sresp.hovered() { t.accent_hover } else { t.accent });
+    ui.painter().rect_filled(share, CornerRadius::same(6), crate::anim::mix(t.accent, t.accent_hover, crate::anim::hover(ui, &sresp, true)));
     ui.painter().galley(share.center() - label.size() / 2.0, label, t.accent_on);
     crate::live::share_popover(app, &sresp);
     // Play presents; its chevron opens the play menu (present, or preview in a pane).
@@ -146,9 +146,7 @@ pub fn right_panel(app: &mut FigApp, ui: &mut Ui) {
     let present_keys = crate::toolbar::pretty_shortcut(crate::shortcuts::shortcut("proto.present").unwrap_or(""));
     let presp = ui.interact(tri_r, ui.scope_id().with("play"), Sense::click()).tip(format!("{}  {present_keys}", tr("Present")));
     let mresp = ui.interact(chev_r, ui.scope_id().with("play_menu"), Sense::click()).tip(tr("Present or preview"));
-    if presp.hovered() || mresp.hovered() {
-        ui.painter().rect_filled(play, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
-    }
+    crate::anim::wash_on(ui, &mresp, presp.hovered(), play, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
     let tri = Rect::from_center_size(play.center() - vec2(7.0, 0.0), vec2(16.0, 16.0));
     let c = tri.center();
     ui.painter().add(egui::Shape::closed_line(vec![c + vec2(-5.0, -7.0), c + vec2(7.0, 0.0), c + vec2(-5.0, 7.0)], Stroke::new(1.4, t.icon)));
@@ -198,9 +196,7 @@ pub fn right_panel(app: &mut FigApp, ui: &mut Ui) {
     // The value is only spelled out while a screen reader reads the tree.
     let value = if a11y::active(&zresp.ctx) { format!("{}%", (zoom * 100.0).round()) } else { String::new() };
     a11y::combo(&zresp, tr("Zoom"), &value, a11y::menu_open(&zresp));
-    if zresp.hovered() {
-        ui.painter().rect_filled(zr, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
-    }
+    crate::anim::wash(ui, &zresp, zr, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
     ui.painter().text(pos2(zr.min.x + 6.0, zr.center().y), Align2::LEFT_CENTER, format!("{}%", (zoom * 100.0).round()), regular(11.0), t.text);
     icons::paint(ui.painter(), Rect::from_center_size(pos2(zr.max.x - 9.0, zr.center().y), vec2(10.0, 10.0)), Icon::Chevron, t.icon_secondary);
     menu_popup(&zresp).width(200.0).show(|ui| {
@@ -532,9 +528,7 @@ fn header(app: &mut FigApp, ui: &mut Ui, doc: &Document, sel: &[NodeId]) {
     let lr_ltr = Rect::from_min_size(pos2(r.min.x + 8.0, r.center().y - 12.0), vec2(label_width, 24.0));
     let lr = flip(lr_ltr);
     let resp = ui.interact(lr, ui.scope_id().with("typedd"), Sense::click());
-    if resp.hovered() {
-        ui.painter().rect_filled(lr, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
-    }
+    crate::anim::wash(ui, &resp, lr, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
     let resp = label_hover(resp, named.map(|(n, _)| n), &shown, &label);
     // The component icon at the label's start, the text after it: from the right when mirrored.
     let fx = |x: f32| widgets::flip_x(rtl, lr, x);
@@ -558,9 +552,7 @@ fn header(app: &mut FigApp, ui: &mut Ui, doc: &Document, sel: &[NodeId]) {
         let sr_ltr = Rect::from_min_size(pos2(lr_ltr.max.x + 2.0, r.center().y - 12.0), vec2(24.0, 24.0));
         let sr = flip(sr_ltr);
         let sresp = ui.interact(sr, ui.scope_id().with("swap_orient"), Sense::click()).tip(tr("Swap orientation"));
-        if sresp.hovered() {
-            ui.painter().rect_filled(sr, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
-        }
+        crate::anim::wash(ui, &sresp, sr, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
         icons::paint(ui.painter(), crate::widgets::icon_glyph_rect(sr), Icon::Rotate, t.icon);
         if sresp.clicked() {
             app.run("frame.swapOrientation", json!({"ids": sel}));
@@ -610,9 +602,7 @@ fn header(app: &mut FigApp, ui: &mut Ui, doc: &Document, sel: &[NodeId]) {
         let br = flip(Rect::from_min_size(pos2(x - bw, r.center().y - 12.0), vec2(bw, 24.0)));
         let tip = if cmd == "bool.union" { label } else { crate::shortcuts::tip(label, cmd) };
         let bresp = ui.interact(br, ui.scope_id().with(("qa", cmd)), Sense::click()).tip(tip);
-        if bresp.hovered() {
-            ui.painter().rect_filled(br, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
-        }
+        crate::anim::wash(ui, &bresp, br, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
         // The boolean button shows the operation in use.
         let icon = match (cmd, current) {
             ("bool.union", Some(op)) => crate::layers::op_icon(op),

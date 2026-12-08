@@ -211,9 +211,7 @@ pub(crate) fn tab_strip<T: Copy + PartialEq>(ui: &mut egui::Ui, t: &Tokens, tabs
             let galley = ui.painter().layout_no_wrap(label.into(), semibold(11.0), if active { t.text } else { t.text_secondary });
             let (r, resp) = ui.allocate_exact_size(vec2(galley.size().x + 16.0, crate::widgets::FIELD_H), Sense::click());
             crate::a11y::tab(&resp, label, active);
-            if active || resp.hovered() {
-                ui.painter().rect_filled(r, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
-            }
+            crate::anim::wash_on(ui, &resp, active, r, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
             if active {
                 let bar = egui::Rect::from_min_max(egui::pos2(r.min.x + 8.0, r.max.y - 3.0), egui::pos2(r.max.x - 8.0, r.max.y - 1.0));
                 ui.painter().rect_filled(bar, CornerRadius::same(1), t.accent_text);

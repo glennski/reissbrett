@@ -1040,7 +1040,7 @@ impl Chat {
                     let w = ui.available_width();
                     let desc = ui.painter().layout(sk.description.clone(), regular(10.5), t.text_secondary, w - 20.0);
                     let (rect, resp) = ui.allocate_exact_size(vec2(w, desc.size().y + 30.0), Sense::click());
-                    let fill = if resp.hovered() { t.hover } else { t.panel };
+                    let fill = crate::anim::mix(t.panel, t.hover, crate::anim::hover(ui, &resp, true));
                     ui.painter().rect(rect, CornerRadius::same(8), fill, Stroke::new(1.0, t.border), egui::StrokeKind::Inside);
                     ui.painter().text(rect.min + vec2(10.0, 8.0), egui::Align2::LEFT_TOP, &sk.name, semibold(11.5), t.text);
                     if sk.builtin {
@@ -1568,7 +1568,7 @@ impl Chat {
             ui.painter().rect(
                 r,
                 CornerRadius::same(14),
-                if resp.hovered() { t.hover } else { t.selected_row },
+                crate::anim::mix(t.selected_row, t.hover, crate::anim::hover(ui, &resp, true)),
                 Stroke::new(1.0, t.border_strong),
                 egui::StrokeKind::Inside,
             );
@@ -1598,7 +1598,7 @@ impl Chat {
                     let w = ui.available_width();
                     let galley = ui.painter().layout(label.to_string(), regular(11.5), t.text, w - 20.0);
                     let (rect, resp) = ui.allocate_exact_size(vec2(w, galley.size().y + 16.0), Sense::click());
-                    let fill = if resp.hovered() { t.hover } else { t.panel };
+                    let fill = crate::anim::mix(t.panel, t.hover, crate::anim::hover(ui, &resp, true));
                     ui.painter().rect(rect, CornerRadius::same(8), fill, Stroke::new(1.0, t.border), egui::StrokeKind::Inside);
                     ui.painter().galley(pos2(rect.min.x + 10.0, rect.min.y + 8.0), galley, t.text);
                     a11y::named_button(&resp, label);
@@ -2097,7 +2097,7 @@ impl Chat {
             }
             let rr = egui::Rect::from_min_size(pos2(rect.max.x - 60.0, rect.center().y - 10.0), vec2(56.0, 20.0));
             let rresp = ui.interact(rr, ui.scope_id().with(("remove", i)), Sense::click());
-            let color = if rresp.hovered() { t.danger } else { t.text_tertiary };
+            let color = crate::anim::mix(t.text_tertiary, t.danger, crate::anim::hover(ui, &rresp, true));
             ui.painter().text(rr.center(), egui::Align2::CENTER_CENTER, tr("Remove"), regular(10.0), color);
             a11y::named_button(&rresp, &trf("Remove {name}", &[("name", &name)]));
             if rresp.clicked() {
@@ -2426,7 +2426,7 @@ fn send_button(ui: &mut Ui, t: &Tokens, running: bool, enabled: bool) -> bool {
     let (rect, resp) = ui.allocate_exact_size(vec2(SEND, SEND), if enabled { Sense::click() } else { Sense::hover() });
     let radius = CornerRadius::same(SEND_R);
     let ink = if enabled {
-        ui.painter().rect_filled(rect, radius, if resp.hovered() { t.text_secondary } else { t.text });
+        ui.painter().rect_filled(rect, radius, crate::anim::mix(t.text, t.text_secondary, crate::anim::hover(ui, &resp, true)));
         t.bg
     } else {
         ui.painter().rect_filled(rect, radius, t.selected_row);
@@ -2922,9 +2922,7 @@ fn error_card(ui: &mut Ui, t: &Tokens, text: &str, can_retry: bool) -> Option<bo
 fn icon_response(ui: &mut Ui, icon: icons::Icon, name: &str) -> egui::Response {
     let (rect, resp) = ui.allocate_exact_size(vec2(24.0, 24.0), Sense::click());
     let t = Tokens::get(ui.ctx());
-    if resp.hovered() {
-        ui.painter().rect_filled(rect, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
-    }
+    crate::anim::wash(ui, &resp, rect, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
     icons::paint(ui.painter(), crate::widgets::icon_glyph_rect(rect), icon, t.icon);
     a11y::menu_button(&resp, name, a11y::menu_open(&resp));
     resp.on_hover_text(name)
@@ -2943,7 +2941,7 @@ fn small_x(ui: &mut Ui, t: &Tokens, name: &str) -> bool {
     if resp.hovered() {
         ui.painter().circle_filled(rect.center(), 7.0, t.hover);
     }
-    icons::paint(ui.painter(), rect.shrink(2.0), icons::Icon::Close, if resp.hovered() { t.text } else { t.icon_secondary });
+    icons::paint(ui.painter(), rect.shrink(2.0), icons::Icon::Close, crate::anim::mix(t.icon_secondary, t.text, crate::anim::hover(ui, &resp, true)));
     a11y::named_button(&resp, name);
     resp.on_hover_text(name).clicked()
 }
@@ -2961,7 +2959,7 @@ fn layer_chip(ui: &mut Ui, t: &Tokens, name: &str, icon: icons::Icon, removable:
     let galley = ui.painter().layout_no_wrap(shown, font, t.text);
     let w = 6.0 + 12.0 + 4.0 + galley.size().x + if removable { 20.0 } else { 8.0 };
     let (rect, resp) = ui.allocate_exact_size(vec2(w, 22.0), Sense::click());
-    let fill = if resp.hovered() { t.hover } else { t.panel };
+    let fill = crate::anim::mix(t.panel, t.hover, crate::anim::hover(ui, &resp, true));
     ui.painter().rect(rect, CornerRadius::same(6), fill, Stroke::new(1.0, t.border), egui::StrokeKind::Inside);
     icons::paint(ui.painter(), egui::Rect::from_center_size(pos2(rect.min.x + 12.0, rect.center().y), vec2(12.0, 12.0)), icon, t.icon_secondary);
     ui.painter().galley(pos2(rect.min.x + 22.0, rect.center().y - galley.size().y / 2.0), galley, t.text);
@@ -3154,9 +3152,7 @@ pub(crate) fn approval_detail(args: &Value) -> String {
 fn icon_button(ui: &mut Ui, icon: icons::Icon, name: &str) -> bool {
     let (rect, resp) = ui.allocate_exact_size(vec2(24.0, 24.0), Sense::click());
     let t = Tokens::get(ui.ctx());
-    if resp.hovered() {
-        ui.painter().rect_filled(rect, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
-    }
+    crate::anim::wash(ui, &resp, rect, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
     icons::paint(ui.painter(), crate::widgets::icon_glyph_rect(rect), icon, t.icon);
     crate::a11y::button(&resp, name);
     resp.on_hover_text(name).clicked()
@@ -3580,12 +3576,10 @@ fn paste_image(app: &mut FigApp, ctx: &egui::Context, quiet: bool) {
 fn ask_row(ui: &mut Ui, t: &Tokens, text: &str) -> bool {
     let w = ui.available_width();
     let (rect, resp) = ui.allocate_exact_size(vec2(w, 20.0), Sense::click());
-    if resp.hovered() {
-        ui.painter().rect_filled(rect, CornerRadius::same(4), t.hover);
-    }
+    crate::anim::wash(ui, &resp, rect, CornerRadius::same(4), t.hover);
     ui.painter().text(pos2(rect.min.x + 4.0, rect.center().y), egui::Align2::LEFT_CENTER, "↳", regular(10.5), t.text_tertiary);
     let shown = widgets::elide_font(ui, text, (w - 22.0).max(30.0), regular(10.5));
-    let color = if resp.hovered() { t.text } else { t.text_secondary };
+    let color = crate::anim::mix(t.text_secondary, t.text, crate::anim::hover(ui, &resp, true));
     ui.painter().text(pos2(rect.min.x + 18.0, rect.center().y), egui::Align2::LEFT_CENTER, shown, regular(10.5), color);
     a11y::named_button(&resp, text);
     resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(text).clicked()
@@ -3606,9 +3600,7 @@ fn mention_list(ui: &mut Ui, t: &Tokens, rows: &[(icons::Icon, String, String)],
             for (i, (icon, name, kind)) in rows.iter().enumerate() {
                 let w = ui.available_width();
                 let (rect, resp) = ui.allocate_exact_size(vec2(w, 22.0), Sense::click());
-                if i == pick || resp.hovered() {
-                    ui.painter().rect_filled(rect, CornerRadius::same(4), t.hover);
-                }
+                crate::anim::wash_on(ui, &resp, i == pick, rect, CornerRadius::same(4), t.hover);
                 let icon_rect = egui::Rect::from_center_size(pos2(rect.min.x + 11.0, rect.center().y), vec2(12.0, 12.0));
                 icons::paint(ui.painter(), icon_rect, *icon, t.icon_secondary);
                 let name_w = (w - 24.0) * 0.55;

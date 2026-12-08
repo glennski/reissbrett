@@ -25,9 +25,7 @@ pub(crate) fn prop_row(app: &mut FigApp, ui: &mut Ui, p: &reissbrett_engine::dev
     let t = Tokens::get(ui.ctx());
     let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 26.0), Sense::click());
     let resp = resp.tip(trf("Copy {value}", &[("value", &p.value)]));
-    if resp.hovered() {
-        ui.painter().rect_filled(r.shrink2(vec2(8.0, 0.0)), CornerRadius::same(5), t.hover);
-    }
+    crate::anim::wash(ui, &resp, r.shrink2(vec2(8.0, 0.0)), CornerRadius::same(5), t.hover);
     let painter = ui.painter();
     // The engine's property labels ("Width") are keys of their own.
     let label = tr(&p.label);

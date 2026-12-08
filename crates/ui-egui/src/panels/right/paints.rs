@@ -521,7 +521,12 @@ fn paint_row(app: &mut FigApp, ui: &mut Ui, ids: &[NodeId], i: usize, p: &Paint,
                     if fills && ids.len() == 1 && !region && matches!(p.kind, PaintKind::Image(_)) {
                         let cr = Rect::from_center_size(pos2(text_r.max.x - 9.0, r.center().y), vec2(18.0, 18.0));
                         let cresp = child.interact(cr, Id::unique(("crop_image", i)), Sense::click()).tip(tr("Crop image"));
-                        icons::paint(child.painter(), cr.shrink(3.0), Icon::Crop, if cresp.hovered() { t.icon } else { t.icon_secondary });
+                        icons::paint(
+                            child.painter(),
+                            cr.shrink(3.0),
+                            Icon::Crop,
+                            crate::anim::mix(t.icon_secondary, t.icon, crate::anim::hover(child, &cresp, true)),
+                        );
                         if cresp.clicked() {
                             app.run("image.crop", json!({"ids": ids, "index": i}));
                         }

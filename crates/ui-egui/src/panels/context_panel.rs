@@ -462,11 +462,7 @@ fn name_y(row: Rect, has_preview: bool) -> f32 {
 fn list_row(ui: &mut Ui, t: &Tokens, row: &Row, open: bool, ids: &[Id], index: usize) -> egui::Response {
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), ROW_H), Sense::hover());
     let resp = ui.interact(rect, ids[index], Sense::click());
-    if open {
-        ui.painter().rect_filled(rect, CornerRadius::ZERO, t.selected_row);
-    } else if resp.hovered() {
-        ui.painter().rect_filled(rect, CornerRadius::ZERO, t.hover);
-    }
+    crate::anim::state_wash(ui, &resp, open, rect, CornerRadius::ZERO, t.selected_row, t.hover);
     let icon = Rect::from_center_size(pos2(rect.min.x + PAD + 8.0, rect.center().y), vec2(16.0, 16.0));
     icons::paint(ui.painter(), icon, state_icon(row.site), if open { t.accent_text } else { t.icon });
     ui.interact(icon.expand(4.0), ids[index].with("state"), Sense::hover()).on_hover_text(row.state.as_str());
@@ -579,8 +575,8 @@ fn tool_button(ui: &mut Ui, t: &Tokens, r: Rect, index: usize, f: Format, on: bo
     if on {
         ui.painter().rect_filled(r, CornerRadius::same(8), t.selected_row);
         ui.painter().rect_stroke(r, CornerRadius::same(8), Stroke::new(1.0, t.border_strong), StrokeKind::Inside);
-    } else if resp.hovered() {
-        ui.painter().rect_filled(r, CornerRadius::same(8), t.hover);
+    } else {
+        crate::anim::wash(ui, &resp, r, CornerRadius::same(8), t.hover);
     }
     let font = match f {
         Format::Bold | Format::Heading => semibold(13.0),
@@ -613,9 +609,7 @@ fn toolbar(ui: &mut Ui, t: &Tokens, bar: Rect, active: &markdown_live::Active) -
     if direct < all {
         let r = Rect::from_min_size(pos2(x, y), vec2(TOOL, TOOL));
         let resp = ui.interact(r, ui.scope_id().with("context-format-more"), Sense::click());
-        if resp.hovered() {
-            ui.painter().rect_filled(r, CornerRadius::same(8), t.hover);
-        }
+        crate::anim::wash(ui, &resp, r, CornerRadius::same(8), t.hover);
         ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, "…", regular(13.0), t.text);
         a11y::menu_button(&resp, tr("More formatting"), a11y::menu_open(&resp));
         a11y::ring_around(ui, r, &resp);
@@ -889,9 +883,7 @@ fn editor(app: &mut FigApp, ui: &mut Ui, ctx: &egui::Context, t: &Tokens, row: &
                 open_w = galley.size().x + 16.0;
                 let r = Rect::from_min_max(pos2(line.max.x - open_w - 6.0, line.min.y + 2.0), pos2(line.max.x - 6.0, line.max.y - 2.0));
                 let resp = ui.interact(r, ui.scope_id().with("context-open-link"), Sense::click());
-                if resp.hovered() {
-                    ui.painter().rect_filled(r, CornerRadius::same(8), t.hover);
-                }
+                crate::anim::wash(ui, &resp, r, CornerRadius::same(8), t.hover);
                 ui.painter().galley(pos2(r.min.x + 8.0, r.center().y - galley.size().y / 2.0), galley, t.text);
                 a11y::named_button(&resp, label);
                 a11y::ring_around(ui, r, &resp);

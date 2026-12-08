@@ -526,11 +526,7 @@ fn collection_row(app: &mut FigApp, ui: &mut Ui, view: &View, c: &Collection, st
     let (r, resp) = ui.allocate_exact_size(vec2(SIDEBAR_W, 30.0), Sense::click());
     let r = r.shrink2(vec2(8.0, 1.0));
     let selected = view.is(st.library.as_deref()) && st.collection.as_deref() == Some(c.id.as_str());
-    if selected {
-        ui.painter().rect_filled(r, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.selected_row);
-    } else if resp.hovered() {
-        ui.painter().rect_filled(r, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
-    }
+    crate::anim::state_wash(ui, &resp, selected, r, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.selected_row, t.hover);
     let target = Rename::Collection(c.id.clone());
     let count = view.in_collection(&c.id).count();
     ui.painter().text(pos2(r.max.x - 8.0, r.center().y), Align2::RIGHT_CENTER, count.to_string(), regular(11.0), t.text_tertiary);
@@ -1050,9 +1046,7 @@ fn header_row(app: &mut FigApp, ui: &mut Ui, view: &View, coll: &Collection, st:
             continue;
         }
         let resp = ui.interact(cell, Id::unique(("vars_mode", &m.id)), Sense::click());
-        if resp.hovered() {
-            ui.painter().rect_filled(cell, CornerRadius::same(widgets::FIELD_RADIUS), t.hover);
-        }
+        crate::anim::wash(ui, &resp, cell, CornerRadius::same(widgets::FIELD_RADIUS), t.hover);
         let shown = widgets::elide_font(ui, &m.name, name_w, font.clone());
         ui.painter().text(name_pos, Align2::LEFT_CENTER, shown, font, t.text_secondary);
         if resp.double_clicked() {
@@ -1117,8 +1111,8 @@ fn var_row(app: &mut FigApp, ui: &mut Ui, view: &View, coll: &Collection, v: &Va
     let selected = editable && st.selected.contains(&v.id);
     if selected {
         ui.painter().rect_filled(r, CornerRadius::ZERO, t.selected_row);
-    } else if resp.hovered() || (editable && st.details.as_deref() == Some(v.id.as_str())) {
-        ui.painter().rect_filled(r, CornerRadius::ZERO, t.hover);
+    } else {
+        crate::anim::wash_on(ui, &resp, editable && st.details.as_deref() == Some(v.id.as_str()), r, CornerRadius::ZERO, t.hover);
     }
     kind_glyph(ui, view.vars, v, coll, Rect::from_center_size(pos2(r.min.x + GLYPH_X, r.center().y), vec2(14.0, 14.0)));
     let name_r = Rect::from_min_max(pos2(r.min.x + NAME_X, r.min.y + 8.0), pos2(r.min.x + NAME_W - 8.0, r.max.y - 8.0));

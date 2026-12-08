@@ -668,9 +668,7 @@ pub fn plugins_section(app: &mut FigApp, ui: &mut Ui) {
     for (id, command, label) in &runnable {
         let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::click());
         let resp = resp.tip(trf("Run {label}", &[("label", label)]));
-        if resp.hovered() {
-            ui.painter().rect_filled(r.shrink2(vec2(8.0, 0.0)), CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
-        }
+        crate::anim::wash(ui, &resp, r.shrink2(vec2(8.0, 0.0)), CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
         icons::paint(ui.painter(), Rect::from_center_size(pos2(r.min.x + PAD + 6.0, r.center().y), vec2(12.0, 12.0)), Icon::Actions, t.icon);
         let name = widgets::elide(ui, label, r.width() - PAD * 2.0 - 20.0);
         ui.painter().text(pos2(r.min.x + PAD + 20.0, r.center().y), Align2::LEFT_CENTER, name, regular(11.0), t.text);
@@ -943,9 +941,7 @@ fn measurement_row(ui: &mut Ui, t: &Tokens, doc: &Document, m: &Placed) -> Optio
     let name = |id: NodeId| doc.node(id).map_or(String::new(), |n| n.name.clone());
     let mut action = None;
     let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 36.0), Sense::click());
-    if resp.hovered() {
-        ui.painter().rect_filled(r.shrink2(vec2(PAD / 2.0, 1.0)), CornerRadius::same(4), t.hover);
-    }
+    crate::anim::wash(ui, &resp, r.shrink2(vec2(PAD / 2.0, 1.0)), CornerRadius::same(4), t.hover);
     icons::paint(ui.painter(), Rect::from_center_size(pos2(r.min.x + PAD + 7.0, r.center().y), vec2(14.0, 14.0)), Icon::Measure, t.icon_secondary);
     let what = match (m.measurement.to, m.measurement.side) {
         (Some(to), _) => format!("{} → {}", name(m.from), name(to)),
@@ -1148,9 +1144,7 @@ pub fn ready_list(app: &mut FigApp, ui: &mut Ui) {
     for item in &app.ui.dev.ready {
         let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::click());
         let resp = resp.tip(trf("Go to {name}", &[("name", &item.name)]));
-        if resp.hovered() {
-            ui.painter().rect_filled(r.shrink2(vec2(8.0, 0.0)), CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
-        }
+        crate::anim::wash(ui, &resp, r.shrink2(vec2(8.0, 0.0)), CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
         // The status colours the canvas badges use; a changed one also says so after its name.
         let n = doc.node(item.id);
         let dot = n.and_then(crate::canvas::status_label).map_or(t.text_tertiary, |(_, c)| c);

@@ -840,9 +840,7 @@ fn header_controls(app: &mut FigApp, ui: &mut Ui, now: f64, doc: &Document, clip
     }
     let (rect, menu) = ui.allocate_exact_size(vec2(widgets::FIELD_H, widgets::FIELD_H), Sense::click());
     a11y::menu_button(&menu, tr("Motion clips"), a11y::menu_open(&menu));
-    if menu.hovered() {
-        ui.painter().rect_filled(rect, CornerRadius::same(theme::RADIUS_CONTROL), t.hover);
-    }
+    crate::anim::wash(ui, &menu, rect, CornerRadius::same(theme::RADIUS_CONTROL), t.hover);
     icons::paint(ui.painter(), Rect::from_center_size(rect.center(), vec2(12.0, 12.0)), Icon::Chevron, t.icon);
     clip_menu(app, &menu, doc, clip);
     // The duration, with its label beside it.
@@ -1164,9 +1162,7 @@ fn rows_area(app: &mut FigApp, ui: &mut Ui, rect: Rect, axis: Rect, clip: &Motio
                 let rm = ui.interact(remove_r, name_id.with("remove"), Sense::click());
                 let rm_name = trf("Remove track {name}", &[("name", &row.label)]);
                 a11y::button(&rm, &rm_name);
-                if rm.hovered() {
-                    ui.painter().rect_filled(remove_r, CornerRadius::same(theme::RADIUS_CONTROL), t.hover);
-                }
+                crate::anim::wash(ui, &rm, remove_r, CornerRadius::same(theme::RADIUS_CONTROL), t.hover);
                 icons::paint(ui.painter(), widgets::icon_glyph_rect(remove_r), Icon::Close, t.icon_secondary);
                 if rm.clicked() {
                     remove = Some((row.node, row.property.clone()));

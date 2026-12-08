@@ -225,7 +225,17 @@ fn the_window_sets_the_default_of_a_text_boolean_or_instance_swap_property_and_i
     let preferred = nodes.iter().find(|n| n.value() == Some("No preferred components") && in_window(n)).expect("the preferred menu");
     click(&mut u, centre(preferred));
     let nodes = tree(&mut u);
-    let item = nodes.iter().find(|n| n.label() == Some("Star") && n.role() != Role::ComboBox && n.bounds().is_some()).expect("Star in the menu");
+    // The layers list has a row "Star" too: the menu's entry is the one next to the dropdown.
+    let from = centre(preferred);
+    let near = |n: &&Node| {
+        let c = centre(n);
+        (c.x - from.x).hypot(c.y - from.y)
+    };
+    let item = nodes
+        .iter()
+        .filter(|n| n.label() == Some("Star") && n.role() != Role::ComboBox && n.bounds().is_some())
+        .min_by(|a, b| near(a).total_cmp(&near(b)))
+        .expect("Star in the menu");
     click(&mut u, centre(item));
     u.frame(vec![]);
     assert_eq!(def(&mut u, "Icon")["preferred"], json!([star.0]));

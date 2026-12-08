@@ -80,8 +80,8 @@ fn item(ui: &mut Ui, t: &Tokens, m: &MenuItem, x: f32, cy: f32, wd: f32) -> Opti
             a11y::toggle(&resp, &tip, on);
             if on {
                 ui.painter().rect_stroke(r.expand(2.5), CornerRadius::same(6), Stroke::new(1.5, t.text), StrokeKind::Inside);
-            } else if resp.hovered() {
-                ui.painter().rect_filled(r.expand(2.0), CornerRadius::same(6), t.hover);
+            } else {
+                crate::anim::wash(ui, &resp, r.expand(2.0), CornerRadius::same(6), t.hover);
             }
             if let Some(c) = reissbrett_color::Color::from_hex(hex) {
                 paint_choice(ui.painter(), r, &Mark::Color(c), t.icon);

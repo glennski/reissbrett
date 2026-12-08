@@ -169,9 +169,7 @@ pub(super) fn export_dialog(app: &mut FigApp, ctx: &Context) {
             let row_tip = |ui: &mut egui::Ui, label: &str, tip: Option<&str>| {
                 let (r, resp) = ui.allocate_exact_size(vec2(320.0, 30.0), Sense::click());
                 resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
-                if resp.hovered() {
-                    ui.painter().rect_filled(r, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
-                }
+                crate::anim::wash(ui, &resp, r, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
                 ui.painter().text(r.left_center() + vec2(10.0, 0.0), Align2::LEFT_CENTER, label, regular(12.0), t.text);
                 match tip {
                     Some(tip) => resp.on_hover_text(tip).clicked(),

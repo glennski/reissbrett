@@ -55,9 +55,7 @@ pub fn status_icon(app: &mut FigApp, ui: &mut Ui, doc: &Document, ids: &[NodeId]
     let tip = format!("{}: {}", tr("Status"), status_label(doc, ids));
     let resp = ui.interact(rect, ui.scope_id().with("frame_dev_status"), Sense::click()).on_hover_text(tip.clone());
     crate::a11y::menu_button(&resp, &tip, crate::a11y::menu_open(&resp));
-    if resp.hovered() {
-        ui.painter().rect_filled(rect, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
-    }
+    crate::anim::wash(ui, &resp, rect, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
     let color = match common(doc, ids, |n| (n.dev_status, n.dev_changed)) {
         Some((DevStatus::ReadyForDev, true)) => t.warning,
         Some((DevStatus::None, _)) | None => t.icon,

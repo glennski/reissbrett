@@ -27,8 +27,8 @@ pub(super) fn text_seg(ui: &mut Ui, salt: &str, items: &[(&str, &str)], active: 
         if active == Some(i) {
             ui.painter().rect_filled(r.shrink(2.0), CornerRadius::same(4), t.panel);
             ui.painter().rect_stroke(r.shrink(2.0), CornerRadius::same(4), Stroke::new(1.0, t.border), StrokeKind::Inside);
-        } else if resp.hovered() {
-            ui.painter().rect_filled(r.shrink(2.0), CornerRadius::same(4), t.hover);
+        } else {
+            crate::anim::wash(ui, &resp, r.shrink(2.0), CornerRadius::same(4), t.hover);
         }
         let col = if active == Some(i) { t.text } else { t.text_secondary };
         let galley = if *tip == "Small caps" {
@@ -91,9 +91,7 @@ pub(super) fn feature_row(ui: &mut Ui, tag: &str, label: &str, on: Option<bool>,
     let w = ui.available_width();
     let (rect, resp) = ui.allocate_exact_size(vec2(w, 24.0), Sense::click());
     let resp = if supported { resp } else { resp.on_hover_text(tr("Not in this font")) };
-    if resp.hovered() {
-        ui.painter().rect_filled(rect, CornerRadius::same(4), t.hover);
-    }
+    crate::anim::wash(ui, &resp, rect, CornerRadius::same(4), t.hover);
     let b = Rect::from_min_size(pos2(rect.min.x + 4.0, rect.center().y - 7.0), vec2(14.0, 14.0));
     match on {
         Some(true) => {

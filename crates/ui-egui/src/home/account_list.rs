@@ -283,9 +283,7 @@ fn header(ui: &mut Ui, t: &Tokens, width: f32, cols: &Columns, sort: Sort) -> Op
         let resp = ui.interact(hit, Id::unique(("account_head", key.id())), Sense::click());
         let order = on.then(|| if sort.descending { tr("Sorted descending") } else { tr("Sorted ascending") });
         a11y::sort_button(&resp, label, order);
-        if resp.hovered() {
-            ui.painter().rect_filled(hit, CornerRadius::same(4), t.hover);
-        }
+        crate::anim::wash(ui, &resp, hit, CornerRadius::same(4), t.hover);
         let (pos, align) = if rtl { (cell.right_center(), Align2::RIGHT_CENTER) } else { (cell.left_center(), Align2::LEFT_CENTER) };
         let end = ui.painter().text(pos, align, shown, font, ink);
         if on {
@@ -316,11 +314,7 @@ fn row(ui: &mut Ui, t: &Tokens, width: f32, cols: &Columns, f: &Row, list: &List
         return;
     }
     let selected = list.selected == Some(f.id.as_str());
-    if selected {
-        ui.painter().rect_filled(r, CornerRadius::same(5), t.selected_row);
-    } else if resp.hovered() {
-        ui.painter().rect_filled(r, CornerRadius::same(5), t.hover);
-    }
+    crate::anim::state_wash(ui, &resp, selected, r, CornerRadius::same(5), t.selected_row, t.hover);
     let (icon, tint) = list.mark(f, t);
     let mark = span(r, rtl, (EDGE, EDGE + 16.0));
     icons::paint(ui.painter(), Rect::from_center_size(mark.center(), vec2(16.0, 16.0)), icon, tint);

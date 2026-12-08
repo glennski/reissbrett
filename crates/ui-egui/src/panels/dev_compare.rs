@@ -443,11 +443,15 @@ pub(crate) fn change_row(
     let (row, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::click());
     let resp = resp.on_hover_text(tip);
     crate::a11y::list_item(&resp, &format!("{} {name}", tr(kind.label())), selected);
-    if selected {
-        ui.painter().rect_filled(row.shrink2(vec2(8.0, 1.0)), CornerRadius::same(crate::theme::RADIUS_CONTROL), t.selected_row);
-    } else if resp.hovered() {
-        ui.painter().rect_filled(row.shrink2(vec2(8.0, 1.0)), CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
-    }
+    crate::anim::state_wash(
+        ui,
+        &resp,
+        selected,
+        row.shrink2(vec2(8.0, 1.0)),
+        CornerRadius::same(crate::theme::RADIUS_CONTROL),
+        t.selected_row,
+        t.hover,
+    );
     let col = kind_color(t, kind);
     let tag = ui.painter().layout_no_wrap(tr(kind.label()).into(), semibold(9.0), col);
     let tag_r = Rect::from_min_size(pos2(row.max.x - 16.0 - tag.size().x - 10.0, row.center().y - 8.0), vec2(tag.size().x + 10.0, 16.0));

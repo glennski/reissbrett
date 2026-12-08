@@ -125,9 +125,7 @@ pub fn rail(app: &mut FigApp, ui: &mut Ui) -> bool {
     // Main menu (logo).
     let lr = Rect::from_center_size(pos2(r.center().x, y + 16.0), vec2(36.0, 32.0));
     let lresp = ui.interact(lr, ui.scope_id().with("rail_menu"), Sense::click()).tip(tr("Main menu"));
-    if lresp.hovered() || app.ui.main_menu {
-        ui.painter().rect_filled(lr, CornerRadius::same(6), t.rail_hover);
-    }
+    crate::anim::wash_on(ui, &lresp, app.ui.main_menu, lr, CornerRadius::same(6), t.rail_hover);
     icons::paint(ui.painter(), Rect::from_center_size(lr.center(), vec2(18.0, 18.0)), Icon::Logo, t.icon);
     let mut focused = lresp.has_focus();
     if lresp.clicked() {
@@ -166,11 +164,15 @@ pub fn rail(app: &mut FigApp, ui: &mut Ui) -> bool {
         // The light rail is as light as the selected row: its active circle is the hover tone
         // there, so it still shows (colour alone must not carry the state).
         let round = CornerRadius::same((RAIL_INDICATOR / 2.0) as u8);
-        if active {
-            ui.painter().rect_filled(ir, round, if t.dark { t.selected_row } else { t.rail_hover });
-        } else if resp.hovered() {
-            ui.painter().rect_filled(ir, round, if t.dark { t.rail_hover } else { t.rail_hover.gamma_multiply(0.55) });
-        }
+        crate::anim::state_wash(
+            ui,
+            &resp,
+            active,
+            ir,
+            round,
+            if t.dark { t.selected_row } else { t.rail_hover },
+            if t.dark { t.rail_hover } else { t.rail_hover.gamma_multiply(0.55) },
+        );
         icons::paint(ui.painter(), Rect::from_center_size(ir.center(), Vec2::splat(RAIL_ICON)), icon, if active { t.accent_text } else { t.icon });
         let shown = crate::widgets::elide_font(ui, label, (r.width() - 6.0).max(0.0), regular(11.0));
         ui.painter().text(pos2(r.center().x, y + 56.5), Align2::CENTER_CENTER, shown, regular(11.0), if active { t.text } else { t.text_secondary });
@@ -259,9 +261,7 @@ pub fn left_panel(app: &mut FigApp, ui: &mut Ui) {
     // Minimize, by the file name: "click Minimize next to the file name to collapse the
     // navigation bar, left sidebar, and right sidebar" (Explore the navigation bar and left sidebar).
     let hresp = ui.interact(hr, ui.scope_id().with("hideui"), Sense::click()).tip(tr("Minimize"));
-    if hresp.hovered() {
-        ui.painter().rect_filled(hr, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
-    }
+    crate::anim::wash(ui, &hresp, hr, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
     icons::paint(ui.painter(), crate::widgets::icon_glyph_rect(hr), Icon::Panels, t.icon);
     if hresp.clicked() {
         app.run("view.minimize", json!({}));
@@ -354,11 +354,7 @@ fn branch_header(app: &mut FigApp, ui: &mut Ui, head: Rect, rtl: bool) {
     a11y::menu_button(&resp, &a11y_label, open);
     a11y::ring_around(ui, pill, &resp);
 
-    if open {
-        ui.painter().rect_filled(pill, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.selected_row);
-    } else if resp.hovered() {
-        ui.painter().rect_filled(pill, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
-    }
+    crate::anim::state_wash(ui, &resp, open, pill, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.selected_row, t.hover);
 
     let (text_col, icon_col, chev_col) = if open { (t.accent_text, t.accent_text, t.accent_text) } else { (text_col, icon_col, t.icon_secondary) };
     let cy = pill.center().y;
@@ -481,9 +477,7 @@ fn pages(app: &mut FigApp, ui: &mut Ui) {
     }
     let sr = Rect::from_center_size(pos2(fx(hr.max.x - 50.0), hr.center().y), vec2(24.0, 24.0));
     let sresp = ui.interact(sr, ui.scope_id().with("lsearch"), Sense::click()).tip(tr("Search pages"));
-    if sresp.hovered() || app.ui.page_search {
-        ui.painter().rect_filled(sr, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
-    }
+    crate::anim::wash_on(ui, &sresp, app.ui.page_search, sr, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
     icons::paint(ui.painter(), crate::widgets::icon_glyph_rect(sr), Icon::Search, t.icon);
     let search_id = Id::unique("page_search_field");
     if sresp.clicked() {
@@ -495,9 +489,7 @@ fn pages(app: &mut FigApp, ui: &mut Ui) {
     }
     let ar = Rect::from_center_size(pos2(fx(hr.max.x - 22.0), hr.center().y), vec2(24.0, 24.0));
     let aresp = ui.interact(ar, ui.scope_id().with("addpage"), Sense::click()).tip(tr("Add new page"));
-    if aresp.hovered() {
-        ui.painter().rect_filled(ar, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
-    }
+    crate::anim::wash(ui, &aresp, ar, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
     icons::paint(ui.painter(), crate::widgets::icon_glyph_rect(ar), Icon::Plus, t.icon);
     if aresp.clicked() {
         app.ui.pages_focus = app.session.ds().ok().map(|d| d.uid);
@@ -558,8 +550,8 @@ fn pages(app: &mut FigApp, ui: &mut Ui) {
             if divider && !renaming {
                 // A divider is a line between pages: it opens nothing and takes no layers.
                 ui.painter().line_segment([pos2(r.min.x + 10.0, r.center().y), pos2(r.max.x - 10.0, r.center().y)], Stroke::new(1.0, t.border));
-            } else if resp.hovered() || id == cur {
-                ui.painter().rect_filled(r, row_radius(), t.hover);
+            } else {
+                crate::anim::wash_on(ui, &resp, id == cur, r, row_radius(), t.hover);
             }
             if dragging.is_some()
                 && id != cur
@@ -1464,9 +1456,7 @@ fn layers(app: &mut FigApp, ui: &mut Ui) {
     ui.painter().text(pos2(fx(hr.min.x + 16.0), hr.center().y), start, tr("Layers"), semibold(11.0), t.text);
     let sr = Rect::from_center_size(pos2(fx(hr.max.x - 22.0), hr.center().y), vec2(24.0, 24.0));
     let sresp = ui.interact(sr, ui.scope_id().with("layer_search_btn"), Sense::click()).tip(tr("Search layers"));
-    if sresp.hovered() || app.ui.layer_search {
-        ui.painter().rect_filled(sr, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
-    }
+    crate::anim::wash_on(ui, &sresp, app.ui.layer_search, sr, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
     icons::paint(ui.painter(), crate::widgets::icon_glyph_rect(sr), Icon::Search, t.icon);
     let search_id = Id::unique("layer_search_field");
     if sresp.clicked() {

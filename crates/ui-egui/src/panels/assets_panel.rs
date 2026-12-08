@@ -356,9 +356,7 @@ fn search_row(app: &mut FigApp, ui: &mut Ui, w: f32) -> String {
     ui.data_mut(|d| d.insert_temp(filter_id, filter.clone()));
     let br = Rect::from_center_size(pos2(fr.max.x - 26.0, field.center().y), vec2(24.0, 24.0));
     let bresp = ui.interact(br, Id::unique("asset_libraries_btn"), Sense::click()).tip(tr("Libraries"));
-    if bresp.hovered() {
-        ui.painter().rect_filled(br, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
-    }
+    crate::anim::wash(ui, &bresp, br, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
     icons::paint(ui.painter(), br.shrink(4.0), Icon::Library, t.icon);
     if bresp.clicked() {
         app.ui.libraries = true;
@@ -528,9 +526,7 @@ fn style_rows(ui: &mut Ui, w: f32, src: &Source, list: &[StyleRow], act: &mut Op
     let t = Tokens::get(ui.ctx());
     for s in list {
         let (r, resp) = ui.allocate_exact_size(vec2(w, 28.0), Sense::click());
-        if resp.hovered() {
-            ui.painter().rect_filled(r.shrink2(vec2(8.0, 1.0)), CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
-        }
+        crate::anim::wash(ui, &resp, r.shrink2(vec2(8.0, 1.0)), CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
         let icon_rect = Rect::from_center_size(pos2(r.min.x + 22.0, r.center().y), vec2(14.0, 14.0));
         let icon = match &s.kind {
             StyleKind::Paint { paints } => {
@@ -853,9 +849,7 @@ fn libraries_view(app: &mut FigApp, ui: &mut Ui) {
     let (hr, _) = ui.allocate_exact_size(vec2(w, 40.0), Sense::hover());
     let back = Rect::from_center_size(pos2(hr.min.x + 24.0, hr.center().y), vec2(24.0, 24.0));
     let bresp = ui.interact(back, Id::unique("asset_libraries_back"), Sense::click()).tip(tr("Back to assets"));
-    if bresp.hovered() {
-        ui.painter().rect_filled(back, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
-    }
+    crate::anim::wash(ui, &bresp, back, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
     icons::paint(ui.painter(), crate::widgets::icon_glyph_rect(back), Icon::ChevronLeft, t.icon);
     ui.painter().text(pos2(back.max.x + 6.0, hr.center().y), Align2::LEFT_CENTER, tr("Libraries"), semibold(12.0), t.text);
     if bresp.clicked() {
@@ -1283,9 +1277,7 @@ fn enabled_libraries(app: &mut FigApp, ui: &mut Ui, w: f32, doc: &Document) {
         ui.interact(clip, Id::unique(("asset_lib_row", &l.id)), Sense::hover()).on_hover_text(format!("{}\n{}", l.name, shown_path(&l.path)));
         let x = Rect::from_center_size(pos2(r.max.x - 24.0, r.center().y), vec2(24.0, 24.0));
         let xr = ui.interact(x, Id::unique(("asset_lib_remove", &l.id)), Sense::click()).tip(tr("Remove library from this file"));
-        if xr.hovered() {
-            ui.painter().rect_filled(x, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
-        }
+        crate::anim::wash(ui, &xr, x, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
         icons::paint(ui.painter(), crate::widgets::icon_glyph_rect(x), Icon::Close, t.icon);
         if xr.clicked() {
             remove = Some(l.id.clone());
@@ -1295,9 +1287,7 @@ fn enabled_libraries(app: &mut FigApp, ui: &mut Ui, w: f32, doc: &Document) {
             let sr = ui
                 .interact(sw, Id::unique(("asset_lib_swap", &l.id)), Sense::click())
                 .tip(tr("Swap library: use another library's assets of the same names"));
-            if sr.hovered() {
-                ui.painter().rect_filled(sw, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
-            }
+            crate::anim::wash(ui, &sr, sw, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
             icons::paint(ui.painter(), crate::widgets::icon_glyph_rect(sw), Icon::Swap, t.icon);
             crate::right::menu_popup(&sr).show(|ui| {
                 for other in doc.libraries.enabled.iter().filter(|o| o.id != l.id) {

@@ -641,9 +641,7 @@ fn hover_button(ui: &mut Ui, id: Id, icon: Icon, show: bool, tip: &str) -> egui:
     if !show {
         return resp;
     }
-    if resp.hovered() {
-        ui.painter().rect_filled(r, CornerRadius::same(4), t.hover);
-    }
+    crate::anim::wash(ui, &resp, r, CornerRadius::same(4), t.hover);
     icons::paint(ui.painter(), r.shrink(2.0), icon, t.icon_secondary);
     resp.on_hover_text(tip)
 }
@@ -1200,8 +1198,8 @@ pub fn panel(app: &mut FigApp, ui: &mut Ui) {
             if scroll {
                 resp.scroll_to_me(Some(egui::Align::Center));
             }
-        } else if resp.hovered() {
-            ui.painter().rect_filled(r, CornerRadius::ZERO, t.hover);
+        } else {
+            crate::anim::wash(ui, &resp, r, CornerRadius::ZERO, t.hover);
         }
         let unread = c.is_unread(&me);
         if unread {

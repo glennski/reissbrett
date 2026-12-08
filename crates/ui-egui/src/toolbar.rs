@@ -336,9 +336,7 @@ fn flyout_caret(app: &mut FigApp, ui: &mut Ui, g: &Group, at: egui::Pos2, t: &To
     if open {
         a11y::popup(&mut app.ui.nav, cresp.id, flyout_id(g.key));
     }
-    if cresp.hovered() {
-        ui.painter().rect_filled(cr, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
-    }
+    crate::anim::wash(ui, &cresp, cr, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
     icons::paint(ui.painter(), Rect::from_center_size(cr.center(), vec2(CARET, CARET)), Icon::Chevron, t.icon_secondary);
     if cresp.clicked() {
         app.ui.tool_flyout = if open { None } else { Some(g.key) };
@@ -353,11 +351,7 @@ fn actions_button(app: &mut FigApp, ui: &mut Ui, x: f32, cy: f32, t: &Tokens) ->
     // The Actions button reads on while its panel is open; clicking it again closes it.
     let open = app.ui.palette.is_some();
     let (fill, ink) = on_fill(t);
-    if open {
-        ui.painter().rect_filled(r, tool_radius(r), fill);
-    } else if resp.hovered() {
-        ui.painter().rect_filled(r, tool_radius(r), t.hover);
-    }
+    crate::anim::state_wash(ui, &resp, open, r, tool_radius(r), fill, t.hover);
     icons::paint(ui.painter(), glyph_rect(r), Icon::Actions, if open { ink } else { t.icon });
     if resp.clicked() {
         crate::menus::toggle_palette(&mut app.ui);
@@ -385,8 +379,8 @@ fn mode_switcher(app: &mut FigApp, ui: &mut Ui, x: f32, cy: f32, t: &Tokens) {
         if i == active {
             // The current mode lifts with a plain inset, no outline.
             ui.painter().rect_filled(r.shrink(2.0), cell_radius, t.panel);
-        } else if resp.hovered() {
-            ui.painter().rect_filled(r.shrink(2.0), cell_radius, t.hover);
+        } else {
+            crate::anim::wash(ui, &resp, r.shrink(2.0), cell_radius, t.hover);
         }
         icons::paint(
             ui.painter(),
@@ -616,14 +610,7 @@ pub(crate) fn tool_cell(ui: &mut Ui, t: &Tokens, r: Rect, id: impl egui::AsIdSal
     });
     a11y::toggle(&resp, tip, active);
     let (on, ink) = on_fill(t);
-    let bg = if active {
-        on
-    } else if resp.hovered() {
-        t.hover
-    } else {
-        Color32::TRANSPARENT
-    };
-    ui.painter().rect_filled(r, tool_radius(r), bg);
+    crate::anim::state_wash(ui, &resp, active, r, tool_radius(r), on, t.hover);
     icons::paint(ui.painter(), glyph_rect(r), icon, if active { ink } else { t.icon });
     resp
 }

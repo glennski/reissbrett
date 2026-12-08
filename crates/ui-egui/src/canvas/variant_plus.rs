@@ -57,7 +57,7 @@ pub fn show(app: &mut FigApp, ctx: &egui::Context) {
         a11y::button(&resp, label);
         let radius = CornerRadius::same(RADIUS_CONTROL);
         let p = ui.painter();
-        p.rect_filled(r, radius, if resp.hovered() { t.hover } else { t.panel });
+        p.rect_filled(r, radius, crate::anim::mix(t.panel, t.hover, crate::anim::hover(ui, &resp, true)));
         p.rect_stroke(r, radius, Stroke::new(1.0, t.border_strong), StrokeKind::Inside);
         let glyph = Rect::from_center_size(pos2(r.min.x + INSET_TIGHT + GLYPH / 2.0, r.center().y), vec2(GLYPH, GLYPH));
         icons::paint(p, glyph, Icon::Plus, t.icon);

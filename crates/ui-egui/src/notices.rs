@@ -181,9 +181,7 @@ pub fn bell(app: &mut FigApp, ui: &mut Ui, t: &Tokens, center: egui::Pos2, size:
     let unread = app.ui.notices.unread();
     let tip = if unread == 0 { tr("Notifications").to_owned() } else { trf("Notifications, {n} unread", &[("n", &unread)]) };
     let resp = ui.interact(r, bell_id(), Sense::click()).on_hover_text(tip.as_str());
-    if resp.hovered() || app.ui.notices.is_open() {
-        ui.painter().rect_filled(r, egui::CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
-    }
+    crate::anim::wash_on(ui, &resp, app.ui.notices.is_open(), r, egui::CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
     let glyph = Rect::from_center_size(r.center(), Vec2::splat(icon));
     icons::paint(ui.painter(), glyph, Icon::Bell, t.icon);
     if unread > 0 {

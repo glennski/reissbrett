@@ -82,7 +82,7 @@ fn card(ui: &mut Ui, t: &Tokens, p: Place, f: &Row, l: &Listing, covers: &mut Co
     }
     let area = picture_area(p);
     let top = CornerRadius { nw: 7, ne: 7, sw: 0, se: 0 };
-    ui.painter().rect_filled(rect, CornerRadius::same(8), if resp.hovered() { t.hover } else { t.panel });
+    ui.painter().rect_filled(rect, CornerRadius::same(8), crate::anim::mix(t.panel, t.hover, crate::anim::hover(ui, &resp, true)));
     ui.painter().rect_filled(area, top, t.canvas);
     // The cover: the file's first page, whole, in the room every card gives it. Nothing to show of
     // it (yet, or at all; a file made here that the server hasn't has none): a neutral file glyph.
@@ -109,7 +109,7 @@ fn card(ui: &mut Ui, t: &Tokens, p: Place, f: &Row, l: &Listing, covers: &mut Co
         ui.painter().rect_stroke(
             rect,
             CornerRadius::same(8),
-            Stroke::new(1.0, if resp.hovered() { t.border_strong } else { t.border }),
+            Stroke::new(1.0, crate::anim::mix(t.border, t.border_strong, crate::anim::hover(ui, &resp, true))),
             StrokeKind::Inside,
         );
     }

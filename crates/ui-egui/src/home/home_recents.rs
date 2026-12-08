@@ -870,7 +870,7 @@ struct CardPaint<'a> {
 fn card(paint: CardPaint<'_>) {
     let CardPaint { ui, tokens: t, rect, picture_h, response: resp, selected, file, stat, picture, alpha, now } = paint;
     let p = ui.painter();
-    p.rect_filled(rect, CornerRadius::same(8), if resp.hovered() { t.hover } else { t.panel });
+    p.rect_filled(rect, CornerRadius::same(8), crate::anim::mix(t.panel, t.hover, crate::anim::hover(ui, resp, true)));
     let area = Rect::from_min_size(rect.min, vec2(rect.width(), picture_h)).shrink(1.0);
     let top = CornerRadius { nw: 7, ne: 7, sw: 0, se: 0 };
     p.rect_filled(area, top, t.canvas);
@@ -903,7 +903,12 @@ fn card(paint: CardPaint<'_>) {
     if selected {
         p.rect_stroke(rect, CornerRadius::same(8), Stroke::new(2.0, ACCENT), StrokeKind::Inside);
     } else {
-        p.rect_stroke(rect, CornerRadius::same(8), Stroke::new(1.0, if resp.hovered() { t.border_strong } else { t.border }), StrokeKind::Inside);
+        p.rect_stroke(
+            rect,
+            CornerRadius::same(8),
+            Stroke::new(1.0, crate::anim::mix(t.border, t.border_strong, crate::anim::hover(ui, resp, true))),
+            StrokeKind::Inside,
+        );
         if resp.has_focus() {
             p.rect_stroke(rect, CornerRadius::same(8), Stroke::new(2.0, t.focus), StrokeKind::Outside);
         }
@@ -930,9 +935,7 @@ fn list(ui: &mut Ui, t: &Tokens, recents: &mut Recents, files: &[Shown], now: u6
         let resp = ui.interact(cell, Id::unique(("home_recents_header", key.id())), Sense::click());
         a11y::button(&resp, &trf("Sort by {column}", &[("column", label)]));
         let on = sort.key == *key;
-        if resp.hovered() {
-            ui.painter().rect_filled(cell, CornerRadius::same(4), t.hover);
-        }
+        crate::anim::wash(ui, &resp, cell, CornerRadius::same(4), t.hover);
         let font = if on { semibold(11.0) } else { regular(11.0) };
         let end = ui
             .painter()

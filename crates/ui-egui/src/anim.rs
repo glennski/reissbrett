@@ -118,6 +118,46 @@ pub fn press(ui: &Ui, resp: &Response, enabled: bool) -> f32 {
     fade(ui.ctx(), resp.id.with("anim-press"), on, if on { PRESS_MS } else { EXIT_MS })
 }
 
+/// The wash of a control the pointer is over, `rect` with `radius`: `tone` fading in over
+/// [`HOVER_MS`] and out over [`EXIT_MS`], then the pressed tone over it while the button is down
+/// ([`PRESS_MS`]). Paints nothing at rest, so callers use it in place of "if hovered, fill". Under
+/// reduced motion the states switch at once, as they did before.
+pub fn wash(ui: &Ui, resp: &Response, rect: Rect, radius: impl Into<CornerRadius>, tone: Color32) {
+    let (h, p) = (hover(ui, resp, true), press(ui, resp, true));
+    if h <= 0.0 && p <= 0.0 {
+        return;
+    }
+    let pressed = crate::theme::Tokens::get(ui.ctx()).pressed;
+    ui.painter().rect_filled(rect, radius, mix(tone.gamma_multiply(h), pressed, p));
+}
+
+/// [`wash`] for a control that is also on (selected, open, current): the wash is at least as
+/// strong as the "on" amount, which fades in over [`TOGGLE_MS`] and out over [`EXIT_MS`], so a
+/// selection overlaps the hover instead of switching.
+pub fn wash_on(ui: &Ui, resp: &Response, on: bool, rect: Rect, radius: impl Into<CornerRadius>, tone: Color32) {
+    let kept = fade(ui.ctx(), resp.id.with("anim-on"), on, if on { TOGGLE_MS } else { EXIT_MS });
+    let (h, p) = (hover(ui, resp, true).max(kept), press(ui, resp, true));
+    if h <= 0.0 && p <= 0.0 {
+        return;
+    }
+    let pressed = crate::theme::Tokens::get(ui.ctx()).pressed;
+    ui.painter().rect_filled(rect, radius, mix(tone.gamma_multiply(h), pressed, p));
+}
+
+/// A control that is either on or washed by the pointer: `on_tone` fades in over [`TOGGLE_MS`]
+/// as it turns on (and out over [`EXIT_MS`]), while the hover wash goes the other way, so a click
+/// that selects it moves from one fill to the other instead of switching.
+pub fn state_wash(ui: &Ui, resp: &Response, on: bool, rect: Rect, radius: impl Into<CornerRadius>, on_tone: Color32, hover_tone: Color32) {
+    let s = fade(ui.ctx(), resp.id.with("anim-on"), on, if on { TOGGLE_MS } else { EXIT_MS });
+    let (h, p) = (hover(ui, resp, true), press(ui, resp, true));
+    if s <= 0.0 && h <= 0.0 && p <= 0.0 {
+        return;
+    }
+    let pressed = crate::theme::Tokens::get(ui.ctx()).pressed;
+    let wash = mix(hover_tone.gamma_multiply(h), pressed, p * (1.0 - s));
+    ui.painter().rect_filled(rect, radius, mix(wash, on_tone, s));
+}
+
 /// `a` moved `t` (0 to 1) of the way to `b`.
 pub fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
     if t <= 0.0 {
@@ -407,6 +447,36 @@ mod tests {
         assert!(up > 0.0 && up < 1.0, "on its way: {up}");
         let down = frame(&ctx, 0.05, false);
         assert!(down > 0.0 && down < up, "back down from {up}, not from an end: {down}");
+    }
+
+    /// The fill [`state_wash`] painted in one frame at time `t`, if it painted one.
+    fn wash_fill(ctx: &Context, t: f64, on: bool) -> Option<Color32> {
+        let input = RawInput { time: Some(t), screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::splat(100.0))), ..Default::default() };
+        let mut out = ctx.run_ui(input, |ui| {
+            let r = Rect::from_min_size(pos2(10.0, 10.0), Vec2::splat(20.0));
+            let resp = ui.interact(r, Id::unique("control"), egui::Sense::click());
+            state_wash(ui, &resp, on, r, 0.0, Color32::WHITE, Color32::from_rgb(40, 40, 40));
+        });
+        out.textures_delta.clear();
+        out.shapes.iter().find_map(|s| if let Shape::Rect(r) = &s.shape { Some(r.fill) } else { None })
+    }
+
+    #[test]
+    fn a_selection_fades_in_and_ends_on_its_own_tone() {
+        let ctx = Context::default();
+        assert_eq!(wash_fill(&ctx, 0.0, false), None, "nothing is painted at rest");
+        wash_fill(&ctx, 0.016, true);
+        let mid = wash_fill(&ctx, 0.05, true).expect("on its way");
+        assert!(mid.r() > 0 && mid.r() < 255, "between nothing and the tone: {mid:?}");
+        assert_eq!(wash_fill(&ctx, 0.5, true), Some(Color32::WHITE), "the tone itself once the fade is over");
+    }
+
+    #[test]
+    fn a_selection_is_at_once_under_reduced_motion() {
+        let ctx = Context::default();
+        ctx.global_style_mut(|s| s.animation_time = 0.0);
+        wash_fill(&ctx, 0.0, false);
+        assert_eq!(wash_fill(&ctx, 0.016, true), Some(Color32::WHITE));
     }
 
     #[test]

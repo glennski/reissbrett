@@ -371,9 +371,7 @@ fn flows_of(doc: &Document, page: NodeId) -> Vec<proto::Flow> {
 fn icon_button(ui: &mut Ui, id: Id, rect: Rect, icon: Icon, tip: &str) -> bool {
     let t = Tokens::get(ui.ctx());
     let resp = ui.interact(rect, id, Sense::click()).tip(tip);
-    if resp.hovered() {
-        ui.painter().rect_filled(rect, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
-    }
+    crate::anim::wash(ui, &resp, rect, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
     icons::paint(ui.painter(), crate::widgets::icon_glyph_rect(rect), icon, t.icon);
     resp.clicked()
 }
@@ -613,8 +611,8 @@ fn interactions(app: &mut FigApp, ui: &mut Ui, doc: &Document, page: NodeId, nod
         if active {
             ui.painter().rect_filled(body, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.selected_row);
             anchor = Some(r);
-        } else if resp.hovered() {
-            ui.painter().rect_filled(body, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
+        } else {
+            crate::anim::wash(ui, &resp, body, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
         }
         // A small connection glyph.
         let g = pos2(body.min.x + 14.0, body.center().y);
@@ -681,9 +679,7 @@ fn editor_popover(app: &mut FigApp, ctx: &egui::Context, popover: InteractionPop
                 ui.painter().text(pos2(hr.min.x + PAD, hr.center().y), Align2::LEFT_CENTER, tr("Interaction"), semibold(11.0), t.text);
                 let x = Rect::from_center_size(pos2(hr.max.x - 20.0, hr.center().y), vec2(24.0, 24.0));
                 let xr = ui.interact(x, ui.scope_id().with("proto_editor_close"), Sense::click()).tip(tr("Close"));
-                if xr.hovered() {
-                    ui.painter().rect_filled(x, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
-                }
+                crate::anim::wash(ui, &xr, x, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
                 icons::paint(ui.painter(), crate::widgets::icon_glyph_rect(x), Icon::Close, t.icon);
                 if xr.clicked() {
                     close = true;
@@ -1163,7 +1159,7 @@ fn animation_rows(app: &mut FigApp, ui: &mut Ui, node: NodeId, k: usize, it: &In
                     if rr.hovered() {
                         ui.painter().rect_filled(r, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.menu_hover);
                     }
-                    let col = if rr.hovered() { t.menu_text } else { t.text };
+                    let col = crate::anim::mix(t.text, t.menu_text, crate::anim::hover(ui, &rr, true));
                     curve(ui.painter(), Rect::from_min_size(pos2(r.min.x + 6.0, r.min.y + 4.0), vec2(28.0, 18.0)), *e, col, None);
                     ui.painter().text(pos2(r.min.x + 42.0, r.center().y), Align2::LEFT_CENTER, tr(e.label()), regular(11.5), col);
                     if rr.clicked() {

@@ -703,9 +703,7 @@ fn number_field_impl(
         let br = Rect::from_center_size(pos2(rect.max.x - 11.0, rect.center().y), vec2(18.0, 18.0));
         let bresp = ui.interact(br, id.with("bind"), Sense::click());
         if bresp.has_focus() || rect.contains(ui.input(|i| i.pointer.hover_pos()).unwrap_or(egui::Pos2::new(f32::NAN, f32::NAN))) {
-            if bresp.hovered() {
-                ui.painter().rect_filled(br, CornerRadius::same(4), t.hover);
-            }
+            crate::anim::wash(ui, &bresp, br, CornerRadius::same(4), t.hover);
             icons::paint(ui.painter(), br.shrink(3.0), Icon::Variable, t.icon_secondary);
         }
         let bresp = bresp.tip(tr("Apply variable"));
@@ -764,9 +762,7 @@ pub fn bound_field(ui: &mut Ui, id: Id, lead: Lead, rect: Rect, name: &str) -> O
     ui.painter().with_clip_rect(chip.shrink2(vec2(5.0, 0.0))).galley(pos2(chip.min.x + 5.0, chip.center().y - galley.size().y / 2.0), galley, t.text);
     let dresp = ui.interact(dr, id.with("detach"), Sense::click()).tip(tr("Detach variable"));
     if resp.hovered() || dresp.hovered() || dresp.has_focus() {
-        if dresp.hovered() {
-            ui.painter().rect_filled(dr, CornerRadius::same(4), t.hover);
-        }
+        crate::anim::wash(ui, &dresp, dr, CornerRadius::same(4), t.hover);
         icons::paint(ui.painter(), dr.shrink(3.0), Icon::Detach, t.icon_secondary);
     }
     if dresp.clicked() {
@@ -841,9 +837,7 @@ pub fn combo_field(ui: &mut Ui, id: Id, value: &str, width: f32, options: &[Stri
     let chev = Rect::from_min_max(pos2(rect.max.x - 18.0, rect.min.y), rect.max);
     let resp = ui.interact(chev, id.with("menu"), Sense::click());
     a11y::combo(&resp, tr("Presets"), value, a11y::menu_open(&resp));
-    if resp.hovered() {
-        ui.painter().rect_filled(chev.shrink(2.0), CornerRadius::same(4), t.hover);
-    }
+    crate::anim::wash(ui, &resp, chev.shrink(2.0), CornerRadius::same(4), t.hover);
     icons::paint(ui.painter(), Rect::from_center_size(chev.center(), vec2(12.0, 12.0)), Icon::Chevron, t.icon_secondary);
     crate::right::menu_popup(&resp).show(|ui| {
         for o in options {
@@ -1337,9 +1331,7 @@ pub fn section_header_resp(ui: &mut Ui, title: &str, buttons: &[(Icon, &str)], d
     for (i, (icon, tip)) in buttons.iter().enumerate().rev() {
         let r = flip_rect(rtl, rect, Rect::from_min_size(pos2(x - 24.0, rect.center().y - 12.0), vec2(24.0, 24.0)));
         let resp = ui.interact(r, ui.scope_id().with(("hdr", title, i)), Sense::click()).tip(*tip);
-        if resp.hovered() {
-            ui.painter().rect_filled(r, CornerRadius::same(FIELD_RADIUS), t.hover);
-        }
+        crate::anim::wash(ui, &resp, r, CornerRadius::same(FIELD_RADIUS), t.hover);
         icons::paint(ui.painter(), icon_glyph_rect(r), *icon, t.icon);
         if resp.clicked() {
             out = Some(i);
@@ -1666,7 +1658,7 @@ pub fn radio(ui: &mut Ui, on: bool, label: &str) -> bool {
         ui.painter().circle_filled(c, 2.5, t.tool_selected_on.gamma_multiply(shown));
     }
     if shown < 1.0 {
-        let ring = if resp.hovered() { t.tool_selected } else { t.border_strong };
+        let ring = crate::anim::mix(t.border_strong, t.tool_selected, crate::anim::hover(ui, &resp, true));
         ui.painter().circle_stroke(c, 6.5, Stroke::new(1.0, ring.gamma_multiply(1.0 - shown)));
     }
     let align = if rtl { Align2::RIGHT_CENTER } else { Align2::LEFT_CENTER };
@@ -1764,9 +1756,7 @@ pub fn text_field_inline(ui: &mut Ui, id: Id, value: &str, rect: Rect, font: egu
             }
         }
         None => {
-            if resp.hovered() {
-                ui.painter().rect_filled(rect.expand(2.0), CornerRadius::same(4), t.hover);
-            }
+            crate::anim::wash(ui, &resp, rect.expand(2.0), CornerRadius::same(4), t.hover);
             let rtl = rtl(ui);
             let start = if rtl { rect.right_center() } else { rect.left_center() };
             crate::bidi::paint_name_from(ui.painter(), start, rtl, value, font, t.text, rect.width());

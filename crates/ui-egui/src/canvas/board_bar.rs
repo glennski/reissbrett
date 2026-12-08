@@ -335,9 +335,7 @@ fn color_part(app: &mut FigApp, ui: &mut Ui, mut x: f32, cy: f32, t: &Tokens, li
         let r = Rect::from_center_size(pos2(x + SWATCH / 2.0, cy), vec2(SWATCH, SWATCH));
         let resp = ui.interact(r, ui.scope_id().with(("bb_color", i)), Sense::click()).on_hover_text(tr(color_label(name)));
         a11y::button(&resp, tr(color_label(name)));
-        if resp.hovered() {
-            ui.painter().rect_filled(r.expand(2.0), CornerRadius::same(6), t.hover);
-        }
+        crate::anim::wash(ui, &resp, r.expand(2.0), CornerRadius::same(6), t.hover);
         paint_choice(ui.painter(), r, &Mark::Color(*c), t.icon);
         if resp.clicked() {
             app.run("board.setColor", json!({"color": name}));
@@ -348,9 +346,7 @@ fn color_part(app: &mut FigApp, ui: &mut Ui, mut x: f32, cy: f32, t: &Tokens, li
         let r = Rect::from_center_size(pos2(x + SWATCH / 2.0, cy), vec2(SWATCH, SWATCH));
         let resp = ui.interact(r, ui.scope_id().with("bb_color_any"), Sense::click()).on_hover_text(tr("Edit colour"));
         a11y::button(&resp, tr("Edit colour"));
-        if resp.hovered() {
-            ui.painter().rect_filled(r.expand(2.0), CornerRadius::same(6), t.hover);
-        }
+        crate::anim::wash(ui, &resp, r.expand(2.0), CornerRadius::same(6), t.hover);
         paint_wheel(ui.painter(), r.center(), SWATCH / 2.0 - 1.0);
         app.picker_control(crate::colorpicker::PickerTarget::Paint { fills: false, index: 0, ids: ids.to_vec() }, &resp);
         x += SWATCH + GAP;
@@ -380,9 +376,7 @@ fn shape_part(app: &mut FigApp, ui: &mut Ui, shape: BoardShape, at: Pos2, t: &To
     let r = Rect::from_min_size(pos2(at.x, at.y - CELL / 2.0), vec2(CELL + 12.0, CELL));
     let resp = ui.interact(r, ui.scope_id().with("bb_shape"), Sense::click()).on_hover_text(tr("Shape"));
     a11y::menu_button(&resp, tr("Shape"), a11y::menu_open(&resp));
-    if resp.hovered() {
-        ui.painter().rect_filled(r, CornerRadius::same(5), t.hover);
-    }
+    crate::anim::wash(ui, &resp, r, CornerRadius::same(5), t.hover);
     paint_choice(ui.painter(), Rect::from_center_size(pos2(r.min.x + CELL / 2.0, at.y), vec2(18.0, 18.0)), &Mark::Shape(shape), t.icon);
     icons::paint(ui.painter(), Rect::from_center_size(pos2(r.max.x - 7.0, at.y), vec2(12.0, 12.0)), Icon::Chevron, t.icon_secondary);
     crate::right::menu_popup(&resp).show(|ui| {
@@ -418,9 +412,7 @@ fn size_part(app: &mut FigApp, ui: &mut Ui, mut x: f32, cy: f32, t: &Tokens) -> 
         let r = Rect::from_center_size(pos2(x + CELL / 2.0, cy), vec2(CELL, CELL));
         let resp = ui.interact(r, ui.scope_id().with(("bb_size", label)), Sense::click()).on_hover_text(tr("Text size"));
         a11y::button(&resp, &format!("{} {label}", tr("Text size")));
-        if resp.hovered() {
-            ui.painter().rect_filled(r, CornerRadius::same(5), t.hover);
-        }
+        crate::anim::wash(ui, &resp, r, CornerRadius::same(5), t.hover);
         ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, label, semibold(11.0), t.text);
         if resp.clicked() {
             app.run("board.setStyle", json!({"fontSize": size}));
@@ -481,9 +473,7 @@ fn open_part(app: &mut FigApp, ui: &mut Ui, id: NodeId, at: Pos2, t: &Tokens) {
     let label = tr("Open link");
     let resp = ui.interact(r, ui.scope_id().with("bb_open_link"), Sense::click());
     a11y::button(&resp, label);
-    if resp.hovered() {
-        ui.painter().rect_filled(r, CornerRadius::same(5), t.hover);
-    }
+    crate::anim::wash(ui, &resp, r, CornerRadius::same(5), t.hover);
     ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, label, semibold(11.0), t.text);
     if resp.clicked() {
         app.run("board.openLink", json!({"id": id}));
@@ -518,9 +508,7 @@ fn menu_button(ui: &mut Ui, (at, w): (Pos2, f32), key: &str, (tip, spoken): (&st
     let r = Rect::from_min_size(pos2(at.x, at.y - CELL / 2.0), vec2(w, CELL));
     let resp = ui.interact(r, ui.scope_id().with(key), Sense::click()).on_hover_text(tip);
     a11y::menu_button(&resp, spoken, a11y::menu_open(&resp));
-    if resp.hovered() {
-        ui.painter().rect_filled(r, CornerRadius::same(5), t.hover);
-    }
+    crate::anim::wash(ui, &resp, r, CornerRadius::same(5), t.hover);
     ui.painter().text(pos2(r.min.x + 8.0, at.y), egui::Align2::LEFT_CENTER, name, semibold(11.0), t.text);
     icons::paint(ui.painter(), Rect::from_center_size(pos2(r.max.x - 9.0, at.y), vec2(12.0, 12.0)), Icon::Chevron, t.icon_secondary);
     resp
@@ -582,9 +570,7 @@ fn cap_menu(app: &mut FigApp, ui: &mut Ui, t: &Tokens, at: Pos2, start: bool, ca
     let label = if start { tr("Start point") } else { tr("End point") };
     let resp = ui.interact(r, ui.scope_id().with(("bb_cap", start)), Sense::click()).on_hover_text(label);
     a11y::menu_button(&resp, label, a11y::menu_open(&resp));
-    if resp.hovered() {
-        ui.painter().rect_filled(r, CornerRadius::same(5), t.hover);
-    }
+    crate::anim::wash(ui, &resp, r, CornerRadius::same(5), t.hover);
     // The picture ends 14 before the rectangle it is given: 4 in from this cell's left edge.
     let art = Rect::from_min_max(pos2(r.min.x, r.min.y), pos2(r.min.x + 62.0, r.max.y));
     crate::right::cap_art(ui.painter(), art, t.icon, cap, left);
@@ -618,9 +604,7 @@ fn style_menu(app: &mut FigApp, ui: &mut Ui, t: &Tokens, at: Pos2, line: &Line) 
     let label = tr("Stroke style");
     let resp = ui.interact(r, ui.scope_id().with("bb_line_style"), Sense::click()).on_hover_text(label);
     a11y::menu_button(&resp, label, a11y::menu_open(&resp));
-    if resp.hovered() {
-        ui.painter().rect_filled(r, CornerRadius::same(5), t.hover);
-    }
+    crate::anim::wash(ui, &resp, r, CornerRadius::same(5), t.hover);
     let sample = Rect::from_min_max(pos2(r.min.x + 5.0, at.y), pos2(r.max.x - 15.0, at.y));
     paint_line(ui.painter(), sample, t.icon, line.weight, line.dashed);
     icons::paint(ui.painter(), Rect::from_center_size(pos2(r.max.x - 7.0, at.y), vec2(12.0, 12.0)), Icon::Chevron, t.icon_secondary);

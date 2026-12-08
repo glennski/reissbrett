@@ -340,9 +340,7 @@ fn installed_tab(ui: &mut egui::Ui, t: &Tokens, shown: &mut Shown, embedding: &E
                 let text = format!("{}  ·  {origins}", f.family);
                 let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), ROW_H), Sense::click());
                 a11y::list_item(&resp, &text, on);
-                if on || resp.hovered() {
-                    ui.painter().rect_filled(r.shrink2(vec2(0.0, 1.0)), CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
-                }
+                crate::anim::wash_on(ui, &resp, on, r.shrink2(vec2(0.0, 1.0)), CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
                 a11y::ring_around(ui, r, &resp);
                 ui.painter().text(r.left_center() + vec2(8.0, 0.0), egui::Align2::LEFT_CENTER, &f.family, regular(12.0), t.text);
                 ui.painter().text(r.right_center() - vec2(8.0, 0.0), egui::Align2::RIGHT_CENTER, &origins, regular(11.0), t.text_secondary);

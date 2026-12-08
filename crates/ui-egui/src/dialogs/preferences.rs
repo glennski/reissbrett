@@ -134,9 +134,7 @@ fn title_bar(app: &mut FigApp, ui: &mut Ui, t: &Tokens, title: &str, width: f32,
     // The close button, 24 points with its cross 16 points like the other dialogs' buttons.
     let close = Rect::from_min_size(pos2(row.max.x - 24.0, row.center().y - 12.0), vec2(24.0, 24.0));
     let close_resp = ui.interact(close, ui.scope_id().with("preferences_close"), Sense::click()).tip(trf("Close {name}", &[("name", &title)]));
-    if close_resp.hovered() {
-        ui.painter().rect_filled(close, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
-    }
+    crate::anim::wash(ui, &close_resp, close, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
     if close_resp.has_focus() {
         ui.painter().rect_stroke(close, CornerRadius::same(crate::theme::RADIUS_CONTROL), Stroke::new(2.0, t.focus), StrokeKind::Inside);
     }
@@ -166,9 +164,7 @@ fn title_bar(app: &mut FigApp, ui: &mut Ui, t: &Tokens, title: &str, width: f32,
         let selected = i == active;
         let resp = ui.interact(rect, tab_id(i), Sense::click());
         crate::a11y::tab(&resp, tab.label(), selected);
-        if selected || resp.hovered() {
-            ui.painter().rect_filled(rect, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
-        }
+        crate::anim::wash_on(ui, &resp, selected, rect, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
         if selected {
             // The shape says which one is selected, besides the weight and the colour of its label.
             let bar = Rect::from_min_max(pos2(rect.min.x + PAD, rect.max.y - 2.0), pos2(rect.max.x - PAD, rect.max.y));
@@ -203,9 +199,7 @@ fn title_bar(app: &mut FigApp, ui: &mut Ui, t: &Tokens, title: &str, width: f32,
         let rect = Rect::from_min_size(pos2(x, row.center().y - TAB_H / 2.0), vec2(MORE_W, TAB_H));
         let resp = ui.interact(rect, ui.scope_id().with("preferences_more_tabs"), Sense::click());
         crate::a11y::menu_button(&resp, tr("More categories"), crate::a11y::menu_open(&resp));
-        if resp.hovered() || resp.has_focus() {
-            ui.painter().rect_filled(rect, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
-        }
+        crate::anim::wash_on(ui, &resp, resp.has_focus(), rect, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
         if resp.has_focus() {
             ui.painter().rect_stroke(rect, CornerRadius::same(crate::theme::RADIUS_CONTROL), Stroke::new(2.0, t.focus), StrokeKind::Inside);
         }

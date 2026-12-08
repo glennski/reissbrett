@@ -246,9 +246,7 @@ fn card(
             asked = Some(Act::Open(c.id));
         }
         let more_resp = ui.interact(more, Id::unique(("context_card_more", c.id)), Sense::click());
-        if more_resp.hovered() {
-            ui.painter().rect_filled(more, CornerRadius::same(5), t.hover);
-        }
+        crate::anim::wash(ui, &more_resp, more, CornerRadius::same(5), t.hover);
         icons::paint(ui.painter(), widgets::icon_glyph_rect(more), Icon::Dots, t.icon);
         let more_resp = more_resp.tip(trf("More for {name}", &[("name", &c.name)]));
         crate::right::menu_popup(&more_resp).show(|ui| {

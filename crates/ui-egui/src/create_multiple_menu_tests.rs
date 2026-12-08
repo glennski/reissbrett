@@ -1,7 +1,7 @@
 //! With two or more layers selected the Design panel's component button opens a menu (Create
 //! component, Create multiple components, Create component set); one layer keeps the plain click (#2088): drawn headless.
 
-use egui::accesskit::Node;
+use egui::accesskit::{Node, Role};
 use egui::{Event, PointerButton, Pos2, Rect, pos2};
 use reissbrett_doc::{NodeId, NodeKind};
 use reissbrett_engine::Session;
@@ -75,12 +75,15 @@ fn several_layers_open_a_menu_and_create_multiple_components_in_one_undo_step() 
     click_button(&mut u);
     assert_eq!(undo_len(&u), before, "opening the menu changes nothing");
     let all = nodes(&mut u);
-    // The menu's rows share an x with Create multiple components: exactly these two, in this order.
+    // The menu's rows share an x with Create multiple components: exactly these, in this order. The
+    // panel's own buttons (Resize to fit) can share that x, so only menu items count.
     let multiple = all.iter().find(|n| n.label() == Some("Create multiple components")).expect("the menu's second entry");
     let mb = bounds(multiple);
     let mut rows: Vec<(f32, String)> = all
         .iter()
-        .filter(|n| n.label().is_some() && (bounds(n).min.x - mb.min.x).abs() < 1.0 && (bounds(n).min.y - mb.min.y).abs() < 90.0)
+        .filter(|n| {
+            n.role() == Role::MenuItem && n.label().is_some() && (bounds(n).min.x - mb.min.x).abs() < 1.0 && (bounds(n).min.y - mb.min.y).abs() < 90.0
+        })
         .map(|n| (bounds(n).min.y, n.label().unwrap_or("").to_owned()))
         .collect();
     rows.sort_by(|a, b| a.0.total_cmp(&b.0));

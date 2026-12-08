@@ -941,7 +941,7 @@ fn row(ui: &mut Ui, t: &Tokens, width: f32, m: &CatalogModel, selected: bool, fa
     let price_shown = widgets::elide_font(ui, &price, price_w, semibold(11.0));
     ui.painter().text(pos2(price_x, rect.min.y + 22.0), egui::Align2::RIGHT_CENTER, price_shown, semibold(11.0), t.text);
     ui.painter().text(pos2(price_x, rect.min.y + 38.0), egui::Align2::RIGHT_CENTER, tr("In / Out · per 1M"), regular(9.5), t.text_secondary);
-    paint_star(ui, star_rect, favorite, if star.hovered() { t.text } else { t.icon_secondary });
+    paint_star(ui, star_rect, favorite, crate::anim::mix(t.icon_secondary, t.text, crate::anim::hover(ui, &star, true)));
     let label = format!("{name}, {}, {}, {}", m.id, caps, price);
     a11y::list_item(&resp, &label, selected);
     a11y::toggle(&star, &trf("Favorite {name}", &[("name", &m.name)]), favorite);
@@ -971,7 +971,7 @@ fn gone_row(ui: &mut Ui, t: &Tokens, width: f32, id: &str) -> RowClick {
         regular(10.0),
         t.danger_text,
     );
-    paint_star(ui, star_rect, true, if star.hovered() { t.text } else { t.icon_secondary });
+    paint_star(ui, star_rect, true, crate::anim::mix(t.icon_secondary, t.text, crate::anim::hover(ui, &star, true)));
     a11y::list_item(&resp, &trf("{model}, no longer listed by OpenRouter", &[("model", &id)]), false);
     a11y::toggle(&star, &trf("Favorite {name}", &[("name", &id)]), true);
     let star = star.on_hover_text(tr("Remove from favorites"));

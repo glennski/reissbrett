@@ -398,11 +398,7 @@ fn timeline(ui: &Ui, r: Rect, dot_y: f32, top: bool, bottom: bool, current: bool
 fn current_row(ui: &mut Ui, more: bool, active: bool) -> bool {
     let t = Tokens::get(ui.ctx());
     let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 36.0), Sense::click());
-    if active {
-        ui.painter().rect_filled(r, CornerRadius::ZERO, t.selected_row);
-    } else if resp.hovered() {
-        ui.painter().rect_filled(r, CornerRadius::ZERO, t.hover);
-    }
+    crate::anim::state_wash(ui, &resp, active, r, CornerRadius::ZERO, t.selected_row, t.hover);
     timeline(ui, r, r.center().y, false, more, true);
     ui.painter().text(pos2(r.min.x + TEXT_X, r.center().y), Align2::LEFT_CENTER, tr("Current version"), semibold(11.0), t.text);
     !active && resp.on_hover_text(tr("Back to the current version")).clicked()
@@ -562,9 +558,7 @@ pub fn preview_banner(app: &mut FigApp, ctx: &egui::Context, canvas: Rect) {
 fn autosave_group(ui: &mut Ui, n: usize, open: bool, last: bool) -> bool {
     let t = Tokens::get(ui.ctx());
     let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 32.0), Sense::click());
-    if resp.hovered() {
-        ui.painter().rect_filled(r, CornerRadius::ZERO, t.hover);
-    }
+    crate::anim::wash(ui, &resp, r, CornerRadius::ZERO, t.hover);
     timeline(ui, r, r.center().y, true, !last, false);
     let chevron = Rect::from_center_size(pos2(r.min.x + TEXT_X + 6.0, r.center().y), vec2(12.0, 12.0));
     icons::paint(ui.painter(), chevron, if open { Icon::Chevron } else { Icon::ChevronRight }, t.icon_secondary);

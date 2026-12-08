@@ -10,6 +10,9 @@ use egui::{Color32, ColorImage, Pos2, Rect, pos2};
 /// around the view. Together with [`PASSES`] this is the design's blur of about 40.
 const SIDE: usize = 96;
 
+/// How many pixels along each side of a cell are read when the image is reduced.
+const SAMPLES: usize = 3;
+
 /// How often the box blur of one pixel's radius runs on each axis; a few of them approach a
 /// Gaussian blur.
 const PASSES: usize = 2;
@@ -22,21 +25,23 @@ pub(super) fn frost(image: &ColorImage) -> ColorImage {
     }
     let k = w.max(h).div_ceil(SIDE).max(1);
     let (bw, bh) = (w.div_ceil(k), h.div_ceil(k));
-    // Averaged in premultiplied RGBA, so a transparent page doesn't darken the blur.
+    // Averaged in premultiplied RGBA, so a transparent page doesn't darken the blur. A cell is
+    // sampled on a grid of at most SAMPLES by SAMPLES of its pixels, not on all of them: the blur
+    // that follows loses the detail anyway, and the image around the view is a million pixels.
     let mut px = vec![[0.0_f32; 4]; bw * bh];
-    let mut count = vec![0.0_f32; bw * bh];
-    for y in 0..h {
-        for x in 0..w {
-            let c = image.pixels[y * w + x].to_array();
-            let i = (y / k) * bw + x / k;
-            for (sum, v) in px[i].iter_mut().zip(c) {
-                *sum += f32::from(v);
+    let step = k.div_ceil(SAMPLES).max(1);
+    for (i, cell) in px.iter_mut().enumerate() {
+        let (x0, y0) = ((i % bw) * k, (i / bw) * k);
+        let mut n = 0.0_f32;
+        for y in (y0..(y0 + k).min(h)).step_by(step) {
+            for x in (x0..(x0 + k).min(w)).step_by(step) {
+                for (sum, v) in cell.iter_mut().zip(image.pixels[y * w + x].to_array()) {
+                    *sum += f32::from(v);
+                }
+                n += 1.0;
             }
-            count[i] += 1.0;
         }
-    }
-    for (p, n) in px.iter_mut().zip(&count) {
-        p.iter_mut().for_each(|v| *v /= n);
+        cell.iter_mut().for_each(|v| *v /= n.max(1.0));
     }
     for _ in 0..PASSES {
         px = blur_axis(&px, bw, bh, true);
