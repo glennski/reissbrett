@@ -18,6 +18,7 @@ mod autopan;
 mod background;
 mod builder;
 mod drag_sprite;
+mod frost;
 pub(crate) mod input;
 pub(crate) use input::release_fields_for_press;
 mod outline;
@@ -84,6 +85,8 @@ pub struct CanvasState {
     /// The coarse image of the area around the view ([`render_worker::Surround`]), shown where
     /// the texture doesn't reach, and the file and page it is of.
     surround: Option<(egui::TextureHandle, reissbrett_render::View, (u64, NodeId))>,
+    /// A strongly blurred copy of that image ([`frost`]): what the side panels' glass lies over.
+    frost: Option<egui::TextureHandle>,
     submitted: Option<JobKey>,
     /// The dragged layers drawn from a texture of their own while the base render stays put
     /// ([`drag_sprite`]), and the gesture (its start document, held weakly) that can't have one.
@@ -181,6 +184,7 @@ impl Default for CanvasState {
             sharp: None,
             kept: Vec::new(),
             surround: None,
+            frost: None,
             submitted: None,
             sprite: None,
             sprite_declined: None,
@@ -465,6 +469,31 @@ pub(crate) fn page_background(app: &FigApp, ctx: &egui::Context, t: &Tokens) -> 
         .unwrap_or(t.canvas)
 }
 
+/// The blurred image of what the canvas shows around the view, with the screen rect it covers,
+/// for a side panel's glass to lie over: `None` before the first render of the file and page
+/// shown, in pixel preview (which keeps no image around the view), or in a browser's first frames.
+pub(crate) fn frost_backdrop(app: &FigApp, ppp: f32) -> Option<(egui::TextureId, Rect)> {
+    let ds = app.session.ds().ok()?;
+    let (_, view, of) = app.canvas.surround.as_ref()?;
+    if (ds.uid, ds.page) != *of || ds.view.pixel_preview_scale().is_some() {
+        return None;
+    }
+    let at = presented_image_rect(app.to_screen(view.origin.0, view.origin.1), view, ds.view.zoom, ppp, false);
+    Some((app.canvas.frost.as_ref()?.id(), at))
+}
+
+/// Paint the blurred canvas under `surface` (a side panel's rect) with its corners rounded to
+/// `radius`; false when there is none to paint and the page colour stays.
+pub(crate) fn paint_frost(app: &FigApp, painter: &egui::Painter, surface: Rect, radius: u8) -> bool {
+    let Some((texture, at)) = frost_backdrop(app, painter.ctx().pixels_per_point()) else { return false };
+    if !at.is_positive() {
+        return false;
+    }
+    let uv = frost::uv_under(at, surface);
+    painter.add(egui::epaint::RectShape::filled(surface, egui::CornerRadius::same(radius), Color32::WHITE).with_texture(texture, uv));
+    true
+}
+
 /// Run one canvas pass: update the viewport size and first-fit zoom; handle pointer/key input
 /// and accessibility; draw the drop overlay, guides, live pointer and preedit; request/poll
 /// renders and upload the texture; draw the page background and last texture; then draw overlays,
@@ -558,6 +587,11 @@ pub fn show(app: &mut FigApp, ui: &mut Ui, worker: &mut Worker) {
         && let render_worker::Pixels::Whole(image) = around.image
     {
         let of = (around.uid, around.page);
+        let blurred = frost::frost(&image);
+        match &mut app.canvas.frost {
+            Some(t) => t.set(blurred, egui::TextureOptions::LINEAR),
+            None => app.canvas.frost = Some(ctx.load_texture("reissbrett-canvas-frost", blurred, egui::TextureOptions::LINEAR)),
+        }
         match &mut app.canvas.surround {
             Some((t, view, at)) => {
                 t.set(image, egui::TextureOptions::LINEAR);

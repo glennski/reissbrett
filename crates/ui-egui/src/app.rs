@@ -411,7 +411,7 @@ impl FigApp {
                 edges.push(("left", x, left_w, grows));
             }
             side(true, "left_panel").resizable(false).exact_size(left_w).show_separator_line(false).frame(pane_frame()).show(ui, |ui| {
-                let surface = pane_surface(ui, &t);
+                let surface = pane_surface(self, ui, &t);
                 let label = match self.ui.left_tab {
                     _ if self.ui.versions.open => i18n::tr("Version history"),
                     LeftTab::File => i18n::tr("Layers"),
@@ -436,7 +436,7 @@ impl FigApp {
                 edges.push(("right", x, right_w, grows));
             }
             side(false, "right_panel").resizable(false).exact_size(right_w).show_separator_line(false).frame(pane_frame()).show(ui, |ui| {
-                let surface = pane_surface(ui, &t);
+                let surface = pane_surface(self, ui, &t);
                 let label = right_tab_label(self.ui.right_tab);
                 a11y::region(&mut self.ui.nav, ui, a11y::Region::Properties, egui::accesskit::Role::Pane, label);
                 let doc_uid = self.session.ds().ok().map(|d| d.uid);
@@ -581,10 +581,12 @@ fn pane_frame() -> egui::Frame {
 
 /// Paint a pane's visible surface, the area its frame leaves, rounded to [`theme::RADIUS_PANEL`]
 /// (the workspace's R28 less the inset); returns it. The panel's contents draw over it. The fill is
-/// the glass panel token: translucent over the workspace behind it (not blurred; egui can't).
-fn pane_surface(ui: &egui::Ui, t: &theme::Tokens) -> egui::Rect {
+/// the glass panel token over a blurred copy of the canvas (see `canvas::frost`).
+fn pane_surface(app: &FigApp, ui: &egui::Ui, t: &theme::Tokens) -> egui::Rect {
     let surface = ui.max_rect();
     theme::float_shadow(ui.painter(), surface, theme::RADIUS_PANEL, t);
+    // What the canvas shows around the view, blurred, under the glass.
+    canvas::paint_frost(app, ui.painter(), surface, theme::RADIUS_PANEL);
     ui.painter().rect_filled(surface, egui::CornerRadius::same(theme::RADIUS_PANEL), t.glass_panel);
     surface
 }
