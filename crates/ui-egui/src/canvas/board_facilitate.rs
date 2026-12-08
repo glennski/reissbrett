@@ -28,7 +28,7 @@ const SCOPES: [(&str, &str); 3] = [("all", tr_noop("All objects")), ("stickies",
 /// board), or running (your votes left).
 enum VoteView {
     Off { results: bool },
-    Running { left: u32, question: String },
+    Running { left: u32, question: String, ends: Option<u64> },
 }
 
 fn vote_view(app: &FigApp) -> VoteView {
@@ -36,7 +36,7 @@ fn vote_view(app: &FigApp) -> VoteView {
     match &doc.vote {
         Some(vote) if !vote.ended => {
             let used: u32 = facilitate::mine(doc, &facilitate::voter(&app.session, &Value::Null)).iter().map(|m| m.1).sum();
-            VoteView::Running { left: vote.per_person.saturating_sub(used), question: vote.question.clone() }
+            VoteView::Running { left: vote.per_person.saturating_sub(used), question: vote.question.clone(), ends: vote.ends }
         }
         ended => VoteView::Off { results: ended.is_some() || !doc.vote_history.is_empty() },
     }
@@ -50,6 +50,16 @@ pub fn show(app: &mut FigApp, ctx: &egui::Context, canvas: Rect) {
     }
     let timer = doc.timer;
     let now = facilitate::now_ms();
+    // A vote with a time limit wakes the pill each second and closes itself when it is up.
+    if let Some(ends) = doc.vote.as_ref().filter(|v| !v.ended).and_then(|v| v.ends) {
+        if ends <= now {
+            if app.session.active_read_only().is_none() {
+                app.run("board.vote", json!({"action": "end"}));
+            }
+        } else {
+            ctx.request_repaint_after(Duration::from_millis((ends - now) % 1000 + 5));
+        }
+    }
     if let Some(left) = timer.filter(|t| matches!(t, BoardTimer::Running { .. })).map(|t| t.left(now)).filter(|l| *l > 0) {
         // Wake when the shown second changes; nothing else ticks.
         ctx.request_repaint_after(Duration::from_millis(left % 1000 + 5));
@@ -171,7 +181,7 @@ fn vote_part(app: &mut FigApp, ui: &mut Ui, vote: VoteView, editable: bool, t: &
                 results_popup(app, &resp, editable);
             }
         }
-        VoteView::Running { left, question } => {
+        VoteView::Running { left, question, ends } => {
             let (r, resp) = ui.allocate_exact_size(vec2(20.0, CELL), egui::Sense::hover());
             icons::paint(ui.painter(), Rect::from_center_size(r.center(), vec2(16.0, 16.0)), Icon::Vote, t.accent_text);
             let hint = tr("Click objects to vote; click your badge to take a vote back");
@@ -187,6 +197,12 @@ fn vote_part(app: &mut FigApp, ui: &mut Ui, vote: VoteView, editable: bool, t: &
                 ui.add_space(6.0);
             }
             ui.label(RichText::new(trn("{n} votes left", left as usize, &[])).font(regular(12.0)).color(t.text)).on_hover_text(hint);
+            if let Some(ends) = ends {
+                // The time left, as wide as the same clock in zeros so the pill keeps its size.
+                let text = facilitate::clock(ends.saturating_sub(facilitate::now_ms()));
+                ui.add_space(6.0);
+                ui.label(RichText::new(text).font(semibold(12.0)).color(t.text)).on_hover_text(tr("Time left in the vote"));
+            }
             ui.add_space(4.0);
             if editable && widgets::button(ui, tr("End vote"), true, true).clicked() {
                 app.run("board.vote", json!({"action": "end"}));
@@ -225,6 +241,7 @@ fn vote_popup(app: &mut FigApp, anchor: &egui::Response) {
             widgets::label(ui, tr("Votes per person"), secondary);
             ui.add(egui::DragValue::new(&mut votes).range(1..=99));
         });
+        let duration = duration_choice(ui);
         for (i, (_, label)) in SCOPES.iter().enumerate() {
             // The selection is offered while there is one.
             if (i != 2 || selected) && widgets::radio(ui, on == i, tr(label)) {
@@ -241,12 +258,58 @@ fn vote_popup(app: &mut FigApp, anchor: &egui::Response) {
             if !question.trim().is_empty() {
                 params["question"] = json!(question.trim());
             }
+            if let Some(minutes) = duration {
+                params["minutes"] = json!(minutes);
+            }
             if app.run("board.vote", params).is_some() {
                 ui.data_mut(|d| d.remove::<String>(question_id));
             }
             ui.close();
         }
     });
+}
+
+/// How long a vote may run: the choices of the duration menu, in minutes (`None`: until it is
+/// ended). The custom row asks for its own number.
+const DURATIONS: [(&str, Option<u32>); 4] =
+    [("Quick: 2 minutes", Some(2)), ("Medium: 15 minutes", Some(15)), ("Until tomorrow: 24 hours", Some(24 * 60)), ("No time limit", None)];
+const CUSTOM: usize = 4;
+
+/// The duration menu of the start dialog and, for "Custom", a minutes field. Returns the minutes
+/// to start the vote with (`None`: no time limit).
+fn duration_choice(ui: &mut Ui) -> Option<u32> {
+    let (pick_id, custom_id) = (egui::Id::unique("board_vote_duration"), egui::Id::unique("board_vote_custom_minutes"));
+    let mut pick: usize = ui.data(|d| d.get_temp(pick_id)).unwrap_or(3);
+    let mut custom: u32 = ui.data(|d| d.get_temp(custom_id)).unwrap_or(30);
+    let secondary = Tokens::get(ui.ctx()).text_secondary;
+    widgets::label(ui, tr("Duration"), secondary);
+    let label = if pick == CUSTOM { trf("Custom: {n} minutes", &[("n", &custom)]) } else { tr(DURATIONS[pick].0).to_string() };
+    let width = ui.available_width();
+    let resp = widgets::dropdown(ui, &label, width, None);
+    crate::a11y::combo(&resp, tr("Duration"), &label, crate::a11y::menu_open(&resp));
+    crate::right::menu_popup(&resp).show(|ui| {
+        for (i, (name, _)) in DURATIONS.iter().enumerate() {
+            if crate::right::menu_item(ui, tr(name), "") {
+                pick = i;
+                ui.close();
+            }
+        }
+        if crate::right::menu_item(ui, tr("Custom…"), "") {
+            pick = CUSTOM;
+            ui.close();
+        }
+    });
+    if pick == CUSTOM {
+        ui.horizontal(|ui| {
+            widgets::label(ui, tr("Minutes"), secondary);
+            ui.add(egui::DragValue::new(&mut custom).range(1..=facilitate::VOTE_MINUTES_MAX).speed(0.5));
+        });
+    }
+    ui.data_mut(|d| {
+        d.insert_temp(pick_id, pick);
+        d.insert_temp(custom_id, custom);
+    });
+    if pick == CUSTOM { Some(custom) } else { DURATIONS[pick].1 }
 }
 
 /// Ended votes' results, newest first with arrows to earlier ones: each object, most votes first,

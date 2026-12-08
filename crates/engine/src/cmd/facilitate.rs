@@ -50,7 +50,7 @@ pub fn specs() -> Vec<CommandSpec> {
         spec!(
             "board.vote",
             "Voting session",
-            "{action: start|cast|retract|end|clear|delete, votes? (start: per person, 1–99, default 3), question? (start: what it is about, up to 200 characters), on? (start: all|stickies|selection; default all), ids? (start with on: selection; default the selection), id (cast, retract: the object), index (delete: which kept results, 0 the oldest), voter? (default you)} → the vote's state (as board.voteResults)  one vote at a time; others' votes show once it ends, and its results are kept in the file (the last 20 votes'); clear takes the results off the board, delete removes kept ones",
+            "{action: start|cast|retract|end|clear|delete, votes? (start: per person, 1–99, default 3), question? (start: what it is about, up to 200 characters), minutes? (start: closes by itself after this many minutes, 1–10080; without it the vote runs until it is ended), on? (start: all|stickies|selection; default all), ids? (start with on: selection; default the selection), id (cast, retract: the object), index (delete: which kept results, 0 the oldest), voter? (default you)} → the vote's state (as board.voteResults)  one vote at a time; others' votes show once it ends, and its results are kept in the file (the last 20 votes'); clear takes the results off the board, delete removes kept ones",
             false,
             vote_cmd
         ),
@@ -234,6 +234,9 @@ fn on_board(doc: &Document, r: &VoteRecord) -> bool {
     doc.vote.as_ref().is_some_and(|v| v.ended && *v == r.vote) && doc.votes == r.ballots
 }
 
+/// The longest a vote runs by itself: a week.
+pub const VOTE_MINUTES_MAX: u32 = 10_080;
+
 /// `board.vote {action: start}`: a new vote (votes per person, on what), clearing the last results.
 fn start_vote(s: &mut Session, p: &Value, cmd: &str) -> Result<()> {
     if s.doc()?.vote.as_ref().is_some_and(|v| !v.ended) {
@@ -263,10 +266,20 @@ fn start_vote(s: &mut Session, p: &Value, cmd: &str) -> Result<()> {
     if question.chars().count() > VOTE_QUESTION_MAX {
         return Err(bad(cmd, format!("`question` is at most {VOTE_QUESTION_MAX} characters")));
     }
+    // How long it runs: whole minutes up to a week; without `minutes` it runs until it is ended.
+    let ends = match p.get("minutes").filter(|v| !v.is_null()) {
+        Some(_) => {
+            let m = num(p, "minutes")
+                .filter(|n| n.fract() == 0.0 && (1.0..=f64::from(VOTE_MINUTES_MAX)).contains(n))
+                .ok_or_else(|| bad(cmd, "`minutes` must be a whole number from 1 to 10080 (a week)"))?;
+            Some(now_ms().saturating_add(m as u64 * 60_000))
+        }
+        None => None,
+    };
     let by = crate::board::author(s);
     let doc = s.doc_mut()?;
     doc.votes.clear();
-    doc.vote = Some(Vote { per_person: per, scope, ended: false, by, question });
+    doc.vote = Some(Vote { per_person: per, scope, ended: false, by, question, ends });
     Ok(())
 }
 
@@ -276,6 +289,9 @@ fn change_ballot(s: &mut Session, p: &Value, cmd: &str, who: &str, cast: bool) -
     let target = id(p, "id").ok_or_else(|| bad(cmd, "`id` must be the object to vote on"))?;
     let doc = s.doc()?;
     let vote = running(cmd, doc)?;
+    if vote.ends.is_some_and(|e| e <= now_ms()) {
+        return Err(EngineError::Disabled(cmd.into(), "the time of this vote is up".into()));
+    }
     let mut ballot: Vec<NodeId> = vote.counted(doc, doc.votes.get(who).map_or(&[], Vec::as_slice)).collect();
     if cast {
         if !vote.scope.takes(doc, target) {
@@ -446,6 +462,7 @@ fn vote_json(s: &Session, who: &str) -> Result<Value> {
         "on": on,
         "by": vote.by,
         "question": vote.question,
+        "ends": vote.ends,
         "left": vote.per_person.saturating_sub(used),
         "mine": mine.iter().map(|(id, n)| json!({"id": id, "votes": n})).collect::<Vec<_>>(),
         "voters": voters,
