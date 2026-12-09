@@ -498,7 +498,7 @@ fn header(app: &mut FigApp, ui: &mut Ui, doc: &Document, sel: &[NodeId]) {
         Some(l) if sel.len() == 1 => tr(l).to_string(),
         // The plural ("Frames") is a key of its own.
         Some(l) => tr(&format!("{l}s")).to_string(),
-        None if sel.len() > 1 => trn("{n} layers", sel.len(), &[]).into(),
+        None if sel.len() > 1 => trn("{n} layers", sel.len(), &[]),
         None => tr("Mixed").into(),
     };
     let is_frame = sel.len() == 1 && sel.first().and_then(|i| doc.node(*i)).is_some_and(|n| matches!(n.kind, NodeKind::Frame));

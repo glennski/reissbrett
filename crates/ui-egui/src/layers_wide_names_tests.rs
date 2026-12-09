@@ -201,9 +201,9 @@ fn a_paragraph_named_text_layer_widens_the_list_no_more_than_the_name_cap() {
     let mut s = Session::new();
     named(&mut s, &"After the Chicago World's Fair, Tiffany built Laurelton Hall on Long Island. ".repeat(4), None);
     let mut u = Ui::new(s);
-    let (elided, p, size) = painted(&mut u, "After the Chicago");
+    let (elided, _, size) = painted(&mut u, "After the Chicago");
     assert!(elided, "a paragraph elides at the cap");
-    assert!(p.x + size.x <= p.x + 400.0 + 1.0, "the name takes at most 400 pt: {}", size.x);
+    assert!(size.x <= crate::layers::NAME_ROOM + 1.0, "the name takes at most the cap: {}", size.x);
 }
 
 /// The bounds of the buttons named `label` (AccessKit), from left to right.

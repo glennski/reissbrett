@@ -818,9 +818,9 @@ pub(crate) fn list_width(ui: &Ui) -> f32 {
 }
 
 /// A name's room on a row stops growing here: a name of thousands of characters (#1650) elides
-/// past it instead of making the list that wide. 400 pt still holds a long variant name
-/// (`Size=small, Type=primary, State=default, Icon=leading, Width=full`) in full.
-pub(crate) const NAME_ROOM: f32 = 400.0;
+/// past it instead of making the list that wide. 520 pt holds a long variant name
+/// (`Size=small, Type=primary, State=default, Icon=leading, Width=full`) in full at the 13 pt rows.
+pub(crate) const NAME_ROOM: f32 = 520.0;
 
 /// A row's name: the layer's, or its kind's label when it has none.
 fn row_name(n: &reissbrett_doc::Node) -> &str {
