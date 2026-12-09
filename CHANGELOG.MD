@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.21.0] - unreleased
+## [0.21.0] - 2026-12-09
 
 Version 0.21.0 is the redesign of the whole interface plus the work that came with it. The shell is
 neutral (Zinc greys, no cyan outside the canvas) with floating glass panels over a blurred copy of the
