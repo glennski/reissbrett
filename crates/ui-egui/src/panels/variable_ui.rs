@@ -214,9 +214,7 @@ pub fn variable_row(ui: &mut Ui, vars: &Variables, v: &Variable, width: f32, cur
     let t = Tokens::get(ui.ctx());
     let (r, resp) = ui.allocate_exact_size(vec2(width, 26.0), Sense::click());
     crate::a11y::radio(&resp, &v.name, current);
-    if resp.hovered() {
-        ui.painter().rect_filled(r, CornerRadius::same(5), t.menu_hover);
-    }
+    crate::anim::wash(ui, &resp, r, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.menu_hover);
     let value = vars.resolve(&v.id, &std::collections::BTreeMap::new());
     let lead = Rect::from_center_size(pos2(r.min.x + 12.0, r.center().y), vec2(14.0, 14.0));
     match &value {
@@ -437,7 +435,7 @@ pub fn paint_chip(app: &mut FigApp, ui: &mut Ui, ids: &[NodeId], key: &str, name
     let cresp = ui.interact(chip, id, Sense::click()).on_hover_text(name).on_hover_cursor(egui::CursorIcon::PointingHand);
     crate::a11y::combo(&cresp, &short, name, open);
     ui.painter().rect_filled(chip, CornerRadius::same(4), t.hover);
-    let edge = if cresp.hovered() { t.icon_secondary } else { t.border };
+    let edge = crate::anim::mix(t.border, t.icon_secondary, crate::anim::hover(ui, &cresp, true));
     ui.painter().rect_stroke(chip, CornerRadius::same(4), Stroke::new(1.0, edge), egui::StrokeKind::Inside);
     widgets::paint_two_lines_elided(ui, &short, chip.shrink2(vec2(4.0, 0.0)), regular(11.0), t.text);
     let dr = Rect::from_center_size(pos2(text_r.max.x - 9.0, r.center().y), vec2(18.0, 18.0));
@@ -467,9 +465,7 @@ pub fn variable_button(ui: &mut Ui, rect: Rect, id: Id) -> bool {
     let t = Tokens::get(ui.ctx());
     let b = Rect::from_center_size(pos2(rect.max.x - 11.0, rect.center().y), vec2(18.0, 18.0));
     let resp = ui.interact(b, id, Sense::click()).tip(tr("Apply variable"));
-    if resp.hovered() {
-        ui.painter().rect_filled(b, CornerRadius::same(4), t.hover);
-    }
+    crate::anim::wash(ui, &resp, b, CornerRadius::same(4), t.hover);
     icons::paint(ui.painter(), b.shrink(3.0), Icon::Variable, t.icon_secondary);
     resp.clicked()
 }

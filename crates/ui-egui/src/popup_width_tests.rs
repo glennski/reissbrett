@@ -57,11 +57,11 @@ fn a_menu_is_as_wide_as_its_widest_row_and_does_not_wrap() {
     let [menu] = shown.as_slice() else { panic!("one menu open: {shown:?}") };
     let width = |s: &str, size: f32| ctx.fonts_mut(|f| f.layout_no_wrap(crate::toolbar::pretty_shortcut(s), regular(size), Color32::WHITE).size().x);
     let content =
-        items.iter().map(|(l, k)| menu_row_width(width(l, 11.5), if k.is_empty() { 0.0 } else { width(k, 11.0) + 8.0 }).ceil()).fold(0.0, f32::max);
+        items.iter().map(|(l, k)| menu_row_width(width(l, 12.0), if k.is_empty() { 0.0 } else { width(k, 12.0) + 8.0 }).ceil()).fold(0.0, f32::max);
     let expected = content + frame_margins(&ctx);
     assert!((menu.width() - expected).abs() <= 2.0, "menu {} wide, content needs {expected}", menu.width());
     // One line per row.
-    let rows = 26.0 * items.len() as f32;
+    let rows = 28.0 * items.len() as f32;
     assert!(menu.height() < rows + 40.0, "menu {} tall for {rows} of rows", menu.height());
 }
 
@@ -81,8 +81,10 @@ fn right_panel_dropdown_menus_fit_the_panel() {
     }
     // With nothing selected, Inspect lists the frames ready for dev under a filter dropdown, the
     // only control on that panel: click down the panel until it opens.
-    let panel_left = SCREEN.x - app.ui.right_width;
-    let x = panel_left + app.ui.right_width / 2.0;
+    // The Inspect tab is at least as wide as the code and specs it holds.
+    let panel_w = app.ui.right_width.max(crate::dev_mode::INSPECTOR_WIDTH);
+    let panel_left = SCREEN.x - panel_w;
+    let x = panel_left + panel_w / 2.0;
     let mut menu = None;
     for y in (140..600).step_by(6) {
         let at = pos2(x, y as f32);
@@ -97,9 +99,9 @@ fn right_panel_dropdown_menus_fit_the_panel() {
     }
     let menu = menu.expect("the Ready for dev filter menu opens");
     // The dropdown spans the panel less its padding; its three short options fit in that.
-    let dropdown = app.ui.right_width - 2.0 * crate::widgets::PAD;
+    let dropdown = panel_w - 2.0 * crate::widgets::PAD;
     assert!(menu.width() >= dropdown - 16.0, "menu {menu:?} at least as wide as its dropdown ({dropdown})");
-    assert!(menu.width() <= app.ui.right_width, "menu {menu:?} fits the {} px panel", app.ui.right_width);
+    assert!(menu.width() <= panel_w, "menu {menu:?} fits the {panel_w} px panel");
     assert!(menu.max.x <= SCREEN.x && menu.min.x >= panel_left - 8.0, "menu {menu:?} inside the window, under the panel");
 }
 

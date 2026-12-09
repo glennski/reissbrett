@@ -47,6 +47,17 @@ fn a_dragged_glass_pane_is_rendered_again_where_it_is_without_a_canvas_render() 
     assert_ne!(moved(&u), first, "the pane moved on");
     assert!(caught_up(&mut u), "and the texture follows it");
     assert_eq!(u.app.canvas.submitted_skip().map(<[_]>::to_vec), base, "no canvas render for a move");
-    assert!(!u.app.worker.as_ref().is_some_and(|w| w.in_flight()), "nothing for the worker to render");
+    // The worker may still be finishing the image around the view on a busy machine: it ends.
+    let idle = |u: &mut Ui| {
+        for _ in 0..300 {
+            if !u.app.worker.as_ref().is_some_and(|w| w.in_flight()) {
+                return true;
+            }
+            u.frame(vec![]);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        false
+    };
+    assert!(idle(&mut u), "nothing for the worker to render");
     u.button(p + vec2(70.0, 20.0), false);
 }

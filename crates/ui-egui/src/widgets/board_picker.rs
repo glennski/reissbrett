@@ -95,9 +95,7 @@ fn picker(app: &mut FigApp, ui: &mut Ui, anchor: Rect, bottom: f32, t: &Tokens) 
             a11y::menu_item(&resp, label, "", None);
             a11y::own_focus(&resp);
             let p = ui.painter();
-            if resp.hovered() || resp.has_focus() {
-                p.rect_filled(r, CornerRadius::same(8), t.menu_hover);
-            }
+            crate::anim::wash_on(ui, &resp, resp.has_focus(), r, CornerRadius::same(8), t.menu_hover);
             let pic = Rect::from_min_size(r.min + vec2(4.0, 4.0), vec2(CARD.x - 8.0, PICTURE_H));
             p.rect_filled(pic, CornerRadius::same(6), crate::theme::c32(reissbrett_doc::BOARD_PAGE));
             p.rect_stroke(pic, CornerRadius::same(6), Stroke::new(1.0, t.border), StrokeKind::Inside);

@@ -1,6 +1,10 @@
+use crate::dialogs::DialogExt;
+use crate::i18n::tr_noop;
+use crate::panels::quality_field::quality_field;
+
 use super::{
     Align2, Context, CornerRadius, ExportFormat, ExportSetting, ExportSize, FigApp, Path, RichText, Sense, Stroke, Tokens, Value, export_files,
-    export_jobs, export_layers, exportable_layers, json, regular, save_one, suggested_name, tr, tr_noop, trf, trn, vec2, window,
+    export_jobs, export_layers, exportable_layers, json, regular, save_one, suggested_name, tr, trf, trn, vec2, window,
 };
 
 /// A `.fig` Save as result is an export; only native saves report that the document was saved.
@@ -126,7 +130,17 @@ pub(super) fn export_dialog(app: &mut FigApp, ctx: &Context) {
     let with_settings = if sel.is_empty() { exportable_layers(&doc, page) } else { sel };
     let jobs = export_jobs(&doc, &with_settings);
     let print = app.ui.pdf_print;
-    let preset = |size: f64, format| ExportSetting { size: ExportSize::Scale { value: size }, format, print, ..Default::default() };
+    // The JPG quality the one-off JPG export takes (kept while the app runs; PNG and the other
+    // formats have no quality, so the others keep the default, which is not written).
+    let quality_id = egui::Id::unique("export_dialog_jpg_quality");
+    let quality: u8 = ctx.data(|d| d.get_temp(quality_id)).unwrap_or(ExportSetting::DEFAULT_QUALITY);
+    let preset = |size: f64, format| ExportSetting {
+        size: ExportSize::Scale { value: size },
+        format,
+        print,
+        quality: if format == ExportFormat::Jpg { quality } else { ExportSetting::DEFAULT_QUALITY },
+        ..Default::default()
+    };
     let presets = [
         preset(1.0, ExportFormat::Png),
         preset(2.0, ExportFormat::Png),
@@ -141,7 +155,7 @@ pub(super) fn export_dialog(app: &mut FigApp, ctx: &Context) {
     // The dialog grows with the file (layers with settings, context entries): it scrolls inside the
     // screen, so its last lines (the context notice and the Markdown option) stay reachable.
     let max_height = (ctx.content_rect().height() - 120.0).max(160.0);
-    window(tr("Export"), ctx).open(&mut open).show(ctx, |ui| {
+    window(tr("Export"), ctx).show_dialog(ctx, tr("Export"), &mut open, |ui| {
         ui.set_width(320.0);
         egui::ScrollArea::vertical().id_salt("export_dialog_scroll").max_height(max_height).auto_shrink([false, true]).show(ui, |ui| {
             let caption = |ui: &mut egui::Ui, s: &str| {
@@ -156,9 +170,7 @@ pub(super) fn export_dialog(app: &mut FigApp, ctx: &Context) {
             let row_tip = |ui: &mut egui::Ui, label: &str, tip: Option<&str>| {
                 let (r, resp) = ui.allocate_exact_size(vec2(320.0, 30.0), Sense::click());
                 resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
-                if resp.hovered() {
-                    ui.painter().rect_filled(r, CornerRadius::same(5), t.hover);
-                }
+                crate::anim::wash(ui, &resp, r, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
                 ui.painter().text(r.left_center() + vec2(10.0, 0.0), Align2::LEFT_CENTER, label, regular(12.0), t.text);
                 match tip {
                     Some(tip) => resp.on_hover_text(tip).clicked(),
@@ -197,12 +209,24 @@ pub(super) fn export_dialog(app: &mut FigApp, ctx: &Context) {
                 if row_tip(ui, &label, crate::export_panel::format_tip(p.format)) {
                     choice = Some(ExportChoice::Once(p.clone()));
                 }
-            }
-            // The PDF preset's print options.
-            ui.add_space(6.0);
-            caption(ui, tr("PDF print options"));
-            if let Some(next) = crate::export_panel::print_options(ui, egui::Id::unique("export_dialog_print"), &print) {
-                app.ui.pdf_print = next;
+                // The fields of a format sit under its own row, not under all of them.
+                match p.format {
+                    ExportFormat::Jpg => {
+                        caption(ui, tr("JPG quality"));
+                        if let Some(q) = quality_field(ui, egui::Id::unique("export_dialog_jpg_quality_field"), quality, tr("Quality")) {
+                            ctx.data_mut(|d| d.insert_temp(quality_id, q));
+                        }
+                        ui.add_space(6.0);
+                    }
+                    ExportFormat::Pdf => {
+                        caption(ui, tr("PDF print options"));
+                        if let Some(next) = crate::export_panel::print_options(ui, egui::Id::unique("export_dialog_print"), &print) {
+                            app.ui.pdf_print = next;
+                        }
+                        ui.add_space(6.0);
+                    }
+                    _ => {}
+                }
             }
             divider(ui);
             caption(ui, &trn("{n} layers as PNGs in an app project's folders", ids.len(), &[]));

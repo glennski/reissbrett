@@ -187,10 +187,14 @@ pub(crate) fn has_text(shapes: &[Shape], s: &str) -> bool {
     texts(shapes).iter().any(|(t, _, _)| t == s)
 }
 
-/// The middle of the text `s` on screen.
+/// The middle of the text `s` on screen: where a control too narrow for it shows it cut short
+/// with an ellipsis, that is the text.
 pub(crate) fn text_center(shapes: &[Shape], s: &str) -> Pos2 {
-    let (_, p, size) = texts(shapes).into_iter().find(|(t, _, _)| t == s).unwrap_or_else(|| panic!("no text {s:?}"));
-    p + size / 2.0
+    let all = texts(shapes);
+    let cut_short = |t: &str| t.strip_suffix('…').is_some_and(|head| !head.is_empty() && s.starts_with(head));
+    let (_, p, size) =
+        all.iter().find(|(t, _, _)| t == s).or_else(|| all.iter().find(|(t, _, _)| cut_short(t))).unwrap_or_else(|| panic!("no text {s:?}"));
+    *p + *size / 2.0
 }
 
 /// Filled polygons and outlines in `c`.

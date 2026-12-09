@@ -6,7 +6,9 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use reissbrett_doc::{Ballots, BoardTimer, Document, NodeId, TIMER_MAX_MS, VOTE_HISTORY_MAX, VOTES_MAX, Vote, VoteRecord, VoteScope};
+use reissbrett_doc::{
+    Ballots, BoardTimer, Document, NodeId, TIMER_MAX_MS, VOTE_HISTORY_MAX, VOTE_QUESTION_MAX, VOTES_MAX, Vote, VoteRecord, VoteScope,
+};
 use reissbrett_geom::{Point, Rect};
 use serde_json::{Value, json};
 
@@ -48,14 +50,14 @@ pub fn specs() -> Vec<CommandSpec> {
         spec!(
             "board.vote",
             "Voting session",
-            "{action: start|cast|retract|end|clear|delete, votes? (start: per person, 1–99, default 3), on? (start: all|stickies|selection; default all), ids? (start with on: selection; default the selection), id (cast, retract: the object), index (delete: which kept results, 0 the oldest), voter? (default you)} → the vote's state (as board.voteResults)  one vote at a time; others' votes show once it ends, and its results are kept in the file (the last 20 votes'); clear takes the results off the board, delete removes kept ones",
+            "{action: start|cast|retract|end|clear|delete, votes? (start: per person, 1–99, default 3), question? (start: what it is about, up to 200 characters), minutes? (start: closes by itself after this many minutes, 1–10080; without it the vote runs until it is ended), on? (start: all|stickies|selection; default all), ids? (start with on: selection; default the selection), id (cast, retract: the object), index (delete: which kept results, 0 the oldest), voter? (default you)} → the vote's state (as board.voteResults)  one vote at a time; others' votes show once it ends, and its results are kept in the file (the last 20 votes'); clear takes the results off the board, delete removes kept ones",
             false,
             vote_cmd
         ),
         spec!(
             "board.voteResults",
             "Voting results",
-            "{voter?} → {state: off|running|ended, votesPerPerson, on, by, left (your votes left), mine [{id, votes}], voters, results? [{id, name, votes, rank, voters: [{voter, name (null: someone who left the live session), votes}]}] (once ended, most votes first, with who voted for each), sessions [{index (in the kept results, 0 the oldest; null for one not kept), onBoard, ended (ms since 1970), votesPerPerson, on, by, results}] (every ended vote's results, newest first)}",
+            "{voter?} → {state: off|running|ended, votesPerPerson, on, by, question (empty when none), left (your votes left), mine [{id, votes}], voters, results? [{id, name, votes, rank, voters: [{voter, name (null: someone who left the live session), votes}]}] (once ended, most votes first, with who voted for each), sessions [{index (in the kept results, 0 the oldest; null for one not kept), onBoard, ended (ms since 1970), votesPerPerson, on, by, question, results}] (every ended vote's results, newest first)}",
             false,
             |s, p| {
                 require(s, "board.voteResults")?;
@@ -197,9 +199,11 @@ fn vote_cmd(s: &mut Session, p: &Value) -> Result<Value> {
 fn end_vote(s: &mut Session, cmd: &str) -> Result<()> {
     running(cmd, s.doc()?)?;
     let names = s.doc()?.votes.keys().filter_map(|k| voter_name(s, k).filter(|n| n != k).map(|n| (k.clone(), n))).collect();
-    let ended = now_ms();
+    let now = now_ms();
     let doc = s.doc_mut()?;
     if let Some(v) = doc.vote.as_mut() {
+        // A vote that ran out by itself ended when its time was up, not when somebody noticed.
+        let ended = v.ends.filter(|e| *e <= now).unwrap_or(now);
         v.ended = true;
         doc.vote_history.push(VoteRecord { vote: v.clone(), ballots: doc.votes.clone(), names, ended });
         let extra = doc.vote_history.len().saturating_sub(VOTE_HISTORY_MAX);
@@ -232,6 +236,9 @@ fn on_board(doc: &Document, r: &VoteRecord) -> bool {
     doc.vote.as_ref().is_some_and(|v| v.ended && *v == r.vote) && doc.votes == r.ballots
 }
 
+/// The longest a vote runs by itself: a week.
+pub const VOTE_MINUTES_MAX: u32 = 10_080;
+
 /// `board.vote {action: start}`: a new vote (votes per person, on what), clearing the last results.
 fn start_vote(s: &mut Session, p: &Value, cmd: &str) -> Result<()> {
     if s.doc()?.vote.as_ref().is_some_and(|v| !v.ended) {
@@ -256,10 +263,25 @@ fn start_vote(s: &mut Session, p: &Value, cmd: &str) -> Result<()> {
         }
         other => return Err(bad(cmd, format!("unknown `on` `{other}` (all|stickies|selection)"))),
     };
+    // The question as kept (without the spaces around it) is what the limit counts.
+    let question = string(p, "question").map(|q| q.trim().to_string()).unwrap_or_default();
+    if question.chars().count() > VOTE_QUESTION_MAX {
+        return Err(bad(cmd, format!("`question` is at most {VOTE_QUESTION_MAX} characters")));
+    }
+    // How long it runs: whole minutes up to a week; without `minutes` it runs until it is ended.
+    let ends = match p.get("minutes").filter(|v| !v.is_null()) {
+        Some(_) => {
+            let m = num(p, "minutes")
+                .filter(|n| n.fract() == 0.0 && (1.0..=f64::from(VOTE_MINUTES_MAX)).contains(n))
+                .ok_or_else(|| bad(cmd, "`minutes` must be a whole number from 1 to 10080 (a week)"))?;
+            Some(now_ms().saturating_add(m as u64 * 60_000))
+        }
+        None => None,
+    };
     let by = crate::board::author(s);
     let doc = s.doc_mut()?;
     doc.votes.clear();
-    doc.vote = Some(Vote { per_person: per, scope, ended: false, by });
+    doc.vote = Some(Vote { per_person: per, scope, ended: false, by, question, ends });
     Ok(())
 }
 
@@ -269,6 +291,9 @@ fn change_ballot(s: &mut Session, p: &Value, cmd: &str, who: &str, cast: bool) -
     let target = id(p, "id").ok_or_else(|| bad(cmd, "`id` must be the object to vote on"))?;
     let doc = s.doc()?;
     let vote = running(cmd, doc)?;
+    if vote.ends.is_some_and(|e| e <= now_ms()) {
+        return Err(EngineError::Disabled(cmd.into(), "the time of this vote is up".into()));
+    }
     let mut ballot: Vec<NodeId> = vote.counted(doc, doc.votes.get(who).map_or(&[], Vec::as_slice)).collect();
     if cast {
         if !vote.scope.takes(doc, target) {
@@ -424,7 +449,7 @@ fn vote_json(s: &Session, who: &str) -> Result<Value> {
         .iter()
         .map(|x| {
             json!({"index": x.index, "onBoard": x.on_board, "ended": x.ended, "votesPerPerson": x.vote.per_person,
-                   "on": scope_json(&x.vote.scope), "by": x.vote.by, "results": rows_json(&x.rows)})
+                   "on": scope_json(&x.vote.scope), "by": x.vote.by, "question": x.vote.question, "results": rows_json(&x.rows)})
         })
         .collect();
     let doc = s.doc()?;
@@ -438,6 +463,8 @@ fn vote_json(s: &Session, who: &str) -> Result<Value> {
         "votesPerPerson": vote.per_person,
         "on": on,
         "by": vote.by,
+        "question": vote.question,
+        "ends": vote.ends,
         "left": vote.per_person.saturating_sub(used),
         "mine": mine.iter().map(|(id, n)| json!({"id": id, "votes": n})).collect::<Vec<_>>(),
         "voters": voters,

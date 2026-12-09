@@ -318,7 +318,12 @@ fn form(ui: &mut Ui, f: &mut Form, submit: &str, indent: f32) -> Option<Action> 
     let t = Tokens::get(ui.ctx());
     let mut out = None;
     let field = |ui: &mut Ui, add: &mut dyn FnMut(&mut Ui) -> egui::Response| {
-        egui::Frame::NONE.fill(t.field).corner_radius(CornerRadius::same(5)).inner_margin(egui::Margin::symmetric(8, 5)).show(ui, add).inner
+        egui::Frame::NONE
+            .fill(t.field)
+            .corner_radius(CornerRadius::same(crate::theme::RADIUS_CONTROL))
+            .inner_margin(egui::Margin::symmetric(8, 5))
+            .show(ui, add)
+            .inner
     };
     ui.horizontal(|ui| {
         ui.add_space(indent);
@@ -393,11 +398,7 @@ fn timeline(ui: &Ui, r: Rect, dot_y: f32, top: bool, bottom: bool, current: bool
 fn current_row(ui: &mut Ui, more: bool, active: bool) -> bool {
     let t = Tokens::get(ui.ctx());
     let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 36.0), Sense::click());
-    if active {
-        ui.painter().rect_filled(r, CornerRadius::ZERO, t.selected_row);
-    } else if resp.hovered() {
-        ui.painter().rect_filled(r, CornerRadius::ZERO, t.hover);
-    }
+    crate::anim::state_wash(ui, &resp, active, r, CornerRadius::ZERO, t.selected_row, t.hover);
     timeline(ui, r, r.center().y, false, more, true);
     ui.painter().text(pos2(r.min.x + TEXT_X, r.center().y), Align2::LEFT_CENTER, tr("Current version"), semibold(11.0), t.text);
     !active && resp.on_hover_text(tr("Back to the current version")).clicked()
@@ -438,9 +439,7 @@ fn version_row(ui: &mut Ui, row: &Row, last: bool, previewing: bool) -> Option<A
     let more = ui.interact(br, Id::unique(("version_more", &row.id)), Sense::click());
     let menu_open = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&more));
     if hovered || menu_open {
-        if more.hovered() || menu_open {
-            ui.painter().rect_filled(br, CornerRadius::same(5), t.pressed);
-        }
+        crate::anim::wash_on(ui, &more, menu_open, br, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.pressed);
         icons::paint(ui.painter(), crate::widgets::icon_glyph_rect(br), Icon::Dots, t.icon);
     }
     let more = more.tip(tr("More"));
@@ -493,9 +492,7 @@ fn branch_row(ui: &mut Ui, b: &BranchRow) -> Option<Action> {
     let more = ui.interact(br, Id::unique(("branch_more", &b.id)), Sense::click());
     let menu_open = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&more));
     if hovered || menu_open {
-        if more.hovered() || menu_open {
-            ui.painter().rect_filled(br, CornerRadius::same(5), t.pressed);
-        }
+        crate::anim::wash_on(ui, &more, menu_open, br, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.pressed);
         icons::paint(ui.painter(), crate::widgets::icon_glyph_rect(br), Icon::Dots, t.icon);
     }
     let more = more.tip(tr("More"));
@@ -557,9 +554,7 @@ pub fn preview_banner(app: &mut FigApp, ctx: &egui::Context, canvas: Rect) {
 fn autosave_group(ui: &mut Ui, n: usize, open: bool, last: bool) -> bool {
     let t = Tokens::get(ui.ctx());
     let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 32.0), Sense::click());
-    if resp.hovered() {
-        ui.painter().rect_filled(r, CornerRadius::ZERO, t.hover);
-    }
+    crate::anim::wash(ui, &resp, r, CornerRadius::ZERO, t.hover);
     timeline(ui, r, r.center().y, true, !last, false);
     let chevron = Rect::from_center_size(pos2(r.min.x + TEXT_X + 6.0, r.center().y), vec2(12.0, 12.0));
     icons::paint(ui.painter(), chevron, if open { Icon::Chevron } else { Icon::ChevronRight }, t.icon_secondary);

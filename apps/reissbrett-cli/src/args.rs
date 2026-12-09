@@ -313,6 +313,16 @@ pub struct McpArgs {
     /// reachable, so there are no automation roots
     #[arg(long, conflicts_with_all = ["attach", "headless", "automation_allow_servers", "automation_read_root", "automation_write_root"])]
     pub server: bool,
+    /// Serve the read-only development profile: the tools that read a design for development
+    /// (dev_spec, dev_changes, dev_preview…), none that edits, saves or opens anything. The file
+    /// (and branch) is named in every call; nothing follows the open tab or the selection
+    #[arg(long, conflicts_with = "server")]
+    pub dev: bool,
+    /// With --dev: serve over HTTP on 127.0.0.1:PORT (0: a free port) instead of stdio, for an agent
+    /// on this computer. Local only: it answers requests for itself with the token of this launch,
+    /// which is written to a file only you can read (its path is printed, the token is not)
+    #[arg(long, value_name = "PORT", requires = "dev", conflicts_with = "server")]
+    pub listen: Option<u16>,
     /// How long the attached app may take over each request, in seconds (1–600; default 60)
     #[arg(long, value_name = "SECONDS", requires = "attach", value_parser = clap::value_parser!(u64).range(1..=600))]
     pub timeout: Option<u64>,

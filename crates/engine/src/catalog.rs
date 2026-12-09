@@ -56,6 +56,8 @@ pub static MENU: &[MenuItem] = &[
     m!("File", SEP, ""),
     m!("File", "Duplicate", "file.duplicate"),
     m!("File", "Rename", "file.rename"),
+    // Reißbrett's own (in `OWN`): the ID of a file of your account on a server, on the clipboard.
+    m!("File", "Copy file ID", "file.copyId"),
     m!("File", "Color profile…", "file.colorProfile"),
     m!("File", "Revert to saved", "file.revert"),
     m!("File", "Close tab", "file.close"),
@@ -322,7 +324,7 @@ pub fn items() -> impl Iterator<Item = &'static MenuItem> {
 
 /// Items the parity count leaves out (as it does the `collab.` ones): Reißbrett's own, and the
 /// navigation bar's auto-hide, whose place in the reference menu isn't recorded here.
-const OWN: [&str; 15] = [
+const OWN: [&str; 16] = [
     "edit.duplicateAsInstances",
     "file.exportPrototypeHtml",
     "file.newFromTemplate",
@@ -338,6 +340,7 @@ const OWN: [&str; 15] = [
     "view.context",
     "context.add",
     "file.saveCopy",
+    "file.copyId",
 ];
 
 /// Coverage: (implemented, total, missing ids). `extra` lists ids implemented by the UI layer.

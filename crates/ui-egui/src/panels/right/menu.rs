@@ -3,8 +3,13 @@ use super::{BlendMode, Color32, CornerRadius, FIELD_H, FigApp, Id, NodeId, PAD, 
 /// The smallest width a popup menu is measured in (see [`menu_popup`]).
 const MENU_MIN_W: f32 = 48.0;
 
-/// A menu row's inset either side, and the gap between its label and its shortcut or art.
-const MENU_PAD: f32 = 8.0;
+/// A menu row's inset either side (the design's 12 pt control inset), and the gap between its
+/// label and its shortcut or art.
+const MENU_PAD: f32 = 12.0;
+
+/// A menu row's height and text size: the design's `Control/Menu row`.
+const MENU_ROW_H: f32 = 28.0;
+const MENU_FONT: f32 = 12.0;
 
 const MENU_GAP: f32 = 24.0;
 
@@ -105,6 +110,7 @@ impl Menu {
         let popup = if bar_clicked { self.0.close_behavior(egui::PopupCloseBehavior::IgnoreClicks) } else { self.0 };
         let rows_ui = egui::UiBuilder::new().scope_id(rows);
         popup.show(|ui| {
+            let glass = ui.painter().add(egui::Shape::Noop);
             let window = ui.ctx().content_rect().height();
             let max_height = (window - ui.style().spacing.menu_margin.sum().y - 2.0 * MENU_WINDOW_GAP).max(0.0);
             let rows_height = ui.scope_id().with("menu_rows_height");
@@ -127,6 +133,14 @@ impl Menu {
                 (inner, height)
             };
             ui.data_mut(|d| d.insert_temp(rows_height, height));
+            // The popover's glass lies over the blurred canvas, like a dialog's; the frame's own
+            // fill under it stays what shows when there is no blurred canvas.
+            let frame = ui.min_rect() + ui.style().spacing.menu_margin;
+            let radius = ui.style().visuals.menu_corner_radius;
+            if let Some(frost) = crate::canvas::published_frost_shape(ui.ctx(), frame, radius.nw) {
+                let fill = egui::Shape::rect_filled(frame, radius, Tokens::get(ui.ctx()).glass_dialog);
+                ui.painter().set(glass, egui::Shape::Vec(vec![frost, fill]));
+            }
             inner
         })
     }
@@ -170,39 +184,41 @@ fn lit_row(
     lit: bool,
 ) -> egui::Response {
     let t = Tokens::get(ui.ctx());
-    let text = ui.painter().layout_no_wrap(label.to_owned(), regular(11.5), Color32::PLACEHOLDER);
-    let keys =
-        (!shortcut.is_empty()).then(|| ui.painter().layout_no_wrap(crate::toolbar::pretty_shortcut(shortcut), regular(11.0), Color32::PLACEHOLDER));
+    let text = ui.painter().layout_no_wrap(label.to_owned(), regular(MENU_FONT), Color32::PLACEHOLDER);
+    let keys = (!shortcut.is_empty())
+        .then(|| ui.painter().layout_no_wrap(crate::toolbar::pretty_shortcut(shortcut), regular(MENU_FONT), Color32::PLACEHOLDER));
     let trail = keys.as_ref().map_or(0.0, |k| k.size().x + MENU_PAD).max(art_w);
     let w = ui.available_width().max(menu_row_width(lead + text.size().x, trail).ceil());
-    let (r, resp) = ui.allocate_exact_size(vec2(w, 26.0), Sense::click());
+    let (r, resp) = ui.allocate_exact_size(vec2(w, MENU_ROW_H), Sense::click());
     a11y::menu_item(&resp, label, shortcut, None);
+    // The rows of an opening menu fade in one after another (restored below).
+    let opacity = crate::anim::menu_row_in(ui, r, &resp);
     // The keyboard's item is highlighted like the hovered one.
     a11y::own_focus(&resp);
-    let hovered = lit || resp.hovered() || resp.has_focus();
-    if hovered {
-        ui.painter().rect_filled(r, CornerRadius::same(5), t.menu_hover);
+    let shown = crate::anim::lit(ui, &resp, lit || resp.hovered() || resp.has_focus());
+    if shown > 0.0 {
+        ui.painter().rect_filled(r, crate::theme::menu_row_radius(), t.menu_hover.gamma_multiply(shown));
     }
-    // These menus sit on the theme's popup fill (white in the light theme), not on the dark
-    // `t.menu` of the menu bar: the theme's text, white only on the green highlight (#972).
-    let col = if hovered { t.menu_text } else { t.text };
+    // These menus sit on the theme's popup fill: the theme's text, on the neutral highlight too.
+    let col = t.text;
     let rtl = crate::widgets::rtl(ui);
     if rtl {
         ui.painter().galley(pos2(r.max.x - MENU_PAD - lead - text.size().x, r.center().y - text.size().y / 2.0), text, col);
         if let Some(k) = keys {
             let at = pos2(r.min.x + MENU_PAD, r.center().y - k.size().y / 2.0);
-            ui.painter().galley(at, k, if hovered { t.menu_text } else { t.text_secondary });
+            ui.painter().galley(at, k, t.text_secondary);
         }
     } else {
         ui.painter().galley(pos2(r.min.x + MENU_PAD + lead, r.center().y - text.size().y / 2.0), text, col);
         if let Some(k) = keys {
             let at = pos2(r.max.x - MENU_PAD - k.size().x, r.center().y - k.size().y / 2.0);
-            ui.painter().galley(at, k, if hovered { t.menu_text } else { t.text_secondary });
+            ui.painter().galley(at, k, t.text_secondary);
         }
     }
     // In RTL, anchor right-aligned trailing artwork near the reading end (left) so it stays opposite the label.
     let art_r = if rtl && art_w > 0.0 { Rect::from_min_max(r.min, pos2((r.min.x + art_w + MENU_PAD).min(r.max.x), r.max.y)) } else { r };
     art(ui.painter(), art_r, col);
+    ui.set_opacity(opacity);
     resp
 }
 
@@ -228,7 +244,7 @@ pub(crate) fn row(ui: &mut Ui, h: f32, add: impl FnOnce(&mut Ui)) {
 
 /// [`row`], returning the area the row takes.
 pub(crate) fn row_rect(ui: &mut Ui, h: f32, add: impl FnOnce(&mut Ui)) -> Rect {
-    block(ui, h, (h - FIELD_H) / 2.0, add)
+    block(ui, h, ((h - FIELD_H) / 2.0).max(0.0), add)
 }
 
 /// A panel row `h` tall whose content is inset `inset_y` from its top and bottom (for content
@@ -250,7 +266,7 @@ pub(crate) fn row_target(ui: &mut Ui, h: f32, fill: Option<Color32>, add: impl F
     if let Some(fill) = fill {
         ui.painter().rect_filled(r, CornerRadius::ZERO, fill);
     }
-    lay_out(ui, r, (h - FIELD_H) / 2.0, add);
+    lay_out(ui, r, ((h - FIELD_H) / 2.0).max(0.0), add);
     resp
 }
 

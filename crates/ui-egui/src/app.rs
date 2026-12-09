@@ -4,7 +4,9 @@ use super::clock::{
 };
 use super::open::open_extensions;
 use super::services::{DialogFuture, PickFuture, Picked, RepaintWaker, Services};
-use super::state::{LEFT_PANEL, LeftTab, MOBILE_STRIP, MobilePanel, NARROW_WIDTH, PANEL_DEFAULT, RIGHT_PANEL, RightTab, TitleBar, fit_panels};
+use super::state::{
+    LEFT_PANEL, LeftTab, MOBILE_STRIP, MobilePanel, NARROW_WIDTH, PANEL_DEFAULT, RIGHT_DEFAULT, RIGHT_PANEL, RightTab, TitleBar, fit_panels,
+};
 use super::{
     Arc, Done, FigApp, NodeId, OsStr, Path, PathBuf, PendingAck, PendingDialog, Poll, Session, TaskContext, UiState, Value, Waker, a11y, branch_ui,
     canvas, cjk, comments, cursors, dev_compare, dialogs, frame_stats, home, home_recents, i18n, icons, import_report, json, layers, live, menus,
@@ -28,8 +30,10 @@ impl FigApp {
         // Widths saved under other limits are clamped to the current ones, not rejected; one that
         // isn't finite falls back to the default.
         let (left_width, right_width) = session.prefs.panel_widths;
-        let within = |w: f32, range: std::ops::RangeInclusive<f32>| if w.is_finite() { w.clamp(*range.start(), *range.end()) } else { PANEL_DEFAULT };
-        let (left_width, right_width) = (within(left_width, LEFT_PANEL), within(right_width, RIGHT_PANEL));
+        let within = |w: f32, range: std::ops::RangeInclusive<f32>, default: f32| {
+            if w.is_finite() { w.clamp(*range.start(), *range.end()) } else { default }
+        };
+        let (left_width, right_width) = (within(left_width, LEFT_PANEL, PANEL_DEFAULT), within(right_width, RIGHT_PANEL, RIGHT_DEFAULT));
         let pages_height = session.prefs.pages_height;
         Self {
             ui: UiState { left_width, right_width, pages_height, ..UiState::default() },
@@ -150,6 +154,7 @@ impl FigApp {
         // New files take the theme's page colour (existing pages keep theirs).
         self.session.set_ui_dark(dark);
         theme::apply_with(ctx, if dark { theme::Tokens::dark() } else { theme::Tokens::light() }, self.reduce_motion());
+        crate::grow::install(ctx);
         if self.worker.is_none() {
             self.worker = Some(render_worker::Worker::new(ctx.clone()));
         }
@@ -207,6 +212,29 @@ impl FigApp {
             self.ui.frame_ms = t0.elapsed().as_secs_f64() * 1000.0;
             self.frame_stats.timed(self.ui.frame_ms);
         }
+    }
+
+    /// The widths of the left and right panels: as wide as asked, less in a window too small for
+    /// them and the canvas; a narrow window gives either the whole width less the strip.
+    fn panel_widths(&self, available: f32, narrow: bool, left_open: bool, right_open: bool) -> (f32, f32) {
+        if narrow {
+            let w = (available - MOBILE_STRIP).max(0.0);
+            return (if left_open { w } else { 0.0 }, w);
+        }
+        // The Agent's chat is 360 pt wide where the other panels are 240 (RSB-150).
+        // There is no chat in the browser build.
+        #[cfg(not(target_arch = "wasm32"))]
+        let asked = if self.ui.left_tab == LeftTab::Agent && !self.ui.versions.open {
+            crate::chat::pane_width(self.ui.left_width)
+        } else {
+            self.ui.left_width
+        };
+        #[cfg(target_arch = "wasm32")]
+        let asked = self.ui.left_width;
+        // Developer Mode's inspector is at least its own width: it holds code and specs.
+        let right_wanted =
+            if self.ui.right_tab == RightTab::Inspect { self.ui.right_width.max(crate::dev_mode::INSPECTOR_WIDTH) } else { self.ui.right_width };
+        fit_panels(available, left_open.then_some(asked), right_open.then_some(right_wanted))
     }
 
     /// One frame of the window drawing now.
@@ -339,25 +367,38 @@ impl FigApp {
             self.ui.nav_bar_out = false;
         }
         if rail_shown && !self.session.prefs.nav_bar_auto_hide {
+            // Outside the workspace and darker than the canvas, with no line of its own: the rail,
+            // the top bar and the gutter below form one shell.
             side(true, "left_rail")
                 .exact_size(layers::RAIL_WIDTH)
                 .resizable(false)
-                .frame(egui::Frame::NONE.fill(t.panel).stroke(egui::Stroke::new(1.0, t.border)))
+                .show_separator_line(false)
+                .frame(egui::Frame::NONE.fill(t.rail))
                 .show(ui, |ui| {
                     a11y::region(&mut self.ui.nav, ui, a11y::Region::Layers, egui::accesskit::Role::Navigation, i18n::tr("Sidebar"));
                     layers::rail(self, ui);
                 });
         }
+        // The rounded workspace: an 8 pt gutter of the shell's colour around it (beside the rail
+        // too). With the interface hidden the canvas takes the whole window.
+        if !hidden {
+            shell_gutters(ui, t.chrome);
+        }
+        let workspace = ui.available_rect_before_wrap();
+        // The page's own background under the whole workspace: the floating panes hover over it,
+        // with no opaque strip of the shell's colour behind them.
+        let page_bg = canvas::page_background(self, &ctx, &t);
+        if !hidden {
+            ui.painter().rect_filled(workspace, 0.0, page_bg);
+        }
         // The panels are as wide as asked, less in a window too small for them and the canvas.
         let left_open = !hidden && !minimized && if narrow { mobile == Some(MobilePanel::Left) } else { !self.ui.left_collapsed };
-        let (left_w, right_w) = if narrow {
-            let w = (ui.available_width() - MOBILE_STRIP).max(0.0);
-            (if left_open { w } else { 0.0 }, w)
-        } else {
-            fit_panels(ui.available_width(), left_open.then_some(self.ui.left_width), right_open.then_some(self.ui.right_width))
-        };
+        let (left_w, right_w) = self.panel_widths(ui.available_width(), narrow, left_open, right_open);
         let rows = ui.available_rect_before_wrap().y_range();
         let mut edges: Vec<(&str, f32, f32, f32)> = Vec::new();
+        // The panes' visible surfaces: they float, so their outline and shadow are laid over the
+        // workspace once the canvas has drawn.
+        let mut surfaces: Vec<(egui::Rect, bool)> = Vec::new();
         // The x of the edge facing the canvas of a panel `w` wide on the window's start (left)
         // side, or its end side, and which way a drag to the right sizes it.
         let edge = |ui: &egui::Ui, start: bool, w: f32| {
@@ -369,23 +410,22 @@ impl FigApp {
                 let (x, grows) = edge(ui, true, left_w);
                 edges.push(("left", x, left_w, grows));
             }
-            side(true, "left_panel")
-                .resizable(false)
-                .exact_size(left_w)
-                .frame(egui::Frame::NONE.fill(t.panel).stroke(egui::Stroke::new(1.0, t.border)))
-                .show(ui, |ui| {
-                    let label = match self.ui.left_tab {
-                        _ if self.ui.versions.open => i18n::tr("Version history"),
-                        LeftTab::File => i18n::tr("Layers"),
-                        LeftTab::Assets => i18n::tr("Assets"),
-                        LeftTab::Plugins => i18n::tr("Plugins"),
-                        LeftTab::Agent => i18n::tr("Agent"),
-                        LeftTab::Icons => i18n::tr("Icons"),
-                        LeftTab::Context => i18n::tr("Context"),
-                    };
-                    a11y::region(&mut self.ui.nav, ui, a11y::Region::Layers, egui::accesskit::Role::Pane, label);
-                    layers::left_panel(self, ui)
-                });
+            side(true, "left_panel").resizable(false).exact_size(left_w).show_separator_line(false).frame(pane_frame(!mirrored)).show(ui, |ui| {
+                let surface = pane_surface(self, ui, &t);
+                let label = match self.ui.left_tab {
+                    _ if self.ui.versions.open => i18n::tr("Version history"),
+                    LeftTab::File => i18n::tr("Layers"),
+                    LeftTab::Assets => i18n::tr("Assets"),
+                    LeftTab::Plugins => i18n::tr("Plugins"),
+                    LeftTab::Agent => i18n::tr("Agent"),
+                    LeftTab::Icons => i18n::tr("Icons"),
+                    LeftTab::Context => i18n::tr("Context"),
+                };
+                a11y::region(&mut self.ui.nav, ui, a11y::Region::Layers, egui::accesskit::Role::Pane, label);
+                layers::left_panel(self, ui);
+                theme::round_corners(ui.painter(), surface, f32::from(theme::RADIUS_PANEL), page_bg);
+                surfaces.push((surface, !mirrored));
+            });
         }
         self.ui.right_panel_rect = None;
         // Set again only by a Design panel that draws the button, so another tab or mode dismisses.
@@ -395,20 +435,17 @@ impl FigApp {
                 let (x, grows) = edge(ui, false, right_w);
                 edges.push(("right", x, right_w, grows));
             }
-            side(false, "right_panel")
-                .resizable(false)
-                .exact_size(right_w)
-                // No stroke: a frame's stroke is part of its margin, which would take 1 pt off
-                // each side of the panel (240 pt by default). The edge is drawn in `right_panel`.
-                .frame(egui::Frame::NONE.fill(t.panel))
-                .show(ui, |ui| {
-                    let label = right_tab_label(self.ui.right_tab);
-                    a11y::region(&mut self.ui.nav, ui, a11y::Region::Properties, egui::accesskit::Role::Pane, label);
-                    let doc_uid = self.session.ds().ok().map(|d| d.uid);
-                    let cur_sel = self.session.selection().to_vec();
-                    widgets::update_selection_snapshot(ui.ctx(), doc_uid, cur_sel);
-                    right::right_panel(self, ui)
-                });
+            side(false, "right_panel").resizable(false).exact_size(right_w).show_separator_line(false).frame(pane_frame(mirrored)).show(ui, |ui| {
+                let surface = pane_surface(self, ui, &t);
+                let label = right_tab_label(self.ui.right_tab);
+                a11y::region(&mut self.ui.nav, ui, a11y::Region::Properties, egui::accesskit::Role::Pane, label);
+                let doc_uid = self.session.ds().ok().map(|d| d.uid);
+                let cur_sel = self.session.selection().to_vec();
+                widgets::update_selection_snapshot(ui.ctx(), doc_uid, cur_sel);
+                right::right_panel(self, ui);
+                theme::round_corners(ui.painter(), surface, f32::from(theme::RADIUS_PANEL), page_bg);
+                surfaces.push((surface, mirrored));
+            });
         }
         // The motion timeline at the bottom, under the canvas; ends playback and the preview when it can't show.
         crate::motion_panel::show(self, ui, !hidden && !minimized && mobile.is_none());
@@ -430,6 +467,20 @@ impl FigApp {
                 });
             }
         });
+        // The workspace is one rounded area: what the rectangle holds is clipped to R28 by
+        // painting the shell's colour over its four corners, after the panes and the canvas.
+        if !hidden {
+            theme::round_corners(ui.painter(), workspace, f32::from(theme::RADIUS_WORKSPACE), t.chrome);
+            // The workspace's own hairline, and the floating panes' outline: what lets a pane
+            // read as a plate that hovers over the workspace (the design's `UI/edge`).
+            float_panes(ui, &surfaces, &t);
+            ui.painter().rect_stroke(
+                workspace,
+                egui::CornerRadius::same(theme::RADIUS_WORKSPACE),
+                egui::Stroke::new(1.0, t.edge),
+                egui::StrokeKind::Inside,
+            );
+        }
         if narrow {
             // In the strip beside the open panel; with none open, on the Design panel's side.
             let at_right = (mobile == Some(MobilePanel::Left)) != mirrored;
@@ -505,4 +556,53 @@ pub(crate) fn right_tab_label(tab: RightTab) -> &'static str {
         RightTab::Prototype => i18n::tr("Prototype"),
         RightTab::Inspect => i18n::tr("Developer Mode"),
     }
+}
+
+/// The floating panes' shadow over the canvas and outline, once the canvas has drawn. The canvas
+/// starts at a surface's edge, so the shadow a pane painted before it is covered on that side: it
+/// is painted again, now over the canvas, in the strip it spreads into (`bool`: the canvas is on
+/// the surface's right).
+fn float_panes(ui: &egui::Ui, surfaces: &[(egui::Rect, bool)], t: &theme::Tokens) {
+    const REACH: f32 = 40.0;
+    for &(surface, canvas_on_right) in surfaces {
+        let (x0, x1) = if canvas_on_right { (surface.max.x, surface.max.x + REACH) } else { (surface.min.x - REACH, surface.min.x) };
+        let strip = egui::Rect::from_min_max(egui::pos2(x0, surface.min.y), egui::pos2(x1, surface.max.y));
+        theme::float_shadow(&ui.painter().with_clip_rect(strip), surface, theme::RADIUS_PANEL, t);
+        theme::float_outline(ui.painter(), surface, theme::RADIUS_PANEL, t);
+    }
+}
+
+/// The gutter of the shell's colour around the workspace: [`theme::WORKSPACE_INSET`] on the left,
+/// right and bottom of what is left of the window once the top bar and the rail have their room.
+/// There is none at the top: the tab capsules already leave 4 pt above and below them inside the
+/// bar, so a gutter there would put twice the space under the tabs than over them. They are empty
+/// panels, so the workspace's own panes, canvas and timeline lay out inside them.
+fn shell_gutters(ui: &mut egui::Ui, chrome: egui::Color32) {
+    let size = theme::WORKSPACE_INSET;
+    let gutter = || egui::Frame::NONE.fill(chrome);
+    egui::Panel::bottom("shell_gutter_bottom").exact_size(size).resizable(false).show_separator_line(false).frame(gutter()).show(ui, |_| {});
+    egui::Panel::left("shell_gutter_left").exact_size(size).resizable(false).show_separator_line(false).frame(gutter()).show(ui, |_| {});
+    egui::Panel::right("shell_gutter_right").exact_size(size).resizable(false).show_separator_line(false).frame(gutter()).show(ui, |_| {});
+}
+
+/// A context panel's pane: no fill of its own (the page shows through) and the panel's surface
+/// inset [`theme::WORKSPACE_INSET`] inside it (see [`pane_surface`]), except on the side that
+/// faces the canvas: the canvas starts at the surface's edge, with no strip between them that
+/// would lie over what the canvas shows there.
+fn pane_frame(canvas_on_right: bool) -> egui::Frame {
+    let inset = theme::WORKSPACE_INSET as i8;
+    let (left, right) = if canvas_on_right { (inset, 0) } else { (0, inset) };
+    egui::Frame::NONE.inner_margin(egui::Margin { left, right, top: inset, bottom: inset })
+}
+
+/// Paint a pane's visible surface, the area its frame leaves, rounded to [`theme::RADIUS_PANEL`]
+/// (the workspace's R28 less the inset); returns it. The panel's contents draw over it. The fill is
+/// the glass panel token over a blurred copy of the canvas (see `canvas::frost`).
+pub(crate) fn pane_surface(app: &FigApp, ui: &egui::Ui, t: &theme::Tokens) -> egui::Rect {
+    let surface = ui.max_rect();
+    theme::float_shadow(ui.painter(), surface, theme::RADIUS_PANEL, t);
+    // What the canvas shows around the view, blurred, under the glass.
+    canvas::paint_frost(app, ui.painter(), surface, theme::RADIUS_PANEL);
+    ui.painter().rect_filled(surface, egui::CornerRadius::same(theme::RADIUS_PANEL), t.glass_panel);
+    surface
 }

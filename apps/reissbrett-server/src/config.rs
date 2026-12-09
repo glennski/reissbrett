@@ -14,6 +14,22 @@ use crate::store::{HostingConfig, StoreConfig};
 /// The port the server listens on unless told otherwise (the app's sessions try it first too).
 pub const DEFAULT_PORT: u16 = reissbrett_collab_net::DEFAULT_PORT;
 
+/// The chunk message size, in KiB, a file is sent in unless `snapshot_chunk_kib` says otherwise
+/// ([`reissbrett_collab::snapshot::DEFAULT_CHUNK_BYTES`]).
+const DEFAULT_CHUNK_KIB: u64 = (reissbrett_collab::snapshot::DEFAULT_CHUNK_BYTES >> 10) as u64;
+
+/// The largest deleting batch, in KiB, a file at its quota takes unless `shrink_batch_kib` says otherwise.
+const DEFAULT_SHRINK_BATCH_KIB: u64 = 4096;
+
+/// The most `shrink_batch_kib` may be: the core's message limit.
+const MAX_SHRINK_BATCH_KIB: u64 = 64 << 10;
+
+/// What a client announces by default as the largest chunk message it accepts, in KiB
+/// ([`NetLimits::max_chunk_bytes`]): a server asking for larger chunks gets this size from them.
+fn client_chunk_kib() -> u64 {
+    (NetLimits::default().max_chunk_bytes >> 10) as u64
+}
+
 /// Everything the server can be told (the TOML file's keys are these names).
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -45,6 +61,16 @@ pub struct Config {
     /// Most MiB of recent batches a file in use keeps in memory for apps that reconnect (one
     /// further behind catches up with the whole file).
     pub max_log_mb: u64,
+    /// The largest chunk message, in KiB, a file is sent to an app that reads chunks (a message,
+    /// not the file: the app's own limit may make it smaller). 4 to 16384; default 1024.
+    pub snapshot_chunk_kib: u64,
+    /// The largest batch, in KiB, that only deletes layers or removes entries and is still taken by
+    /// a file at its quota, so a file over its quota can be cleaned up. 0 turns this off; at most
+    /// 65536; default 4096. Not a limit on messages and not the file quota.
+    pub shrink_batch_kib: u64,
+    /// How often one app's snapshot may be started over because the file changed faster than the
+    /// app took it (it is then told so and reconnects). 0 (the default): no cap.
+    pub max_snapshot_restarts: u32,
     /// Most plugin versions the plugin directory keeps (0 turns it off).
     pub max_plugins: usize,
     /// Largest plugin bundle, in MiB.
@@ -103,6 +129,9 @@ impl Default for Config {
             compact_after: 1000,
             compact_mb: 16,
             max_log_mb: 64,
+            snapshot_chunk_kib: DEFAULT_CHUNK_KIB,
+            shrink_batch_kib: DEFAULT_SHRINK_BATCH_KIB,
+            max_snapshot_restarts: 0,
             max_plugins: 500,
             max_plugin_mb: 16,
             max_plugins_mb: 1024,
@@ -160,6 +189,9 @@ impl Config {
             compact_after,
             compact_mb,
             max_log_mb,
+            snapshot_chunk_kib,
+            shrink_batch_kib,
+            max_snapshot_restarts,
             max_plugins,
             max_plugin_mb,
             max_plugins_mb,
@@ -214,6 +246,13 @@ impl Config {
                 "max_file_mb is {}: the app opens files of up to {} MiB, so a file that large can't be opened",
                 self.file_mb(),
                 client_max - 1
+            ));
+        }
+        if self.snapshot_chunk_kib > client_chunk_kib() {
+            out.push(format!(
+                "snapshot_chunk_kib is {}: the app takes chunks of {} KiB unless its own limit was raised, and the server then sends it that size",
+                self.snapshot_chunk_kib,
+                client_chunk_kib()
             ));
         }
         if self.people() < self.max_people {
@@ -343,6 +382,13 @@ impl Config {
         if self.file_mb() > 4096 || self.compact_mb > 4096 || self.max_log_mb > 4096 {
             return Err("sizes are in MiB and at most 4096".into());
         }
+        let chunk_range = (reissbrett_collab::snapshot::MIN_CHUNK_BYTES >> 10) as u64..=(reissbrett_collab::snapshot::MAX_CHUNK_BYTES >> 10) as u64;
+        if !chunk_range.contains(&self.snapshot_chunk_kib) {
+            return Err(format!("`snapshot_chunk_kib` must be from {} to {}", chunk_range.start(), chunk_range.end()));
+        }
+        if self.shrink_batch_kib > MAX_SHRINK_BATCH_KIB {
+            return Err(format!("`shrink_batch_kib` is at most {MAX_SHRINK_BATCH_KIB} (0 turns it off)"));
+        }
         // A bundle travels in one message (at most 64 MiB) next to its entry.
         if self.max_plugin_mb > 32 {
             return Err("`max_plugin_mb` is at most 32".into());
@@ -383,6 +429,7 @@ impl Config {
             max_account_files: self.max_account_files,
             compact_after: self.compact_after,
             compact_bytes: mib(self.compact_mb),
+            shrink_batch_bytes: self.shrink_batch_kib.saturating_mul(1 << 10),
             core: self.core(),
             directory: DirectoryConfig {
                 max_plugins: self.max_plugins,
@@ -407,8 +454,13 @@ impl Config {
     /// most, and those batches also at most a quarter of a file's bytes (256 KiB at least).
     fn core(&self) -> reissbrett_collab::Limits {
         let bytes = |mb: u64| usize::try_from(mb.saturating_mul(1 << 20)).unwrap_or(usize::MAX);
-        let base =
-            reissbrett_collab::Limits { max_peers: self.people(), max_log_bytes: bytes(self.max_log_mb), ..reissbrett_collab::Limits::default() };
+        let base = reissbrett_collab::Limits {
+            max_peers: self.people(),
+            max_log_bytes: bytes(self.max_log_mb),
+            snapshot_chunk_bytes: usize::try_from(self.snapshot_chunk_kib.saturating_mul(1 << 10)).unwrap_or(usize::MAX),
+            max_snapshot_restarts: self.max_snapshot_restarts,
+            ..reissbrett_collab::Limits::default()
+        };
         if !self.open_publish {
             return reissbrett_collab::Limits { max_message_bytes: base.max_message_bytes.max(self.open_message()), ..base };
         }

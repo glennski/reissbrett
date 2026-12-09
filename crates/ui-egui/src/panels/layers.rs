@@ -10,15 +10,52 @@ use serde_json::json;
 use crate::a11y::{self, Region, RowInfo, Tip};
 use crate::i18n::{tr, trf, trn};
 use crate::icons::{self, Icon};
-use crate::theme::{ACCENT, Tokens, regular, semibold};
+use crate::theme::{Tokens, regular, semibold};
 use crate::{FigApp, LeftTab};
 
 pub const ROW: f32 = 32.0;
+/// A layer row's height and the gap between two rows (the design's 36 + 4), the type icon and
+/// the name's size, and the step of one level of nesting.
+const LAYER_ROW: f32 = 36.0;
+const LAYER_GAP: f32 = 4.0;
+const LAYER_ICON: f32 = 16.0;
+const LAYER_FONT: f32 = 13.0;
+const LAYER_INDENT: f32 = 16.0;
+/// Where a row's content starts, inside the row: the 12 pt disclosure slot, 8 to the icon, 8 more
+/// to the name (so the icon and name are `ICON_AT` and `NAME_AT` from the disclosure's start).
+const LAYER_PAD: f32 = 12.0;
+const ICON_AT: f32 = 20.0;
+const NAME_AT: f32 = 44.0;
+
+/// The radius of a page or layer row: the panel surface's R20 less the 8 pt it sits in from it.
+pub(crate) fn row_radius() -> CornerRadius {
+    crate::theme::concentric(crate::theme::RADIUS_PANEL, crate::theme::WORKSPACE_INSET, ROW)
+}
+
+/// A selected layer's row: the neutral tone of the design's selected row (Zinc 700 in the dark
+/// theme), not the accent.
+pub(crate) fn selected_fill(t: &Tokens) -> Color32 {
+    t.border
+}
+
+/// The rows inside a selected layer: a lighter tone of the selected one.
+pub(crate) fn child_fill(t: &Tokens) -> Color32 {
+    t.border.gamma_multiply(0.45)
+}
+
+/// A hovered row: lighter still, so it never reads as selected.
+fn hover_fill(t: &Tokens) -> Color32 {
+    t.border.gamma_multiply(0.3)
+}
 /// Width of the icon rail left of the side panel; the Home tab above it is as wide.
 pub const RAIL_WIDTH: f32 = 56.0;
 /// Size of the rail's tab icons: 20 pt, which `icons::paint` draws at 20 pt at 100 % and 200 %
 /// display scale.
 const RAIL_ICON: f32 = 20.0;
+/// The round indicator of the active rail item (the design's `rail/indicator-size`).
+const RAIL_INDICATOR: f32 = 40.0;
+/// One rail item's height (the design's `rail/item-height`).
+const RAIL_ITEM: f32 = 68.0;
 
 /// A boolean operation's icon.
 pub fn op_icon(op: reissbrett_doc::BoolOp) -> Icon {
@@ -88,9 +125,7 @@ pub fn rail(app: &mut FigApp, ui: &mut Ui) -> bool {
     // Main menu (logo).
     let lr = Rect::from_center_size(pos2(r.center().x, y + 16.0), vec2(36.0, 32.0));
     let lresp = ui.interact(lr, ui.scope_id().with("rail_menu"), Sense::click()).tip(tr("Main menu"));
-    if lresp.hovered() || app.ui.main_menu {
-        ui.painter().rect_filled(lr, CornerRadius::same(6), t.hover);
-    }
+    crate::anim::wash_on(ui, &lresp, app.ui.main_menu, lr, CornerRadius::same(6), t.rail_hover);
     icons::paint(ui.painter(), Rect::from_center_size(lr.center(), vec2(18.0, 18.0)), Icon::Logo, t.icon);
     let mut focused = lresp.has_focus();
     if lresp.clicked() {
@@ -100,7 +135,7 @@ pub fn rail(app: &mut FigApp, ui: &mut Ui) -> bool {
         a11y::popup(&mut app.ui.nav, lresp.id, crate::menus::main_menu_id());
     }
     y += 44.0;
-    ui.painter().line_segment([pos2(r.min.x + 18.0, y), pos2(r.max.x - 18.0, y)], Stroke::new(1.0, t.border));
+    ui.painter().line_segment([pos2(r.min.x + 18.0, y), pos2(r.max.x - 18.0, y)], Stroke::new(1.0, t.separator));
     y += 12.0;
     let mut items = vec![
         (Icon::Page, tr("File"), Some(LeftTab::File)),
@@ -117,22 +152,30 @@ pub fn rail(app: &mut FigApp, ui: &mut Ui) -> bool {
         items.push((Icon::Actions, tr("Plugins"), Some(LeftTab::Plugins)));
     }
     for (icon, label, tab) in items {
-        let ir = Rect::from_center_size(pos2(r.center().x, y + 18.0), vec2(40.0, 36.0));
-        let hit = Rect::from_min_max(pos2(r.min.x, y), pos2(r.max.x, y + 56.0));
+        // The design's 68 pt slot: a 40 pt round indicator 4 pt in, the label under it.
+        let ir = Rect::from_center_size(pos2(r.center().x, y + 24.0), Vec2::splat(RAIL_INDICATOR));
+        let hit = Rect::from_min_max(pos2(r.min.x, y), pos2(r.max.x, y + RAIL_ITEM));
         let resp = ui.interact(hit, ui.scope_id().with(("rail", label)), Sense::click()).tip(label);
         focused |= resp.has_focus();
         let active = tab.is_some_and(|tb| tb == app.ui.left_tab && !app.ui.left_collapsed && !app.ui.versions.open);
         if tab.is_some() {
             a11y::tab(&resp, label, active);
         }
-        if active {
-            ui.painter().rect_filled(ir, CornerRadius::same(6), t.selected_row);
-        } else if resp.hovered() {
-            ui.painter().rect_filled(ir, CornerRadius::same(6), t.hover);
-        }
+        // The light rail is as light as the selected row: its active circle is the hover tone
+        // there, so it still shows (colour alone must not carry the state).
+        let round = CornerRadius::same((RAIL_INDICATOR / 2.0) as u8);
+        crate::anim::state_wash(
+            ui,
+            &resp,
+            active,
+            ir,
+            round,
+            if t.dark { t.selected_row } else { t.rail_hover },
+            if t.dark { t.rail_hover } else { t.rail_hover.gamma_multiply(0.55) },
+        );
         icons::paint(ui.painter(), Rect::from_center_size(ir.center(), Vec2::splat(RAIL_ICON)), icon, if active { t.accent_text } else { t.icon });
-        let shown = crate::widgets::elide_font(ui, label, (r.width() - 6.0).max(0.0), regular(10.0));
-        ui.painter().text(pos2(r.center().x, y + 46.0), Align2::CENTER_CENTER, shown, regular(10.0), t.text);
+        let shown = crate::widgets::elide_font(ui, label, (r.width() - 6.0).max(0.0), regular(11.0));
+        ui.painter().text(pos2(r.center().x, y + 56.5), Align2::CENTER_CENTER, shown, regular(11.0), if active { t.text } else { t.text_secondary });
         if resp.clicked() {
             match tab {
                 Some(tb) => {
@@ -153,7 +196,7 @@ pub fn rail(app: &mut FigApp, ui: &mut Ui) -> bool {
                 }
             }
         }
-        y += 68.0;
+        y += RAIL_ITEM;
     }
     focused
 }
@@ -192,7 +235,7 @@ pub fn left_panel(app: &mut FigApp, ui: &mut Ui) {
     } else {
         let main_idx = reissbrett_engine::branches::file_tab(&app.session);
         let on_branch = app.session.ds().ok().is_some_and(|d| d.branch_of.is_some());
-        let nr = Rect::from_min_max(pos2(head.min.x + 14.0, head.min.y + 14.0), pos2(head.max.x - 48.0, head.min.y + 34.0));
+        let nr = Rect::from_min_max(pos2(head.min.x + 14.0, head.min.y + 14.0), pos2(head.max.x - 52.0, head.min.y + 34.0));
         let nr = crate::widgets::flip_rect(rtl, head, nr);
         let start = std::mem::take(&mut app.ui.rename_file);
         if on_branch {
@@ -214,18 +257,17 @@ pub fn left_panel(app: &mut FigApp, ui: &mut Ui) {
         }
         branch_header(app, ui, head, rtl);
     }
-    let hr = Rect::from_center_size(pos2(fx(head.max.x - 24.0), head.min.y + 24.0), vec2(24.0, 24.0));
+    let hr = Rect::from_center_size(pos2(fx(head.max.x - 16.0 - 12.0), head.min.y + 24.0), vec2(24.0, 24.0));
     // Minimize, by the file name: "click Minimize next to the file name to collapse the
     // navigation bar, left sidebar, and right sidebar" (Explore the navigation bar and left sidebar).
     let hresp = ui.interact(hr, ui.scope_id().with("hideui"), Sense::click()).tip(tr("Minimize"));
-    if hresp.hovered() {
-        ui.painter().rect_filled(hr, CornerRadius::same(5), t.hover);
-    }
+    crate::anim::wash(ui, &hresp, hr, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
     icons::paint(ui.painter(), crate::widgets::icon_glyph_rect(hr), Icon::Panels, t.icon);
     if hresp.clicked() {
         app.run("view.minimize", json!({}));
     }
-    ui.painter().line_segment([head.left_bottom(), head.right_bottom()], Stroke::new(1.0, t.border));
+    // The divider has a 16 pt side inset (the panel's rounded surface is not crossed edge to edge).
+    ui.painter().line_segment([head.left_bottom() + vec2(16.0, 0.0), head.right_bottom() - vec2(16.0, 0.0)], Stroke::new(1.0, t.border));
     match app.ui.left_tab {
         // The browser build has no agent: its tab shows the file.
         LeftTab::File | LeftTab::Agent => {
@@ -312,11 +354,7 @@ fn branch_header(app: &mut FigApp, ui: &mut Ui, head: Rect, rtl: bool) {
     a11y::menu_button(&resp, &a11y_label, open);
     a11y::ring_around(ui, pill, &resp);
 
-    if open {
-        ui.painter().rect_filled(pill, CornerRadius::same(5), t.selected_row);
-    } else if resp.hovered() {
-        ui.painter().rect_filled(pill, CornerRadius::same(5), t.hover);
-    }
+    crate::anim::state_wash(ui, &resp, open, pill, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.selected_row, t.hover);
 
     let (text_col, icon_col, chev_col) = if open { (t.accent_text, t.accent_text, t.accent_text) } else { (text_col, icon_col, t.icon_secondary) };
     let cy = pill.center().y;
@@ -439,9 +477,7 @@ fn pages(app: &mut FigApp, ui: &mut Ui) {
     }
     let sr = Rect::from_center_size(pos2(fx(hr.max.x - 50.0), hr.center().y), vec2(24.0, 24.0));
     let sresp = ui.interact(sr, ui.scope_id().with("lsearch"), Sense::click()).tip(tr("Search pages"));
-    if sresp.hovered() || app.ui.page_search {
-        ui.painter().rect_filled(sr, CornerRadius::same(5), t.hover);
-    }
+    crate::anim::wash_on(ui, &sresp, app.ui.page_search, sr, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
     icons::paint(ui.painter(), crate::widgets::icon_glyph_rect(sr), Icon::Search, t.icon);
     let search_id = Id::unique("page_search_field");
     if sresp.clicked() {
@@ -453,9 +489,7 @@ fn pages(app: &mut FigApp, ui: &mut Ui) {
     }
     let ar = Rect::from_center_size(pos2(fx(hr.max.x - 22.0), hr.center().y), vec2(24.0, 24.0));
     let aresp = ui.interact(ar, ui.scope_id().with("addpage"), Sense::click()).tip(tr("Add new page"));
-    if aresp.hovered() {
-        ui.painter().rect_filled(ar, CornerRadius::same(5), t.hover);
-    }
+    crate::anim::wash(ui, &aresp, ar, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
     icons::paint(ui.painter(), crate::widgets::icon_glyph_rect(ar), Icon::Plus, t.icon);
     if aresp.clicked() {
         app.ui.pages_focus = app.session.ds().ok().map(|d| d.uid);
@@ -516,8 +550,8 @@ fn pages(app: &mut FigApp, ui: &mut Ui) {
             if divider && !renaming {
                 // A divider is a line between pages: it opens nothing and takes no layers.
                 ui.painter().line_segment([pos2(r.min.x + 10.0, r.center().y), pos2(r.max.x - 10.0, r.center().y)], Stroke::new(1.0, t.border));
-            } else if resp.hovered() || id == cur {
-                ui.painter().rect_filled(r, CornerRadius::same(5), t.hover);
+            } else {
+                crate::anim::wash_on(ui, &resp, id == cur, r, row_radius(), t.hover);
             }
             if dragging.is_some()
                 && id != cur
@@ -525,7 +559,7 @@ fn pages(app: &mut FigApp, ui: &mut Ui) {
                 // The gap between rows counts too.
                 && pointer.is_some_and(|p| resp.interact_rect.expand2(vec2(0.0, 3.0)).contains(p))
             {
-                ui.painter().rect_stroke(r, CornerRadius::same(5), Stroke::new(2.0, ACCENT), egui::StrokeKind::Inside);
+                ui.painter().rect_stroke(r, row_radius(), Stroke::new(2.0, crate::theme::MARK), egui::StrokeKind::Inside);
                 if ui.input(|i| i.pointer.any_released()) {
                     move_to = Some((id, name.clone()));
                 }
@@ -667,7 +701,7 @@ fn pages_edge(app: &mut FigApp, ui: &mut Ui, shown: f32) {
     if active {
         ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeVertical);
     }
-    let (width, colour) = if active { (2.0, ACCENT) } else { (1.0, t.border) };
+    let (width, colour) = if active { (2.0, crate::theme::MARK) } else { (1.0, t.border) };
     ui.painter().line_segment([line.left_center(), line.right_center()], Stroke::new(width, colour));
     let asked = if resp.double_clicked() {
         Some(None)
@@ -784,9 +818,9 @@ pub(crate) fn list_width(ui: &Ui) -> f32 {
 }
 
 /// A name's room on a row stops growing here: a name of thousands of characters (#1650) elides
-/// past it instead of making the list that wide. 400 pt still holds a long variant name
-/// (`Size=small, Type=primary, State=default, Icon=leading, Width=full`) in full.
-pub(crate) const NAME_ROOM: f32 = 400.0;
+/// past it instead of making the list that wide. 520 pt holds a long variant name
+/// (`Size=small, Type=primary, State=default, Icon=leading, Width=full`) in full at the 13 pt rows.
+pub(crate) const NAME_ROOM: f32 = 520.0;
 
 /// A row's name: the layer's, or its kind's label when it has none.
 fn row_name(n: &reissbrett_doc::Node) -> &str {
@@ -796,7 +830,12 @@ fn row_name(n: &reissbrett_doc::Node) -> &str {
 /// The font a row's name is drawn in: top-level frames and sections stand out.
 fn name_font(doc: &Document, page: NodeId, n: &reissbrett_doc::Node) -> egui::FontId {
     let top_level = doc.node(n.parent.unwrap_or(page)).is_some_and(|p| p.is_page());
-    if top_level && (n.kind.is_frame_like() || matches!(n.kind, NodeKind::Section { .. })) { semibold(11.0) } else { regular(11.0) }
+    if top_level && (n.kind.is_frame_like() || matches!(n.kind, NodeKind::Section { .. })) { semibold(LAYER_FONT) } else { regular(LAYER_FONT) }
+}
+
+/// Whether `name` in `font` fits `max_w` on a row, so it is not cut short and needs no tooltip.
+fn name_fits(ui: &Ui, name: &str, font: &egui::FontId, max_w: f32) -> bool {
+    crate::bidi::name_galley(ui.painter(), name, font.clone(), Color32::WHITE, NAME_ROOM).size().x <= max_w + 0.5
 }
 
 /// The width the widest of `rows` needs to show its whole name, from the panel's left edge: the
@@ -810,10 +849,10 @@ fn name_font(doc: &Document, page: NodeId, n: &reissbrett_doc::Node) -> egui::Fo
 fn widest_row(ui: &Ui, doc: &Document, page: NodeId, rows: &[Row]) -> f32 {
     // What sits left of the name (the row's margin, the indent's start, the triangle and icon)
     // and right of it (the eye and padlock, the margin): see the row loop in `layers`.
-    const AROUND: f32 = 8.0 + 4.0 + 36.0 + 56.0 + 8.0;
-    // No glyph of the 11 pt fonts is wider than this: a name's byte count bounds its width.
-    const GLYPH: f32 = 12.0;
-    let indent = |r: &Row| r.depth as f32 * 16.0;
+    const AROUND: f32 = 8.0 + LAYER_PAD + NAME_AT + 56.0 + 8.0;
+    // No glyph of the 13 pt fonts is wider than this: a name's byte count bounds its width.
+    const GLYPH: f32 = 16.0;
+    let indent = |r: &Row| r.depth as f32 * LAYER_INDENT;
     let mut bounds: Vec<(f32, usize)> =
         rows.iter().enumerate().filter_map(|(i, r)| doc.node(r.id).map(|n| (indent(r) + row_name(n).len() as f32 * GLYPH, i))).collect();
     bounds.sort_by(|a, b| b.0.total_cmp(&a.0));
@@ -1008,17 +1047,17 @@ fn rename_id(id: NodeId) -> Id {
 
 /// Left edge of a row's contents (disclosure triangle) in the row's inner rect `rr`.
 fn row_x0(rr: Rect, depth: usize) -> f32 {
-    rr.min.x + 4.0 + depth as f32 * 16.0
+    rr.min.x + LAYER_PAD + depth as f32 * LAYER_INDENT
 }
 
 /// The name field of the row being renamed (row rect `r`): the new name once committed. The
 /// rename ends when the field lets go of the keyboard.
 fn rename_field(app: &mut FigApp, ui: &mut Ui, id: NodeId, depth: usize, name: &str, r: Rect) -> Option<String> {
     let rr = r.shrink2(vec2(8.0, 0.0));
-    let rect = Rect::from_min_max(pos2(row_x0(rr, depth) + 32.0, r.min.y + 4.0), pos2(rr.max.x - 4.0, r.max.y - 4.0));
+    let rect = Rect::from_min_max(pos2(row_x0(rr, depth) + NAME_AT - 4.0, r.min.y + 4.0), pos2(rr.max.x - 4.0, r.max.y - 4.0));
     let rect = crate::widgets::flip_rect(crate::widgets::rtl(ui), rr, rect);
     let start = app.ui.rename.is_some_and(|x| x.start);
-    let (out, open) = crate::widgets::rename_field(ui, rename_id(id), name, rect, regular(11.0), start);
+    let (out, open) = crate::widgets::rename_field(ui, rename_id(id), name, rect, regular(LAYER_FONT), start);
     // Tab and Shift+Tab are the rename's own: they go on to the next and previous rows' names. The
     // filter holds from the pass the field takes the keyboard, which `TextEdit::lock_focus` doesn't.
     let editor = rename_id(id).with("te");
@@ -1051,8 +1090,8 @@ fn set_expanded_deep(doc: &Document, id: NodeId, open: bool, expanded: &mut BTre
 /// `focus` (just opened). Escape in it clears it and closes the row (`open`), and goes no further
 /// (the canvas keeps its selection).
 fn search_field(ui: &mut Ui, w: f32, id: Id, hint: &str, text: &mut String, open: &mut bool, focus: bool) {
-    let (fr, _) = ui.allocate_exact_size(vec2(w, 32.0), Sense::hover());
-    let field = Rect::from_min_max(pos2(fr.min.x + 12.0, fr.min.y + 2.0), pos2(fr.max.x - 12.0, fr.max.y - 6.0));
+    let (fr, _) = ui.allocate_exact_size(vec2(w, 36.0), Sense::hover());
+    let field = Rect::from_min_max(pos2(fr.min.x + 12.0, fr.min.y + 4.0), pos2(fr.max.x - 12.0, fr.max.y - 4.0));
     let r = crate::widgets::search_box(ui, field, id, text, hint);
     // After the field: the click that opened it ends elsewhere, which would take the focus back.
     if focus {
@@ -1122,7 +1161,12 @@ fn drop_zone(ui: &mut Ui, p: egui::Pos2, rects: [Rect; 2], x0: f32, id: NodeId, 
         _ => r.center().y,
     };
     if zone == 0 {
-        ui.painter().rect_stroke(rr, CornerRadius::same(5), Stroke::new(2.0, ACCENT), egui::StrokeKind::Inside);
+        ui.painter().rect_stroke(
+            rr,
+            CornerRadius::same(crate::theme::RADIUS_CONTROL),
+            Stroke::new(2.0, crate::theme::MARK),
+            egui::StrokeKind::Inside,
+        );
         // Holding over a collapsed group or frame opens it, to drop deeper inside.
         if collapsed {
             open = hold_opens(ui, id);
@@ -1381,20 +1425,22 @@ fn hierarchy_bg(roots: &[Option<NodeId>], i: usize, mut rr: Rect, gap: f32) -> O
     if below {
         rr.max.y += gap;
     }
-    let top = if above { 0 } else { 5 };
-    let bottom = if below { 0 } else { 5 };
+    let round = row_radius().nw;
+    let top = if above { 0 } else { round };
+    let bottom = if below { 0 } else { round };
     Some((rr, CornerRadius { nw: top, ne: top, sw: bottom, se: bottom }))
 }
 
-/// A row's background: selected, inside a selected layer, or outlined when hovered.
+/// A row's background: selected, inside a selected layer, or filled lighter when hovered.
 /// `state` is [selected, in_selected, component]: a selected component's row takes the component
-/// tint, not the plain selection's green; the rows inside it are tinted by the caller (#1903).
+/// tint, not the plain selection's; the rows inside it are tinted by the caller (#1903).
 fn paint_row_bg(ui: &Ui, t: &Tokens, rr: Rect, state: [bool; 3], hovered: bool) {
     let [selected, in_selected, is_comp] = state;
     if selected {
-        ui.painter().rect_filled(rr, CornerRadius::same(5), if is_comp { t.component_row } else { t.selected_row });
+        ui.painter().rect_filled(rr, row_radius(), if is_comp { t.component_row } else { selected_fill(t) });
     } else if !in_selected && hovered {
-        ui.painter().rect_stroke(rr, CornerRadius::same(5), Stroke::new(1.0, if is_comp { t.component } else { ACCENT }), egui::StrokeKind::Inside);
+        // A hovered row is filled, not outlined in the accent: lighter than the selected one and than the rows inside it.
+        ui.painter().rect_filled(rr, row_radius(), if is_comp { t.component_row_child } else { hover_fill(t) });
     }
 }
 
@@ -1415,9 +1461,7 @@ fn layers(app: &mut FigApp, ui: &mut Ui) {
     ui.painter().text(pos2(fx(hr.min.x + 16.0), hr.center().y), start, tr("Layers"), semibold(11.0), t.text);
     let sr = Rect::from_center_size(pos2(fx(hr.max.x - 22.0), hr.center().y), vec2(24.0, 24.0));
     let sresp = ui.interact(sr, ui.scope_id().with("layer_search_btn"), Sense::click()).tip(tr("Search layers"));
-    if sresp.hovered() || app.ui.layer_search {
-        ui.painter().rect_filled(sr, CornerRadius::same(5), t.hover);
-    }
+    crate::anim::wash_on(ui, &sresp, app.ui.layer_search, sr, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
     icons::paint(ui.painter(), crate::widgets::icon_glyph_rect(sr), Icon::Search, t.icon);
     let search_id = Id::unique("layer_search_field");
     if sresp.clicked() {
@@ -1487,7 +1531,8 @@ fn layers(app: &mut FigApp, ui: &mut Ui) {
     // A mirrored list starts scrolled to its right end, where its rows start (#1904's wide rows);
     // its own scroll state, so switching the UI language doesn't leave it at the left end.
     egui::ScrollArea::both().id_salt(("layer_list", rtl)).auto_shrink([false, false]).stick_to_right(rtl).show_viewport(ui, |ui, viewport| {
-        let pitch = ROW + ui.spacing().item_spacing.y;
+        ui.spacing_mut().item_spacing.y = LAYER_GAP;
+        let pitch = LAYER_ROW + LAYER_GAP;
         let top = ui.max_rect().top();
         let left = ui.max_rect().left();
         let total = rows.len() as f32 * pitch;
@@ -1496,7 +1541,7 @@ fn layers(app: &mut FigApp, ui: &mut Ui) {
         ui.set_width(row_w);
         if let Some(i) = scroll_to {
             // The row at the width in view: revealing a layer scrolls up or down, not sideways.
-            ui.scroll_to_rect(Rect::from_min_size(pos2(left + viewport.min.x, top + i as f32 * pitch), vec2(viewport.width(), ROW)), None);
+            ui.scroll_to_rect(Rect::from_min_size(pos2(left + viewport.min.x, top + i as f32 * pitch), vec2(viewport.width(), LAYER_ROW)), None);
         }
         if rows.is_empty() {
             ui.add_space(8.0);
@@ -1521,7 +1566,7 @@ fn layers(app: &mut FigApp, ui: &mut Ui) {
         let ui = &mut band_ui;
         for (i, row) in rows.iter().enumerate().take(last).skip(first) {
             let Some(n) = doc.node(row.id) else { continue };
-            let (r, resp) = ui.allocate_exact_size(vec2(row_w, ROW), Sense::click_and_drag());
+            let (r, resp) = ui.allocate_exact_size(vec2(row_w, LAYER_ROW), Sense::click_and_drag());
             let selected = selected_ids.contains(&row.id);
             a11y::layer_row(&mut app.ui.nav, &resp);
             if sel.last() == Some(&row.id) {
@@ -1538,12 +1583,12 @@ fn layers(app: &mut FigApp, ui: &mut Ui) {
             a11y::tree_item(&resp, if n.name.is_empty() { tr(n.kind.label()) } else { &n.name }, &info);
             let is_comp = is_component(&n.kind);
             let rr = r.shrink2(vec2(8.0, 0.0));
-            let bg = hierarchy_bg(&roots, i - roots_start, rr, pitch - ROW);
+            let bg = hierarchy_bg(&roots, i - roots_start, rr, pitch - LAYER_ROW);
             let in_selected = !selected && bg.is_some();
             if let Some((rect, corners)) = bg {
                 // Inside a selected component, variant set or instance the rows take its tint.
                 let in_comp = roots.get(i - roots_start).copied().flatten().and_then(|r| doc.node(r)).is_some_and(|r| is_component(&r.kind));
-                ui.painter().rect_filled(rect, corners, if in_comp { t.component_row_child } else { t.selected_row_child });
+                ui.painter().rect_filled(rect, corners, if in_comp { t.component_row_child } else { child_fill(&t) });
             }
             a11y::ring_around(ui, rr, &resp);
             // Over the row, its eye and padlock included (they sit on top of it).
@@ -1572,9 +1617,9 @@ fn layers(app: &mut FigApp, ui: &mut Ui) {
             let icon = node_icon(&doc, row.id);
             let shown = n.visible && !row.dimmed;
             let icon_col = row_color(&t, is_comp || icon == Icon::Slot, shown, t.icon, t.text_tertiary);
-            let icon_rect = Rect::from_center_size(pos2(fx(x0 + 22.0), r.center().y), vec2(14.0, 14.0));
+            let icon_rect = Rect::from_center_size(pos2(fx(x0 + ICON_AT + LAYER_ICON / 2.0), r.center().y), vec2(LAYER_ICON, LAYER_ICON));
             icons::paint(ui.painter(), icon_rect, icon, icon_col);
-            let name_x = x0 + 36.0;
+            let name_x = x0 + NAME_AT;
             let (buttons_end, buttons) = row_buttons(rr, ui.clip_rect(), name_x, rtl);
             let toggles = swept_state(ui, r, row, n, &mut sweep);
             if app.ui.rename.is_some_and(|rn| rn.id == row.id) {
@@ -1590,6 +1635,11 @@ fn layers(app: &mut FigApp, ui: &mut Ui) {
                 let max_w = (rr.max.x - 56.0 - name_x).clamp(20.0, NAME_ROOM);
                 let buttons_shown = (over && !dev) || toggles.0 || toggles.1 || row.locked_above;
                 let clip = name_clip(ui.clip_rect(), buttons, buttons_shown, rtl);
+                // A name the row is too narrow for is cut short: the row keeps its columns, and the
+                // whole name is in the tooltip (and is the row's accessible name).
+                if over && !name_fits(ui, &name, &font, max_w) {
+                    resp.clone().on_hover_text(&name);
+                }
                 crate::bidi::paint_name_from(&ui.painter().with_clip_rect(clip), pos2(fx(name_x), r.center().y), rtl, &name, font, col, max_w);
             }
             let (v, l) = eye_lock(ui, &t, [r, buttons_end], row, n, toggles, over && !dev, dev, &mut sweep);
@@ -1654,7 +1704,7 @@ fn layers(app: &mut FigApp, ui: &mut Ui) {
         if let Some((i, id, depth)) = rename_row.filter(|(i, ..)| !(first..last).contains(i))
             && let Some(n) = doc.node(id)
         {
-            let r = Rect::from_min_size(pos2(band.min.x, top + i as f32 * pitch), vec2(row_w, ROW));
+            let r = Rect::from_min_size(pos2(band.min.x, top + i as f32 * pitch), vec2(row_w, LAYER_ROW));
             if let Some(new) = rename_field(app, ui, id, depth, &n.name, r) {
                 rename_done = Some((id, new));
             }

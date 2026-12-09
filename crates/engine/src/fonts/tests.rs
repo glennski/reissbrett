@@ -204,6 +204,27 @@ fn refit_measures_stale_text_boxes_again() {
     assert!(Session::empty().execute("text.refit", &json!({})).is_err());
 }
 
+/// A font that fits every box is not an edit: the document stays as saved, so the tab shows no
+/// unsaved changes and closing it asks nothing (RSB-132). A box that really changed does count.
+#[test]
+fn refit_marks_the_document_changed_only_when_a_box_changed() {
+    let mut s = Session::new();
+    let a = text(&mut s, "Reissbrett Refit A");
+    super::refit_open(&mut s, None, None);
+    let undo_steps = s.undo_depth().0;
+    s.ds_mut().unwrap().mark_saved();
+    assert!(!s.ds().unwrap().is_dirty());
+    // Everything fits: asking again, by command and the way a finished download does, changes nothing.
+    assert!(refitted(&s.execute("text.refit", &json!({})).unwrap()).is_empty());
+    assert!(super::refit_open(&mut s, None, Some(&["reissbrett refit a".to_string()])).is_empty());
+    assert!(!s.ds().unwrap().is_dirty(), "a refit that found nothing marked the document changed");
+    assert_eq!(s.undo_depth().0, undo_steps, "a refit that found nothing left an undo step");
+    // A stale box is resized, and then the document did change.
+    stale(&mut s, a, 12.0);
+    assert_eq!(super::refit_open(&mut s, None, None), vec![a]);
+    assert!(s.ds().unwrap().is_dirty());
+}
+
 /// Text inside an instance is refitted too.
 #[test]
 fn refit_reaches_text_in_instances() {

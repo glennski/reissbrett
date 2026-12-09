@@ -69,6 +69,24 @@ fn pick_style(u: &mut Ui, shown: &str, item: &str) {
     u.frame(vec![]);
 }
 
+/// The Dash cap choice `name` ("Round"): `Some(whether it applies)`, `None` when it isn't shown.
+fn cap_state(u: &mut Ui, name: &str) -> Option<bool> {
+    use egui::accesskit::{Role, Toggled};
+    u.ctx.enable_accesskit();
+    u.frame(vec![]);
+    let nodes = u.frame_output(vec![]).platform_output.accesskit_update.expect("an AccessKit update").nodes;
+    let want = format!("Dash cap: {name}");
+    let (_, n) = nodes.iter().find(|(_, n)| n.role() == Role::RadioButton && n.label() == Some(want.as_str()))?;
+    Some(n.toggled() == Some(Toggled::True))
+}
+
+/// Press the Dash cap choice `name`.
+fn pick_cap(u: &mut Ui, name: &str) {
+    let label = format!("Dash cap: {name}");
+    let at = crate::panel_width_tests::control(u, egui::accesskit::Role::RadioButton, &label).unwrap_or_else(|| panic!("no {label}"));
+    click(u, at);
+}
+
 fn toast(u: &Ui) -> String {
     u.app.ui.toast.as_ref().map(|t| t.0.clone()).unwrap_or_default()
 }
@@ -163,11 +181,11 @@ fn the_dash_cap_shows_for_dash_and_custom_strokes() {
     let (mut u, r) = scene(json!([6, 3]));
     assert!(has(&mut u, "Dash cap"));
     assert_eq!(cap(&u, r), None, "showing it changes nothing");
-    pick_style(&mut u, "None", "Round");
+    pick_cap(&mut u, "Round");
     assert_eq!(cap(&u, r), Some(StrokeCap::Round));
     pick_style(&mut u, "Dash", "Custom");
     assert!(has(&mut u, "Dash cap"));
-    pick_style(&mut u, "Round", "Square");
+    pick_cap(&mut u, "Square");
     assert_eq!(cap(&u, r), Some(StrokeCap::Square));
     assert_eq!(dashes(&u, r), [6.0, 3.0]);
 }
@@ -182,8 +200,9 @@ fn an_unset_dash_cap_shows_what_draws() {
         u.frame(vec![]);
     };
     caps(&mut u, "round", "round");
-    assert!(labelled(&mut u).iter().any(|(t, _)| t == "Round"));
+    assert_eq!(cap_state(&mut u, "Round"), Some(true), "both ends round: Round applies");
+    assert_eq!(cap_state(&mut u, "Square"), Some(false));
     caps(&mut u, "round", "square");
-    assert!(labelled(&mut u).iter().any(|(t, _)| t == "Mixed"));
+    assert!(["Flat", "Round", "Square"].iter().all(|c| cap_state(&mut u, c) == Some(false)), "different ends: none applies");
     assert_eq!(u.app.session.doc().unwrap().node(r).unwrap().stroke.dash_cap, None);
 }

@@ -154,6 +154,8 @@ fn launch(cfg: &Config, recheck: Option<std::time::Duration>, agent_files: Optio
 }
 
 #[cfg(test)]
+mod access_tests;
+#[cfg(test)]
 mod account_files_tests;
 #[cfg(test)]
 mod accounts_tests;
@@ -167,6 +169,8 @@ mod cli_tests;
 mod codes_tests;
 #[cfg(test)]
 mod comment_link_tests;
+#[cfg(test)]
+mod covers_tests;
 #[cfg(test)]
 mod desktop_client_tests;
 #[cfg(test)]
@@ -197,6 +201,8 @@ mod oauth_tests;
 mod owned_tests;
 #[cfg(test)]
 mod public_tests;
+#[cfg(test)]
+mod quota_recovery_tests;
 #[cfg(test)]
 mod server_tests;
 #[cfg(test)]

@@ -154,6 +154,7 @@ fn top_bar(p: &mut Presenter, ui: &mut Ui, bar: Rect, now: f64, chrome: Chrome) 
             (BarAction::Close, tr_noop("Close preview"), Icon::Close),
             (BarAction::Present, tr_noop("Present"), Icon::Play),
             (BarAction::Restart, tr_noop("Restart"), Icon::Reset),
+            (BarAction::CopyLink, tr_noop("Copy link"), Icon::Link),
         ]
     } else if chrome.view_only {
         // Nothing to close to, and nothing that changes the file.
@@ -190,8 +191,8 @@ fn top_bar(p: &mut Presenter, ui: &mut Ui, bar: Rect, now: f64, chrome: Chrome) 
         let on = (act == BarAction::Comments && p.view.comments) || (act == BarAction::Inspect && p.view.inspect);
         if on {
             ui.painter().rect_filled(br, CornerRadius::same(5), t.accent);
-        } else if resp.hovered() {
-            ui.painter().rect_filled(br, CornerRadius::same(5), hover);
+        } else {
+            crate::anim::wash(ui, &resp, br, CornerRadius::same(5), hover);
         }
         if act == BarAction::Comments {
             resp = resp.tip(tr("Show comments (Shift+C)"));
@@ -237,9 +238,7 @@ fn top_bar(p: &mut Presenter, ui: &mut Ui, bar: Rect, now: f64, chrome: Chrome) 
         let galley = left.layout_no_wrap(label, semibold(11.5), text);
         let fr = Rect::from_min_size(pos2(lx, bar.center().y - 12.0), vec2(galley.size().x + 30.0, 24.0));
         let resp = ui.interact(fr.intersect(left.clip_rect()), ui.scope_id().with("pflows"), Sense::click()).tip(tip);
-        if resp.hovered() {
-            left.rect_filled(fr, CornerRadius::same(5), hover);
-        }
+        crate::anim::wash(ui, &resp, fr, CornerRadius::same(5), hover);
         left.galley(pos2(fr.min.x + 8.0, fr.center().y - galley.size().y / 2.0), galley, text);
         paint_menu_chevron(&left, fr, t.icon_secondary);
         crate::right::menu_popup(&resp).width(240.0).show(|ui| {

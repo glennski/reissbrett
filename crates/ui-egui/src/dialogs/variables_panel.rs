@@ -7,6 +7,7 @@
 //! and write the variables JSON (or CSS). Everything goes through `variable.*` / `library.*`
 //! commands, so it's undoable and the same over MCP.
 
+use crate::dialogs::DialogExt;
 use egui::{Align2, Context, CornerRadius, Id, Rect, Sense, Stroke, StrokeKind, Ui, UiBuilder, pos2, vec2};
 use reissbrett_doc::{Collection, Document, PublishedLibrary, Variable, VariableType, VariableValue, Variables, scopes_for};
 use reissbrett_engine::library;
@@ -22,9 +23,22 @@ use crate::theme::{Tokens, regular, semibold};
 use crate::widgets::{self, FieldEdit, Lead};
 
 const SIDEBAR_W: f32 = 200.0;
-const NAME_W: f32 = 240.0;
-const MODE_W: f32 = 200.0;
+/// The name column, from the row's left edge: the reserved drag handle, the type marker, then the
+/// name (200 wide). The same for every row and the header, so the values never move with a name.
+const NAME_W: f32 = 256.0;
+/// A mode's value column is as wide as the window leaves room for, within these limits, and the same
+/// for every row of the table.
+const MODE_W_MIN: f32 = 180.0;
+const MODE_W_MAX: f32 = 360.0;
+/// Room right of the last mode for the add-mode button.
+const TAIL_W: f32 = 40.0;
 const ROW_H: f32 = 36.0;
+/// The drag handle's slot in a row (always reserved, drawn on hover and focus only) and the centre
+/// of the type marker after it.
+const GRIP_W: f32 = 16.0;
+const GRIP_X: f32 = 6.0;
+const GLYPH_X: f32 = 34.0;
+const NAME_X: f32 = 48.0;
 const TYPES: [VariableType; 4] = [VariableType::Color, VariableType::Number, VariableType::String, VariableType::Boolean];
 
 /// What's being renamed inline.
@@ -63,6 +77,41 @@ pub struct Editor {
     bulk_edit: Vec<String>,
     /// That editor's tab: 0 Details, 1 Scope.
     bulk_tab: usize,
+    /// The variable whose row is being dragged to another place (Escape or a release outside the
+    /// rows ends it without moving anything).
+    drag: Option<String>,
+}
+
+/// The columns of the table being drawn: the row width and each mode's value column width.
+#[derive(Clone, Copy)]
+struct Grid {
+    width: f32,
+    mode_w: f32,
+}
+
+impl Grid {
+    fn new(available: f32, modes: usize) -> Self {
+        let mode_w = mode_width(available, modes);
+        Grid { width: (NAME_W + modes as f32 * mode_w + TAIL_W).max(available), mode_w }
+    }
+
+    /// The left edge of mode `i`'s column in a row starting at `x`.
+    fn mode_x(&self, x: f32, i: usize) -> f32 {
+        x + NAME_W + i as f32 * self.mode_w
+    }
+
+    /// The input a value (or a mode's name) sits in: 8 short of the column, so columns have a gap.
+    fn cell(&self, row: Rect, i: usize) -> Rect {
+        let x = self.mode_x(row.min.x, i);
+        Rect::from_min_max(pos2(x, row.center().y - widgets::FIELD_H / 2.0), pos2(x + self.mode_w - 8.0, row.center().y + widgets::FIELD_H / 2.0))
+    }
+}
+
+/// How wide each of `modes` value columns is in a table `available` wide: the room left of the name
+/// column and the add-mode button shared out, never narrower than [`MODE_W_MIN`] (the table then
+/// scrolls sideways) nor wider than [`MODE_W_MAX`].
+fn mode_width(available: f32, modes: usize) -> f32 {
+    ((available - NAME_W - TAIL_W) / modes.max(1) as f32).clamp(MODE_W_MIN, MODE_W_MAX)
 }
 
 /// A click on row `id`: plain selects only it, Shift extends from the anchor to it through the
@@ -478,11 +527,7 @@ fn collection_row(app: &mut FigApp, ui: &mut Ui, view: &View, c: &Collection, st
     let (r, resp) = ui.allocate_exact_size(vec2(SIDEBAR_W, 30.0), Sense::click());
     let r = r.shrink2(vec2(8.0, 1.0));
     let selected = view.is(st.library.as_deref()) && st.collection.as_deref() == Some(c.id.as_str());
-    if selected {
-        ui.painter().rect_filled(r, CornerRadius::same(5), t.selected_row);
-    } else if resp.hovered() {
-        ui.painter().rect_filled(r, CornerRadius::same(5), t.hover);
-    }
+    crate::anim::state_wash(ui, &resp, selected, r, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.selected_row, t.hover);
     let target = Rename::Collection(c.id.clone());
     let count = view.in_collection(&c.id).count();
     ui.painter().text(pos2(r.max.x - 8.0, r.center().y), Align2::RIGHT_CENTER, count.to_string(), regular(11.0), t.text_tertiary);
@@ -562,9 +607,9 @@ fn group_rows(app: &mut FigApp, ui: &mut Ui, view: &View, coll: &Collection, st:
         let r = r.shrink2(vec2(8.0, 0.0));
         let on = st.group.as_ref() == g;
         if on {
-            ui.painter().rect_filled(r, CornerRadius::same(5), t.hover);
-        } else if resp.hovered() {
-            ui.painter().rect_stroke(r, CornerRadius::same(5), Stroke::new(1.0, t.border), StrokeKind::Inside);
+            ui.painter().rect_filled(r, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
+        } else {
+            crate::anim::ring(ui, &resp, r, CornerRadius::same(crate::theme::RADIUS_CONTROL), Stroke::new(1.0, t.border));
         }
         let depth = g.map_or(0, |g| g.matches('/').count());
         let x = r.min.x + 20.0 + depth as f32 * 12.0;
@@ -702,16 +747,41 @@ fn sort_items(app: &mut FigApp, ui: &mut Ui, scope: Value) {
 /// table's rows of its group; None at the group's end.
 fn step_move(view: &View, coll: &Collection, st: &Editor, v: &Variable, down: bool) -> Option<Value> {
     let g = group_of(&v.name);
-    let rows: Vec<&String> = st.order.iter().filter(|id| view.vars.get_by_id(id).is_some_and(|x| group_of(&x.name) == g)).collect();
-    let i = rows.iter().position(|id| **id == v.id)?;
-    if !down {
-        return Some(json!({"variables": [v.id], "before": rows.get(i.checked_sub(1)?)?}));
+    let rows: Vec<&str> = st.order.iter().filter(|id| view.vars.get_by_id(id).is_some_and(|x| group_of(&x.name) == g)).map(String::as_str).collect();
+    let i = rows.iter().position(|id| *id == v.id)?;
+    // One row up is the gap before the row above; one down, the gap after the row below.
+    let gap = if down { i + 2 } else { i.checked_sub(1)? };
+    let storage: Vec<&str> = view.in_collection(&coll.id).map(|x| x.id.as_str()).collect();
+    reorder_params(&storage, &rows, &v.id, gap)
+}
+
+/// The `variable.move` params that put variable `from` into gap `gap` of `rows` (the ids the table
+/// shows for its group, top to bottom; gap 0 is above the first row, `rows.len()` below the last).
+/// `storage` is the collection's variables in their stored order: below the last row means before
+/// whatever follows that row there, else last. None when the gap is where `from` already is (right
+/// above or below it) or is not one of the rows' gaps.
+fn reorder_params(storage: &[&str], rows: &[&str], from: &str, gap: usize) -> Option<Value> {
+    let i = rows.iter().position(|r| *r == from)?;
+    if gap == i || gap == i + 1 || gap > rows.len() {
+        return None;
     }
-    let next = rows.get(i + 1)?;
-    // Right after the next row: before what follows it in the collection, else last.
-    let all: Vec<&Variable> = view.in_collection(&coll.id).collect();
-    let after = all.iter().position(|x| x.id == **next).and_then(|k| all.get(k + 1)).map(|x| &x.id);
-    Some(json!({"variables": [v.id], "before": after}))
+    let before = match rows.get(gap) {
+        Some(next) => Some(*next),
+        None => {
+            let at = storage.iter().position(|s| Some(s) == rows.last())?;
+            storage.get(at + 1).copied()
+        }
+    };
+    Some(json!({"variables": [from], "before": before}))
+}
+
+/// The gap (rows above it) a row dragged to `p` would be dropped in among `rows` (top to bottom);
+/// None outside the rows, with half a row of slack above and below.
+fn gap_at(rows: &[Rect], p: egui::Pos2) -> Option<usize> {
+    let (first, last) = (rows.first()?, rows.last()?);
+    let slack = first.height().min(last.height()) / 2.0;
+    let area = Rect::from_min_max(pos2(first.min.x.min(last.min.x), first.min.y - slack), pos2(first.max.x.max(last.max.x), last.max.y + slack));
+    area.contains(p).then(|| rows.iter().filter(|r| r.center().y < p.y).count())
 }
 
 fn create_collection(app: &mut FigApp, vars: &Variables, st: &mut Editor) {
@@ -758,39 +828,7 @@ fn table(app: &mut FigApp, ui: &mut Ui, view: &View, st: &mut Editor) {
         });
         return;
     };
-    // Search.
-    let (sr, _) = ui.allocate_exact_size(vec2(ui.available_width(), 40.0), Sense::hover());
-    let field = Rect::from_min_size(pos2(sr.min.x + 16.0, sr.center().y - 12.0), vec2(220.0, 24.0));
-    ui.painter().rect_filled(field, CornerRadius::same(5), t.field);
-    icons::paint(ui.painter(), Rect::from_center_size(pos2(field.min.x + 13.0, field.center().y), vec2(12.0, 12.0)), Icon::Search, t.icon_secondary);
-    let mut child = ui.new_child(
-        UiBuilder::new().max_rect(Rect::from_min_max(pos2(field.min.x + 24.0, field.min.y + 4.0), pos2(field.max.x - 4.0, field.max.y - 4.0))),
-    );
-    let r = child.add(
-        egui::TextEdit::singleline(&mut st.query)
-            .frame(egui::Frame::NONE)
-            .hint_text(tr("Search"))
-            .font(regular(11.0))
-            .align(egui::Align2::LEFT_CENTER),
-    );
-    crate::widgets::select_all_on_focus(ui, &r, &st.query);
-    let note = Rect::from_min_max(pos2(field.max.x + 16.0, sr.min.y + 8.0), pos2(sr.max.x - 16.0, sr.max.y - 8.0));
-    let mut bar = ui.new_child(UiBuilder::new().max_rect(note).layout(egui::Layout::right_to_left(egui::Align::Center)));
-    let text = match (view.library, coll.extends.as_deref().and_then(|p| view.vars.collection_by_id(p))) {
-        (Some((lib, name)), _) => {
-            let tip = tr("A collection of this file with these modes and variables: override their values per mode and add variables of its own");
-            if widgets::button(&mut bar, tr("Extend collection"), false, true).on_hover_text(tip).clicked() {
-                extend(app, Some(lib), &coll.id, st);
-            }
-            bar.add_space(8.0);
-            Some(trf("From the library \"{name}\": read-only", &[("name", &name)]))
-        }
-        (None, Some(parent)) => Some(trf("Extends \"{name}\": overridden values are marked", &[("name", &parent.name)])),
-        _ => None,
-    };
-    if let Some(text) = text {
-        bar.add(egui::Label::new(egui::RichText::new(text).font(regular(11.0)).color(t.text_secondary)).truncate());
-    }
+    toolbar(app, ui, view, coll, st);
     let q = st.query.trim().to_lowercase();
     let in_group = |v: &Variable| st.group.as_ref().is_none_or(|g| v.name.starts_with(&format!("{g}/")));
     let mut list: Vec<&Variable> =
@@ -799,6 +837,10 @@ fn table(app: &mut FigApp, ui: &mut Ui, view: &View, st: &mut Editor) {
     st.order = list.iter().map(|v| v.id.clone()).collect();
     let order = st.order.clone();
     st.selected.retain(|id| order.contains(id));
+    // Escape ends a drag first, leaving the order as it was (and goes no further).
+    if st.drag.is_some() && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+        st.drag = None;
+    }
     // Escape clears the selection (unless a field has the keyboard).
     if !st.selected.is_empty()
         && st.rename.is_none()
@@ -822,30 +864,33 @@ fn table(app: &mut FigApp, ui: &mut Ui, view: &View, st: &mut Editor) {
             app.run("variable.move", p);
         }
     }
-    let width = (NAME_W + coll.modes.len() as f32 * MODE_W + 40.0).max(ui.available_width());
+    let grid = Grid::new(ui.available_width(), coll.modes.len());
     egui::ScrollArea::both().id_salt("vars_table").auto_shrink([false, false]).show(ui, |ui| {
         ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
-        header_row(app, ui, view, coll, st, width);
+        header_row(app, ui, view, coll, st, grid);
         let mut group: Option<&str> = None;
+        let mut rows: Vec<(String, Rect)> = Vec::new();
         for v in &list {
             let g = group_of(&v.name);
             if group != Some(g) {
                 group = Some(g);
                 if !g.is_empty() {
-                    let (r, _) = ui.allocate_exact_size(vec2(width, 28.0), Sense::hover());
+                    let (r, _) = ui.allocate_exact_size(vec2(grid.width, 28.0), Sense::hover());
                     ui.painter().text(pos2(r.min.x + 16.0, r.center().y + 2.0), Align2::LEFT_CENTER, g, semibold(11.0), t.text_secondary);
                 }
             }
-            var_row(app, ui, view, coll, v, st, width);
+            let at = var_row(app, ui, view, coll, v, st, grid);
+            rows.push((v.id.clone(), at));
         }
-        if list.is_empty() && !q.is_empty() {
-            let (r, _) = ui.allocate_exact_size(vec2(width, ROW_H), Sense::hover());
-            ui.painter().text(pos2(r.min.x + 16.0, r.center().y), Align2::LEFT_CENTER, tr("No matching variables"), regular(11.0), t.text_secondary);
+        if list.is_empty() {
+            let text = if q.is_empty() { tr("No variables yet") } else { tr("No matching variables") };
+            let (r, _) = ui.allocate_exact_size(vec2(grid.width, ROW_H), Sense::hover());
+            ui.painter().text(pos2(r.min.x + 16.0, r.center().y), Align2::LEFT_CENTER, text, regular(11.0), t.text_secondary);
         }
+        finish_drag(app, ui, view, coll, st, &rows);
         if view.editable() {
-            create_row(app, ui, view, coll, st);
             // A click on the empty space below the rows clears the selection.
-            let (_, empty) = ui.allocate_exact_size(vec2(width, ui.available_height().max(24.0)), Sense::click());
+            let (_, empty) = ui.allocate_exact_size(vec2(grid.width, ui.available_height().max(24.0)), Sense::click());
             if empty.clicked() {
                 st.selected.clear();
             }
@@ -853,17 +898,139 @@ fn table(app: &mut FigApp, ui: &mut Ui, view: &View, st: &mut Editor) {
     });
 }
 
+/// The bar above the table: search, the order menu (this file's collections) and, at the right,
+/// Create variable; for a library collection its Extend button and a note that it is read-only.
+fn toolbar(app: &mut FigApp, ui: &mut Ui, view: &View, coll: &Collection, st: &mut Editor) {
+    let t = Tokens::get(ui.ctx());
+    let (bar_rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 44.0), Sense::hover());
+    let h = widgets::FIELD_H;
+    // The search field takes what the order menu and Create variable leave (at most 220).
+    let search_w = (bar_rect.width() - 16.0 - 8.0 - 120.0 - 16.0 - 130.0).clamp(100.0, 220.0);
+    let field = Rect::from_min_size(pos2(bar_rect.min.x + 16.0, bar_rect.center().y - h / 2.0), vec2(search_w, h));
+    let search = widgets::search_box(ui, field, Id::unique("vars_search"), &mut st.query, tr("Search"));
+    crate::a11y::text(&search, tr("Search"), &st.query);
+    let mut left = field.max.x;
+    if view.editable() {
+        let sort_rect = Rect::from_min_size(pos2(field.max.x + 8.0, field.min.y), vec2(120.0, h));
+        left = sort_rect.max.x;
+        let mut sort_ui = ui.new_child(UiBuilder::new().max_rect(sort_rect));
+        let sort = widgets::dropdown(&mut sort_ui, tr("Manual order"), sort_rect.width(), None);
+        crate::right::menu_popup(&sort).show(|ui| {
+            // The order is the stored one, changed by dragging rows (or Alt+Up and Alt+Down); a
+            // sort rewrites it once, as one undo step, and is not a mode that stays on.
+            crate::right::menu_check(ui, true, tr("Manual order"), "");
+            let scope = match &st.group {
+                Some(g) => json!({"collection": coll.id, "group": g}),
+                None => json!({"collection": coll.id}),
+            };
+            sort_items(app, ui, scope);
+        });
+    }
+    let note = Rect::from_min_max(pos2(left + 16.0, bar_rect.min.y + 8.0), pos2(bar_rect.max.x - 16.0, bar_rect.max.y - 8.0));
+    let mut bar = ui.new_child(UiBuilder::new().max_rect(note).layout(egui::Layout::right_to_left(egui::Align::Center)));
+    let text = match (view.library, coll.extends.as_deref().and_then(|p| view.vars.collection_by_id(p))) {
+        (Some((lib, name)), _) => {
+            let tip = tr("A collection of this file with these modes and variables: override their values per mode and add variables of its own");
+            if widgets::button(&mut bar, tr("Extend collection"), false, true).on_hover_text(tip).clicked() {
+                extend(app, Some(lib), &coll.id, st);
+            }
+            bar.add_space(8.0);
+            Some(trf("From the library \"{name}\": read-only", &[("name", &name)]))
+        }
+        (None, parent) => {
+            let create = widgets::button(&mut bar, tr("+ Create variable"), true, true);
+            create_menu(app, &create, view, coll, st);
+            bar.add_space(8.0);
+            parent.map(|parent| trf("Extends \"{name}\": overridden values are marked", &[("name", &parent.name)]))
+        }
+    };
+    if let Some(text) = text {
+        bar.add(egui::Label::new(egui::RichText::new(text).font(regular(11.0)).color(t.text_secondary)).truncate());
+    }
+}
+
+/// The menu of Create variable: one entry per type, the new variable made in the group shown and
+/// named in its row.
+fn create_menu(app: &mut FigApp, create: &egui::Response, view: &View, coll: &Collection, st: &mut Editor) {
+    crate::right::menu_popup(create).show(|ui| {
+        for kind in TYPES {
+            let label = match kind {
+                // The English label also names the new variable (document content).
+                VariableType::Color => tr_noop("Color"),
+                VariableType::Number => tr_noop("Number"),
+                VariableType::String => tr_noop("String"),
+                VariableType::Boolean => tr_noop("Boolean"),
+            };
+            if menu_item(ui, tr(label), "") {
+                // Made in the group shown, so the table showing it lists it.
+                let base = st.group.as_ref().map_or_else(|| label.to_string(), |g| format!("{g}/{label}"));
+                let name = unique(&base, |n| view.in_collection(&coll.id).any(|v| v.name == n));
+                let params = json!({"collection": coll.id, "name": name, "type": kind.id()});
+                if let Some(id) = app.run("variable.create", params).and_then(|r| r["id"].as_str().map(str::to_string)) {
+                    st.query.clear();
+                    start_rename(st, Rename::Variable(id));
+                }
+                ui.close();
+            }
+        }
+    });
+}
+
+/// While a row is dragged: the line where it would land (only among the rows of its own group: a
+/// variable's group is its name, so another group's place would not show), a ghost with its name and
+/// the Escape hint following the pointer; on release the move, as `variable.move` (one undo step).
+fn finish_drag(app: &mut FigApp, ui: &mut Ui, view: &View, coll: &Collection, st: &mut Editor, rows: &[(String, Rect)]) {
+    let Some(from) = st.drag.clone() else { return };
+    let Some(dragged) = view.vars.get_by_id(&from) else {
+        st.drag = None;
+        return;
+    };
+    let (pos, released, down) = ui.input(|i| (i.pointer.latest_pos(), i.pointer.any_released(), i.pointer.primary_down()));
+    let g = group_of(&dragged.name);
+    let same: Vec<&(String, Rect)> = rows.iter().filter(|(id, _)| view.vars.get_by_id(id).is_some_and(|x| group_of(&x.name) == g)).collect();
+    let rects: Vec<Rect> = same.iter().map(|(_, r)| *r).collect();
+    let ids: Vec<&str> = same.iter().map(|(id, _)| id.as_str()).collect();
+    let storage: Vec<&str> = view.in_collection(&coll.id).map(|x| x.id.as_str()).collect();
+    let target = pos.and_then(|p| gap_at(&rects, p)).and_then(|gap| reorder_params(&storage, &ids, &from, gap).map(|params| (gap, params)));
+    let t = Tokens::get(ui.ctx());
+    if let (Some((gap, _)), Some(first), Some(last)) = (&target, rects.first(), rects.last()) {
+        let y = rects.get(*gap).map_or(last.max.y, |r| r.min.y);
+        widgets::insertion_line(ui.painter(), first.min.x + 12.0, first.max.x, y);
+    }
+    if let Some(p) = pos {
+        let name = dragged.name.rsplit('/').next().unwrap_or(&dragged.name).to_string();
+        let galley = ui.painter().layout_no_wrap(name, regular(widgets::CONTROL_FONT), t.text);
+        widgets::drag_ghost(ui.ctx(), p, galley);
+        let hint = ui.painter().layout_no_wrap(tr("Esc to cancel").to_string(), regular(11.0), t.text_secondary);
+        let layer = egui::LayerId::new(egui::Order::Tooltip, Id::unique("vars_drag_hint"));
+        let painter = ui.ctx().layer_painter(layer);
+        let r = Rect::from_min_size(p + vec2(14.0, 40.0), hint.size() + vec2(16.0, 8.0));
+        painter.rect_filled(r, CornerRadius::same(widgets::FIELD_RADIUS), t.panel);
+        painter.rect_stroke(r, CornerRadius::same(widgets::FIELD_RADIUS), Stroke::new(1.0, t.border_strong), StrokeKind::Inside);
+        painter.galley(r.min + vec2(8.0, 4.0), hint, t.text_secondary);
+    }
+    if released {
+        if let Some((_, params)) = target {
+            app.run("variable.move", params);
+        }
+        st.drag = None;
+    } else if !down {
+        // The release happened where this table wasn't drawn: the drag is over.
+        st.drag = None;
+    }
+}
+
 /// Draw a collection's mode header row with rename, duplicate, reorder and delete actions
 /// and an add-mode button when the collection is editable and not extended.
-fn header_row(app: &mut FigApp, ui: &mut Ui, view: &View, coll: &Collection, st: &mut Editor, width: f32) {
+fn header_row(app: &mut FigApp, ui: &mut Ui, view: &View, coll: &Collection, st: &mut Editor, grid: Grid) {
     let t = Tokens::get(ui.ctx());
     // An extended collection has the modes of the one it extends.
     let editable = view.editable() && coll.extends.is_none();
-    let (r, _) = ui.allocate_exact_size(vec2(width, 32.0), Sense::hover());
-    ui.painter().text(pos2(r.min.x + 16.0, r.center().y), Align2::LEFT_CENTER, tr("Name"), regular(11.0), t.text_secondary);
+    let (r, _) = ui.allocate_exact_size(vec2(grid.width, ROW_H), Sense::hover());
+    ui.painter().text(pos2(r.min.x + NAME_X, r.center().y), Align2::LEFT_CENTER, tr("Name"), regular(widgets::CONTROL_FONT), t.text_secondary);
     for (i, m) in coll.modes.iter().enumerate() {
-        let x = r.min.x + NAME_W + i as f32 * MODE_W;
-        let cell = Rect::from_min_max(pos2(x + 4.0, r.min.y + 4.0), pos2(x + MODE_W - 8.0, r.max.y - 4.0));
+        // The same rectangle as the value inputs below, so a mode's name sits over its values.
+        let cell = grid.cell(r, i);
         let target = Rename::Mode(coll.id.clone(), m.id.clone());
         if editable && st.rename.as_ref() == Some(&target) {
             if let Some(name) = rename_field(ui, st, &target, &m.name, cell.shrink2(vec2(4.0, 2.0)), regular(11.0)) {
@@ -871,16 +1038,18 @@ fn header_row(app: &mut FigApp, ui: &mut Ui, view: &View, coll: &Collection, st:
             }
             continue;
         }
-        let name_pos = pos2(cell.min.x + 4.0, cell.center().y);
+        let name_pos = pos2(cell.min.x + widgets::INSET, cell.center().y);
+        let name_w = cell.width() - 2.0 * widgets::INSET;
+        let font = regular(widgets::CONTROL_FONT);
         if !editable {
-            ui.painter().with_clip_rect(cell).text(name_pos, Align2::LEFT_CENTER, &m.name, regular(11.0), t.text_secondary);
+            let shown = widgets::elide_font(ui, &m.name, name_w, font.clone());
+            ui.painter().text(name_pos, Align2::LEFT_CENTER, shown, font, t.text_secondary);
             continue;
         }
         let resp = ui.interact(cell, Id::unique(("vars_mode", &m.id)), Sense::click());
-        if resp.hovered() {
-            ui.painter().rect_filled(cell, CornerRadius::same(4), t.hover);
-        }
-        ui.painter().with_clip_rect(cell).text(name_pos, Align2::LEFT_CENTER, &m.name, regular(11.0), t.text_secondary);
+        crate::anim::wash(ui, &resp, cell, CornerRadius::same(widgets::FIELD_RADIUS), t.hover);
+        let shown = widgets::elide_font(ui, &m.name, name_w, font.clone());
+        ui.painter().text(name_pos, Align2::LEFT_CENTER, shown, font, t.text_secondary);
         if resp.double_clicked() {
             start_rename(st, target.clone());
         }
@@ -915,7 +1084,7 @@ fn header_row(app: &mut FigApp, ui: &mut Ui, view: &View, coll: &Collection, st:
             }
         });
     }
-    let x = r.min.x + NAME_W + coll.modes.len() as f32 * MODE_W;
+    let x = grid.mode_x(r.min.x, coll.modes.len());
     if editable
         && widgets::icon_button_at(
             ui,
@@ -934,18 +1103,20 @@ fn header_row(app: &mut FigApp, ui: &mut Ui, view: &View, coll: &Collection, st:
     ui.painter().line_segment([r.left_bottom(), r.right_bottom()], Stroke::new(1.0, t.border));
 }
 
-fn var_row(app: &mut FigApp, ui: &mut Ui, view: &View, coll: &Collection, v: &Variable, st: &mut Editor, width: f32) {
+/// One variable's row: the drag handle slot, the type marker, the name and a value input per mode,
+/// every one at the column positions of `grid`. Returns the row's rectangle.
+fn var_row(app: &mut FigApp, ui: &mut Ui, view: &View, coll: &Collection, v: &Variable, st: &mut Editor, grid: Grid) -> Rect {
     let t = Tokens::get(ui.ctx());
     let editable = view.editable();
-    let (r, resp) = ui.allocate_exact_size(vec2(width, ROW_H), Sense::click());
+    let (r, resp) = ui.allocate_exact_size(vec2(grid.width, ROW_H), Sense::click());
     let selected = editable && st.selected.contains(&v.id);
     if selected {
         ui.painter().rect_filled(r, CornerRadius::ZERO, t.selected_row);
-    } else if resp.hovered() || (editable && st.details.as_deref() == Some(v.id.as_str())) {
-        ui.painter().rect_filled(r, CornerRadius::ZERO, t.hover);
+    } else {
+        crate::anim::wash_on(ui, &resp, editable && st.details.as_deref() == Some(v.id.as_str()), r, CornerRadius::ZERO, t.hover);
     }
-    kind_glyph(ui, view.vars, v, coll, Rect::from_center_size(pos2(r.min.x + 24.0, r.center().y), vec2(14.0, 14.0)));
-    let name_r = Rect::from_min_max(pos2(r.min.x + 40.0, r.min.y + 8.0), pos2(r.min.x + NAME_W - 8.0, r.max.y - 8.0));
+    kind_glyph(ui, view.vars, v, coll, Rect::from_center_size(pos2(r.min.x + GLYPH_X, r.center().y), vec2(14.0, 14.0)));
+    let name_r = Rect::from_min_max(pos2(r.min.x + NAME_X, r.min.y + 8.0), pos2(r.min.x + NAME_W - 8.0, r.max.y - 8.0));
     let target = Rename::Variable(v.id.clone());
     // An inherited variable is named (and deleted) in the collection it extends.
     let inherited = v.extends.is_some();
@@ -953,21 +1124,29 @@ fn var_row(app: &mut FigApp, ui: &mut Ui, view: &View, coll: &Collection, v: &Va
         // The row shows the name's last part: the field edits that and keeps the group. A name of
         // slashes and spaces alone is ignored, as the group would swallow it and drop the variable.
         let (group, short) = v.name.rsplit_once('/').unwrap_or(("", &v.name));
-        if let Some(typed) = rename_field(ui, st, &target, short, name_r, regular(11.0)).filter(|n| n.split('/').any(|p| !p.trim().is_empty())) {
+        if let Some(typed) =
+            rename_field(ui, st, &target, short, name_r, regular(widgets::CONTROL_FONT)).filter(|n| n.split('/').any(|p| !p.trim().is_empty()))
+        {
             let name = if group.is_empty() { typed } else { format!("{group}/{typed}") };
             app.run("variable.update", json!({"variable": v.id, "name": name}));
         }
     } else {
         // Grouped names show their last part under the group's header.
         let short = v.name.rsplit('/').next().unwrap_or(&v.name);
-        ui.painter().with_clip_rect(name_r).text(name_r.left_center(), Align2::LEFT_CENTER, short, regular(11.0), t.text);
+        // A long name ends in an ellipsis inside its column (the whole name shows on hover), so it
+        // never pushes the value inputs.
+        let font = regular(widgets::CONTROL_FONT);
+        let shown = crate::bidi::paint_name(ui.painter(), name_r.left_center(), short, font.clone(), t.text, name_r.width());
+        let full = ui.painter().layout_no_wrap(short.to_string(), font, t.text).size().x;
+        if full > shown.width() + 0.5 {
+            ui.interact(name_r, Id::unique(("var_name_tip", &v.id)), Sense::hover()).on_hover_text(&v.name);
+        }
     }
     for (i, m) in coll.modes.iter().enumerate() {
-        let x = r.min.x + NAME_W + i as f32 * MODE_W;
-        let cell = Rect::from_min_max(pos2(x + 4.0, r.center().y - 12.0), pos2(x + MODE_W - 8.0, r.center().y + 12.0));
-        value_cell(app, ui, view, v, coll, &m.id, cell);
+        value_cell(app, ui, view, v, coll, &m.id, grid.cell(r, i));
     }
     if editable {
+        grip(ui, st, v, r);
         if resp.clicked() {
             let m = ui.input(|i| i.modifiers);
             select_clicked(st, &v.id, m);
@@ -1011,7 +1190,42 @@ fn var_row(app: &mut FigApp, ui: &mut Ui, view: &View, coll: &Collection, v: &Va
             }
         });
     }
+    if st.drag.as_deref() == Some(v.id.as_str()) {
+        // The row being dragged stays in place, dimmed; its ghost follows the pointer.
+        ui.painter().rect_filled(r, CornerRadius::ZERO, t.panel.gamma_multiply(0.6));
+    }
     ui.painter().line_segment([r.left_bottom(), r.right_bottom()], Stroke::new(1.0, t.border));
+    r
+}
+
+/// The drag handle of a row: its slot is always reserved, the handle shows while the pointer is on
+/// the row, the handle has the keyboard or the row is dragged. Dragging it moves the row (the line
+/// and ghost are [`finish_drag`]'s). Tab reaches it (it selects the row); Alt+Up and Alt+Down then
+/// move the variable one place, as for a selected row. Space or Enter select the row.
+fn grip(ui: &mut Ui, st: &mut Editor, v: &Variable, row: Rect) {
+    let t = Tokens::get(ui.ctx());
+    let at = Rect::from_center_size(pos2(row.min.x + GRIP_X + GRIP_W / 2.0, row.center().y), vec2(GRIP_W, 24.0));
+    let resp = ui.interact(at, Id::unique(("var_grip", &v.id)), Sense::click_and_drag());
+    let short = v.name.rsplit('/').next().unwrap_or(&v.name);
+    crate::a11y::named_button(&resp, &trf("Reorder {name}", &[("name", &short)]));
+    if resp.drag_started() {
+        st.drag = Some(v.id.clone());
+    }
+    if resp.gained_focus() || resp.clicked() {
+        select_clicked(st, &v.id, egui::Modifiers::NONE);
+    }
+    let dragging = st.drag.as_deref() == Some(v.id.as_str());
+    if resp.hovered() && st.drag.is_none() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
+    }
+    let shown = dragging || resp.has_focus() || (st.drag.is_none() && ui.rect_contains_pointer(row));
+    if shown {
+        icons::paint(ui.painter(), Rect::from_center_size(at.center(), vec2(12.0, 12.0)), Icon::DragHandle, t.icon_secondary);
+    }
+    crate::a11y::ring_around(ui, at, &resp);
+    if resp.hovered() && st.drag.is_none() {
+        resp.on_hover_text(tr("Drag to reorder, or press Alt+Up or Alt+Down"));
+    }
 }
 
 /// The type marker before a variable's name: its colour (default mode), or a type glyph.
@@ -1079,11 +1293,11 @@ fn value_cell(app: &mut FigApp, ui: &mut Ui, view: &View, v: &Variable, coll: &C
         let full = view.vars.get_by_id(target).map(|x| x.name.as_str()).unwrap_or(tr("Missing variable"));
         let resp = ui.interact(body, id.with("alias"), if editable { Sense::click() } else { Sense::hover() });
         let resp = if editable { resp.on_hover_text(tr("Change alias")) } else { resp };
-        ui.painter().rect_filled(body, CornerRadius::same(5), t.field);
+        ui.painter().rect_filled(body, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.field);
         let chip = body.shrink2(vec2(3.0, 3.0));
-        ui.painter().rect_filled(chip, CornerRadius::same(4), t.hover);
-        let border = if editable && resp.hovered() { t.border_strong } else { t.border };
-        ui.painter().rect_stroke(chip, CornerRadius::same(4), Stroke::new(1.0, border), StrokeKind::Inside);
+        ui.painter().rect_filled(chip, CornerRadius::same(5), t.hover);
+        let border = if editable { crate::anim::mix(t.border, t.border_strong, crate::anim::hover(ui, &resp, true)) } else { t.border };
+        ui.painter().rect_stroke(chip, CornerRadius::same(5), Stroke::new(1.0, border), StrokeKind::Inside);
         icons::paint(
             ui.painter(),
             Rect::from_center_size(pos2(chip.min.x + 11.0, chip.center().y), vec2(12.0, 12.0)),
@@ -1091,7 +1305,7 @@ fn value_cell(app: &mut FigApp, ui: &mut Ui, view: &View, v: &Variable, coll: &C
             t.icon_secondary,
         );
         let text_r = Rect::from_min_max(pos2(chip.min.x + 21.0, chip.min.y), pos2(chip.max.x - 4.0, chip.max.y));
-        ui.painter().with_clip_rect(text_r).text(text_r.left_center(), Align2::LEFT_CENTER, full, regular(11.0), t.text);
+        ui.painter().with_clip_rect(text_r).text(text_r.left_center(), Align2::LEFT_CENTER, full, regular(widgets::CONTROL_FONT), t.text);
         if resp.clicked() {
             crate::variable_ui::open_alias(ui, &v.id, mode, v.kind, body.left_bottom());
         }
@@ -1127,13 +1341,13 @@ fn value_cell(app: &mut FigApp, ui: &mut Ui, view: &View, v: &Variable, coll: &C
     }
     match val {
         VariableValue::Color(c) => {
-            ui.painter().rect_filled(body, CornerRadius::same(5), t.field);
-            let sw = Rect::from_center_size(pos2(body.min.x + 13.0, body.center().y), vec2(14.0, 14.0));
+            ui.painter().rect_filled(body, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.field);
+            let sw = Rect::from_center_size(pos2(body.min.x + widgets::INSET + 7.0, body.center().y), vec2(14.0, 14.0));
             widgets::paint_swatch(ui.painter(), sw, &reissbrett_color::Paint::solid(*c));
             let response = ui.interact(sw.expand(3.0), id.with("swatch"), Sense::click()).tip(tr("Edit colour"));
             app.picker_control(PickerTarget::Variable { id: v.id.clone(), mode: mode.to_string() }, &response);
             let hex_r = Rect::from_min_max(pos2(sw.max.x + 8.0, body.min.y + 4.0), pos2(body.max.x - 44.0, body.max.y - 4.0));
-            if let Some(h) = widgets::text_field_inline(ui, id.with("hex"), &c.to_hex(), hex_r, regular(11.0))
+            if let Some(h) = widgets::text_field_inline(ui, id.with("hex"), &c.to_hex(), hex_r, regular(widgets::CONTROL_FONT))
                 && let Some(nc) = reissbrett_color::Color::from_hex_or_name(&h)
             {
                 // Six digits (or a colour name) keep the alpha; eight digits set it.
@@ -1176,7 +1390,7 @@ fn value_cell(app: &mut FigApp, ui: &mut Ui, view: &View, v: &Variable, coll: &C
 fn alpha_text(ui: &Ui, c: &reissbrett_color::Color, body: Rect) {
     let t = Tokens::get(ui.ctx());
     let pct = format!("{}%", (c.a * 100.0).round());
-    ui.painter().text(pos2(body.max.x - 8.0, body.center().y), Align2::RIGHT_CENTER, pct, regular(11.0), t.text_secondary);
+    ui.painter().text(pos2(body.max.x - 8.0, body.center().y), Align2::RIGHT_CENTER, pct, regular(widgets::CONTROL_FONT), t.text_secondary);
 }
 
 /// A value that only shows (a library's): its swatch and hex for colours, else its text.
@@ -1196,10 +1410,10 @@ fn read_only_value(ui: &Ui, val: &VariableValue, body: Rect) {
 /// `text`.
 fn read_only_cell(ui: &Ui, body: Rect, swatch: Option<reissbrett_color::Color>, text: String, alpha: bool) {
     let t = Tokens::get(ui.ctx());
-    ui.painter().rect_filled(body, CornerRadius::same(5), t.field);
-    let mut x = body.min.x + 8.0;
+    ui.painter().rect_filled(body, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.field);
+    let mut x = body.min.x + widgets::INSET;
     if let Some(c) = swatch {
-        let sw = Rect::from_center_size(pos2(body.min.x + 13.0, body.center().y), vec2(14.0, 14.0));
+        let sw = Rect::from_center_size(pos2(body.min.x + widgets::INSET + 7.0, body.center().y), vec2(14.0, 14.0));
         widgets::paint_swatch(ui.painter(), sw, &reissbrett_color::Paint::solid(c));
         x = sw.max.x + 8.0;
         if alpha {
@@ -1208,38 +1422,13 @@ fn read_only_cell(ui: &Ui, body: Rect, swatch: Option<reissbrett_color::Color>, 
     }
     let right = if alpha && swatch.is_some() { 44.0 } else { 4.0 };
     let text_r = Rect::from_min_max(pos2(x, body.min.y), pos2(body.max.x - right, body.max.y));
-    ui.painter().with_clip_rect(text_r).text(text_r.left_center(), Align2::LEFT_CENTER, text, regular(11.0), t.text);
+    ui.painter().with_clip_rect(text_r).text(text_r.left_center(), Align2::LEFT_CENTER, text, regular(widgets::CONTROL_FONT), t.text);
 }
 
-fn create_row(app: &mut FigApp, ui: &mut Ui, view: &View, coll: &Collection, st: &mut Editor) {
-    ui.add_space(8.0);
-    ui.horizontal(|ui| {
-        ui.add_space(12.0);
-        let resp = widgets::button(ui, tr("+ Create variable"), false, true);
-        crate::right::menu_popup(&resp).show(|ui| {
-            for kind in TYPES {
-                let label = match kind {
-                    // The English label also names the new variable (document content).
-                    VariableType::Color => tr_noop("Color"),
-                    VariableType::Number => tr_noop("Number"),
-                    VariableType::String => tr_noop("String"),
-                    VariableType::Boolean => tr_noop("Boolean"),
-                };
-                if menu_item(ui, tr(label), "") {
-                    // Made in the group shown, so the table showing it lists it.
-                    let base = st.group.as_ref().map_or_else(|| label.to_string(), |g| format!("{g}/{label}"));
-                    let name = unique(&base, |n| view.in_collection(&coll.id).any(|v| v.name == n));
-                    let params = json!({"collection": coll.id, "name": name, "type": kind.id()});
-                    if let Some(id) = app.run("variable.create", params).and_then(|r| r["id"].as_str().map(str::to_string)) {
-                        st.query.clear();
-                        start_rename(st, Rename::Variable(id));
-                    }
-                    ui.close();
-                }
-            }
-        });
-    });
-    ui.add_space(12.0);
+/// The most a small dialog's content is tall: the window less the margins and the dialog's own
+/// title, so its title and close button stay reachable and the rest scrolls.
+fn dialog_max_height(ctx: &Context) -> f32 {
+    (ctx.content_rect().height() - 120.0).max(120.0)
 }
 
 /// The details of one of this file's variables: name, description, where pickers offer it and
@@ -1250,69 +1439,70 @@ fn details(app: &mut FigApp, ctx: &Context, vars: &Variables, st: &mut Editor) {
         return;
     };
     let t = Tokens::get(ctx);
+    let max_h = dialog_max_height(ctx);
     let mut open = true;
-    egui::Window::new(tr("Edit variable"))
-        .id(Id::unique("variable_details"))
-        .open(&mut open)
-        .collapsible(false)
-        .resizable(false)
-        .default_width(280.0)
-        .frame(egui::Frame::window(&ctx.global_style()).fill(t.panel).inner_margin(egui::Margin::same(16)))
-        .show(ctx, |ui| {
-            ui.set_width(260.0);
-            widgets::label(ui, tr("Name"), t.text_secondary);
-            if let Some(n) = widgets::text_field(ui, Id::unique(("var_detail_name", &v.id)), &v.name, 260.0, "") {
-                app.run("variable.update", json!({"variable": v.id, "name": n}));
-            }
-            ui.add_space(6.0);
-            widgets::label(ui, tr("Description"), t.text_secondary);
-            if let Some(d) = widgets::text_field(ui, Id::unique(("var_detail_desc", &v.id)), &v.description, 260.0, tr("What it's for")) {
-                app.run("variable.update", json!({"variable": v.id, "description": d}));
-            }
-            ui.add_space(6.0);
-            if widgets::checkbox(ui, v.hidden_from_publishing, tr("Hide from publishing")) {
-                app.run("variable.update", json!({"variable": v.id, "hiddenFromPublishing": !v.hidden_from_publishing}));
-            }
-            // The names code uses for it per platform (generated CSS uses the Web one).
-            ui.add_space(10.0);
-            widgets::label(ui, tr("Code syntax"), t.text_secondary);
-            for (key, label) in [("WEB", tr_noop("Web")), ("iOS", tr_noop("iOS")), ("ANDROID", tr_noop("Android"))] {
-                ui.horizontal(|ui| {
-                    let (lr, _) = ui.allocate_exact_size(vec2(60.0, 24.0), Sense::hover());
-                    ui.painter().text(lr.left_center(), Align2::LEFT_CENTER, tr(label), regular(11.0), t.text);
-                    let cur = v.code_syntax.get(key).map_or("", String::as_str);
-                    if let Some(n) = widgets::text_field_named(ui, Id::unique(("var_detail_code", key, &v.id)), cur, 192.0, tr(label)) {
-                        app.run("variable.update", json!({"variable": v.id, "codeSyntax": {key: n}}));
-                    }
-                });
-            }
-            let scopes = scopes_for(v.kind);
-            if scopes.is_empty() {
-                return;
-            }
-            ui.add_space(10.0);
-            widgets::label(ui, tr("Scoping: where pickers offer it"), t.text_secondary);
-            // "All" off hides it everywhere; on, from everywhere it fits.
-            if widgets::checkbox(ui, v.scopes.is_none(), tr("All supported properties")) {
-                app.run("variable.update", json!({"variable": v.id, "scopes": if v.scopes.is_none() { json!([]) } else { Value::Null }}));
-            }
-            let on: Vec<&str> = scopes.iter().map(|(id, _)| *id).filter(|id| v.in_scope(id)).collect();
-            for (sid, label) in scopes {
-                let checked = on.contains(sid);
-                ui.horizontal(|ui| {
-                    ui.add_space(16.0);
-                    if widgets::checkbox(ui, checked, tr(label)) {
-                        let mut list = on.clone();
-                        if checked {
-                            list.retain(|x| x != sid);
-                        } else {
-                            list.push(sid);
+    egui::Window::new(tr("Edit variable")).id(Id::unique("variable_details")).collapsible(false).resizable(false).default_width(280.0).show_dialog(
+        ctx,
+        tr("Edit variable"),
+        &mut open,
+        |ui| {
+            egui::ScrollArea::vertical().max_height(max_h).auto_shrink([false, true]).show(ui, |ui| {
+                ui.set_width(260.0);
+                widgets::label(ui, tr("Name"), t.text_secondary);
+                if let Some(n) = widgets::text_field(ui, Id::unique(("var_detail_name", &v.id)), &v.name, 260.0, "") {
+                    app.run("variable.update", json!({"variable": v.id, "name": n}));
+                }
+                ui.add_space(6.0);
+                widgets::label(ui, tr("Description"), t.text_secondary);
+                if let Some(d) = widgets::text_field(ui, Id::unique(("var_detail_desc", &v.id)), &v.description, 260.0, tr("What it's for")) {
+                    app.run("variable.update", json!({"variable": v.id, "description": d}));
+                }
+                ui.add_space(6.0);
+                if widgets::checkbox(ui, v.hidden_from_publishing, tr("Hide from publishing")) {
+                    app.run("variable.update", json!({"variable": v.id, "hiddenFromPublishing": !v.hidden_from_publishing}));
+                }
+                // The names code uses for it per platform (generated CSS uses the Web one).
+                ui.add_space(10.0);
+                widgets::label(ui, tr("Code syntax"), t.text_secondary);
+                for (key, label) in [("WEB", tr_noop("Web")), ("iOS", tr_noop("iOS")), ("ANDROID", tr_noop("Android"))] {
+                    ui.horizontal(|ui| {
+                        let (lr, _) = ui.allocate_exact_size(vec2(60.0, 24.0), Sense::hover());
+                        ui.painter().text(lr.left_center(), Align2::LEFT_CENTER, tr(label), regular(11.0), t.text);
+                        let cur = v.code_syntax.get(key).map_or("", String::as_str);
+                        if let Some(n) = widgets::text_field_named(ui, Id::unique(("var_detail_code", key, &v.id)), cur, 192.0, tr(label)) {
+                            app.run("variable.update", json!({"variable": v.id, "codeSyntax": {key: n}}));
                         }
-                        app.run("variable.update", json!({"variable": v.id, "scopes": list}));
-                    }
-                });
-            }
-        });
+                    });
+                }
+                let scopes = scopes_for(v.kind);
+                if scopes.is_empty() {
+                    return;
+                }
+                ui.add_space(10.0);
+                widgets::label(ui, tr("Scoping: where pickers offer it"), t.text_secondary);
+                // "All" off hides it everywhere; on, from everywhere it fits.
+                if widgets::checkbox(ui, v.scopes.is_none(), tr("All supported properties")) {
+                    app.run("variable.update", json!({"variable": v.id, "scopes": if v.scopes.is_none() { json!([]) } else { Value::Null }}));
+                }
+                let on: Vec<&str> = scopes.iter().map(|(id, _)| *id).filter(|id| v.in_scope(id)).collect();
+                for (sid, label) in scopes {
+                    let checked = on.contains(sid);
+                    ui.horizontal(|ui| {
+                        ui.add_space(16.0);
+                        if widgets::checkbox(ui, checked, tr(label)) {
+                            let mut list = on.clone();
+                            if checked {
+                                list.retain(|x| x != sid);
+                            } else {
+                                list.push(sid);
+                            }
+                            app.run("variable.update", json!({"variable": v.id, "scopes": list}));
+                        }
+                    });
+                }
+            });
+        },
+    );
     if !open {
         st.details = None;
     }
@@ -1350,60 +1540,61 @@ fn bulk_details(app: &mut FigApp, ctx: &Context, vars: &Variables, st: &mut Edit
         return;
     }
     let t = Tokens::get(ctx);
+    let max_h = dialog_max_height(ctx);
     let mut open = true;
     egui::Window::new(tr("Edit variables"))
         .id(Id::unique("variables_bulk_details"))
-        .open(&mut open)
         .collapsible(false)
         .resizable(false)
         .default_width(280.0)
-        .frame(egui::Frame::window(&ctx.global_style()).fill(t.panel).inner_margin(egui::Margin::same(16)))
-        .show(ctx, |ui| {
-            ui.set_width(260.0);
-            if let Some(i) = widgets::segmented_text(ui, &[tr("Details"), tr("Scope")], st.bulk_tab) {
-                st.bulk_tab = i;
-            }
-            ui.add_space(8.0);
-            if st.bulk_tab == 0 {
-                let hidden = tri(&list, |v| v.hidden_from_publishing);
-                if widgets::checkbox_tri(ui, hidden, tr("Hide from publishing")) {
-                    let to = hidden != Some(true);
-                    bulk_run(app, "Edit variables", &list, |v| Some(("variable.update", json!({"variable": v.id, "hiddenFromPublishing": to}))));
+        .show_dialog(ctx, tr("Edit variables"), &mut open, |ui| {
+            egui::ScrollArea::vertical().max_height(max_h).auto_shrink([false, true]).show(ui, |ui| {
+                ui.set_width(260.0);
+                if let Some(i) = widgets::segmented_text(ui, &[tr("Details"), tr("Scope")], st.bulk_tab) {
+                    st.bulk_tab = i;
                 }
-                return;
-            }
-            // The scopes every selected variable's type has.
-            let first = list.first().map_or(&[][..], |v| scopes_for(v.kind));
-            let common: Vec<(&'static str, &'static str)> =
-                first.iter().filter(|(id, _)| list.iter().all(|v| scopes_for(v.kind).iter().any(|(k, _)| k == id))).copied().collect();
-            if common.is_empty() {
-                widgets::label(ui, tr("No scope is shared by all the selected variables"), t.text_secondary);
-                return;
-            }
-            let all = tri(&list, |v| v.scopes.is_none());
-            if widgets::checkbox_tri(ui, all, tr("All supported properties")) {
-                let to_all = all != Some(true);
-                bulk_run(app, "Edit variables", &list, |v| {
-                    Some(("variable.update", json!({"variable": v.id, "scopes": if to_all { Value::Null } else { json!([]) }})))
-                });
-            }
-            for (sid, label) in common {
-                let state = tri(&list, |v| v.in_scope(sid));
-                let clicked = ui
-                    .horizontal(|ui| {
-                        ui.add_space(16.0);
-                        widgets::checkbox_tri(ui, state, tr(label))
-                    })
-                    .inner;
-                if clicked {
-                    let to = state != Some(true);
+                ui.add_space(8.0);
+                if st.bulk_tab == 0 {
+                    let hidden = tri(&list, |v| v.hidden_from_publishing);
+                    if widgets::checkbox_tri(ui, hidden, tr("Hide from publishing")) {
+                        let to = hidden != Some(true);
+                        bulk_run(app, "Edit variables", &list, |v| Some(("variable.update", json!({"variable": v.id, "hiddenFromPublishing": to}))));
+                    }
+                    return;
+                }
+                // The scopes every selected variable's type has.
+                let first = list.first().map_or(&[][..], |v| scopes_for(v.kind));
+                let common: Vec<(&'static str, &'static str)> =
+                    first.iter().filter(|(id, _)| list.iter().all(|v| scopes_for(v.kind).iter().any(|(k, _)| k == id))).copied().collect();
+                if common.is_empty() {
+                    widgets::label(ui, tr("No scope is shared by all the selected variables"), t.text_secondary);
+                    return;
+                }
+                let all = tri(&list, |v| v.scopes.is_none());
+                if widgets::checkbox_tri(ui, all, tr("All supported properties")) {
+                    let to_all = all != Some(true);
                     bulk_run(app, "Edit variables", &list, |v| {
-                        let next: Vec<&str> =
-                            scopes_for(v.kind).iter().map(|(id, _)| *id).filter(|id| if *id == sid { to } else { v.in_scope(id) }).collect();
-                        Some(("variable.update", json!({"variable": v.id, "scopes": next})))
+                        Some(("variable.update", json!({"variable": v.id, "scopes": if to_all { Value::Null } else { json!([]) }})))
                     });
                 }
-            }
+                for (sid, label) in common {
+                    let state = tri(&list, |v| v.in_scope(sid));
+                    let clicked = ui
+                        .horizontal(|ui| {
+                            ui.add_space(16.0);
+                            widgets::checkbox_tri(ui, state, tr(label))
+                        })
+                        .inner;
+                    if clicked {
+                        let to = state != Some(true);
+                        bulk_run(app, "Edit variables", &list, |v| {
+                            let next: Vec<&str> =
+                                scopes_for(v.kind).iter().map(|(id, _)| *id).filter(|id| if *id == sid { to } else { v.in_scope(id) }).collect();
+                            Some(("variable.update", json!({"variable": v.id, "scopes": next})))
+                        });
+                    }
+                }
+            });
         });
     if !open {
         st.bulk_edit.clear();
@@ -1412,7 +1603,53 @@ fn bulk_details(app: &mut FigApp, ctx: &Context, vars: &Variables, st: &mut Edit
 
 #[cfg(test)]
 mod tests {
-    use super::{group_renames, groups, tri};
+    use egui::{Rect, pos2, vec2};
+    use serde_json::json;
+
+    use super::{MODE_W_MAX, MODE_W_MIN, gap_at, group_renames, groups, mode_width, reorder_params, tri};
+
+    #[test]
+    fn a_drop_below_the_last_row_goes_before_what_follows_it_in_the_collection() {
+        // Stored a b c d; the table shows the group's rows a and c.
+        let storage = ["a", "b", "c", "d"];
+        let rows = ["a", "c"];
+        assert_eq!(reorder_params(&storage, &rows, "a", 2), Some(json!({"variables": ["a"], "before": "d"})));
+        assert_eq!(reorder_params(&storage, &rows, "c", 0), Some(json!({"variables": ["c"], "before": "a"})));
+        // Nothing follows the last stored one: it goes last.
+        assert_eq!(reorder_params(&["a", "b"], &["a", "b"], "a", 2), Some(json!({"variables": ["a"], "before": null})));
+    }
+
+    #[test]
+    fn a_drop_where_the_row_already_is_moves_nothing() {
+        let storage = ["a", "b", "c"];
+        // b's own gaps are the ones right above and below it; a gap past the end is not one.
+        for gap in [1, 2, 4] {
+            assert_eq!(reorder_params(&storage, &storage, "b", gap), None, "gap {gap}");
+        }
+        assert!(reorder_params(&storage, &storage, "b", 0).is_some());
+        assert!(reorder_params(&storage, &storage, "b", 3).is_some());
+        assert_eq!(reorder_params(&storage, &storage, "x", 0), None, "a variable the table doesn't show");
+    }
+
+    #[test]
+    fn the_gap_under_the_pointer_counts_the_rows_above_it_with_a_little_slack() {
+        let rows: Vec<Rect> = (0..3).map(|k| Rect::from_min_size(pos2(0.0, k as f32 * 36.0), vec2(400.0, 36.0))).collect();
+        assert_eq!(gap_at(&rows, pos2(50.0, 10.0)), Some(0));
+        assert_eq!(gap_at(&rows, pos2(50.0, 40.0)), Some(1));
+        assert_eq!(gap_at(&rows, pos2(50.0, 107.0)), Some(3));
+        assert_eq!(gap_at(&rows, pos2(50.0, -10.0)), Some(0), "just above the first row still drops there");
+        assert_eq!(gap_at(&rows, pos2(50.0, 300.0)), None, "far below the rows");
+        assert_eq!(gap_at(&rows, pos2(900.0, 40.0)), None, "beside the rows");
+        assert_eq!(gap_at(&[], pos2(0.0, 0.0)), None);
+    }
+
+    #[test]
+    fn value_columns_share_the_room_within_their_limits() {
+        assert!(mode_width(100.0, 2) >= MODE_W_MIN, "a small window scrolls sideways instead of squeezing the inputs");
+        assert!(mode_width(5000.0, 1) <= MODE_W_MAX, "a wide one doesn't stretch a lone input without end");
+        assert!(mode_width(900.0, 2) >= mode_width(900.0, 3), "more modes, narrower columns");
+        assert!(mode_width(900.0, 2) >= mode_width(700.0, 2), "more room, wider columns");
+    }
 
     #[test]
     fn tri_is_checked_empty_or_mixed() {

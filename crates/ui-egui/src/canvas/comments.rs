@@ -15,9 +15,14 @@ use crate::FigApp;
 use crate::i18n::{tr, trf, trn};
 use crate::icons::{self, Icon};
 use crate::theme::{ACCENT, Tokens, regular, semibold};
+use crate::widgets;
 
 const PIN: f32 = 28.0;
 const POPOVER_W: f32 = 300.0;
+/// The popover's corner radius and the space between its edge and what it holds. What sits in it
+/// takes the radius that stays concentric: the reply field is round by `POPOVER_R - POPOVER_INSET`.
+const POPOVER_R: u8 = 24;
+const POPOVER_INSET: i8 = 12;
 /// Pins whose centres come closer than this (screen points) gather into a cluster.
 pub const CLUSTER_R: f32 = 24.0;
 /// A press on your pin that moves further than this drags it.
@@ -520,17 +525,26 @@ fn composer(ui: &mut Ui, id: Id, text: &mut String, hint: &str, people: &[String
             submit = true;
         }
     }
-    let frame = egui::Frame::NONE.fill(t.field).corner_radius(CornerRadius::same(6)).inner_margin(egui::Margin::symmetric(8, 6));
+    // The field is concentric with the popover; the button inside it sits 4 from its edge, so its
+    // own corners (8) are the field's (12) less that.
+    let frame =
+        egui::Frame::NONE.fill(t.field).corner_radius(CornerRadius::same(POPOVER_R - POPOVER_INSET as u8)).inner_margin(egui::Margin::same(4));
     let mut cursor = None;
     frame.show(ui, |ui| {
         ui.horizontal(|ui| {
+            ui.add_space(8.0);
+            // The room the button takes: its label and the 12 on each side, to a multiple of 4.
+            let post_w =
+                ((ui.painter().layout_no_wrap(tr("Post").to_string(), regular(widgets::CONTROL_FONT), t.text).size().x + 2.0 * widgets::INSET) / 4.0)
+                    .ceil()
+                    * 4.0;
             let out = egui::TextEdit::multiline(text)
                 .id(id)
                 .hint_text(hint)
                 .font(regular(12.0))
                 .frame(egui::Frame::NONE)
                 .desired_rows(1)
-                .desired_width(ui.available_width() - 30.0)
+                .desired_width(ui.available_width() - post_w - ui.spacing().item_spacing.x - 8.0)
                 .show(ui);
             let resp = out.response.response;
             if !resp.has_focus() && !crate::a11y::field_focused(ui.ctx()) {
@@ -539,15 +553,9 @@ fn composer(ui: &mut Ui, id: Id, text: &mut String, hint: &str, people: &[String
             if resp.has_focus() {
                 cursor = out.cursor_range.map(|r| r.primary.index.0);
             }
-            let (br, bresp) = ui.allocate_exact_size(vec2(24.0, 24.0), Sense::click());
-            let ready = !text.trim().is_empty();
-            ui.painter().circle_filled(br.center(), 12.0, if ready { ACCENT } else { t.hover });
-            let c = br.center();
-            let col = if ready { Color32::WHITE } else { t.icon_secondary };
-            ui.painter().line_segment([c + vec2(0.0, 5.0), c + vec2(0.0, -5.0)], Stroke::new(1.6, col));
-            ui.painter().line_segment([c + vec2(-4.0, -1.0), c + vec2(0.0, -5.0)], Stroke::new(1.6, col));
-            ui.painter().line_segment([c + vec2(4.0, -1.0), c + vec2(0.0, -5.0)], Stroke::new(1.6, col));
-            if bresp.on_hover_text(tr("Post")).clicked() {
+            // A text button: it has a name and takes the keyboard, and it is grey while there is
+            // nothing to post.
+            if widgets::button(ui, tr("Post"), true, !text.trim().is_empty()).clicked() {
                 submit = true;
             }
         });
@@ -588,9 +596,7 @@ fn composer(ui: &mut Ui, id: Id, text: &mut String, hint: &str, people: &[String
         let mut chosen = None;
         for (k, name) in pick.names.iter().enumerate() {
             let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 26.0), Sense::click());
-            if k == pick.sel || resp.hovered() {
-                ui.painter().rect_filled(r, CornerRadius::same(5), if k == pick.sel { t.selected_row } else { t.hover });
-            }
+            crate::anim::wash_on(ui, &resp, k == pick.sel, r, CornerRadius::same(5), if k == pick.sel { t.selected_row } else { t.hover });
             avatar(ui.painter(), pos2(r.min.x + 14.0, r.center().y), 9.0, name);
             ui.painter().text(pos2(r.min.x + 30.0, r.center().y), Align2::LEFT_CENTER, name, regular(12.0), t.text);
             if resp.clicked() {
@@ -633,9 +639,7 @@ fn hover_button(ui: &mut Ui, id: Id, icon: Icon, show: bool, tip: &str) -> egui:
     if !show {
         return resp;
     }
-    if resp.hovered() {
-        ui.painter().rect_filled(r, CornerRadius::same(4), t.hover);
-    }
+    crate::anim::wash(ui, &resp, r, CornerRadius::same(4), t.hover);
     icons::paint(ui.painter(), r.shrink(2.0), icon, t.icon_secondary);
     resp.on_hover_text(tip)
 }
@@ -658,6 +662,9 @@ struct ThreadCtx<'a> {
     c: &'a Comment,
     me: &'a str,
     people: &'a [String],
+    /// The file was joined with a link that lets you read, not comment: the thread shows what was
+    /// said and offers nothing that would be refused.
+    view_only: bool,
 }
 
 /// One message: author, time, its buttons on hover (react; edit and delete when it's yours), the
@@ -686,6 +693,9 @@ fn message(
             let when = if m.edited > 0 { trf("{when} · edited", &[("when", &ago(m.created))]) } else { ago(m.created) };
             ui.label(egui::RichText::new(when).font(regular(11.0)).color(t.text_tertiary));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if cx.view_only {
+                    return;
+                }
                 if m.author == cx.me {
                     let menu = Id::unique(("comment_msg_more_menu", id, i));
                     let more = hover_button(
@@ -719,9 +729,7 @@ fn message(
                         for e in REACTIONS {
                             let on = m.reacted(e, cx.me);
                             let (r, resp) = ui.allocate_exact_size(vec2(28.0, 28.0), Sense::click());
-                            if on || resp.hovered() {
-                                ui.painter().rect_filled(r, CornerRadius::same(6), if on { t.selected_row } else { t.hover });
-                            }
+                            crate::anim::wash_on(ui, &resp, on, r, CornerRadius::same(6), if on { t.selected_row } else { t.hover });
                             ui.painter().text(r.center(), Align2::CENTER_CENTER, e, regular(16.0), t.text);
                             if resp.clicked() {
                                 let mut p = message_params(id, i);
@@ -821,9 +829,9 @@ fn popover_frame(t: &Tokens) -> egui::Frame {
     egui::Frame::NONE
         .fill(t.panel)
         .stroke(Stroke::new(1.0, t.border))
-        .corner_radius(CornerRadius::same(12))
+        .corner_radius(CornerRadius::same(POPOVER_R))
         .shadow(egui::epaint::Shadow { offset: [0, 4], blur: 16, spread: 0, color: Color32::from_black_alpha(40) })
-        .inner_margin(egui::Margin::same(12))
+        .inner_margin(egui::Margin::same(POPOVER_INSET))
 }
 
 /// Escape: ends an edit, else closes the open thread or the draft (an open @mention picker takes
@@ -855,7 +863,7 @@ fn draft_composer(app: &mut FigApp, ctx: &egui::Context, at: Pos2, bounds: Rect,
     let mut post = false;
     egui::Area::new(Id::unique("comment_draft")).order(egui::Order::Foreground).fixed_pos(popover_pos(at, bounds)).show(ctx, |ui| {
         popover_frame(&t).show(ui, |ui| {
-            ui.set_width(POPOVER_W - 24.0);
+            ui.set_width(POPOVER_W - 2.0 * f32::from(POPOVER_INSET));
             post = composer(ui, Id::unique("comment_draft_text"), &mut text, tr("Add a comment"), &people, &me, &mut pick);
         });
     });
@@ -909,6 +917,7 @@ pub fn thread(app: &mut FigApp, ctx: &egui::Context, id: u64, anchor: Pos2, boun
     };
     let people = ds.doc.comment_people();
     let me = me(app);
+    let view_only = app.session.active_read_only() == Some(reissbrett_engine::live::VIEW_ONLY);
     if c.is_unread(&me) && !previewing {
         app.run("comment.markRead", json!({"id": id}));
     }
@@ -916,13 +925,17 @@ pub fn thread(app: &mut FigApp, ctx: &egui::Context, id: u64, anchor: Pos2, boun
     let mut editing = app.ui.comments.editing.take().filter(|e| e.0 == id && c.message(e.1).is_some());
     let mut pick = std::mem::take(&mut app.ui.comments.mention);
     let mut act: Option<Act> = None;
-    let cx = ThreadCtx { c: &c, me: &me, people: &people };
+    let cx = ThreadCtx { c: &c, me: &me, people: &people, view_only };
     egui::Area::new(Id::unique("comment_thread")).order(egui::Order::Foreground).fixed_pos(popover_pos(anchor, bounds)).show(ctx, |ui| {
         popover_frame(&t).show(ui, |ui| {
-            ui.set_width(POPOVER_W - 24.0);
+            ui.set_width(POPOVER_W - 2.0 * f32::from(POPOVER_INSET));
             // Header: resolve, more, close.
             ui.horizontal(|ui| {
                 ui.label(egui::RichText::new(tr("Comment")).font(semibold(12.0)).color(t.text));
+                // The state in words, not only in the check's fill.
+                if c.resolved {
+                    ui.label(egui::RichText::new(format!("· {}", tr("Resolved"))).font(regular(11.0)).color(t.text_secondary));
+                }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if icons::button(ui, Icon::Close, 24.0, false, tr("Close")).clicked() {
                         act = Some(Act::Close);
@@ -941,17 +954,17 @@ pub fn thread(app: &mut FigApp, ctx: &egui::Context, id: u64, anchor: Pos2, boun
                             act = Some(Act::CopyForAi);
                             ui.close();
                         }
-                        if crate::right::menu_item(ui, if c.resolved { tr("Mark as unresolved") } else { tr("Mark as resolved") }, "") {
+                        if !view_only && crate::right::menu_item(ui, if c.resolved { tr("Mark as unresolved") } else { tr("Mark as resolved") }, "") {
                             act = Some(Act::Run("comment.resolve", json!({"id": id, "resolved": !c.resolved})));
                             ui.close();
                         }
-                        if c.first.author == me && crate::right::menu_item(ui, tr("Delete thread"), "") {
+                        if !view_only && c.first.author == me && crate::right::menu_item(ui, tr("Delete thread"), "") {
                             act = Some(Act::Run("comment.delete", json!({"id": id})));
                             ui.close();
                         }
                     });
                     let tip = if c.resolved { tr("Unresolve") } else { tr("Resolve") };
-                    if icons::button(ui, Icon::Check, 24.0, c.resolved, tip).clicked() {
+                    if !view_only && icons::button(ui, Icon::Check, 24.0, c.resolved, tip).clicked() {
                         act = Some(Act::Run("comment.resolve", json!({"id": id, "resolved": !c.resolved})));
                     }
                 });
@@ -962,7 +975,15 @@ pub fn thread(app: &mut FigApp, ctx: &egui::Context, id: u64, anchor: Pos2, boun
                     message(ui, &cx, i, m, &mut editing, &mut pick, &mut act);
                 }
             });
-            if composer(ui, reply_id(id), &mut reply, tr("Reply"), &people, &me, &mut pick) {
+            if view_only {
+                // Said, not offered and refused: a view link reads the thread and goes no further.
+                let note = ui.label(
+                    egui::RichText::new(tr("You can read this thread. Replying needs a link that lets you comment."))
+                        .font(regular(11.0))
+                        .color(t.text_secondary),
+                );
+                crate::a11y::live_status(&note, tr("You can read this thread. Replying needs a link that lets you comment."));
+            } else if composer(ui, reply_id(id), &mut reply, tr("Reply"), &people, &me, &mut pick) {
                 act = Some(Act::Run("comment.reply", json!({"id": id, "text": reply.trim()})));
             }
         });
@@ -978,8 +999,7 @@ pub fn thread(app: &mut FigApp, ctx: &egui::Context, id: u64, anchor: Pos2, boun
         }
         Some(Act::CopyLink) => {
             if let Some(link) = app.run("comment.link", json!({"id": id})).and_then(|v| v.get("link").and_then(Value::as_str).map(str::to_string)) {
-                app.clipboard_set_text(&link);
-                app.toast(tr("Link copied"));
+                app.copy_with_notice(&link, tr("Comment link"), tr("Comment link copied"));
             }
         }
         Some(Act::CopyForAi) => copy_for_ai(app, Some(id)),
@@ -1066,8 +1086,7 @@ pub(crate) fn copy_for_ai(app: &mut FigApp, id: Option<u64>) {
         return;
     }
     if let Some(text) = r.get("text").and_then(Value::as_str) {
-        app.clipboard_set_text(text);
-        app.toast(tr("Copied comments for AI"));
+        app.copy_with_notice(text, tr("Comments for AI"), tr("Copied comments for AI"));
     }
 }
 
@@ -1175,12 +1194,23 @@ pub fn panel(app: &mut FigApp, ui: &mut Ui) {
             if scroll {
                 resp.scroll_to_me(Some(egui::Align::Center));
             }
-        } else if resp.hovered() {
-            ui.painter().rect_filled(r, CornerRadius::ZERO, t.hover);
+        } else {
+            crate::anim::wash(ui, &resp, r, CornerRadius::ZERO, t.hover);
         }
         let unread = c.is_unread(&me);
         if unread {
             ui.painter().circle_filled(pos2(r.min.x + 8.0, r.min.y + 22.0), 3.5, ACCENT);
+        }
+        // The row is drawn, so it names itself: who, what, and what state it is in.
+        {
+            let mut name = format!("{}: {}", c.first.author, c.first.text);
+            if c.resolved {
+                name.push_str(&format!(", {}", tr("Resolved")));
+            }
+            if unread {
+                name.push_str(tr(", unread"));
+            }
+            crate::a11y::named_button(&resp, &name);
         }
         avatar(ui.painter(), pos2(r.min.x + 28.0, r.min.y + 22.0), 12.0, &c.first.author);
         let name_font = if unread { semibold(12.0) } else { regular(12.0) };

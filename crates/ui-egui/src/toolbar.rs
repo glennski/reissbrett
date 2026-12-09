@@ -6,10 +6,10 @@ use reissbrett_engine::vectoredit::VTool;
 use serde_json::json;
 
 use crate::FigApp;
-use crate::a11y::{self, Nav, Region, Tip};
+use crate::a11y::{self, Region, Tip};
 use crate::i18n::{tr, tr_noop, trf};
 use crate::icons::{self, Icon};
-use crate::theme::{Tokens, regular};
+use crate::theme::{Tokens, regular, semibold};
 
 /// Every mark in the toolbar row is painted in a box this size, so they share one optical size
 /// and one stroke width (#737, #738).
@@ -33,6 +33,29 @@ const GAP: f32 = 8.0;
 const DIVIDER: f32 = 1.0;
 /// The mode switcher's marks: smaller than the tools' (13–14 pt).
 const MODE_GLYPH: f32 = 14.0;
+/// The pill's corner radius (the design's action rail: R24). Its tool circles are the concentric
+/// 16 (24 less the 8 pt padding), a full circle on the 32 pt cell.
+const PILL_RADIUS: u8 = 24;
+/// How much of the panel material's opacity the pill keeps: it carries icons only, so it can let
+/// the blurred canvas show more than a panel, which carries text and fields.
+const PILL_GLASS: f32 = 0.85;
+/// A flyout's row width and height (the design's `Popovers/*Flyout`: 240 pt rows in 8 pt padding).
+const FLYOUT_ROW_W: f32 = 240.0;
+const FLYOUT_ROW_H: f32 = 28.0;
+
+/// The radius of a tool circle in cell `r`: the pill's concentric radius, never more than half
+/// the cell's shorter edge (a smaller board-bar cell is still a circle).
+fn tool_radius(r: Rect) -> CornerRadius {
+    crate::theme::concentric(PILL_RADIUS, PAD, r.width().min(r.height()))
+}
+
+/// The fill and ink of the active tool, an open Actions palette and the like: the text colour as
+/// the fill and the surface colour as the ink (the design's light circle on the dark pill, a dark
+/// one on the light pill). A filled circle among unfilled ones: the state is a shape, not only a
+/// colour.
+fn on_fill(t: &Tokens) -> (Color32, Color32) {
+    (t.text, if t.dark { t.rail } else { t.panel })
+}
 
 /// `GLYPH`'s box centred in `r`.
 fn glyph_rect(r: Rect) -> Rect {
@@ -85,6 +108,10 @@ const SHAPE: Group = Group::tools(
 const TEXT: Group = Group::tools("text", tr_noop("Text"), &[(ToolId::Text, Icon::Text), (ToolId::TextOnPath, Icon::TextOnPath)]);
 const COMMENT: Group = Group::tools("comment", tr_noop("Comment"), &[(ToolId::Comment, Icon::Comment)]);
 
+/// Dev Mode's annotation tool (Shift+T): a button of its own right after Comments, shown only
+/// while the Inspect tab is open ([`DEV_GROUPS`]).
+const ANNOTATION: Group = Group::tools("annotation", tr_noop("Annotation"), &[(ToolId::Annotation, Icon::ContextNote)]);
+
 const GROUPS: &[Group] = &[
     MOVE,
     FRAME,
@@ -96,6 +123,23 @@ const GROUPS: &[Group] = &[
     ),
     TEXT,
     COMMENT,
+];
+
+/// The toolbar of Developer Mode (the Inspect tab): the design tools, then Comments and, right
+/// after it, Annotation. The annotations always show on the Inspect tab, so the button always
+/// goes with it; on any other tab it is not there.
+const DEV_GROUPS: &[Group] = &[
+    MOVE,
+    FRAME,
+    SHAPE,
+    Group::tools(
+        "pen",
+        tr_noop("Drawing tools"),
+        &[(ToolId::Pen, Icon::Pen), (ToolId::Pencil, Icon::Pencil), (ToolId::ShapeBuilder, Icon::ShapeBuilder)],
+    ),
+    TEXT,
+    COMMENT,
+    ANNOTATION,
 ];
 
 /// Draw mode's toolbar: the drawing tools each a button of their own right after Move, one click
@@ -172,6 +216,8 @@ fn groups_for(app: &FigApp, board: bool) -> &'static [Group] {
         BOARD_GROUPS
     } else if drawing(app) {
         DRAW_GROUPS
+    } else if app.ui.right_tab == crate::RightTab::Inspect {
+        DEV_GROUPS
     } else {
         GROUPS
     }
@@ -199,7 +245,7 @@ fn main_width(groups: &[Group], board: bool) -> f32 {
 fn main_toolbar(app: &mut FigApp, ui: &mut Ui, canvas: Rect, t: &Tokens, board: bool) {
     let groups = groups_for(app, board);
     let width = main_width(groups, board);
-    let rect = pill(ui, &mut app.ui.nav, canvas, width, t);
+    let rect = pill(ui, app, canvas, width, t);
     let cy = rect.center().y;
     let scroll = pill_scroll(ui, rect, width);
     let outer_clip = ui.clip_rect();
@@ -290,9 +336,7 @@ fn flyout_caret(app: &mut FigApp, ui: &mut Ui, g: &Group, at: egui::Pos2, t: &To
     if open {
         a11y::popup(&mut app.ui.nav, cresp.id, flyout_id(g.key));
     }
-    if cresp.hovered() {
-        ui.painter().rect_filled(cr, CornerRadius::same(4), t.hover);
-    }
+    crate::anim::wash(ui, &cresp, cr, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
     icons::paint(ui.painter(), Rect::from_center_size(cr.center(), vec2(CARET, CARET)), Icon::Chevron, t.icon_secondary);
     if cresp.clicked() {
         app.ui.tool_flyout = if open { None } else { Some(g.key) };
@@ -306,12 +350,9 @@ fn actions_button(app: &mut FigApp, ui: &mut Ui, x: f32, cy: f32, t: &Tokens) ->
     app.ui.actions_rect = Some(r);
     // The Actions button reads on while its panel is open; clicking it again closes it.
     let open = app.ui.palette.is_some();
-    if open {
-        ui.painter().rect_filled(r, CornerRadius::same(5), t.accent);
-    } else if resp.hovered() {
-        ui.painter().rect_filled(r, CornerRadius::same(5), t.hover);
-    }
-    icons::paint(ui.painter(), glyph_rect(r), Icon::Actions, if open { t.accent_on } else { t.icon });
+    let (fill, ink) = on_fill(t);
+    crate::anim::state_wash(ui, &resp, open, r, tool_radius(r), fill, t.hover);
+    icons::paint(ui.painter(), glyph_rect(r), Icon::Actions, if open { ink } else { t.icon });
     if resp.clicked() {
         crate::menus::toggle_palette(&mut app.ui);
     }
@@ -328,22 +369,24 @@ fn mode_switcher(app: &mut FigApp, ui: &mut Ui, x: f32, cy: f32, t: &Tokens) {
         crate::RightTab::Inspect => 3,
     };
     let seg = Rect::from_min_size(pos2(x, cy - TOOL_CELL / 2.0), vec2(4.0 * TOOL_CELL, TOOL_CELL));
-    ui.painter().rect_filled(seg, CornerRadius::same(5), t.field);
+    // The segment is a pill like the tool circles; its raised cell sits 2 pt in from it.
+    let cell_radius = crate::theme::concentric(PILL_RADIUS - PAD as u8, 2.0, TOOL_CELL - 4.0);
+    ui.painter().rect_filled(seg, tool_radius(seg), t.field);
     for (i, (icon, tip)) in modes.iter().enumerate() {
         let r = Rect::from_min_size(pos2(seg.min.x + i as f32 * TOOL_CELL, seg.min.y), vec2(TOOL_CELL, TOOL_CELL));
         let resp = ui.interact(r, ui.scope_id().with(("mode", i)), Sense::click()).on_hover_text(*tip);
         a11y::toggle(&resp, tip, i == active);
         if i == active {
             // The current mode lifts with a plain inset, no outline.
-            ui.painter().rect_filled(r.shrink(2.0), CornerRadius::same(3), t.panel);
-        } else if resp.hovered() {
-            ui.painter().rect_filled(r, CornerRadius::same(5), t.hover);
+            ui.painter().rect_filled(r.shrink(2.0), cell_radius, t.panel);
+        } else {
+            crate::anim::wash(ui, &resp, r.shrink(2.0), cell_radius, t.hover);
         }
         icons::paint(
             ui.painter(),
             Rect::from_center_size(r.center(), vec2(MODE_GLYPH, MODE_GLYPH)),
             *icon,
-            if i == active { t.accent_text } else { t.icon_secondary },
+            if i == active { t.text } else { t.icon_secondary },
         );
         if resp.clicked() {
             pick_mode(app, i);
@@ -419,10 +462,10 @@ fn view_only_toolbar(app: &mut FigApp, ui: &mut Ui, why: &'static str) {
         _ if comment => (tr("Can comment"), Icon::Comment),
         _ => (tr("View only"), Icon::Eye),
     };
-    let text = ui.painter().layout_no_wrap(label.to_string(), crate::theme::semibold(11.5), t.text);
+    let text = ui.painter().layout_no_wrap(label.to_string(), semibold(crate::widgets::CONTROL_FONT), t.text);
     let badge_w = 12.0 + 14.0 + 6.0 + text.size().x + 12.0;
     let width = PAD * 2.0 + tools.len() as f32 * (TOOL_CELL + GAP) + DIVIDER + GAP + badge_w;
-    let rect = pill(ui, &mut app.ui.nav, app.canvas.rect, width, &t);
+    let rect = pill(ui, app, app.canvas.rect, width, &t);
     let cy = rect.center().y;
     let mut x = rect.min.x + PAD;
     for &(tool, icon) in tools {
@@ -438,10 +481,10 @@ fn view_only_toolbar(app: &mut FigApp, ui: &mut Ui, why: &'static str) {
         x += TOOL_CELL + GAP;
     }
     divider(ui, &t, x, cy);
-    let badge = Rect::from_min_size(pos2(x + DIVIDER + GAP, cy - 13.0), vec2(badge_w, 26.0));
+    let badge = Rect::from_min_size(pos2(x + DIVIDER + GAP, cy - crate::widgets::FIELD_H / 2.0), vec2(badge_w, crate::widgets::FIELD_H));
     let resp = ui.interact(badge, ui.scope_id().with("view_only"), Sense::hover()).on_hover_text(why);
     a11y::status(&resp, label, why);
-    ui.painter().rect_filled(badge, CornerRadius::same(13), t.field);
+    ui.painter().rect_filled(badge, crate::widgets::pill(badge.height()), t.field);
     icons::paint(ui.painter(), Rect::from_center_size(pos2(badge.min.x + 12.0 + 7.0, cy), vec2(14.0, 14.0)), badge_icon, t.icon_secondary);
     ui.painter().galley(pos2(badge.min.x + 12.0 + 14.0 + 6.0, cy - text.size().y / 2.0), text, t.text);
 }
@@ -451,7 +494,7 @@ fn edit_toolbar(app: &mut FigApp, ui: &mut Ui, current: VTool) {
     let t = Tokens::get(ui.ctx());
     let canvas = app.canvas.rect;
     let width = VTool::ALL.len() as f32 * (TOOL_CELL + GAP) + PAD * 2.0 + DIVIDER + GAP + DONE_W;
-    let rect = pill(ui, &mut app.ui.nav, canvas, width, &t);
+    let rect = pill(ui, app, canvas, width, &t);
     let cy = rect.center().y;
     let mut x = rect.min.x + PAD;
     // Holding Cmd with the Move tool bends: show it.
@@ -503,7 +546,7 @@ fn builder_toolbar(app: &mut FigApp, ui: &mut Ui) {
     };
     let galley = ui.painter().layout_no_wrap(hint, regular(12.0), t.text_secondary);
     let width = PAD * 2.0 + 2.0 * (TOOL_CELL + GAP) + 2.0 * (DIVIDER + GAP) + galley.size().x + GAP + DONE_W;
-    let rect = pill(ui, &mut app.ui.nav, app.canvas.rect, width, &t);
+    let rect = pill(ui, app, app.canvas.rect, width, &t);
     let cy = rect.center().y;
     let mut x = rect.min.x + PAD;
     for (mode, icon, tip) in [("merge", Icon::ShapeBuilder, tr("Merge regions")), ("remove", Icon::ShapeBuilderRemove, tr("Remove regions"))] {
@@ -537,38 +580,38 @@ pub(crate) fn pill_rect(canvas: Rect, width: f32) -> Rect {
 
 /// The floating pill (shadow, panel, border) `width` wide at the bottom centre of the canvas: the
 /// toolbar region keyboard navigation moves through.
-fn pill(ui: &Ui, nav: &mut Nav, canvas: Rect, width: f32, t: &Tokens) -> Rect {
+fn pill(ui: &Ui, app: &mut FigApp, canvas: Rect, width: f32, t: &Tokens) -> Rect {
     let rect = pill_rect(canvas, width);
     // The pill takes the press and the drag over it: its buttons sense clicks only, and egui gives
     // a drag the canvas under them would sense to the canvas, so the pen placed an anchor there.
     // Not focusable: the keyboard walks the buttons, not the pill.
     ui.interact(rect, ui.scope_id().with("pill"), Sense::CLICK | Sense::DRAG);
-    a11y::area(nav, Region::Toolbar, rect);
+    a11y::area(&mut app.ui.nav, Region::Toolbar, rect);
     a11y::container_bounds(ui, rect);
     let painter = ui.painter();
     for (i, a) in [(6.0, 10u8), (3.0, 16), (1.0, 24)] {
-        painter.rect_filled(rect.expand(i).translate(vec2(0.0, i * 0.5)), CornerRadius::same((13.0 + i) as u8), Color32::from_black_alpha(a));
+        painter.rect_filled(
+            rect.expand(i).translate(vec2(0.0, i * 0.5)),
+            CornerRadius::same((f32::from(PILL_RADIUS) + i) as u8),
+            Color32::from_black_alpha(a),
+        );
     }
-    painter.rect_filled(rect, CornerRadius::same(13), t.panel);
-    painter.rect_stroke(rect, CornerRadius::same(13), Stroke::new(1.0, t.border), StrokeKind::Inside);
+    // Glass: the blurred canvas under the panel material, so what is below shows through frosted.
+    crate::canvas::paint_frost(app, painter, rect, PILL_RADIUS);
+    painter.rect_filled(rect, CornerRadius::same(PILL_RADIUS), t.glass_panel.gamma_multiply(PILL_GLASS));
+    painter.rect_stroke(rect, CornerRadius::same(PILL_RADIUS), Stroke::new(1.0, t.edge), StrokeKind::Inside);
     rect
 }
 
-/// A square tool button: accent when active, tinted on hover; `tip` is its tooltip and name.
+/// A tool circle: filled when active ([`on_fill`]), tinted on hover; `tip` is its tooltip and name.
 pub(crate) fn tool_cell(ui: &mut Ui, t: &Tokens, r: Rect, id: impl egui::AsIdSalt, icon: Icon, active: bool, tip: &str) -> egui::Response {
     let resp = ui.interact(r, ui.scope_id().with(id), Sense::click()).on_hover_ui(|ui| {
         ui.label(tip);
     });
     a11y::toggle(&resp, tip, active);
-    let bg = if active {
-        t.accent
-    } else if resp.hovered() {
-        t.hover
-    } else {
-        Color32::TRANSPARENT
-    };
-    ui.painter().rect_filled(r, CornerRadius::same(5), bg);
-    icons::paint(ui.painter(), glyph_rect(r), icon, if active { t.accent_on } else { t.icon });
+    let (on, ink) = on_fill(t);
+    crate::anim::state_wash(ui, &resp, active, r, tool_radius(r), on, t.hover);
+    icons::paint(ui.painter(), glyph_rect(r), icon, if active { ink } else { t.icon });
     resp
 }
 
@@ -580,14 +623,38 @@ fn divider(ui: &Ui, t: &Tokens, x: f32, cy: f32) {
 
 const DONE_W: f32 = 56.0;
 
-/// A divider at `x` and the accent Done button after it; true when clicked.
+/// A divider at `x` and the Done button after it; true when clicked.
 fn done_button(ui: &mut Ui, t: &Tokens, x: f32, cy: f32, tip: &str) -> bool {
     divider(ui, t, x, cy);
-    let done = Rect::from_min_size(pos2(x + DIVIDER + GAP, cy - 14.0), vec2(DONE_W, 28.0));
+    let done = Rect::from_min_size(pos2(x + DIVIDER + GAP, cy - crate::widgets::FIELD_H / 2.0), vec2(DONE_W, crate::widgets::FIELD_H));
     let resp = ui.interact(done, ui.scope_id().with("tool_done"), Sense::click()).tip(tip);
-    ui.painter().rect_filled(done, CornerRadius::same(6), if resp.hovered() { t.accent_hover } else { t.accent });
-    ui.painter().text(done.center(), Align2::CENTER_CENTER, tr("Done"), crate::theme::semibold(11.5), t.accent_on);
+    // The design's neutral button on the pill: the row tone, a step lighter under the pointer.
+    ui.painter().rect_filled(
+        done,
+        CornerRadius::same(crate::theme::RADIUS_CONTROL),
+        if resp.hovered() || resp.has_focus() { t.border_strong } else { t.border },
+    );
+    ui.painter().text(done.center(), Align2::CENTER_CENTER, tr("Done"), semibold(crate::widgets::CONTROL_FONT), t.text);
     resp.clicked()
+}
+
+/// A flyout's surface in `rect`: the popover material the menus use, R20, a hairline and the
+/// menus' shadow.
+fn flyout_surface(ui: &Ui, t: &Tokens, rect: Rect) {
+    let radius = CornerRadius::same(crate::theme::RADIUS_MENU);
+    let shadow = egui::Shadow { offset: [0, 8], blur: 24, spread: 0, color: t.shadow };
+    ui.painter().add(shadow.as_shape(rect, radius));
+    ui.painter().rect_filled(rect, radius, t.glass_dialog);
+    ui.painter().rect_stroke(rect, radius, Stroke::new(1.0, t.border), StrokeKind::Inside);
+}
+
+/// Where a flyout `size` big sits when its bottom-left corner is `bottom_left`: above its button,
+/// kept inside the window so its first and last rows stay reachable at its edges.
+fn flyout_pos(ctx: &egui::Context, bottom_left: egui::Pos2, size: egui::Vec2) -> egui::Pos2 {
+    let screen = ctx.content_rect();
+    let x = bottom_left.x.min(screen.max.x - size.x - 8.0).max(screen.min.x + 8.0);
+    let y = (bottom_left.y - size.y).max(screen.min.y + 8.0);
+    pos2(x, y)
 }
 
 /// A board tool's flyout: the colours, shapes or stamps it places, in rows of up to eight. A pick
@@ -596,23 +663,21 @@ fn options_flyout(app: &mut FigApp, ui: &mut Ui, g: &Group, bottom_left: egui::P
     let t = Tokens::get(ui.ctx());
     let Some(&(tool, _)) = g.tools.first() else { return };
     let items = crate::board_bar::choices(g.options, &app.session.tool.board, app.session.tool.tool);
-    let (cell, pad) = (32.0, 8.0);
+    let (cell, pad) = (32.0, crate::theme::MENU_INSET);
     let cols = items.len().clamp(1, 8);
     let rows = items.len().div_ceil(cols);
     let size = vec2(cols as f32 * (cell + 4.0) - 4.0 + 2.0 * pad, rows as f32 * (cell + 4.0) - 4.0 + 2.0 * pad);
     let mut chosen = None;
-    egui::Area::new(flyout_id(g.key)).fixed_pos(pos2(bottom_left.x, bottom_left.y - size.y)).order(egui::Order::Foreground).show(ui.ctx(), |ui| {
+    egui::Area::new(flyout_id(g.key)).fixed_pos(flyout_pos(ui.ctx(), bottom_left, size)).order(egui::Order::Foreground).show(ui.ctx(), |ui| {
         let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
-        ui.painter().rect_filled(rect, CornerRadius::same(13), t.menu);
+        flyout_surface(ui, &t, rect);
         for (i, c) in items.iter().enumerate() {
             let at = vec2((i % cols) as f32, (i / cols) as f32) * (cell + 4.0);
             let r = Rect::from_min_size(rect.min + vec2(pad, pad) + at, vec2(cell, cell));
             let resp = ui.interact(r, ui.scope_id().with(("opt", g.key, i)), Sense::click()).on_hover_text(tr(c.label));
             a11y::menu_item(&resp, tr(c.label), "", Some(c.on));
             a11y::own_focus(&resp);
-            if c.on || resp.hovered() || resp.has_focus() {
-                ui.painter().rect_filled(r, CornerRadius::same(5), t.menu_hover);
-            }
+            crate::anim::wash_on(ui, &resp, c.on || resp.has_focus(), r, crate::theme::menu_row_radius(), t.menu_hover);
             crate::board_bar::paint_choice(ui.painter(), r.shrink(5.0), &c.mark, t.menu_text);
             if resp.clicked() {
                 chosen = Some((c.tool.unwrap_or(tool), c.params.clone()));
@@ -632,33 +697,43 @@ fn options_flyout(app: &mut FigApp, ui: &mut Ui, g: &Group, bottom_left: egui::P
 /// selection when a tool is clicked, and Escape to close.
 fn flyout(app: &mut FigApp, ui: &mut Ui, g: &Group, bottom_left: egui::Pos2) {
     let t = Tokens::get(ui.ctx());
-    let item_h = 32.0;
-    let w = 220.0;
-    let h = item_h * g.tools.len() as f32 + 16.0;
+    let pad = crate::theme::MENU_INSET;
+    let size = vec2(FLYOUT_ROW_W + 2.0 * pad, FLYOUT_ROW_H * g.tools.len() as f32 + 2.0 * pad);
     let mut chosen = None;
-    egui::Area::new(flyout_id(g.key)).fixed_pos(pos2(bottom_left.x, bottom_left.y - h)).order(egui::Order::Foreground).show(ui.ctx(), |ui| {
-        let (rect, _) = ui.allocate_exact_size(vec2(w, h), Sense::hover());
-        ui.painter().rect_filled(rect, CornerRadius::same(13), t.menu);
-        let mut y = rect.min.y + 8.0;
+    egui::Area::new(flyout_id(g.key)).fixed_pos(flyout_pos(ui.ctx(), bottom_left, size)).order(egui::Order::Foreground).show(ui.ctx(), |ui| {
+        let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+        flyout_surface(ui, &t, rect);
+        let mut y = rect.min.y + pad;
         for (tid, icon) in g.tools {
-            let r = Rect::from_min_size(pos2(rect.min.x + 8.0, y), vec2(w - 16.0, item_h));
+            let r = Rect::from_min_size(pos2(rect.min.x + pad, y), vec2(FLYOUT_ROW_W, FLYOUT_ROW_H));
             let resp = ui.interact(r, ui.scope_id().with(("fly", tid.id())), Sense::click());
             a11y::menu_item(&resp, tr(tid.label()), tid.shortcut(), Some(*tid == app.session.tool.tool));
             // The keyboard's item is highlighted like the hovered one.
             a11y::own_focus(&resp);
-            if resp.hovered() || resp.has_focus() {
-                ui.painter().rect_filled(r, CornerRadius::same(5), t.menu_hover);
-            }
+            crate::anim::wash_on(ui, &resp, resp.has_focus(), r, crate::theme::menu_row_radius(), t.menu_hover);
+            // The tool in use carries a check in its own column, so no label moves.
             if *tid == app.session.tool.tool {
-                icons::paint(ui.painter(), Rect::from_center_size(pos2(r.min.x + 10.0, r.center().y), vec2(12.0, 12.0)), Icon::Check, t.menu_text);
+                icons::paint(ui.painter(), Rect::from_center_size(pos2(r.min.x + 14.0, r.center().y), vec2(12.0, 12.0)), Icon::Check, t.menu_text);
             }
-            icons::paint(ui.painter(), Rect::from_center_size(pos2(r.min.x + 32.0, r.center().y), vec2(16.0, 16.0)), *icon, t.menu_text);
-            ui.painter().text(pos2(r.min.x + 48.0, r.center().y), Align2::LEFT_CENTER, tr(tid.label()), regular(12.0), t.menu_text);
-            ui.painter().text(pos2(r.max.x - 8.0, r.center().y), Align2::RIGHT_CENTER, pretty_shortcut(tid.shortcut()), regular(12.0), t.menu_dim);
+            icons::paint(ui.painter(), Rect::from_center_size(pos2(r.min.x + 36.0, r.center().y), vec2(16.0, 16.0)), *icon, t.menu_text);
+            ui.painter().text(
+                pos2(r.min.x + 52.0, r.center().y),
+                Align2::LEFT_CENTER,
+                tr(tid.label()),
+                regular(crate::widgets::CONTROL_FONT),
+                t.menu_text,
+            );
+            ui.painter().text(
+                pos2(r.max.x - 12.0, r.center().y),
+                Align2::RIGHT_CENTER,
+                pretty_shortcut(tid.shortcut()),
+                regular(crate::widgets::CONTROL_FONT),
+                t.menu_dim,
+            );
             if resp.clicked() {
                 chosen = Some(*tid);
             }
-            y += item_h;
+            y += FLYOUT_ROW_H;
         }
     });
     if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
@@ -717,7 +792,7 @@ mod tests {
     #[test]
     fn the_pill_is_as_wide_as_its_items() {
         let canvas = Rect::from_min_size(pos2(0.0, 0.0), vec2(1400.0, 800.0));
-        for (groups, board) in [(GROUPS, false), (BOARD_GROUPS, true)] {
+        for (groups, board) in [(GROUPS, false), (DEV_GROUPS, false), (BOARD_GROUPS, true)] {
             let pill = pill_rect(canvas, main_width(groups, board));
             let mut x = pill.min.x + PAD;
             for g in groups {

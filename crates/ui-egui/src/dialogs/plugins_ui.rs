@@ -4,8 +4,9 @@
 //! browse, install from and update from). Everything runs through the engine's `plugin.*`,
 //! `plugin.directory.*` and `widget.*` commands.
 
-use egui::{Align2, Context, Id, RichText, Ui};
-use reissbrett_engine::plugin_directory::{PluginEntry, installed_version, newer_version};
+use crate::dialogs::DialogExt;
+use egui::{Align2, Context, CornerRadius, Id, RichText, Sense, Ui, vec2};
+use reissbrett_engine::plugin_directory::{API_VERSION, PluginEntry, compatible, installed_version, newer_version};
 use reissbrett_engine::plugins::{Access, InstalledPlugin, OpenPanel, Param, ParamKind, Placement};
 use serde_json::{Map, Value, json};
 
@@ -218,6 +219,8 @@ pub fn menu(app: &mut FigApp, ui: &mut Ui, t: &Tokens) -> bool {
 pub fn show(app: &mut FigApp, ctx: &Context) {
     if app.ui.plugins_window {
         manage_window(app, ctx);
+    } else {
+        release_manage(app);
     }
     if app.ui.plugin_form.is_some() {
         form_window(app, ctx);
@@ -264,7 +267,8 @@ fn panel_windows(app: &mut FigApp, ctx: &Context) {
         let mut used = Vec::new();
         // Side by side leftwards from the properties panel, three to a row.
         let at = egui::pos2(right - PANEL_STEP * (i % 3) as f32, 52.0 + 28.0 * (i / 3) as f32);
-        floating(open.title(), ctx).id(Id::unique(("plugin_panel", id))).pivot(Align2::RIGHT_TOP).default_pos(at).open(&mut keep).show(ctx, |ui| {
+        let window_id = Id::unique(("plugin_panel", id));
+        floating(open.title(), ctx).id(window_id).pivot(Align2::RIGHT_TOP).default_pos(at).show_dialog(ctx, open.title(), &mut keep, |ui| {
             ui.set_width(320.0);
             used = controls(ui, id, &open.panel.controls, &open.values, &t, FIELD_W);
         });
@@ -289,7 +293,8 @@ pub fn docked(app: &mut FigApp, ui: &mut Ui) {
             for open in app.session.plugins.panels.iter().filter(|p| is_docked(p)) {
                 let id = open.manifest.id.as_str();
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new(open.title()).font(semibold(12.0)).color(t.text));
+                    let heading = ui.label(RichText::new(open.title()).font(semibold(12.0)).color(t.text));
+                    crate::a11y::heading(&heading, open.title(), 2);
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         let close = trf("Close {name}", &[("name", &open.title())]);
                         if widgets::icon_button(ui, crate::icons::Icon::Close, &close) {
@@ -336,8 +341,11 @@ const LIST: &str = "plugin.directory.list";
 const INSTALL: &str = "plugin.directory.install";
 
 /// Width of the Manage plugins window, and of a plugin's text beside its button.
-const MANAGE_W: f32 = 400.0;
-const ROW_TEXT_W: f32 = 300.0;
+const MANAGE_W: f32 = 440.0;
+const ROW_TEXT_W: f32 = 320.0;
+/// The Browse tab's labels column and its Browse button: the address field takes the rest of the row.
+const LABEL_W: f32 = 76.0;
+const BROWSE_W: f32 = 90.0;
 
 /// Draw the Plugins window with installed and browse tabs, dispatching remove, import,
 /// browse, confirm and stop actions; closing the window cancels its directory requests and
@@ -347,7 +355,7 @@ fn manage_window(app: &mut FigApp, ctx: &Context) {
     let mut open = true;
     let mut asked = None;
     let mut tab = app.ui.plugins_manage.tab;
-    window(tr("Plugins"), ctx).id(Id::unique("Plugins")).open(&mut open).show(ctx, |ui| {
+    window(tr("Plugins"), ctx).id(Id::unique("Plugins")).show_dialog(ctx, tr("Plugins"), &mut open, |ui| {
         ui.set_width(MANAGE_W);
         tab_strip(ui, &t, &PluginsTab::ALL, PluginsTab::label, &mut tab);
         ui.add_space(12.0);
@@ -373,13 +381,20 @@ fn manage_window(app: &mut FigApp, ctx: &Context) {
         None => {}
     }
     if !open {
-        // Closing the window stops waiting for its server.
-        app.cancel_background(LIST);
-        app.cancel_background(INSTALL);
-        app.ui.plugins_manage.confirm = None;
+        release_manage(app);
     }
     if app.ui.plugins_manage.confirm.is_some() {
         confirm_window(app, ctx, &t);
+    }
+}
+
+/// The Manage plugins window closed (its button, Escape): it stops waiting for its server and
+/// drops a question about an install.
+fn release_manage(app: &mut FigApp) {
+    if app.ui.plugins_manage.confirm.is_some() || app.session.waiting_for(LIST) || app.session.waiting_for(INSTALL) {
+        app.cancel_background(LIST);
+        app.cancel_background(INSTALL);
+        app.ui.plugins_manage.confirm = None;
     }
 }
 
@@ -420,11 +435,17 @@ fn browse_tab(app: &mut FigApp, ui: &mut Ui, t: &Tokens) -> Option<Manage> {
     let mut server = app.ui.plugins_manage.server.clone().or_else(|| app.session.prefs.plugin_directory.clone()).unwrap_or_default();
     let loading = app.session.waiting_for(LIST);
     ui.horizontal(|ui| {
+        let (label, _) = ui.allocate_exact_size(vec2(LABEL_W, widgets::FIELD_H), Sense::hover());
+        ui.painter().text(label.left_center(), Align2::LEFT_CENTER, tr("Directory"), regular(11.0), t.text_secondary);
         // The field commits on Enter (which also browses) or when Browse takes the focus.
         let mut enter = false;
-        if let Some(s) =
-            widgets::text_field(ui, Id::unique("plugin_directory_server"), &server, MANAGE_W - 90.0, tr("Server address (ws://host:47900/)"))
-        {
+        if let Some(s) = widgets::text_field(
+            ui,
+            Id::unique("plugin_directory_server"),
+            &server,
+            MANAGE_W - LABEL_W - BROWSE_W - 16.0,
+            tr("Server address (ws://host:47900/)"),
+        ) {
             enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
             server = s.clone();
             app.ui.plugins_manage.server = Some(s);
@@ -442,15 +463,22 @@ fn browse_tab(app: &mut FigApp, ui: &mut Ui, t: &Tokens) -> Option<Manage> {
         widgets::label(ui, tr("Fetching from the server…"), t.text_secondary);
         return asked;
     }
+    // The last attempt failed: say why where the plugins would be, and what to check.
+    if let Some(why) = app.session.plugins.directory_error.clone() {
+        ui.add_space(8.0);
+        let hint = (!cfg!(target_arch = "wasm32")).then(|| tr("Check the address and that the server is running, then press Browse again."));
+        notice(ui, t, tr("Couldn't reach the plugin directory"), &why, hint);
+        return asked;
+    }
     let Some(listing) = app.session.plugins.directory.as_ref() else {
         ui.add_space(8.0);
         widgets::label(ui, tr("Enter the address of a reissbrett-server and press Browse to see the plugins it offers."), t.text_secondary);
         return asked;
     };
     ui.add_space(8.0);
-    if let Some(q) = widgets::text_field(ui, Id::unique("plugin_directory_query"), &app.ui.plugins_manage.query, MANAGE_W, tr("Search plugins")) {
-        app.ui.plugins_manage.query = q;
-    }
+    let (field, _) = ui.allocate_exact_size(vec2(MANAGE_W, widgets::FIELD_H), Sense::hover());
+    let r = widgets::search_box(ui, field, Id::unique("plugin_directory_query"), &mut app.ui.plugins_manage.query, tr("Search plugins"));
+    crate::a11y::text(&r, tr("Search plugins"), &app.ui.plugins_manage.query);
     ui.add_space(8.0);
     let q = app.ui.plugins_manage.query.trim().to_lowercase();
     let shown: Vec<&PluginEntry> = listing
@@ -463,7 +491,7 @@ fn browse_tab(app: &mut FigApp, ui: &mut Ui, t: &Tokens) -> Option<Manage> {
     }
     // One install at a time: the rows wait for it.
     let installing = app.session.waiting_for(INSTALL);
-    egui::ScrollArea::vertical().max_height(360.0).show(ui, |ui| {
+    egui::ScrollArea::vertical().max_height(360.0).auto_shrink([false, true]).show(ui, |ui| {
         for (i, e) in shown.iter().enumerate() {
             if i > 0 {
                 ui.add_space(10.0);
@@ -476,14 +504,29 @@ fn browse_tab(app: &mut FigApp, ui: &mut Ui, t: &Tokens) -> Option<Manage> {
                     if !e.description.is_empty() {
                         ui.add(egui::Label::new(RichText::new(&e.description).font(regular(11.0)).color(t.text)).wrap());
                     }
+                    // Written for a newer plugin API than this version runs: said in words, and its
+                    // Install button is off (the install would stop at the manifest anyway).
+                    if !compatible(e) {
+                        let why = trf(
+                            "Needs a newer Reißbrett: it is written for plugin API {api}, this version runs API {max}.",
+                            &[("api", &e.api), ("max", &API_VERSION)],
+                        );
+                        ui.add(egui::Label::new(RichText::new(why).font(regular(11.0)).color(t.danger_text)).wrap());
+                    }
                 });
-                let (label, primary, ask): (&str, bool, fn(String) -> Manage) = match installed_version(&app.session, &e.id) {
-                    None => (tr("Install"), true, Manage::Confirm),
-                    Some(have) if newer_version(&e.version, have) => (tr("Update"), true, Manage::Confirm),
-                    Some(_) => (tr("Remove"), false, Manage::Remove),
+                // (the button's label, whether it is the filled one, what pressing it asks, whether it
+                // puts code on this machine and so needs a plugin this version can run)
+                let (label, primary, ask, runs): (&str, bool, fn(String) -> Manage, bool) = match installed_version(&app.session, &e.id) {
+                    None => (tr("Install"), true, Manage::Confirm, true),
+                    Some(have) if newer_version(&e.version, have) => (tr("Update"), true, Manage::Confirm, true),
+                    Some(_) => (tr("Remove"), false, Manage::Remove, false),
                 };
+                let usable = !runs || compatible(e);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
-                    if widgets::button(ui, label, primary, !installing).clicked() {
+                    let r = widgets::button(ui, label, primary, !installing && usable);
+                    if !usable {
+                        r.on_hover_text(tr("This plugin needs a newer Reißbrett"));
+                    } else if r.clicked() {
                         asked = Some(ask(e.id.clone()));
                     }
                 });
@@ -491,6 +534,25 @@ fn browse_tab(app: &mut FigApp, ui: &mut Ui, t: &Tokens) -> Option<Manage> {
         }
     });
     asked
+}
+
+/// A message in a box of its own: a bold `title` in the error colour, the `detail` under it and
+/// an optional `hint`. Read aloud when it appears.
+fn notice(ui: &mut Ui, t: &Tokens, title: &str, detail: &str, hint: Option<&str>) {
+    egui::Frame::NONE
+        .fill(t.field)
+        .corner_radius(CornerRadius::same(crate::theme::RADIUS_CONTROL))
+        .inner_margin(egui::Margin::symmetric(12, 8))
+        .show(ui, |ui| {
+            ui.set_width(MANAGE_W - 24.0);
+            let head = ui.label(RichText::new(title).font(semibold(12.0)).color(t.danger_text));
+            crate::a11y::live_status(&head, &format!("{title}. {detail}"));
+            ui.add(egui::Label::new(RichText::new(detail).font(regular(11.0)).color(t.text_secondary)).wrap());
+            if let Some(hint) = hint {
+                ui.add_space(4.0);
+                ui.add(egui::Label::new(RichText::new(hint).font(regular(11.0)).color(t.text_secondary)).wrap());
+            }
+        });
 }
 
 /// "1.2.0 · by Ada · 54 KB · can edit the document" under a directory plugin's name.
@@ -529,7 +591,7 @@ fn confirm_window(app: &mut FigApp, ctx: &Context, t: &Tokens) {
     let installing = app.session.waiting_for(INSTALL);
     let title = if update { tr("Update plugin") } else { tr("Install plugin") };
     let (mut open, mut install, mut cancel) = (true, false, false);
-    window(title, ctx).id(Id::unique("plugin_install_confirm")).open(&mut open).show(ctx, |ui| {
+    window(title, ctx).id(Id::unique("plugin_install_confirm")).show_dialog(ctx, title, &mut open, |ui| {
         ui.set_width(340.0);
         ui.label(RichText::new(format!("{} {}", e.name, e.version)).font(semibold(13.0)).color(t.text));
         widgets::label(ui, &trf("From {server}", &[("server", &server)]), t.text_secondary);
@@ -637,7 +699,7 @@ fn form_window(app: &mut FigApp, ctx: &Context) {
     let mut pick = None;
     let label = command.label.trim_end_matches(['…', '.']).trim();
     let title = if label.contains(name.as_str()) { label.to_string() } else { format!("{name}: {label}") };
-    window(&title, ctx).id(Id::unique("plugin_form")).open(&mut open).show(ctx, |ui| {
+    window(&title, ctx).id(Id::unique("plugin_form")).show_dialog(ctx, &title, &mut open, |ui| {
         ui.set_width(320.0);
         for used in controls(ui, &format!("{}/{}", form.id, form.command), &command.params, &form.values, &t, FIELD_W) {
             match used {

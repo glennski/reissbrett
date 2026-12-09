@@ -4,6 +4,7 @@
 //! be missing and offers to write each text as a `.md` file beside the copy. The file you have open
 //! keeps its entries either way.
 
+use crate::dialogs::DialogExt;
 use egui::Context;
 use serde_json::json;
 
@@ -31,7 +32,7 @@ pub(super) fn copy_dialog(app: &mut FigApp, ctx: &Context) {
     let mut open = true;
     let mut go = false;
     let mut markdown = app.ui.context.markdown_copy;
-    window(tr("Save a copy"), ctx).open(&mut open).show(ctx, |ui| {
+    window(tr("Save a copy"), ctx).show_dialog(ctx, tr("Save a copy"), &mut open, |ui| {
         ui.set_width(380.0);
         for (k, label) in KINDS {
             if widgets::radio(ui, kind == k, tr(label)) {

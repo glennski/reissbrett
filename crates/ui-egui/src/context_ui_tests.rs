@@ -330,17 +330,42 @@ fn a_preview_exposes_headings_and_list_items_to_a_screen_reader() {
 }
 
 #[test]
-fn the_formatting_buttons_stay_buttons_with_their_name_while_previewing() {
-    use egui::accesskit::Role;
+fn the_formatting_buttons_work_in_both_views_and_show_the_active_format() {
+    use egui::accesskit::{Role, Toggled};
     let (mut u, [rail, ..], _) = ui_with_entries();
-    u.app.ui.context.preview = true;
+    crate::context_panel::open_editor(&mut u.app, rail);
+    for markdown in [false, true] {
+        u.app.ui.context.markdown = markdown;
+        for _ in 0..3 {
+            u.frame(vec![]);
+        }
+        let nodes = tree(&mut u);
+        let bold = nodes.iter().find(|n| n.label() == Some("Bold")).expect("the Bold button is named Bold");
+        assert_eq!(bold.role(), Role::Button);
+        assert!(!bold.is_disabled(), "it works in the {} view", if markdown { "Markdown" } else { "formatted" });
+        assert_eq!(bold.toggled(), Some(Toggled::False), "and says whether the text at the cursor is bold");
+        let field = nodes.iter().find(|n| n.role() == Role::MultilineTextInput).expect("the text is a multi-line text box");
+        assert!(field.label().is_some_and(|l| !l.is_empty()), "with a name");
+    }
+}
+
+#[test]
+fn switching_between_formatted_and_markdown_keeps_what_was_typed_and_its_marks() {
+    let (mut u, [rail, ..], _) = ui_with_entries();
     crate::context_panel::open_editor(&mut u.app, rail);
     for _ in 0..3 {
         u.frame(vec![]);
     }
-    let nodes = tree(&mut u);
-    let bold = nodes.iter().find(|n| n.label() == Some("Bold")).expect("the Bold button is still named Bold");
-    assert_eq!(bold.role(), Role::Button);
-    assert!(bold.is_disabled(), "but it cannot be used while previewing");
-    assert!(bold.description().is_some_and(|d| d.contains("Write")), "and it says why: {:?}", bold.description());
+    u.frame(vec![Event::Text(" and **quiet**".into())]);
+    let typed = u.app.inspect()["context"]["text"].clone();
+    assert!(typed.as_str().is_some_and(|t| t.contains(" and **quiet**")), "the marks are in the one source: {typed}");
+    for markdown in [true, false, true, false] {
+        u.app.ui.context.markdown = markdown;
+        for _ in 0..2 {
+            u.frame(vec![]);
+        }
+        let c = u.app.inspect()["context"].clone();
+        assert_eq!(c["mode"], json!(if markdown { "markdown" } else { "formatted" }));
+        assert_eq!(c["text"], typed, "no view changes the text");
+    }
 }

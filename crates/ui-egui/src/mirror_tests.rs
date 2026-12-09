@@ -8,7 +8,8 @@ use reissbrett_engine::Session;
 use serde_json::json;
 
 use crate::layers_drag_tests::Ui;
-use crate::{PANEL_DEFAULT, layers};
+use crate::theme::WORKSPACE_INSET;
+use crate::{PANEL_DEFAULT, RIGHT_DEFAULT, layers};
 
 const WINDOW_W: f32 = 1440.0;
 
@@ -42,11 +43,11 @@ fn drag(u: &mut Ui, from: egui::Pos2, to: egui::Pos2) {
 fn the_design_panel_is_on_the_left_and_the_layers_on_the_right() {
     let u = ui(true);
     let (left, right) = canvas(&u);
-    assert_eq!(left, PANEL_DEFAULT, "the Design panel from the window's left edge");
-    assert_eq!(right, WINDOW_W - layers::RAIL_WIDTH - PANEL_DEFAULT, "the layers panel and the rail on the right");
-    // egui keeps a point between a side panel and the canvas, on the canvas side.
+    assert_eq!(left, WORKSPACE_INSET + RIGHT_DEFAULT, "the Design panel after the shell's gutter, from the window's left edge");
+    assert_eq!(right, WINDOW_W - layers::RAIL_WIDTH - WORKSPACE_INSET - PANEL_DEFAULT, "the layers panel, the gutter and the rail on the right");
+    // The panel's visible surface is inset from its pane, except on the side facing the canvas.
     let design = u.app.ui.right_panel_rect.expect("the Design panel drew");
-    assert_eq!((design.min.x, design.max.x), (0.0, PANEL_DEFAULT - 1.0));
+    assert_eq!((design.min.x, design.max.x), (2.0 * WORKSPACE_INSET, WORKSPACE_INSET + RIGHT_DEFAULT));
     assert!(u.ctx.global_style().right_to_left, "egui's chrome mirrors too");
 }
 
@@ -54,9 +55,9 @@ fn the_design_panel_is_on_the_left_and_the_layers_on_the_right() {
 fn an_english_window_is_as_it_was() {
     let u = ui(false);
     let (left, right) = canvas(&u);
-    assert_eq!((left, right), (layers::RAIL_WIDTH + PANEL_DEFAULT, WINDOW_W - PANEL_DEFAULT));
+    assert_eq!((left, right), (layers::RAIL_WIDTH + WORKSPACE_INSET + PANEL_DEFAULT, WINDOW_W - WORKSPACE_INSET - RIGHT_DEFAULT));
     let design = u.app.ui.right_panel_rect.expect("the Design panel drew");
-    assert_eq!((design.min.x, design.max.x), (WINDOW_W - PANEL_DEFAULT + 1.0, WINDOW_W));
+    assert_eq!((design.min.x, design.max.x), (WINDOW_W - RIGHT_DEFAULT - WORKSPACE_INSET, WINDOW_W - 2.0 * WORKSPACE_INSET));
     assert!(!u.ctx.global_style().right_to_left);
 }
 
@@ -66,14 +67,14 @@ fn mirrored_edges_size_their_panels_dragged_the_other_way() {
     let (left, right) = canvas(&u);
     // The layers panel's edge (the canvas's right), 60 to the left: the layers panel 60 wider.
     drag(&mut u, pos2(right, 400.0), pos2(right - 60.0, 400.0));
-    assert_eq!((u.app.ui.left_width, u.app.ui.right_width), (PANEL_DEFAULT + 60.0, PANEL_DEFAULT));
+    assert_eq!((u.app.ui.left_width, u.app.ui.right_width), (PANEL_DEFAULT + 60.0, RIGHT_DEFAULT));
     assert_eq!(canvas(&u), (left, right - 60.0));
     // The Design panel's edge (the canvas's left), 40 to the right: the Design panel 40 wider.
     drag(&mut u, pos2(left, 400.0), pos2(left + 40.0, 400.0));
-    assert_eq!((u.app.ui.left_width, u.app.ui.right_width), (PANEL_DEFAULT + 60.0, PANEL_DEFAULT + 40.0));
+    assert_eq!((u.app.ui.left_width, u.app.ui.right_width), (PANEL_DEFAULT + 60.0, RIGHT_DEFAULT + 40.0));
     assert_eq!(canvas(&u), (left + 40.0, right - 60.0));
     // The same preferences as an English window's.
-    assert_eq!(u.app.session.prefs.panel_widths, (PANEL_DEFAULT + 60.0, PANEL_DEFAULT + 40.0));
+    assert_eq!(u.app.session.prefs.panel_widths, (PANEL_DEFAULT + 60.0, RIGHT_DEFAULT + 40.0));
 }
 
 #[test]
@@ -81,7 +82,11 @@ fn closing_the_layers_panel_gives_the_canvas_the_right_side() {
     let mut u = ui(true);
     u.app.ui.close_left_panel();
     u.frame(vec![]);
-    assert_eq!(canvas(&u), (PANEL_DEFAULT, WINDOW_W - layers::RAIL_WIDTH), "only the rail is left on the right");
+    assert_eq!(
+        canvas(&u),
+        (WORKSPACE_INSET + RIGHT_DEFAULT, WINDOW_W - layers::RAIL_WIDTH - WORKSPACE_INSET),
+        "only the rail and the gutter are left on the right"
+    );
 }
 
 #[test]
@@ -90,7 +95,7 @@ fn switching_back_unmirrors_the_window_and_egui() {
     u.app.ui.mirrored = false;
     u.frame(vec![]);
     u.frame(vec![]);
-    assert_eq!(canvas(&u), (layers::RAIL_WIDTH + PANEL_DEFAULT, WINDOW_W - PANEL_DEFAULT));
+    assert_eq!(canvas(&u), (layers::RAIL_WIDTH + WORKSPACE_INSET + PANEL_DEFAULT, WINDOW_W - WORKSPACE_INSET - RIGHT_DEFAULT));
     assert!(!u.ctx.global_style().right_to_left);
 }
 
@@ -212,7 +217,7 @@ fn a_double_click_on_a_mirrored_layers_icon_zooms_to_it() {
     let ys: Vec<f32> = (60..900).step_by(2).map(|y| y as f32).filter(|&y| over(&mut u, pos2(panel_end - 40.0, y))).collect();
     let y = (ys.first().expect("the row") + ys.last().expect("the row")) / 2.0;
     let right = (0..120).map(|d| panel_end - d as f32).find(|&x| over(&mut u, pos2(x, y))).expect("the row's right edge");
-    let icon = pos2(right - 34.0, y);
+    let icon = pos2(right - 48.0, y);
     let view = |u: &Ui| {
         let v = &u.app.session.ds().unwrap().view;
         (v.cx, v.cy, v.zoom)

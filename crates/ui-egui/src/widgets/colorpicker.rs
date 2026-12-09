@@ -888,7 +888,7 @@ fn gradient_controls(
         ui.painter().rect_stroke(
             r,
             CornerRadius::same(3),
-            Stroke::new(if i == sel { 2.0 } else { 1.0 }, if i == sel { crate::theme::ACCENT } else { Color32::WHITE }),
+            Stroke::new(if i == sel { 2.0 } else { 1.0 }, if i == sel { crate::theme::MARK } else { Color32::WHITE }),
             StrokeKind::Outside,
         );
         if resp.clicked() || resp.drag_started() {
@@ -956,7 +956,7 @@ fn gradient_controls(
             ui.add_space(16.0);
             crate::variable_ui::bindable(app, ui, ids, &field, reissbrett_doc::VariableType::Color, 208.0, |_, ui| {
                 let (r, _) = ui.allocate_exact_size(vec2(208.0, widgets::FIELD_H), Sense::hover());
-                ui.painter().rect_filled(r, CornerRadius::same(5), t.field);
+                ui.painter().rect_filled(r, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.field);
                 let sw = Rect::from_center_size(pos2(r.min.x + 13.0, r.center().y), vec2(14.0, 14.0));
                 if let Some(c) = stop {
                     widgets::paint_swatch(ui.painter(), sw, &Paint::solid(c));
@@ -1448,7 +1448,7 @@ fn saved_preset_row(ui: &mut Ui, name: &str) -> Option<PresetAction> {
     let del_resp = ui.interact(del, ui.scope_id().with(("cp_preset_del", name)), Sense::click()).tip(tr("Delete preset"));
     let hot = resp.hovered() || del_resp.hovered();
     if hot {
-        ui.painter().rect_filled(r, CornerRadius::same(5), t.menu_hover);
+        ui.painter().rect_filled(r, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.menu_hover);
     }
     let col = if hot { Color32::WHITE } else { t.text };
     ui.painter().text(pos2(r.min.x + 8.0, r.center().y), Align2::LEFT_CENTER, name, regular(11.5), col);

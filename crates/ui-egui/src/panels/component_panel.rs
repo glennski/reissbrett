@@ -38,16 +38,18 @@ pub fn instance_section(app: &mut FigApp, ui: &mut Ui, doc: &Document, sel: &[No
     let Some(n) = doc.node(*id) else { return };
     match &n.kind {
         NodeKind::Instance { .. } => instance_ui(app, ui, doc, n),
+        // A component and a component set read the same: what it is for, then what instances can
+        // set on it (the design's order).
         NodeKind::ComponentSet { description } => {
-            properties_ui(app, ui, doc, n.id);
             description_ui(app, ui, n.id, description);
+            properties_ui(app, ui, doc, n.id);
         }
         NodeKind::Component { description, .. } => {
+            description_ui(app, ui, n.id, description);
             match variant_set(doc, n.id) {
                 Some(set) => current_variant_ui(app, ui, doc, n, set),
                 None => properties_ui(app, ui, doc, n.id),
             }
-            description_ui(app, ui, n.id, description);
         }
         _ => {}
     }
@@ -74,7 +76,7 @@ fn combine_ui(app: &mut FigApp, ui: &mut Ui, doc: &Document, sel: &[NodeId]) {
     }
     row(ui, 32.0, |ui| {
         let label = crate::i18n::command("component.combineVariants", "Combine as variants");
-        if widgets::dropdown(ui, &label, 160.0, Some(Icon::ComponentSet)).clicked() {
+        if widgets::dropdown(ui, &label, 192.0, Some(Icon::ComponentSet)).clicked() {
             app.run("component.combineVariants", json!({"ids": sel}));
         }
     });
@@ -82,8 +84,8 @@ fn combine_ui(app: &mut FigApp, ui: &mut Ui, doc: &Document, sel: &[NodeId]) {
 
 /// A component's description: a multi-line field, saved when it loses focus.
 fn description_ui(app: &mut FigApp, ui: &mut Ui, id: NodeId, description: &str) {
-    widgets::separator(ui);
-    widgets::sublabels(ui, tr("Description"), None);
+    widgets::divider(ui);
+    widgets::section_header(ui, tr("Description"), &[], false);
     if let Some(new) = widgets::multiline_field(ui, Id::unique(("comp_desc", id)), description, tr("Describe how and when to use this component"), 3)
     {
         app.run("node.set", json!({"id": id, "props": {"description": new.chars().take(10_000).collect::<String>()}}));
@@ -126,22 +128,6 @@ fn list_components(doc: &Document) -> Vec<(NodeId, String)> {
     out
 }
 
-/// A section header row with a title and a "+" button; returns the button response.
-fn header_with_plus(ui: &mut Ui, title: &str, tip: &str) -> egui::Response {
-    let t = Tokens::get(ui.ctx());
-    let mut plus = None;
-    row(ui, 36.0, |ui| {
-        ui.label(egui::RichText::new(title).font(semibold(11.0)).color(t.text));
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            plus = Some(icons::button(ui, Icon::Plus, 24.0, false, tip));
-        });
-    });
-    match plus {
-        Some(p) => p,
-        None => ui.allocate_response(vec2(0.0, 0.0), Sense::hover()),
-    }
-}
-
 fn type_icon(d: &PropDef) -> Icon {
     match d {
         PropDef::Boolean { .. } => Icon::Eye,
@@ -154,12 +140,9 @@ fn type_icon(d: &PropDef) -> Icon {
 
 /// A selected slot inside an instance: its fill menu.
 fn slot_section(app: &mut FigApp, ui: &mut Ui, doc: &Document, slot: NodeId, name: &str, preferred: &[NodeId]) {
-    let t = Tokens::get(ui.ctx());
     let comps = local_components(app, ui, doc);
-    widgets::separator(ui);
-    row(ui, 36.0, |ui| {
-        ui.label(egui::RichText::new(tr("Slot")).font(semibold(11.0)).color(t.text));
-    });
+    widgets::divider(ui);
+    widgets::section_header(ui, tr("Slot"), &[], false);
     row(ui, 32.0, |ui| {
         prop_label(ui, name, Icon::Slot);
         let w = ui.available_width().max(60.0);
@@ -235,7 +218,7 @@ fn name_width(ui: &Ui, default_w: f32, max: f32) -> f32 {
 /// (#2349). The set's properties are edited on the set, which the section's button selects (#2346).
 fn current_variant_ui(app: &mut FigApp, ui: &mut Ui, doc: &Document, variant: &Node, set: NodeId) {
     let t = Tokens::get(ui.ctx());
-    widgets::separator(ui);
+    widgets::divider(ui);
     if widgets::section_header(ui, tr("Current variant"), &[(Icon::ComponentSet, tr("Select component set"))], false) == Some(0) {
         app.run("select.set", json!({"ids": [set]}));
     }
@@ -262,6 +245,15 @@ fn current_variant_ui(app: &mut FigApp, ui: &mut Ui, doc: &Document, variant: &N
     }
     if variant_conflicts(doc, set).iter().any(|g| g.contains(&variant.id)) {
         widgets::note(ui, tr("Some variants have the same property values: give each one a unique combination"), t.warning);
+    }
+    // Under the selected variant on the canvas there is the same button; here it is within reach
+    // of the keyboard and of the panel's own list.
+    if can_add_variant(doc, variant.id) {
+        row(ui, 32.0, |ui| {
+            if widgets::button(ui, tr("Add variant"), false, true).on_hover_text(tr("Add another variant to this component set")).clicked() {
+                app.run("component.addVariant", json!({"id": variant.id}));
+            }
+        });
     }
 }
 
@@ -297,29 +289,10 @@ fn properties_ui(app: &mut FigApp, ui: &mut Ui, doc: &Document, owner: NodeId) {
     let defs = first.map(|c| prop_list(doc, c)).unwrap_or_default();
     let variants = if is_set { variant_options(doc, owner) } else { Vec::new() };
     let comps = local_components(app, ui, doc);
-    widgets::separator(ui);
+    widgets::divider(ui);
     let existing: Vec<String> = defs.iter().map(|(k, _)| k.clone()).chain(variants.iter().map(|(k, _)| k.clone())).collect();
     let fresh = (1..).map(|k| format!("Property {k}")).find(|n| !existing.contains(n)).unwrap_or_else(|| "Property".into());
-    let plus = header_with_plus(ui, tr("Properties"), tr("Create component property"));
-    menu_popup(&plus).width(180.0).show(|ui| {
-        let swap_default = comps.iter().map(|(c, _)| *c).find(|c| *c != owner && first != Some(*c));
-        let items: [(&str, &str, Value); 4] = [
-            (tr("Variant"), "variant", json!("Default")),
-            (tr("Boolean"), "boolean", json!(true)),
-            (tr("Text"), "text", json!("Text")),
-            (tr("Instance swap"), "instanceSwap", swap_default.map(|c| json!(c.0)).unwrap_or(Value::Null)),
-        ];
-        for (label, ty, default) in items {
-            if ty == "instanceSwap" && default.is_null() {
-                ui.label(egui::RichText::new(tr("Instance swap (no other component)")).color(t.text_tertiary));
-                continue;
-            }
-            if menu_item(ui, label, "") {
-                app.run("component.addProperty", json!({"id": owner, "name": fresh, "type": ty, "default": default}));
-                ui.close();
-            }
-        }
-    });
+    widgets::section_header(ui, tr("Properties"), &[], false);
     if defs.is_empty() && variants.is_empty() {
         widgets::note(ui, tr("Add properties to make instances configurable"), t.text_tertiary);
     }
@@ -410,10 +383,36 @@ fn properties_ui(app: &mut FigApp, ui: &mut Ui, doc: &Document, owner: NodeId) {
             });
         });
     }
+    // Add property opens the type menu (variant, boolean, text, instance swap).
+    let mut add = None;
+    row(ui, 32.0, |ui| {
+        add = Some(widgets::button(ui, tr("Add property"), false, true).on_hover_text(tr("Create component property")));
+    });
+    if let Some(add) = &add {
+        menu_popup(add).width(180.0).show(|ui| {
+            let swap_default = comps.iter().map(|(c, _)| *c).find(|c| *c != owner && first != Some(*c));
+            let items: [(&str, &str, Value); 4] = [
+                (tr("Variant"), "variant", json!("Default")),
+                (tr("Boolean"), "boolean", json!(true)),
+                (tr("Text"), "text", json!("Text")),
+                (tr("Instance swap"), "instanceSwap", swap_default.map(|c| json!(c.0)).unwrap_or(Value::Null)),
+            ];
+            for (label, ty, default) in items {
+                if ty == "instanceSwap" && default.is_null() {
+                    ui.label(egui::RichText::new(tr("Instance swap (no other component)")).color(t.text_tertiary));
+                    continue;
+                }
+                if menu_item(ui, label, "") {
+                    app.run("component.addProperty", json!({"id": owner, "name": fresh, "type": ty, "default": default}));
+                    ui.close();
+                }
+            }
+        });
+    }
     // A lone main component too: Add variant makes it a set of itself and the new variant.
     if can_add_variant(doc, owner) {
         row(ui, 32.0, |ui| {
-            if widgets::dropdown(ui, tr("Add variant"), 120.0, Some(Icon::Plus)).clicked() {
+            if widgets::button(ui, tr("Add variant"), false, true).on_hover_text(tr("Add another variant to this component set")).clicked() {
                 app.run("component.addVariant", json!({"id": owner}));
             }
         });
@@ -625,13 +624,10 @@ pub fn prop_edit_window(app: &mut FigApp, ctx: &egui::Context) {
 
 /// Bind a layer inside a component to a component property.
 fn bind_ui(app: &mut FigApp, ui: &mut Ui, doc: &Document, n: &Node) {
-    let t = Tokens::get(ui.ctx());
     let Some(comp) = owning_component(doc, n.id) else { return };
     let defs = prop_list(doc, comp);
-    widgets::separator(ui);
-    row(ui, 36.0, |ui| {
-        ui.label(egui::RichText::new(tr("Component property")).font(semibold(11.0)).color(t.text));
-    });
+    widgets::divider(ui);
+    widgets::section_header(ui, tr("Component property"), &[], false);
     for field in bind_fields(n) {
         bind_row(app, ui, n, &defs, field);
     }
@@ -775,15 +771,10 @@ fn overrides_ui(app: &mut FigApp, ui: &mut Ui, n: &Node) {
     if groups.is_empty() {
         return;
     }
-    widgets::separator(ui);
-    row(ui, 36.0, |ui| {
-        ui.label(egui::RichText::new(tr("Overrides")).font(semibold(11.0)).color(t.text));
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if icons::button(ui, Icon::Reset, 24.0, false, tr("Reset all overrides on this layer")).clicked() {
-                app.run("component.resetOverride", json!({"id": n.id}));
-            }
-        });
-    });
+    widgets::divider(ui);
+    if widgets::section_header(ui, tr("Overrides"), &[(Icon::Reset, tr("Reset all overrides on this layer"))], false) == Some(0) {
+        app.run("component.resetOverride", json!({"id": n.id}));
+    }
     for g in groups {
         row(ui, 26.0, |ui| {
             widgets::label(ui, &group_label(&g), t.text_secondary);
@@ -835,9 +826,11 @@ fn instance_ui(app: &mut FigApp, ui: &mut Ui, doc: &Document, n: &Node) {
     let comp_name = set.or(Some(*component)).and_then(|c| doc.node(c)).map(|c| c.name.clone()).unwrap_or_else(|| tr("Main component deleted").into());
     let comps = local_components(app, ui, doc);
     let nested = inside_instance(doc, id);
-    widgets::separator(ui);
-    row(ui, 36.0, |ui| {
-        ui.label(egui::RichText::new(if nested { tr("Nested instance") } else { tr("Instance") }).font(semibold(11.0)).color(t.text));
+    widgets::divider(ui);
+    row(ui, 40.0, |ui| {
+        ui.label(
+            egui::RichText::new(if nested { tr("Nested instance") } else { tr("Instance") }).font(semibold(widgets::CONTROL_FONT)).color(t.text),
+        );
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let more = icons::button(ui, Icon::Dots, 24.0, false, tr("More instance actions"));
             menu_popup(&more).width(220.0).show(|ui| {
@@ -936,12 +929,9 @@ fn instances_ui(app: &mut FigApp, ui: &mut Ui, doc: &Document, sel: &[NodeId]) {
     if sel.len() < 2 || !sel.iter().all(|id| matches!(doc.node(*id).map(|n| &n.kind), Some(NodeKind::Instance { .. }))) {
         return;
     }
-    let t = Tokens::get(ui.ctx());
     let comps = local_components(app, ui, doc);
-    widgets::separator(ui);
-    row(ui, 36.0, |ui| {
-        ui.label(egui::RichText::new(tr("Instance")).font(semibold(11.0)).color(t.text));
-    });
+    widgets::divider(ui);
+    widgets::section_header(ui, tr("Instance"), &[], false);
     instance_props(app, ui, doc, sel, &comps);
 }
 

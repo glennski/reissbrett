@@ -9,11 +9,14 @@ use serde::{Deserialize, Serialize};
 use crate::change::{Change, Entry, Family, Prop, Target};
 use crate::message::{
     Accepted, Access, BranchEvent, BranchReq, BranchStatus, CatchUp, ClientMsg, Hello, MAX_SHARED_BRANCHES, PROTOCOL, Peer, Presence, Processed,
-    Resume, ServerMsg, SharedBranch, Signal, reads_branches, reads_comments, reads_context, reads_delta_snapshot, reads_design_review, reads_motion,
-    reads_signals,
+    Resume, ServerMsg, SharedBranch, Signal, chunk_limit, reads_branches, reads_comments, reads_context, reads_delta_snapshot, reads_design_review,
+    reads_motion, reads_packed, reads_signals,
 };
 use crate::replica::{Mode, Replica, create_change};
+use crate::snapshot::Transfer;
 use crate::{Error, Limits, diff, docprops, same_secret};
+
+mod transfer;
 
 /// A message for the transport to deliver.
 #[derive(Clone, Debug, PartialEq)]
@@ -134,6 +137,12 @@ pub struct Server {
     /// Cached compressed [`CatchUp::DeltaSnapshot`] for `self.seq`, so repeated joins of large
     /// files pay ~0 ms server CPU while no edit has arrived (#1819).
     delta_cache: Option<(u64, Vec<u8>)>,
+    /// The clients still receiving a snapshot in chunks ([`crate::snapshot`]), by client id. The
+    /// session sends them nothing of its batches until they have the whole snapshot (then the
+    /// log's batches since its revision, in order). Not saved.
+    transfers: BTreeMap<u32, Transfer>,
+    /// The id of the last snapshot transfer begun.
+    next_snapshot: u64,
 }
 
 /// The most client ids a session remembers for reconnecting (the oldest disconnected ones go
@@ -199,6 +208,8 @@ impl Server {
             spotlight: None,
             resync: false,
             delta_cache: None,
+            transfers: BTreeMap::new(),
+            next_snapshot: 0,
         }
     }
 
@@ -431,6 +442,8 @@ impl Server {
         let reads_context = reads_context(&hello.client_version);
         let reads_motion = reads_motion(&hello.client_version);
         let reads_delta = reads_delta_snapshot(&hello.client_version);
+        let chunked = chunk_limit(&hello.client_version);
+        let packed = reads_packed(&hello.client_version);
         let catch_up = match resume {
             Some(r) if !self.resync && r.seq <= self.seq && r.seq >= floor => {
                 CatchUp::Delta(self.log.iter().filter(|a| a.seq > r.seq).cloned().collect())
@@ -470,6 +483,14 @@ impl Server {
         };
         let processed = self.issued.get(&id).cloned().unwrap_or_default();
         self.presence.remove(&id);
+        // A client that assembles chunks gets a document too large for one chunk as a series of
+        // them behind its welcome, and the batches after the snapshot when it has it all. A new
+        // welcome ends a transfer under way for the same id.
+        self.transfers.remove(&id);
+        let (catch_up, chunks) = match chunked {
+            Some(max) => self.chunk_catch_up(id, catch_up, max, packed),
+            None => (catch_up, Vec::new()),
+        };
         let signals = reads_signals(&hello.client_version);
         let branches = reads_branches(&hello.client_version);
         let peer = Peer { client_id: id, name: hello.name, color: hello.color };
@@ -481,7 +502,9 @@ impl Server {
         } else {
             self.limited.insert(id, access);
         }
-        let mut outs = vec![Outgoing::To(id, welcome), Outgoing::Others(id, ServerMsg::PeerJoined(peer))];
+        let mut outs = vec![Outgoing::To(id, welcome)];
+        outs.extend(chunks);
+        outs.push(Outgoing::Others(id, ServerMsg::PeerJoined(peer)));
         if signals {
             self.signals.insert(id);
             outs.push(Outgoing::To(id, ServerMsg::Signal { client_id: id, signal: Signal::ready() }));
@@ -546,6 +569,7 @@ impl Server {
         self.presence.remove(&id);
         self.acked.remove(&id);
         self.limited.remove(&id);
+        self.transfers.remove(&id);
         self.signals.remove(&id);
         self.branches_capable.remove(&id);
         self.design_review.remove(&id);
@@ -626,6 +650,7 @@ impl Server {
             }
             ClientMsg::Ping => vec![Outgoing::To(from, ServerMsg::Pong)],
             ClientMsg::Branch(req) => self.branch_request(from, *req),
+            ClientMsg::SnapshotAck { snapshot_id, next } => self.snapshot_ack(from, snapshot_id, next),
             ClientMsg::Manage(_)
             | ClientMsg::Admin(_)
             | ClientMsg::OpenLibrary(_)
@@ -648,15 +673,17 @@ impl Server {
         let plain = (!acc.changes.iter().any(Change::is_design_review) || self.everyone_reads_design_review())
             && (!acc.changes.iter().any(Change::is_context) || self.everyone_reads_context())
             && (!acc.changes.iter().any(Change::is_motion) || self.everyone_reads_motion());
-        if plain {
+        if plain && self.transfers.is_empty() {
             return vec![Outgoing::All(ServerMsg::Changes(acc))];
         }
         // Every peer hears the batch, even one with nothing left for it: the batch still carries
         // the next sequence number, and a peer that skipped it would reject its next ordinary
-        // batch as out of order.
+        // batch as out of order. Except one still receiving a snapshot in chunks: it gets the
+        // batches after the snapshot's revision from the log once it has it all.
         self.peers
             .keys()
             .copied()
+            .filter(|id| !self.transfers.contains_key(id))
             .map(|id| {
                 if id == acc.author || (self.design_review.contains(&id) && self.context.contains(&id) && self.motion.contains(&id)) {
                     Outgoing::To(id, ServerMsg::Changes(acc.clone()))

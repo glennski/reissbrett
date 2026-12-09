@@ -160,6 +160,7 @@ impl Session {
             self.live_follow_apply(id);
             self.live_kept(id);
             self.live_account_saved(id);
+            self.live_link_apply(id);
         }
         self.online_recoveries();
         true
@@ -537,6 +538,13 @@ impl Session {
             None if live.status.active() && live.role() != Some(Role::Host) && !live.disconnected() => Some(PUBLISHING),
             None => None,
         }
+    }
+
+    /// Where live document `uid` stands: the number of the last server batch it applied and what its
+    /// link lets it do (`"edit"`, `"view"` or `"comment"`). `None` for a document outside a session.
+    pub fn live_revision(&self, uid: u64) -> Option<(u64, &'static str)> {
+        let c = self.live.doc(uid)?.client.as_ref()?;
+        Some((c.seq(), c.access().id()))
     }
 
     /// Whether `doc` is session document `uid` with nothing but comment threads changed, and the

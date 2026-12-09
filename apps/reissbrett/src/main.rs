@@ -410,6 +410,9 @@ fn main() -> eframe::Result {
         Some(Arc::new(|url: &str| webbrowser::open(url).is_ok())),
     );
     session.live.install(Box::new(reissbrett_collab_net::NetLink::new(Arc::new(wake(&ctx_slot))).with_accounts(accounts)));
+    // The AI agent's connections are the file the Agent tab keeps (`agents.json`): the `agent.*`
+    // commands (CLI, control channel, MCP) change it, and the window reads it again when they do.
+    reissbrett_agent::connections::install(services::config_dir().map(|d| d.join("agents.json")), Arc::new(wake(&ctx_slot)));
     // Connected to a server account the app keeps a copy of each of its files in the settings folder,
     // so they open without the server and what is done meanwhile is sent when it is back.
     if let Some(dir) = services::config_dir() {

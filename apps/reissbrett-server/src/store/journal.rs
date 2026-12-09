@@ -7,9 +7,23 @@ impl Store {
     /// Whether `file` has room for about `n` more bytes: its cap, and for a file published
     /// without the key its address's share and everyone's. A log that took it over its cap is
     /// compacted first (the state may be smaller than its history).
-    pub(super) fn room_for(&mut self, file: &str, server: &Server, n: u64) -> Result<(), String> {
+    ///
+    /// `shrinking`: the batch only deletes layers or removes entries, so it can only make the file
+    /// smaller. Such a batch of at most [`StoreConfig::shrink_batch_bytes`] (the `shrink_batch_kib` setting,
+    /// 4 MiB by default: deleting layers and removing entries takes a few dozen bytes each, so that
+    /// is already a very big clean-up, and it can't grow the file by more than its size) is let through a file that is at or
+    /// over a quota (its own, its address's share or the server's), which is how a file that is
+    /// already too large is brought back under it: the quotas stay what they are for every batch
+    /// that could grow the file. Only a full disk still refuses it. After it is taken the log is
+    /// compacted at once ([`Store::shrunk`]), so the file's stored size follows its state.
+    pub(super) fn room_for(&mut self, file: &str, server: &Server, n: u64, shrinking: bool) -> Result<(), String> {
         if let Some(why) = self.low_disk() {
             return Err(why);
+        }
+        // Nothing to make room for: it only takes bytes away (the compaction that follows it,
+        // `Store::shrunk`, is what counts).
+        if shrinking && self.cfg.shrink_batch_bytes > 0 && n <= self.cfg.shrink_batch_bytes {
+            return Ok(());
         }
         let max = self.cfg.max_file_bytes;
         let over = |s: &Store| s.bytes(file).saturating_add(n) > max;
@@ -25,7 +39,7 @@ impl Store {
             self.compact(file, server);
         }
         if over(self) {
-            return Err(format!("this file has reached the server's limit of {} MiB: that change wasn't kept", max >> 20));
+            return Err(self.over_quota(file, max));
         }
         let h = &self.cfg.hosting;
         let Some(ip) = self.files.get(file).filter(|e| e.meta.owner.is_some()).and_then(|e| e.meta.ip.clone()) else { return Ok(()) };
@@ -41,6 +55,36 @@ impl Store {
             return Err("this server is full: that change wasn't kept".into());
         }
         Ok(())
+    }
+
+    /// Why `file` takes no more: its stored size against its quota, which kind of limit this is
+    /// (storage, not the size of one message and not what a client can open) and the way out.
+    fn over_quota(&self, file: &str, max: u64) -> String {
+        let used = self.bytes(file);
+        format!(
+            "this file has reached the server's limit of {} MiB (it takes {} MiB on the server: a storage limit, not a limit on the size of one message): that change wasn't kept. \
+             Changes that only delete layers or remove styles, variables, comments or images are still taken, so the file can be made smaller; the server then compacts it.",
+            max >> 20,
+            used.div_ceil(1 << 20)
+        )
+    }
+
+    /// A batch that only removes things was taken for `file`: when it is over its quota, compact
+    /// it now (at most once a minute: a compaction rewrites the whole file on the hub thread), so
+    /// that what was removed counts toward its stored size and the file can be edited again as
+    /// soon as it is under its quota.
+    pub(super) fn shrunk(&mut self, file: &str, server: &Server) {
+        if self.bytes(file) <= self.cfg.max_file_bytes {
+            return;
+        }
+        let t = now();
+        let due = self.files.get(file).is_some_and(|e| t >= e.forced.saturating_add(FORCED_COMPACTION_EVERY) && e.log.is_some());
+        if due {
+            if let Some(e) = self.files.get_mut(file) {
+                e.forced = t;
+            }
+            self.compact(file, server);
+        }
     }
 
     /// Load a file's session: its snapshot, then its log (a damaged end is dropped and reported).

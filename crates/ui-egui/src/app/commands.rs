@@ -1,6 +1,6 @@
 use super::{
-    Done, FigApp, LeftTab, MobilePanel, NodeId, PANEL_DEFAULT, RightTab, Value, comments, dev_compare, dialogs, home, import_report, json, layers,
-    live, menus, missing_fonts, plugins_ui, present, tabs, updates_ui, versions,
+    Done, FigApp, LeftTab, MobilePanel, NodeId, PANEL_DEFAULT, RIGHT_DEFAULT, RightTab, Value, comments, dev_compare, dialogs, home, import_report,
+    json, layers, live, menus, missing_fonts, plugins_ui, present, tabs, updates_ui, versions,
 };
 
 impl FigApp {
@@ -195,6 +195,7 @@ impl FigApp {
                 "dialog.preferences" => self.ui.preferences = true,
                 "dialog.account" => {
                     self.ui.preferences = true;
+                    self.ui.preferences_tab = dialogs::PrefsTab::Sharing;
                     self.ui.account.requested(r.data.get("url").and_then(Value::as_str).unwrap_or_default());
                 }
                 "dialog.missingFonts" => missing_fonts::request(self),
@@ -213,6 +214,8 @@ impl FigApp {
                     }
                 }
                 "panel.prototype" => self.ui.right_tab = RightTab::Prototype,
+                // A link opened for a developer (`link.open` with `mode=dev`): the Inspect tab.
+                "panel.inspect" => self.ui.right_tab = RightTab::Inspect,
                 "panel.designPrototype" => {
                     self.ui.right_tab = if self.ui.right_tab == RightTab::Prototype { RightTab::Design } else { RightTab::Prototype };
                 }
@@ -233,7 +236,7 @@ impl FigApp {
                     let reset = left.is_none() && right.is_none();
                     self.set_panel_widths(
                         left.unwrap_or(if reset { PANEL_DEFAULT } else { self.ui.left_width }),
-                        right.unwrap_or(if reset { PANEL_DEFAULT } else { self.ui.right_width }),
+                        right.unwrap_or(if reset { RIGHT_DEFAULT } else { self.ui.right_width }),
                     );
                     self.services.save_prefs(&self.session.prefs);
                 }
@@ -406,6 +409,7 @@ impl FigApp {
         self.file_refresh_tick(ctx, now);
         updates_ui::tick(self, ctx);
         crate::unified::tick(self, ctx, now);
+        crate::home::covers::tick(self, ctx, now);
         crate::assets_panel::refresh_libraries(self, ctx);
         self.logic_ticked = true;
     }

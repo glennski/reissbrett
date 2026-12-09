@@ -14,6 +14,8 @@ use crate::{BoardItem, Document, NodeId};
 pub const TIMER_MAX_MS: u64 = 24 * 60 * 60 * 1000;
 /// The most votes one person gets in a vote.
 pub const VOTES_MAX: u32 = 99;
+/// The most characters of a vote's question (what the vote is about).
+pub const VOTE_QUESTION_MAX: usize = 200;
 
 /// A board's countdown.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -85,6 +87,13 @@ pub struct Vote {
     /// Who started it.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub by: String,
+    /// What the vote is about, up to [`VOTE_QUESTION_MAX`] characters; empty when none was asked.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub question: String,
+    /// When the vote closes by itself (milliseconds since the Unix epoch); none for one that runs
+    /// until somebody ends it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ends: Option<u64>,
 }
 
 /// Every voter's ballot: the objects they put their votes on (once per vote).

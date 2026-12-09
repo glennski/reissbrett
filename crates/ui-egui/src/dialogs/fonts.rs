@@ -18,9 +18,10 @@
 //! user's own font files are uploaded (a file picker, no folders) and kept there too, and Remove
 //! deletes both kinds. It reads `fonts::web_manager` where the desktop reads `fonts::manager`.
 
+use crate::dialogs::DialogExt;
 use std::collections::BTreeSet;
 
-use egui::{Id, RichText};
+use egui::{CornerRadius, Id, RichText, Sense, vec2};
 use reissbrett_engine::fonts::embed::{self, Refusal};
 use reissbrett_engine::fonts::listing::{Found, Info, Installed, Origin};
 #[cfg(not(target_arch = "wasm32"))]
@@ -32,7 +33,7 @@ use reissbrett_text::fontfile::{Embedding, EmbeddingRights};
 use serde_json::{Value, json};
 
 use crate::FigApp;
-use crate::dialogs::{FONTS_AT, tab_strip, top_window};
+use crate::dialogs::{FONTS_AT, inset_box, tab_strip, top_window};
 use crate::i18n::{tr, tr_noop, trf, trn};
 use crate::theme::{Tokens, regular, semibold};
 use crate::{a11y, widgets};
@@ -41,7 +42,10 @@ use crate::{a11y, widgets};
 const SHOWN: usize = 100;
 const WIDTH: f32 = 520.0;
 const LIST_H: f32 = 220.0;
-const ROW_H: f32 = 22.0;
+/// A family's row: as tall as a control.
+const ROW_H: f32 = 28.0;
+/// The most the selected family's details take before they scroll.
+const DETAILS_H: f32 = 240.0;
 /// The browser keeps fonts in its own storage and takes uploads instead of paths.
 const WEB: bool = cfg!(target_arch = "wasm32");
 
@@ -189,8 +193,9 @@ pub fn show(app: &mut FigApp, ctx: &egui::Context) {
     let t = Tokens::get(ctx);
     let mut open = true;
     let mut action = None;
-    let window = top_window(tr("Fonts"), ctx, FONTS_AT).id(window_id()).open(&mut open).show(ctx, |ui| action = body(ui, &t, &mut shown, &embedding));
-    crate::dialogs::name_close_button(ctx, egui::LayerId::new(egui::Order::Middle, window_id()), window.map(|w| w.response.rect), tr("Fonts"));
+    top_window(tr("Fonts"), ctx, FONTS_AT)
+        .id(window_id())
+        .show_dialog(ctx, tr("Fonts"), &mut open, |ui| action = body(ui, &t, &mut shown, &embedding));
     let close = !open || matches!(action, Some(Action::Close));
     if !close {
         app.ui.fonts = Some(shown);
@@ -242,7 +247,7 @@ fn body(ui: &mut egui::Ui, t: &Tokens, shown: &mut Shown, embedding: &EmbedView)
     let mut tab = shown.tab;
     tab_strip(ui, t, &Tab::ALL, Tab::label, &mut tab);
     shown.tab = tab;
-    ui.add_space(10.0);
+    ui.add_space(8.0);
     let mut action = match tab {
         Tab::Installed => installed_tab(ui, t, shown, embedding, &mut focus),
         Tab::Store => store_tab(ui, t, shown, &mut focus),
@@ -253,8 +258,8 @@ fn body(ui: &mut egui::Ui, t: &Tokens, shown: &mut Shown, embedding: &EmbedView)
     {
         action = Some(Action::Consent(allow));
     }
-    ui.add_space(12.0);
-    if widgets::button(ui, tr("Close"), true, true).clicked() {
+    ui.add_space(16.0);
+    if widgets::button(ui, tr("Close"), false, true).clicked() {
         action = Some(Action::Close);
     }
     action
@@ -263,7 +268,8 @@ fn body(ui: &mut egui::Ui, t: &Tokens, shown: &mut Shown, embedding: &EmbedView)
 /// A search field named for screen readers; whether its text changed. It takes the keyboard when
 /// `focus` is asked for (and clears it).
 fn search_field(ui: &mut egui::Ui, id: &str, text: &mut String, name: &str, focus: &mut bool) -> bool {
-    let resp = widgets::text_input(ui, Id::unique(id), text, WIDTH, tr("Search"));
+    let (field, _) = ui.allocate_exact_size(vec2(WIDTH, widgets::FIELD_H), Sense::hover());
+    let resp = widgets::search_box(ui, field, Id::unique(id), text, tr("Search"));
     if std::mem::take(focus) {
         resp.request_focus();
     }
@@ -310,7 +316,7 @@ fn origins_text(origins: &[Origin]) -> String {
 fn installed_tab(ui: &mut egui::Ui, t: &Tokens, shown: &mut Shown, embedding: &EmbedView, focus: &mut bool) -> Option<Action> {
     let mut action = None;
     search_field(ui, "fonts_installed_search", &mut shown.query, tr("Search installed fonts"), focus);
-    ui.add_space(6.0);
+    ui.add_space(8.0);
     if shown.stale {
         ui.label(tr("Checking the fonts installed on this computer…"));
         return action;
@@ -318,6 +324,12 @@ fn installed_tab(ui: &mut egui::Ui, t: &Tokens, shown: &mut Shown, embedding: &E
     let rows: Vec<&Installed> = shown.all.iter().filter(|f| matches(&f.family, &shown.query)).collect();
     if rows.is_empty() {
         ui.label(RichText::new(tr("No installed font matches")).color(t.text_secondary));
+    } else {
+        // The count, read out when a search changes it.
+        let count = trn("{n} families", rows.len(), &[]);
+        let resp = ui.label(RichText::new(&count).font(regular(11.0)).color(t.text_secondary));
+        a11y::live_status(&resp, &count);
+        ui.add_space(2.0);
     }
     egui::ScrollArea::vertical().id_salt("fonts_installed").max_height(LIST_H).auto_shrink([false, true]).show_rows(
         ui,
@@ -326,9 +338,14 @@ fn installed_tab(ui: &mut egui::Ui, t: &Tokens, shown: &mut Shown, embedding: &E
         |ui, range| {
             for f in rows.iter().skip(range.start).take(range.len()) {
                 let on = shown.selected.as_deref() == Some(f.family.as_str());
-                let text = format!("{}  ·  {}", f.family, origins_text(&f.origins));
-                let resp = ui.selectable_label(on, &text);
+                let origins = origins_text(&f.origins);
+                let text = format!("{}  ·  {origins}", f.family);
+                let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), ROW_H), Sense::click());
                 a11y::list_item(&resp, &text, on);
+                crate::anim::wash_on(ui, &resp, on, r.shrink2(vec2(0.0, 1.0)), CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
+                a11y::ring_around(ui, r, &resp);
+                ui.painter().text(r.left_center() + vec2(8.0, 0.0), egui::Align2::LEFT_CENTER, &f.family, regular(12.0), t.text);
+                ui.painter().text(r.right_center() - vec2(8.0, 0.0), egui::Align2::RIGHT_CENTER, &origins, regular(11.0), t.text_secondary);
                 if resp.clicked() {
                     action = Some(Action::Select(f.family.clone()));
                 }
@@ -337,12 +354,15 @@ fn installed_tab(ui: &mut egui::Ui, t: &Tokens, shown: &mut Shown, embedding: &E
     );
     if let Some(info) = &shown.info {
         ui.add_space(8.0);
-        widgets::separator(ui);
-        ui.add_space(6.0);
         let row = shown.all.iter().find(|f| f.family == info.family);
-        if let Some(a) = details(ui, t, info, shown.confirm_remove.as_deref(), row, embedding, shown.offer.as_ref()) {
-            action = Some(a);
-        }
+        // A box of its own that scrolls when the family has a lot to say, so the window stays on screen.
+        inset_box(ui, t, |ui| {
+            egui::ScrollArea::vertical().id_salt("fonts_details").max_height(DETAILS_H).auto_shrink([false, true]).show(ui, |ui| {
+                if let Some(a) = details(ui, t, info, shown.confirm_remove.as_deref(), row, embedding, shown.offer.as_ref()) {
+                    action = Some(a);
+                }
+            });
+        });
     }
     action
 }
@@ -408,7 +428,7 @@ fn details(
         } else {
             trf("Remove {family} from this computer? Text that uses it is drawn in another font.", &[("family", &info.family)])
         };
-        ui.label(RichText::new(text).font(regular(11.0)));
+        ui.add(egui::Label::new(RichText::new(text).font(regular(11.0)).color(t.text)).wrap());
         ui.horizontal(|ui| {
             if widgets::button(ui, tr("Remove"), true, true).clicked() {
                 action = Some(Action::Remove(info.family.clone()));
@@ -584,7 +604,7 @@ fn store_tab(ui: &mut egui::Ui, t: &Tokens, shown: &mut Shown, focus: &mut bool)
 fn store_row(ui: &mut egui::Ui, t: &Tokens, f: &Found, job: Option<&Download>) -> bool {
     let mut clicked = false;
     ui.horizontal(|ui| {
-        ui.label(RichText::new(&f.family).strong());
+        ui.label(RichText::new(&f.family).font(semibold(12.0)).color(t.text));
         let size = trf("{mb} MB", &[("mb", &(f.bytes.div_ceil(1 << 20)))]);
         ui.label(RichText::new(format!("{}  ·  {}  ·  {size}", f.source, f.license)).color(t.text_secondary).font(regular(11.0)));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| match job {

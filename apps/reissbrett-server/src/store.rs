@@ -54,6 +54,7 @@ use crate::codes::{self, Sealed};
 use crate::directory::{Directory, DirectoryConfig};
 use crate::disk::{self, ACTIONS, ASSET_ACTIONS, LIBRARY, LINKS, LOG, LOG_HEADER, META, SNAPSHOT, USAGE};
 
+mod access;
 mod backend;
 mod files;
 mod journal;
@@ -63,6 +64,7 @@ mod owned;
 mod shared;
 pub(crate) mod team;
 
+pub use access::{AccessList, INVITE_LIFE, InvitationInfo};
 pub use library::library_name;
 pub use owned::{AccountError, AccountFile};
 pub use shared::SharedStore;
@@ -137,6 +139,9 @@ pub struct StoreConfig {
     pub max_account_files: usize,
     pub compact_after: usize,
     pub compact_bytes: u64,
+    /// The largest batch (bytes on the wire) that only deletes layers or removes entries and is
+    /// still taken by a file at or over a quota; 0: no such exception.
+    pub shrink_batch_bytes: u64,
     pub core: reissbrett_collab::Limits,
     pub directory: DirectoryConfig,
     pub hosting: HostingConfig,
@@ -209,6 +214,12 @@ struct Meta {
     /// have none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     account: Option<String>,
+    /// Other accounts the owner gave access to (`access.rs`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    members: Vec<access::Member>,
+    /// Invitations by email address that no account has accepted yet (`access.rs`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    invites: Vec<access::Invitation>,
 }
 
 impl Meta {

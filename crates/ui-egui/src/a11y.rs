@@ -785,6 +785,7 @@ pub(crate) fn blocked(app: &FigApp) -> bool {
         || u.preferences
         || u.variables.is_some()
         || u.export_preview
+        || u.html_export
         || u.color_profile.is_some()
         || u.present.is_some()
         || u.home
@@ -986,7 +987,11 @@ fn ring(ctx: &Context) {
 
 fn paint_ring(painter: &egui::Painter, rect: Rect) {
     let t = Tokens::get(painter.ctx());
-    painter.rect_stroke(rect, CornerRadius::same(6), Stroke::new(2.0, t.focus), StrokeKind::Outside);
+    // A neutral 1.5 pt outline and, outside it, a 3 pt ring in the same ink at a third of its
+    // strength (the design's focus: contour plus ring), so the keyboard shows on any surface.
+    let radius = CornerRadius::same(crate::theme::RADIUS_CONTROL);
+    painter.rect_stroke(rect.expand(1.5), radius, Stroke::new(3.0, t.focus.gamma_multiply(0.35)), StrokeKind::Outside);
+    painter.rect_stroke(rect, radius, Stroke::new(1.5, t.focus), StrokeKind::Outside);
 }
 
 /// The focus ring goes round `rect` (inside `ui`'s clip) while `resp` has the keyboard: a control
@@ -1064,6 +1069,17 @@ pub fn button(resp: &Response, tip: &str) {
 /// A button named by `label` as it is: no key is split off (a file name may hold two spaces).
 pub fn named_button(resp: &Response, label: &str) {
     node(resp, label, |n| n.set_role(Role::Button));
+}
+
+/// A column header that sorts its list when pressed: named by its visible `label`, and `order`
+/// (already translated: "sorted A to Z") says how the list is ordered by it, if it is.
+pub fn sort_button(resp: &Response, label: &str, order: Option<&str>) {
+    node(resp, label, |n| {
+        n.set_role(Role::Button);
+        if let Some(order) = order {
+            n.set_description(order);
+        }
+    });
 }
 
 /// A link, named by its text.
@@ -1214,6 +1230,14 @@ pub fn slider(resp: &Response, label: &str, value: Option<f64>, min: f64, max: f
 pub fn text(resp: &Response, label: &str, value: &str) {
     node(resp, label, |n| {
         n.set_role(Role::TextInput);
+        n.set_value(value);
+    });
+}
+
+/// A multi-line text box (the Context editor, the agent's request box) with its `value`.
+pub fn multiline(resp: &Response, label: &str, value: &str) {
+    node(resp, label, |n| {
+        n.set_role(Role::MultilineTextInput);
         n.set_value(value);
     });
 }

@@ -290,12 +290,13 @@ Client → server:
 | `Resolve {protocol, client_version, code}` | Instead of `Hello`: ask which file a join code opens (the code's nine symbols). Answered with `Resolved`, then the server closes the connection; a code it doesn't know, too many wrong ones from the address, or a session hosted by an app is `Refused` with the reason. |
 | `Admin {code {file, token}}` | A later managing request (with the server key, or the file's owner token on an open hosting connection): a new join code for the link of `file` whose token this is. A link has one code; asking again replaces it. |
 | `Admin {owned {files: [[file, owner]]}}` | A later request, on any open hosting connection (also one that named no file when it opened): what became of the files these `(file id, owner token)` pairs own, at most 200 a request. Answered with `Admin owned`. |
+| `SnapshotAck {snapshot_id, next}` | After a `Welcome` whose catch-up is `Chunked`: this client has every chunk of that snapshot below index `next`, in order (and, with the last one, has checked the whole). The server sends more chunks, then the batches since the snapshot. See *Chunked snapshots*. |
 
 Server → client:
 
 | Message | Meaning |
 |---|---|
-| `Welcome {session, client_id, seq, catch_up: Snapshot, Delta, Packed or DeltaSnapshot, processed, peers, access}` | Join accepted: the full document, or for a reconnecting client the batches it missed; `Packed` is the full document compressed (deflate of the snapshot's postcard bytes), sent only to clients whose hello announced `packed`, which read it back within the size an uncompressed welcome could have had; `DeltaSnapshot` is a direct compressed mirror-delta and deduplicated-vector snapshot (`FCDS` header + version byte + exact inflated length + deflate), sent only to clients whose hello announced `delta-snapshot` (and `design-review`), enforcing inflated-byte, node-count and materialized-memory budgets during streaming decode; what the server did with that client's batches (`processed {last_batch, refused}`); `access` is `edit`, `view` (a view link: every batch is refused) or `comment` (a comment link: a batch is refused unless every change in it is to comment threads: a thread's `put` or `remove`, their order or the whole list). |
+| `Welcome {session, client_id, seq, catch_up: Snapshot, Delta, Packed, DeltaSnapshot or Chunked, processed, peers, access}` | Join accepted: the full document, or for a reconnecting client the batches it missed; `Packed` is the full document compressed (deflate of the snapshot's postcard bytes), sent only to clients whose hello announced `packed`, which read it back within the size an uncompressed welcome could have had; `DeltaSnapshot` is a direct compressed mirror-delta and deduplicated-vector snapshot (`FCDS` header + version byte + exact inflated length + deflate), sent only to clients whose hello announced `delta-snapshot` (and `design-review`), enforcing inflated-byte, node-count and materialized-memory budgets during streaming decode; what the server did with that client's batches (`processed {last_batch, refused}`); `access` is `edit`, `view` (a view link: every batch is refused) or `comment` (a comment link: a batch is refused unless every change in it is to comment threads: a thread's `put` or `remove`, their order or the whole list). `Chunked {header}` announces the full document as a series of `SnapshotChunk` messages behind the welcome, only to clients whose hello announced `chunked-snapshot=<bytes>` (see *Chunked snapshots*). |
 | `Changes {seq, author, batch_id, changes}` | Accepted changes, in order, to everyone (the author gets its own back as confirmation). |
 | `Reject {batch_id, reason, fixes: [Change]}` | A batch (or part of it) was invalid: the current values to roll back to. |
 | `Presence {client_id, …}` / `PeerJoined` / `PeerLeft` | Other people's cursors, selections and arrivals. |
@@ -303,6 +304,9 @@ Server → client:
 | `Pong` | Keep-alive. |
 | `Admin {ready \| published {file, edit, view} \| files \| links \| link \| done \| failed {reason}}` | A managing connection's answer: the key is right, a published file with its first two links (tokens shown once), listings, a new link, done, or why not. |
 | `Library {ready {access} \| library {version, archive} \| unchanged {version} \| empty \| published {version} \| usage [{usage, updated}] \| failed {reason} \| noted \| detached [{detached, updated}] \| actions [{week, component, insertions, detachments}] \| assets [{file, styles, variables}] \| assetActions [{week, component, insertions, detachments}]}` | A library connection's answer: the link is right (with its access), the library (a `.figcraft` archive holding it), no newer version, no library yet, kept, the usage reports, or why not; then (newer) a detach report kept, and the detach reports. |
+| `SnapshotChunk {snapshot_id, index, data}` | One bounded piece of the snapshot a `Chunked` welcome announced, in order, at most `window` of them ahead of the client's acknowledgements. |
+| `SnapshotRestart {header}` | The server's log no longer reaches back to the snapshot just sent, so the batches since can't follow it: drop what has arrived and take the chunks of this new snapshot instead. |
+| `SnapshotDone {snapshot_id}` | The client's last acknowledgement of this snapshot came and the log still reaches back to its revision: the client hands on the welcome now, and the batches after it follow. |
 | `Signal {client_id, signal: {kind, text}}` | Someone's cursor chat or spotlight, cleaned by the server; `ready` (about the client itself, after its welcome): signals may be sent. Only to clients whose hello announced `signals`. |
 | `Hosting {open, operator, terms, idle_secs, max_file_mb, expires?}` | The answer to `OpenHosting`, and after a welcome to clients whose hello announced `hosting`: anyone may publish, how to reach the operator, the terms (a URL), how long files published without the key are kept unopened, the largest file, and this file's expiry (seconds since 1970). |
 | `Admin {hosted {file, edit, view, owner, expires?} \| listing [row] \| reports [report] \| blocked [ip]}` | A file published without the key with its links and owner token (shown once), and the answers to the later managing requests. |
@@ -1011,6 +1015,128 @@ and with logs short enough that long absences fall back to snapshots; targeted t
 echo, a batch refused while offline, a long absence, an unknown client and a restart from the
 saved state.
 
+## Chunked snapshots
+
+*Implemented for RSB-138 (0.21.0); the default chunk size is a starting value to be confirmed by
+measurement on real links.* A whole document used to travel as one `Welcome` message (`Snapshot`,
+`Packed` or `DeltaSnapshot`), so a joining or catching-up client needed a message as large as the
+file (up to 1 GiB on the client side, the file quota on the server side). A client that says it can
+assemble chunks gets the document in **bounded, ordered chunks** instead; ordinary edits are
+unaffected (they stay small `Changes` batches).
+
+**Negotiation.** A client announces `chunked-snapshot=<bytes>` as one word in its hello's
+`client_version` (for example `0.21.0 signals hosting ... chunked-snapshot=4194304`): the largest chunk
+**message** it accepts, in bytes, wire version byte and envelope included (at least 4096; a smaller
+or unreadable number counts as not announced). The server picks
+`chunk_bytes = clamp(min(client's number, Limits::snapshot_chunk_bytes), 4096, 16 MiB)`; its default
+`snapshot_chunk_bytes` is 1 MiB. A server that doesn't know the word ignores it and sends the whole
+welcome as before; a client that doesn't announce it never gets a chunk (old clients and servers
+interoperate unchanged, in both directions). Only transports that really assemble chunks announce
+the word (the native guest and the browser client); the host's own in-process client and the
+simulator do not.
+
+**When.** Only for a catch-up that is a whole document (a new participant, or a reconnecting one
+whose missed batches are no longer in the log) and only when its payload is larger than one chunk;
+a smaller document goes in the welcome exactly as before. A reconnect that the log can serve is
+still a `Delta` of small batches.
+
+**Schema** (all numbers are unsigned; sizes are bytes):
+
+| Field | Meaning |
+|---|---|
+| `Welcome.catch_up = Chunked(SnapshotHeader)` | The welcome itself carries no document. |
+| `SnapshotHeader.snapshot_id` (u64) | This transfer's id, unique per server run. Chunks and acknowledgements name it. |
+| `.seq` (u64) | The **revision** the snapshot stands for: the sequence number of the last batch in it. Equals the welcome's `seq`. |
+| `.format` | `changes` (postcard of `Vec<Change>`, what `Snapshot` holds), `packed` (deflate of that, what `Packed` holds) or `delta` (what `DeltaSnapshot` holds). The reassembled payload is exactly the bytes of that variant. |
+| `.bytes` (u64) | Payload size, all chunks together. |
+| `.chunk_bytes` (u32) | Largest `SnapshotChunk` message, envelope included. A chunk carries `chunk_bytes - 32` payload bytes (32 is the envelope's allowance); only the last may carry fewer. |
+| `.chunks` (u32) | Number of chunks, `ceil(bytes / (chunk_bytes - 32))`, at least 1. |
+| `.window` (u32) | Chunks the server sends ahead of what the client acknowledged (default 8). |
+| `.sha256` (32 bytes) | SHA-256 of the whole payload. |
+| `SnapshotChunk {snapshot_id, index (u32), data}` | Chunk `index` of `0..chunks`, in order. |
+| `SnapshotAck {snapshot_id, next (u32)}` | Client to server: every chunk below `next` is in. |
+
+**Flow** (a 77 MB file with 1 MiB chunks: about 75 chunks; the client announced 4 MiB):
+
+```
+client                                   server
+Hello {client_version: "... chunked-snapshot=4194304"}  ->
+                                         <- Welcome {seq: 9120, catch_up: Chunked {id 5, seq 9120, bytes 79 000 000,
+                                                     chunk_bytes 1048576, chunks 76, window 8}}
+                                         <- SnapshotChunk 0 .. 7
+(chunks 0..3 in)   SnapshotAck {5, next 4} ->
+                                         <- SnapshotChunk 8 .. 11
+...
+(last chunk in, SHA-256 checked)  SnapshotAck {5, next 76} ->
+                                         <- Changes {seq 9121} ... Changes {seq 9124}   (ordered meanwhile)
+```
+
+**Client rules** (`reissbrett_collab::snapshot::SnapshotReceiver`, used by the transports): a header
+whose chunk size is above what the client announced, whose `bytes` is above its own limit
+(`NetLimits::max_snapshot_bytes`, 1 GiB by default, separate from any message limit), whose
+`chunks` doesn't fit `bytes` and `chunk_bytes`, or whose window is 0 or above 64 ends the join. A
+chunk must be the next index, exactly full unless it is the last; a duplicate (an index already
+taken) or one of another snapshot id is ignored; a gap, an oversized or short chunk, or more bytes
+than the header said is a protocol error. The client acknowledges after every half window, and after
+the last chunk. Until the last chunk is in and the SHA-256 and length match, **nothing is handed
+on**: no welcome reaches the sync client, so an incomplete or damaged snapshot never replaces a
+valid state (the document the app already has stays as it is). Everything else the server says
+meanwhile (people joining, signals, shared branches; presence keeps only each person's latest) is
+held, in order, at most 4096 messages, and handed on right behind the welcome; past that the
+connection ends and reconnects. The assembled payload then goes through the same checks as an
+unchunked welcome (`unpack`'s inflated-size limit, the delta decoder's node and memory budgets).
+
+**Changes while the snapshot travels.** The server keeps the batches it orders in its log as
+before, but sends **none** of them to a client that is still receiving, so that client needs no
+unbounded buffer. When the client acknowledges the last chunk, the server sends `SnapshotDone
+{snapshot_id}` and then every batch in its log after the snapshot's `seq`, in order (filtered for
+clients that don't read some document parts as in any catch-up). The client holds the finished
+welcome until `SnapshotDone` arrives, applies it (at `header.seq`) and then those batches like any
+live ones, so everyone converges. If the log no longer reaches back to `seq` (a very busy file, or a
+very slow client), the server answers the last acknowledgement with `SnapshotRestart {header}` and
+the chunks of a snapshot of the current state instead (no `SnapshotDone`), and the client starts
+over, though its snapshot was whole; the held messages are kept.
+
+**Resume, duplicates and reconnects.** A connection that drops before the snapshot is whole has
+applied nothing: the client keeps the client id and secret from the welcome and resumes with a
+sequence number past any real one, so the server answers with a snapshot again (a new transfer, a
+new id; a stale `SnapshotAck` or chunk of an earlier one is ignored on both sides). A batch the
+client sent twice is ignored as before (`Processed`); chunks delivered twice are ignored as above;
+an acknowledgement that names another snapshot, moves nothing forward or claims a chunk not yet
+sent is ignored. A client that leaves ends its transfer.
+
+**Bounds and backpressure.** The server sends at most `window` chunks (about 8 MiB at the default)
+ahead of the client's acknowledgements, so a slow connection holds a bounded amount in the server's
+queue instead of the whole file, and the rest of the session is not blocked behind it (other
+clients get their batches directly). Acknowledgements count with presence in the per-address
+message budget of the standalone server. The server keeps the encoded payload (shared, not copied
+per chunk) while a transfer runs; a delta snapshot of at most 16 MiB is cached per revision as
+before. Three limits stay separate: a **file quota** (the server's `max_file_mb`, a storage
+limit), a **message limit** (what one message may be: `chunk_bytes` for chunks,
+`max_message_bytes` for a client's batch or upload) and a **decode budget**
+(`max_snapshot_bytes`, the inflated-size limit of `unpack`, the delta decoder's node and memory
+budgets).
+
+**Settings.** Everything above is configurable; the defaults are the values quoted in this
+section.
+
+| Setting | Where | Default | Range | What it does |
+|---|---|---|---|---|
+| `snapshot_chunk_kib` | server config, `REISSBRETT_SERVER_SNAPSHOT_CHUNK_KIB` (`Limits::snapshot_chunk_bytes`) | 1024 | 4 to 16384 | The largest chunk message the server sends; the client's announced number may make it smaller. A message limit |
+| `shrink_batch_kib` | server config, `REISSBRETT_SERVER_SHRINK_BATCH_KIB` (`StoreConfig::shrink_batch_bytes`) | 4096 | 0 to 65536 | The largest batch of only deletions a file at its quota still takes (0: none). A storage-quota exception |
+| `max_snapshot_restarts` | server config, `REISSBRETT_SERVER_MAX_SNAPSHOT_RESTARTS` (`Limits::max_snapshot_restarts`) | 0 (no cap) | any | How often one client's snapshot may be started over with `SnapshotRestart`. Past it the server answers the last acknowledgement with `Refused` (the reason names `max_snapshot_restarts` and says to reconnect) and drops that transfer; the app handles it like any refusal of a live session (a reconnect, which begins a new transfer and a new count), and a first join shows the reason. With 0 nothing changes |
+| `max_snapshot_bytes` | app and CLI, `REISSBRETT_MAX_SNAPSHOT_MB` (`NetLimits::max_snapshot_bytes`) | 1024 MiB | 1 to 16384 MiB | The most payload bytes the client accepts for one chunked document, all chunks together (what it buffers while assembling). A decode/memory budget |
+| `max_chunk_bytes` | app and CLI, `REISSBRETT_MAX_CHUNK_KIB` (`NetLimits::max_chunk_bytes`) | 4096 KiB | 4 to 16384 KiB | The largest chunk message the client announces in its hello and accepts. A message limit |
+
+A value outside its range is a startup error on the server (`check`) and ignored with a log line in
+the app. The browser build has no environment or settings file and keeps the compiled defaults.
+The server warns at startup when `snapshot_chunk_kib` is above what an app takes by default.
+
+*Not covered by chunking:* publishing a file to a server (`Admin::Publish`) still uploads the
+snapshot as one message (up to the server's `max_file_mb` plus a margin), and image bytes still
+travel inside the snapshot or the batch that adds them; moving large resources by content hash as
+separate transfers is future work.
+
 ## Agents, MCP and the CLI
 
 Everything stays a command: `collab.share`, `collab.host`, `collab.join`, `collab.publish`,
@@ -1053,7 +1179,8 @@ chooses to share on the network; the default is the invite link with a random to
 - **Limits.** At most 64 open sockets (joined or not) and the core's 256 people; a connection must
   finish the WebSocket handshake and say hello within 10 s, and one silent for 45 s is dropped
   (clients ping every 15 s); client messages are at most 16 MiB (what the host sends keeps the
-  core's 64 MiB cap: a welcome carries the whole document); a client sending more than 100
+  core's 64 MiB cap: a welcome carries the whole document, except to a client that announces
+  `chunked-snapshot`, which gets chunks of at most the size it announced: see *Chunked snapshots*); a client sending more than 100
   messages a second on average (bursts of 400) is disconnected, and so is one whose 1,024-message
   outgoing queue fills (it can't keep up); names are cut to 64 characters without control
   characters; presence numbers must be finite and selections are cut to 10,000 ids; signals are
@@ -1090,6 +1217,21 @@ chooses to share on the network; the default is the invite link with a random to
   minute, messages a second, publishes an hour, files and MiB kept, and `max_total_mb` for
   everyone; refusals say which. Spoofing `X-Forwarded-For` does nothing unless the connection comes
   from the trusted proxy.
+- **A file at its quota can be made smaller.** `max_file_mb` is a *storage* quota, checked before a
+  batch is applied (stored bytes plus the batch). It used to refuse every batch of a file that was
+  already over it, including the deletions that would have brought it back under. Now a batch whose
+  changes are all `Delete` or `Remove` (`Change::shrinks`: it can only make the file smaller) and
+  that is at most `shrink_batch_kib` (4096 KiB by default, 0 to turn it off, at most 65536) on the wire is let through (`Backend::room_to_shrink`), also past the
+  address's share and the server's total; a full disk still refuses it, and every batch that could
+  grow the file is refused as before. After such a batch the file is compacted at once (at most
+  once a minute) so that what was removed counts toward its stored size, and it takes edits again
+  once it is under its quota. The refusal names the kind of limit: "a storage limit, not a limit
+  on the size of one message", with the stored size and the way out. Three limits stay separate:
+  the storage quota (per file, per address, per server), the message limit (`max_message_bytes`
+  for a client's batch, `chunk_bytes` for snapshot chunks, see *Chunked snapshots*) and the
+  decode/materialise budget a client applies to a snapshot (`max_snapshot_bytes`, the inflated-size
+  limit, the delta decoder's node and memory budgets). A snapshot larger than twice the quota
+  still can't be opened by the server: that needs the operator to raise `max_file_mb` for a while.
 - **Open hosting** gives anyone who reaches the server the right to publish (within those limits),
   to report a file they are in, and with an owner token to manage that one file and to ask what
   became of it (`Admin owned`: a wrong token and a missing file are answered alike, so the request

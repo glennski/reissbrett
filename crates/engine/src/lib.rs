@@ -10,6 +10,8 @@
 #![cfg_attr(test, allow(clippy::disallowed_methods))]
 
 pub mod activity;
+pub mod agent_connections;
+pub mod agent_preview;
 mod assets;
 mod automation;
 mod boards;
@@ -80,6 +82,7 @@ pub use dev::dev_measurements;
 pub use dev::dev_resources;
 pub use dev::devcompare;
 pub use dev::devinspect;
+pub use dev::handoff;
 pub use dev::responsive;
 pub use dev::tailwind;
 pub use dev::visual_compare;
@@ -96,6 +99,7 @@ pub use sharing::agent;
 pub use sharing::background;
 pub use sharing::branches;
 pub use sharing::collab;
+pub use sharing::design_link;
 pub use sharing::invite_links;
 pub use sharing::live;
 pub use sharing::online;
@@ -186,6 +190,9 @@ pub struct Session {
     /// Where an attached agent and the other people of a live session changed the document
     /// lately, for the agent cursor swarm ([`swarm`]): display only.
     pub activity: activity::Activity,
+    /// What the canvas shows of an attached agent's changes while its cursor is on the way
+    /// ([`agent_preview`]): a purely visual layer, the document is already changed.
+    pub agent_preview: agent_preview::Preview,
 }
 
 impl Default for Session {
@@ -204,6 +211,8 @@ mod account_tests;
 mod activity_tests;
 #[cfg(test)]
 mod agent_presence_tests;
+#[cfg(test)]
+mod agent_preview_tests;
 #[cfg(test)]
 mod al_behaviour_tests;
 #[cfg(test)]
@@ -332,6 +341,8 @@ mod connector_anywhere_tests;
 mod context_tests;
 #[cfg(test)]
 mod convert_container_tests;
+#[cfg(test)]
+mod cover_tests;
 #[cfg(test)]
 mod cursor_tests;
 #[cfg(test)]

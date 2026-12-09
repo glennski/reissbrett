@@ -5,6 +5,7 @@ use super::{
     Align2, Color32, CornerRadius, Document, Easing, FigApp, HashSet, Icon, Id, NodeId, Pos2, PresentScale, Presenter, PrototypeSettings, Rect,
     Sense, Stroke, Tokens, Transition, Ui, icons, json, pos2, regular, tr, vec2, widgets,
 };
+use crate::dialogs::DialogExt;
 
 /// What the player's top bar asked for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -25,6 +26,8 @@ pub(super) enum BarAction {
     HideUi,
     /// Move the preview pane into a window of its own, or back over the canvas.
     PopOut,
+    /// Copy a link to the prototype from the frame on screen (the pane's button; the presenter has Cmd/Ctrl+L).
+    CopyLink,
 }
 
 pub struct PresentTab {
@@ -343,7 +346,7 @@ fn link_notice(app: &mut FigApp, p: &mut Presenter, ctx: &egui::Context, id: Id)
     let Some((url, skip, _)) = p.link_notice.as_mut() else { return };
     let t = Tokens::get(ctx);
     let (mut open, mut go, mut cancel) = (true, false, false);
-    crate::dialogs::window(tr("Leaving the prototype"), ctx).id(id).open(&mut open).show(ctx, |ui| {
+    crate::dialogs::window(tr("Leaving the prototype"), ctx).id(id).show_dialog(ctx, tr("Leaving the prototype"), &mut open, |ui| {
         ui.set_width(340.0);
         let what = if goes_to_a_website(url) {
             tr("This link opens a website outside the prototype:")
@@ -438,6 +441,16 @@ impl Pane {
     }
 }
 
+/// Copy a link to the prototype from `frame` (`proto.link`, the same link Cmd/Ctrl+L copies in the presenter).
+fn copy_prototype_link(app: &mut FigApp, frame: NodeId) {
+    if let Some(r) = app.run("proto.link", json!({"start": frame}))
+        && let Some(link) = r["link"].as_str()
+    {
+        app.clipboard_set_text(link);
+        app.toast(tr("Link copied"));
+    }
+}
+
 /// Whether the preview can move into its own OS window: not in a one-window build (the browser),
 /// and not while a screen reader runs (eframe gives only the main window an AccessKit tree, as
 /// for [`crate::windows::open`]).
@@ -492,8 +505,11 @@ pub fn show_pane(app: &mut FigApp, ctx: &egui::Context) {
     let mut action = None;
     if windowed {
         let size = ctx.memory(|m| m.area_rect(pane_id())).map_or(vec2(360.0, 640.0), |r| r.size());
-        let builder =
-            egui::ViewportBuilder::default().with_title(tr("Prototype preview")).with_inner_size(size).with_min_inner_size(vec2(220.0, 260.0));
+        // The window's caption names the frame on screen, so several windows are told apart.
+        let title = doc
+            .node(pane.player.current)
+            .map_or_else(|| tr("Prototype preview").to_string(), |n| crate::i18n::trf("{frame} · Preview", &[("frame", &n.name)]));
+        let builder = egui::ViewportBuilder::default().with_title(title).with_inner_size(size).with_min_inner_size(vec2(220.0, 260.0));
         ctx.show_viewport_immediate(pane_viewport(), builder, |ui, _| {
             let (rect, _) = ui.allocate_exact_size(ui.available_size(), Sense::hover());
             action = player(&mut pane.player, ui, rect, now, chrome);
@@ -529,6 +545,10 @@ pub fn show_pane(app: &mut FigApp, ctx: &egui::Context) {
         }
         Some(BarAction::PopOut) => {
             pane.window = !windowed;
+            app.ui.preview = Some(pane);
+        }
+        Some(BarAction::CopyLink) => {
+            copy_prototype_link(app, pane.player.current);
             app.ui.preview = Some(pane);
         }
         _ => app.ui.preview = Some(pane),

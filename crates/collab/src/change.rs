@@ -347,6 +347,14 @@ impl DocProp {
 }
 
 impl Change {
+    /// Whether this can only make the file smaller: it deletes a layer (with its subtree) or
+    /// removes a document-level entry (a style, a variable, a comment, an image…). A server lets a
+    /// batch of only these through a file that has reached its storage quota, so the file can be
+    /// brought back under it (see `Backend::room_to_shrink` in the transport).
+    pub fn shrinks(&self) -> bool {
+        matches!(self, Change::Delete { .. } | Change::Remove { .. })
+    }
+
     /// Whether this puts or removes an image entry.
     pub(crate) fn is_image(&self) -> bool {
         matches!(self, Change::Put { entry: Entry::Image(_), .. } | Change::Remove { entry: Entry::Image(_) })

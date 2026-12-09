@@ -13,9 +13,12 @@ use crate::FigApp;
 use crate::a11y;
 use crate::i18n::{tr, tr_noop};
 use crate::icons::{self, Icon};
-use crate::theme::{ACCENT, Tokens, regular, semibold};
+use crate::theme::{Tokens, regular, semibold};
 use crate::widgets;
 pub mod account;
+mod account_cards;
+mod account_list;
+pub mod covers;
 pub mod home_recents;
 pub mod online;
 pub mod server_files;
@@ -107,9 +110,7 @@ pub(crate) fn file_row(ui: &Ui, t: &Tokens, r: Rect, resp: &Response, row: &File
     const GAP: f32 = 16.0;
     /// A detail with less room than this is left out rather than shown as a bare ellipsis.
     const MIN_DETAIL: f32 = 48.0;
-    if resp.hovered() {
-        ui.painter().rect_filled(r, CornerRadius::same(5), t.hover);
-    }
+    crate::anim::wash(ui, resp, r, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
     let (name_font, detail_font) = (regular(12.0), regular(row.detail_size));
     let width = |s: &str, font: &egui::FontId| ui.painter().layout_no_wrap(s.to_string(), font.clone(), Color32::WHITE).size().x;
     let room = (r.width() - 40.0).max(0.0);
@@ -155,22 +156,37 @@ fn listed(ui: &mut Ui, t: &Tokens, id: Id, height: f32, row: &FileRow) -> bool {
     resp.clicked()
 }
 
+/// The main menu's rectangle and the content's inside `room` (below the top bar): the menu is
+/// [`SIDEBAR`] wide at the window's start edge, the content follows it after the shell's 8 pt gutter
+/// and has the same gutter at the top, bottom and far side.
+fn layout(room: Rect) -> (Rect, Rect) {
+    let gap = crate::theme::WORKSPACE_INSET;
+    let rtl = crate::i18n::right_to_left();
+    let (side, content) = if rtl {
+        (
+            Rect::from_min_size(pos2(room.max.x - SIDEBAR, room.min.y), vec2(SIDEBAR, room.height())),
+            Rect::from_min_max(room.min + vec2(gap, gap), pos2(room.max.x - SIDEBAR - gap, room.max.y - gap)),
+        )
+    } else {
+        (
+            Rect::from_min_size(room.min, vec2(SIDEBAR, room.height())),
+            Rect::from_min_max(pos2(room.min.x + SIDEBAR + gap, room.min.y + gap), room.max - vec2(gap, gap)),
+        )
+    };
+    (side, content)
+}
+
 pub fn show(app: &mut FigApp, ui: &mut Ui) {
     let t = Tokens::get(ui.ctx());
     dropped(app, ui.ctx());
-    egui::CentralPanel::default().frame(egui::Frame::NONE.fill(t.panel)).show(ui, |ui| {
-        let rect = ui.max_rect();
-        let rtl = crate::i18n::right_to_left();
-        let side = if rtl {
-            Rect::from_min_size(pos2(rect.max.x - SIDEBAR, rect.min.y), vec2(SIDEBAR, rect.height()))
-        } else {
-            Rect::from_min_size(rect.min, vec2(SIDEBAR, rect.height()))
-        };
-        let border_x = if rtl { side.left() } else { side.right() };
-        ui.painter().line_segment([pos2(border_x, side.top()), pos2(border_x, side.bottom())], Stroke::new(1.0, t.border));
+    let (_, content) = layout(ui.available_rect_before_wrap());
+    // The main menu is the rail widened to 240: part of the outer shell, on its colour, with no
+    // card of its own. Only the content is the rounded workspace.
+    egui::CentralPanel::default().frame(egui::Frame::NONE.fill(t.chrome)).show(ui, |ui| {
+        let (side, main) = layout(ui.max_rect());
         sidebar(app, ui, &t, side);
-        let main =
-            if rtl { Rect::from_min_max(rect.min, pos2(side.min.x, rect.max.y)) } else { Rect::from_min_max(pos2(side.max.x, rect.min.y), rect.max) };
+        ui.painter().rect_filled(main, CornerRadius::same(crate::theme::RADIUS_WORKSPACE), t.panel);
+        let rtl = crate::i18n::right_to_left();
         // A page signed in to an account starts on its files (once: the person may go elsewhere).
         if account::available(app) && !std::mem::replace(&mut app.ui.home_view.account.shown, true) {
             app.ui.home_view.section = Section::Account;
@@ -183,20 +199,20 @@ pub fn show(app: &mut FigApp, ui: &mut Ui) {
         }
         if app.ui.home_view.file_query.trim().is_empty() && app.ui.home_view.section == Section::Online {
             // Your online files lay themselves out in the area (and scroll their own list).
-            let area = main.shrink2(vec2(40.0, 24.0));
+            let area = main.shrink2(vec2(40.0, 32.0));
             crate::online::section(app, ui, area, &t);
             opened_join(app);
             return;
         }
         if app.ui.home_view.file_query.trim().is_empty() && app.ui.home_view.section == Section::Account {
-            let area = main.shrink2(vec2(40.0, 24.0));
+            let area = main.shrink2(vec2(40.0, 32.0));
             account::section(app, ui, area, &t);
             opened_join(app);
             return;
         }
         ui.scope_builder(egui::UiBuilder::new().max_rect(main), |ui| {
             egui::ScrollArea::vertical().id_salt("home").auto_shrink([false, false]).show(ui, |ui| {
-                egui::Frame::NONE.inner_margin(egui::Margin::symmetric(40, 24)).show(ui, |ui| {
+                egui::Frame::NONE.inner_margin(egui::Margin::symmetric(40, 32)).show(ui, |ui| {
                     let align = if rtl { egui::Align::Max } else { egui::Align::Min };
                     ui.with_layout(egui::Layout::top_down(align), |ui| {
                         ui.spacing_mut().item_spacing = vec2(GAP, 0.0);
@@ -214,6 +230,8 @@ pub fn show(app: &mut FigApp, ui: &mut Ui) {
             });
         });
     });
+    // The content is one rounded area: the shell's colour over its four corners, after what it holds.
+    crate::theme::round_corners(ui.painter(), content, f32::from(crate::theme::RADIUS_WORKSPACE), t.chrome);
     // The whole window is the drop target, not only the canvas.
     crate::drop_overlay(ui.ctx(), ui.ctx().content_rect(), tr("Drop to open"));
 }
@@ -272,10 +290,15 @@ fn sidebar(app: &mut FigApp, ui: &mut Ui, t: &Tokens, left: Rect) {
         let resp = ui.interact(r, ui.scope_id().with(("home_section", label)), Sense::click());
         let current = app.ui.home_view.file_query.trim().is_empty() && app.ui.home_view.section == section;
         a11y::tab(&resp, tr(label), current);
-        if current || resp.hovered() {
-            ui.painter().rect_filled(r, CornerRadius::same(5), if current { t.selected_row } else { t.hover });
-        }
-        focus_ring(ui, t, r, &resp, 5);
+        crate::anim::wash_on(
+            ui,
+            &resp,
+            current,
+            r,
+            CornerRadius::same(crate::theme::RADIUS_CONTROL),
+            if current { t.selected_row } else { t.rail_hover },
+        );
+        focus_ring(ui, t, r, &resp, crate::theme::RADIUS_CONTROL);
         if crate::i18n::right_to_left() {
             icons::paint(ui.painter(), Rect::from_min_size(pos2(r.max.x - 26.0, r.center().y - 8.0), vec2(16.0, 16.0)), icon, t.icon);
             ui.painter().text(pos2(r.max.x - 36.0, r.center().y), Align2::RIGHT_CENTER, tr(label), regular(12.0), t.text);
@@ -297,10 +320,15 @@ fn sidebar(app: &mut FigApp, ui: &mut Ui, t: &Tokens, left: Rect) {
     let mut resp = ui.interact(r, ui.scope_id().with("home_preferences"), Sense::click());
     let current = app.ui.preferences;
     a11y::button(&resp, tr("Preferences"));
-    if current || resp.hovered() {
-        ui.painter().rect_filled(r, CornerRadius::same(5), if current { t.selected_row } else { t.hover });
-    }
-    focus_ring(ui, t, r, &resp, 5);
+    crate::anim::wash_on(
+        ui,
+        &resp,
+        current,
+        r,
+        CornerRadius::same(crate::theme::RADIUS_CONTROL),
+        if current { t.selected_row } else { t.rail_hover },
+    );
+    focus_ring(ui, t, r, &resp, crate::theme::RADIUS_CONTROL);
     let key_label = reissbrett_engine::keymap::display("Cmd+,", crate::shortcuts::platform());
     if crate::i18n::right_to_left() {
         icons::paint(ui.painter(), Rect::from_min_size(pos2(r.max.x - 26.0, r.center().y - 8.0), vec2(16.0, 16.0)), Icon::Adjust, t.icon);
@@ -383,7 +411,7 @@ fn focus_ring(ui: &Ui, t: &Tokens, rect: Rect, resp: &Response, radius: u8) {
 
 /// A card's background and border (lit on hover, ringed with the keyboard on it).
 fn card_frame(ui: &Ui, t: &Tokens, rect: Rect, resp: &Response) {
-    ui.painter().rect_filled(rect, CornerRadius::same(8), if resp.hovered() { t.hover } else { t.panel });
+    ui.painter().rect_filled(rect, CornerRadius::same(8), crate::anim::mix(t.panel, t.hover, crate::anim::hover(ui, resp, true)));
     ui.painter().rect_stroke(rect, CornerRadius::same(8), Stroke::new(1.0, t.border), StrokeKind::Inside);
     focus_ring(ui, t, rect, resp, 8);
 }
@@ -472,7 +500,7 @@ fn open_files(app: &mut FigApp, ui: &mut Ui, t: &Tokens, query: &str) -> usize {
     for (i, d) in app.session.docs.iter().enumerate().filter(|(_, d)| hit(d)) {
         let detail = d.path.as_deref().unwrap_or_default();
         let row = FileRow {
-            mark: Some((icons::file_mark(d.doc.kind), ACCENT)),
+            mark: Some((icons::file_mark(d.doc.kind), crate::theme::MARK)),
             name: &d.doc.name,
             ink: t.text,
             detail,

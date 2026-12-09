@@ -501,9 +501,7 @@ fn tiles(ui: &mut Ui, lib: &'static Library, c: &Choice) -> Option<Act> {
                     focus_at = Some(idx);
                     ui.memory_mut(|m| m.set_focus_lock_filter(id, GRID_KEYS));
                 }
-                if resp.hovered() || resp.has_focus() {
-                    ui.painter().rect_filled(tile, CornerRadius::same(6), t.hover);
-                }
+                crate::anim::wash_on(ui, &resp, resp.has_focus(), tile, CornerRadius::same(6), t.hover);
                 let key = (format!("{}/{}/{name}", lib.id, c.variant), t.icon);
                 let tex = match thumbs.0.get(&key) {
                     Some(tex) => tex.clone(),

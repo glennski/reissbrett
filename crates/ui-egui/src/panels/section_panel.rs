@@ -55,9 +55,7 @@ pub fn status_icon(app: &mut FigApp, ui: &mut Ui, doc: &Document, ids: &[NodeId]
     let tip = format!("{}: {}", tr("Status"), status_label(doc, ids));
     let resp = ui.interact(rect, ui.scope_id().with("frame_dev_status"), Sense::click()).on_hover_text(tip.clone());
     crate::a11y::menu_button(&resp, &tip, crate::a11y::menu_open(&resp));
-    if resp.hovered() {
-        ui.painter().rect_filled(rect, CornerRadius::same(5), t.hover);
-    }
+    crate::anim::wash(ui, &resp, rect, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
     let color = match common(doc, ids, |n| (n.dev_status, n.dev_changed)) {
         Some((DevStatus::ReadyForDev, true)) => t.warning,
         Some((DevStatus::None, _)) | None => t.icon,
@@ -91,7 +89,7 @@ pub fn section(app: &mut FigApp, ui: &mut Ui, doc: &Document, sel: &[NodeId]) {
                 ui.painter().rect_filled(r, CornerRadius::same(9), crate::theme::doc_c32(ui.ctx(), shown));
                 let hex = light.to_hex();
                 let on = current.as_ref().and_then(|c| c.as_ref()).is_some_and(|h| *h == hex);
-                let stroke = if on { Stroke::new(2.0, crate::theme::ACCENT) } else { Stroke::new(1.0, t.border) };
+                let stroke = if on { Stroke::new(2.0, crate::theme::MARK) } else { Stroke::new(1.0, t.border) };
                 ui.painter().rect_stroke(r, CornerRadius::same(9), stroke, egui::StrokeKind::Inside);
                 let name = tr(name);
                 crate::a11y::radio(&resp, name, on);
@@ -153,5 +151,5 @@ pub fn section(app: &mut FigApp, ui: &mut Ui, doc: &Document, sel: &[NodeId]) {
         });
     }
     ui.add_space(4.0);
-    widgets::separator(ui);
+    widgets::divider(ui);
 }

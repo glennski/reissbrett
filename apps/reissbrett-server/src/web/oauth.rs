@@ -137,6 +137,7 @@ pub fn handle(cx: &Ctx, req: &Req) -> Option<HttpResponse> {
     let answer = match (path, method) {
         ("/.well-known/oauth-authorization-server", "GET") => authorization_server(cx, req),
         ("/.well-known/oauth-protected-resource" | "/.well-known/oauth-protected-resource/mcp", "GET") => protected_resource(cx, req),
+        ("/.well-known/oauth-protected-resource/mcp/dev", "GET") => protected_resource_dev(cx, req),
         ("/oauth/register", "POST") => register(cx, req),
         ("/oauth/authorize", "GET") => authorize(cx, req),
         ("/oauth/authorize", "POST") => decide(cx, req),
@@ -146,7 +147,13 @@ pub fn handle(cx: &Ctx, req: &Req) -> Option<HttpResponse> {
         ("/oauth/device", "POST") => device_decide(cx, req),
         ("/account/connections", "GET") => connections(cx, req, ""),
         ("/account/connections/revoke", "POST") => revoke(cx, req),
-        ("/.well-known/oauth-authorization-server" | "/.well-known/oauth-protected-resource" | "/.well-known/oauth-protected-resource/mcp", _)
+        (
+            "/.well-known/oauth-authorization-server"
+            | "/.well-known/oauth-protected-resource"
+            | "/.well-known/oauth-protected-resource/mcp"
+            | "/.well-known/oauth-protected-resource/mcp/dev",
+            _,
+        )
         | (
             "/oauth/register"
             | "/oauth/authorize"
@@ -165,7 +172,8 @@ pub fn handle(cx: &Ctx, req: &Req) -> Option<HttpResponse> {
 /// The scopes of `allowed` that `asked` (space-separated) names. A word this server doesn't know
 /// (`offline_access`, `openid`, Claude's own `claudeai`) is left out instead of failing the request
 /// (RFC 6749 section 3.3 lets a server grant less than was asked, and the answer says what it
-/// granted); when nothing known is left, everything `allowed` is.
+/// granted); when nothing known is left, what `allowed` holds besides the read-only development
+/// scope: that one is only ever given to a client that names it.
 fn granted_scopes(asked: &str, allowed: &[&'static str]) -> Vec<&'static str> {
     let mut out: Vec<&'static str> = Vec::new();
     for word in asked.split_whitespace() {
@@ -175,7 +183,14 @@ fn granted_scopes(asked: &str, allowed: &[&'static str]) -> Vec<&'static str> {
             out.push(s);
         }
     }
-    if out.is_empty() { allowed.to_vec() } else { out }
+    if out.is_empty() { by_default(allowed) } else { out }
+}
+
+/// `allowed` without `mcp.dev`, which a client has to ask for by name (nothing asked is not a wish
+/// to read designs for development); `mcp.dev` alone when that is all there is.
+fn by_default(allowed: &[&'static str]) -> Vec<&'static str> {
+    let rest: Vec<&'static str> = allowed.iter().copied().filter(|s| *s != "mcp.dev").collect();
+    if rest.is_empty() { allowed.to_vec() } else { rest }
 }
 
 fn json_response(status: u16, v: &Value) -> HttpResponse {
@@ -216,6 +231,20 @@ fn protected_resource(cx: &Ctx, req: &Req) -> HttpResponse {
         "scopes_supported": ["mcp"],
         "bearer_methods_supported": ["header"],
         "resource_name": "Reißbrett",
+    });
+    json_response(200, &doc).with("Access-Control-Allow-Origin", "*").with("Cache-Control", "public, max-age=300")
+}
+
+/// The read-only development endpoint (`/mcp/dev`): the scope `mcp.dev` reads designs for
+/// development and changes nothing.
+fn protected_resource_dev(cx: &Ctx, req: &Req) -> HttpResponse {
+    let base = cx.oauth.origin.base(req.http);
+    let doc = json!({
+        "resource": format!("{base}/mcp/dev"),
+        "authorization_servers": [base],
+        "scopes_supported": ["mcp.dev"],
+        "bearer_methods_supported": ["header"],
+        "resource_name": "Reißbrett (read-only development)",
     });
     json_response(200, &doc).with("Access-Control-Allow-Origin", "*").with("Cache-Control", "public, max-age=300")
 }
@@ -366,7 +395,15 @@ fn check_request(cx: &Ctx, base: &str, q: &Pairs) -> Result<Request, Refused> {
         return Err(fail("invalid_request", "PKCE with code_challenge_method=S256 is required"));
     }
     let allowed = parse_scope(&client.scope).unwrap_or_default();
-    let scope = granted_scopes(q.get("scope"), &allowed);
+    // Asking for a scope this server knows but the client never registered for is an error, not a
+    // wish for the default: a client that asked for the read-only scope must not end up with an
+    // editing token.
+    let asked = q.get("scope");
+    let known = |w: &str| SCOPES.contains(&w);
+    if asked.split_whitespace().any(known) && !asked.split_whitespace().any(|w| allowed.contains(&w)) {
+        return Err(fail("invalid_scope", "this client isn't registered for the scope it asked for"));
+    }
+    let scope = granted_scopes(asked, &allowed);
     let resource = q.get("resource");
     if !resource.is_empty() && !is_this_server(resource, base) {
         return Err(fail("invalid_target", "resource isn't this server"));
@@ -391,7 +428,7 @@ fn is_this_server(resource: &str, base: &str) -> bool {
         format!("{scheme}://{host}{path}")
     };
     let (resource, base) = (canonical(resource), canonical(base));
-    resource == base || resource == format!("{base}/mcp")
+    resource == base || resource == format!("{base}/mcp") || resource == format!("{base}/mcp/dev")
 }
 
 /// `to` with `params` added to its query.
@@ -420,6 +457,7 @@ fn sign_in_first(req: &Req) -> HttpResponse {
 fn scope_line(s: &str) -> String {
     match s {
         "files" => "See, open and edit the files in your account".into(),
+        "mcp.dev" => "Read the designs in your account to build them in code. Read-only: it can't change, save or delete anything".into(),
         _ => format!("Use {PRODUCT_NAME}'s design tools for you, with the files in your account"),
     }
 }
@@ -624,7 +662,7 @@ fn device_authorization(cx: &Ctx, req: &Req) -> HttpResponse {
     };
     let allowed = parse_scope(&client.scope).unwrap_or_default();
     let scope = match f.get("scope").trim() {
-        "" => allowed,
+        "" => by_default(&allowed),
         asked => match parse_scope(asked).filter(|s| !s.is_empty() && s.iter().all(|x| allowed.contains(x))) {
             Some(s) => s,
             None => return oauth_error(400, "invalid_scope", "unknown scope, or one this app may not ask for"),

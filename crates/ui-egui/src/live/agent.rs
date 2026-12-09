@@ -30,6 +30,10 @@ pub(super) fn avatar(ui: &mut Ui, c: Pos2, r: f32, name: &str) {
 
 /// Its layers on the page in front outlined in its colour, its name over them.
 pub fn draw(app: &FigApp, painter: &egui::Painter, ctx: &egui::Context) {
+    // Not while the canvas holds the agent's change back (it would show it before the cursor came).
+    if app.session.agent_preview.pending() > 0 {
+        return;
+    }
     let Some(p) = shown(app, ctx) else { return };
     let Ok(ds) = app.session.ds() else { return };
     let (doc, page) = (&ds.doc, ds.page);

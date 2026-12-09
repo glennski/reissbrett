@@ -38,6 +38,7 @@ pub(crate) fn font_store() -> FontStore {
 fn preferences() -> Ui {
     let mut u = Ui::new(Session::new());
     u.app.ui.preferences = true;
+    u.app.ui.preferences_tab = crate::dialogs::PrefsTab::Privacy;
     u.frame(vec![]);
     u
 }

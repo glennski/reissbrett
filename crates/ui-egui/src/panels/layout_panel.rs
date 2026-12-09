@@ -15,7 +15,7 @@ use crate::a11y::Tip;
 use crate::i18n::{tr, tr_noop};
 use crate::icons::{self, Icon};
 use crate::right::{block, common, menu_item, menu_popup, row};
-use crate::theme::{ACCENT, Tokens, regular};
+use crate::theme::{Tokens, regular};
 use crate::widgets::{self, FIELD_H, FieldEdit, Lead};
 
 /// Most tracks listed in the panel (the rest are still laid out; edit them through commands).
@@ -82,6 +82,8 @@ pub fn layout_section(app: &mut FigApp, ui: &mut Ui, doc: &Arc<Document>, sel: &
             }
         });
     }
+    // Room under the last row, like the Position section has, so a field does not touch the divider.
+    ui.add_space(crate::right::SECTION_END);
 }
 
 fn direction(app: &mut FigApp, ui: &mut Ui, ids: &[NodeId], l: &AutoLayout) {
@@ -289,8 +291,8 @@ fn add_slot(ui: &mut Ui, label: &str, tip: &str, width: f32) -> egui::Response {
     let t = Tokens::get(ui.ctx());
     let (r, resp) = ui.allocate_exact_size(vec2(width, FIELD_H), Sense::click());
     let resp = resp.tip(tip);
-    let border = if resp.hovered() { t.field_hover_border } else { t.border };
-    ui.painter().rect_stroke(r, CornerRadius::same(5), Stroke::new(1.0, border), StrokeKind::Inside);
+    let border = crate::anim::mix(t.border, t.field_hover_border, crate::anim::hover(ui, &resp, true));
+    ui.painter().rect_stroke(r, CornerRadius::same(crate::theme::RADIUS_CONTROL), Stroke::new(1.0, border), StrokeKind::Inside);
     icons::paint(ui.painter(), Rect::from_center_size(pos2(r.min.x + 12.0, r.center().y), vec2(10.0, 10.0)), Icon::Plus, t.icon_secondary);
     ui.painter().text(pos2(r.min.x + 22.0, r.center().y), Align2::LEFT_CENTER, label, regular(11.0), t.text_secondary);
     resp
@@ -303,7 +305,7 @@ fn alignment(app: &mut FigApp, ui: &mut Ui, ids: &[NodeId], l: &AutoLayout) {
     let grid_mode = l.mode == LayoutMode::Grid;
     block(ui, 76.0, 6.0, |ui| {
         let (grid, _) = ui.allocate_exact_size(vec2(72.0, 64.0), Sense::hover());
-        ui.painter().rect_filled(grid, CornerRadius::same(5), t.field);
+        ui.painter().rect_filled(grid, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.field);
         let horizontal = l.mode != LayoutMode::Vertical;
         let cur_main = match l.main_align {
             MainAlign::Min => 0,
@@ -331,10 +333,10 @@ fn alignment(app: &mut FigApp, ui: &mut Ui, ids: &[NodeId], l: &AutoLayout) {
                     ui.painter().rect_filled(
                         Rect::from_center_size(c, vec2(if horizontal { 4.0 } else { 12.0 }, if horizontal { 12.0 } else { 4.0 })),
                         CornerRadius::same(1),
-                        ACCENT,
+                        t.accent_text,
                     );
                 } else {
-                    ui.painter().circle_filled(c, if resp.hovered() { 2.5 } else { 1.5 }, if resp.hovered() { ACCENT } else { t.text_tertiary });
+                    ui.painter().circle_filled(c, if resp.hovered() { 2.5 } else { 1.5 }, if resp.hovered() { t.text } else { t.text_tertiary });
                 }
                 if resp.clicked() {
                     let m = ["min", "center", "max"][main_i];

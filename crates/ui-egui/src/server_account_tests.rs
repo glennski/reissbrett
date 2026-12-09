@@ -67,6 +67,7 @@ fn harness() -> (Harness, Arc<Mutex<Wire>>) {
     let (s, wire) = wire();
     h.app.session.live = s.live;
     h.app.ui.preferences = true;
+    h.app.ui.preferences_tab = crate::dialogs::PrefsTab::Sharing;
     (h, wire)
 }
 
@@ -208,8 +209,10 @@ fn disconnect_runs_the_command_and_the_form_comes_back() {
 fn a_script_that_connects_without_a_password_opens_preferences_at_the_account_with_its_address() {
     let (mut h, wire) = harness();
     h.app.ui.preferences = false;
+    h.app.ui.preferences_tab = crate::dialogs::PrefsTab::General;
     h.app.run("account.connect", json!({"url": "reissbrett.example.com"}));
     assert!(h.app.ui.preferences, "the window shows where to start");
+    assert_eq!(h.app.ui.preferences_tab, crate::dialogs::PrefsTab::Sharing, "in the category that holds the account");
     assert_eq!(h.app.ui.account.url, "reissbrett.example.com");
     assert!(wire.lock().unwrap().out.is_empty() && wire.lock().unwrap().waited.is_empty(), "no browser, nothing sent");
     assert!(h.app.session.ui_requests.is_empty());
@@ -233,6 +236,7 @@ fn the_section_is_named_for_screen_readers_and_its_state_line_is_a_live_region()
     let (s, _) = wire();
     let mut u = Ui::new(s);
     u.app.ui.preferences = true;
+    u.app.ui.preferences_tab = crate::dialogs::PrefsTab::Sharing;
     u.app.ui.account.requested("reissbrett.example.com");
     u.frame(vec![]);
     let nodes = tree(&mut u);

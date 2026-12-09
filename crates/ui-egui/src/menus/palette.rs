@@ -1,7 +1,8 @@
 use super::{
-    Align2, Color32, CornerRadius, FigApp, Id, MENU, Rect, SEP, Sense, Stroke, StrokeKind, Tokens, Ui, available, i18n, invoke, json, pos2,
-    pretty_shortcut, record_recent, regular, tr, vec2,
+    Align2, CornerRadius, FigApp, Id, MENU, Rect, SEP, Sense, Stroke, Tokens, Ui, a11y, available, i18n, invoke, json, pos2, pretty_shortcut,
+    record_recent, regular, tr, vec2,
 };
+use crate::theme::semibold;
 
 /// The Actions palette's tab.
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
@@ -14,6 +15,19 @@ pub enum PaletteTab {
 
 /// The Actions palette's content height (the frame adds its own 8 px margins).
 const PALETTE_H: f32 = 450.0;
+/// The panel's inner margin.
+const MARGIN: f32 = 12.0;
+/// A result row's height: as tall as a control.
+const ROW_H: f32 = 28.0;
+
+/// A tab's label (the tab strip names tabs through a plain function).
+fn tab_label(tab: PaletteTab) -> &'static str {
+    match tab {
+        PaletteTab::All => tr("All"),
+        PaletteTab::Assets => tr("Assets"),
+        PaletteTab::Plugins => tr("Plugins & widgets"),
+    }
+}
 
 /// Open the Actions palette afresh (empty search, All tab, first row highlighted), or close it.
 pub fn set_palette(ui: &mut crate::UiState, open: bool) {
@@ -39,7 +53,7 @@ pub(super) fn palette(app: &mut FigApp, ctx: &egui::Context) {
     // floating 8 px above it. Fixed size: switching tabs never resizes the panel.
     let bar_w = crate::toolbar::bar_width(app);
     let bar = crate::toolbar::pill_rect(app.canvas.rect, bar_w);
-    let area = Rect::from_min_max(pos2(bar.min.x, bar.min.y - 8.0 - (PALETTE_H + 16.0)), pos2(bar.max.x, bar.min.y - 8.0));
+    let area = Rect::from_min_max(pos2(bar.min.x, bar.min.y - 8.0 - (PALETTE_H + 2.0 * MARGIN)), pos2(bar.max.x, bar.min.y - 8.0));
     let mut run: Option<String> = None;
     let mut close = false;
     // A press anywhere outside closes the panel. The opening press is spared once, and the
@@ -61,51 +75,33 @@ pub(super) fn palette(app: &mut FigApp, ctx: &egui::Context) {
     });
     egui::Area::new(Id::unique("palette")).fixed_pos(area.min).order(egui::Order::Foreground).show(ctx, |ui| {
         egui::Frame::NONE
-            .fill(t.panel)
-            .corner_radius(CornerRadius::same(13))
+            .fill(t.glass_dialog)
+            .corner_radius(CornerRadius::same(crate::theme::RADIUS_PANEL))
             .stroke(Stroke::new(1.0, t.border))
             .shadow(egui::Shadow { offset: [0, 8], blur: 32, spread: 0, color: t.shadow })
-            .inner_margin(egui::Margin::same(8))
+            .inner_margin(egui::Margin::same(MARGIN as i8))
             .show(ui, |ui| {
                 // Same outer width as the toolbar pill, and a fixed height: switching tabs
                 // never resizes the panel.
-                let inner = bar_w - 16.0;
+                let inner = bar_w - 2.0 * MARGIN;
                 ui.set_width(inner);
                 ui.set_height(PALETTE_H);
-                let r = ui.add(
-                    egui::TextEdit::singleline(&mut q)
-                        .hint_text(tr("Search actions, layers and tools"))
-                        .desired_width(inner - 16.0)
-                        .font(regular(14.0))
-                        .frame(egui::Frame::NONE.inner_margin(egui::Margin::same(8))),
-                );
+                let (field, _) = ui.allocate_exact_size(vec2(inner, crate::widgets::FIELD_H), Sense::hover());
+                let search_id = Id::unique("palette_search");
+                let r = crate::widgets::search_box(ui, field, search_id, &mut q, tr("Search actions, layers and tools"));
                 r.request_focus();
-                crate::widgets::select_all_on_focus(ui, &r, &q);
+                a11y::text(&r, tr("Search actions, layers and tools"), &q);
                 // A new search starts again at the first row.
                 if r.changed() {
                     app.ui.palette_hi = 0;
                 }
-                ui.add_space(4.0);
+                ui.add_space(8.0);
                 // Tabs: All, Assets, Plugins & widgets.
-                let tabs = [(PaletteTab::All, tr("All")), (PaletteTab::Assets, tr("Assets")), (PaletteTab::Plugins, tr("Plugins & widgets"))];
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing = vec2(4.0, 0.0);
-                    for (tab, label) in tabs {
-                        let active = app.ui.palette_tab == tab;
-                        // The frame stays on for every tab (transparent when idle) so the
-                        // active pill never moves its neighbours.
-                        let resp = ui.add(
-                            egui::Button::new(egui::RichText::new(label).size(12.0).color(if active { t.text } else { t.text_secondary }))
-                                .frame(true)
-                                .fill(if active { t.hover } else { Color32::TRANSPARENT })
-                                .corner_radius(CornerRadius::same(6)),
-                        );
-                        if resp.clicked() {
-                            app.ui.palette_tab = tab;
-                            app.ui.palette_hi = 0;
-                        }
-                    }
-                });
+                let before = app.ui.palette_tab;
+                crate::dialogs::tab_strip(ui, &t, &[PaletteTab::All, PaletteTab::Assets, PaletteTab::Plugins], tab_label, &mut app.ui.palette_tab);
+                if app.ui.palette_tab != before {
+                    app.ui.palette_hi = 0;
+                }
                 ui.add_space(4.0);
                 let sections = palette_sections(app, &q, app.ui.palette_tab);
                 let count = sections.iter().map(|(_, rows)| rows.len()).sum::<usize>();
@@ -114,7 +110,7 @@ pub(super) fn palette(app: &mut FigApp, ctx: &egui::Context) {
                 app.ui.palette_hi = hi;
                 // The pointer moving over a row moves the highlight there.
                 let pointer_moved = ui.input(|i| i.pointer.delta() != egui::Vec2::ZERO);
-                egui::ScrollArea::vertical().max_height(360.0).show(ui, |ui| {
+                egui::ScrollArea::vertical().max_height(PALETTE_H - 2.0 * crate::widgets::FIELD_H - 24.0).show(ui, |ui| {
                     let mut i = 0;
                     for (name, rows) in &sections {
                         section(ui, &t, name, |ui| {
@@ -150,7 +146,6 @@ pub(super) fn palette(app: &mut FigApp, ctx: &egui::Context) {
         return;
     }
     app.ui.palette = if close { None } else { Some(q) };
-    let _ = StrokeKind::Inside;
 }
 
 /// The rows a palette tab shows for the query, by section: All has Recents, the commands by menu,
@@ -213,9 +208,10 @@ pub(crate) struct ActionRow {
 
 /// A section header with its rows.
 fn section(ui: &mut Ui, t: &Tokens, name: &str, rows: impl FnOnce(&mut Ui)) {
-    ui.add_space(10.0);
-    ui.painter().text(pos2(ui.min_rect().min.x + 10.0, ui.cursor().min.y + 8.0), Align2::LEFT_TOP, name, regular(12.5), t.text_secondary);
-    ui.add_space(22.0);
+    ui.add_space(8.0);
+    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 20.0), Sense::hover());
+    ui.painter().text(pos2(r.min.x + 8.0, r.center().y), Align2::LEFT_CENTER, name, semibold(11.0), t.text_secondary);
+    a11y::heading(&resp, name, 2);
     rows(ui);
 }
 
@@ -223,21 +219,22 @@ fn section(ui: &mut Ui, t: &Tokens, name: &str, rows: impl FnOnce(&mut Ui)) {
 /// `highlighted` when Enter runs it.
 fn draw_row(ui: &mut Ui, t: &Tokens, row: &ActionRow, highlighted: bool) -> egui::Response {
     let w = ui.available_width();
-    let (r, resp) = ui.allocate_exact_size(vec2(w, 34.0), Sense::click());
+    let (r, resp) = ui.allocate_exact_size(vec2(w, ROW_H), Sense::click());
     // The highlight pill stays inside the row: it never touches the panel's edges.
-    let pill = r.shrink2(vec2(4.0, 1.0));
+    let pill = r.shrink2(vec2(0.0, 1.0));
     if highlighted {
-        ui.painter().rect_filled(pill, CornerRadius::same(6), t.hover);
+        ui.painter().rect_filled(pill, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
     }
-    let mut label_x = r.min.x + 10.0;
+    a11y::named_button(&resp, &row.label);
+    let mut label_x = r.min.x + 8.0;
     if let Some(letter) = row.tile {
-        let tile = Rect::from_center_size(pos2(r.min.x + 20.0, r.center().y), vec2(18.0, 18.0));
-        ui.painter().rect_filled(tile, CornerRadius::same(5), t.hover);
+        let tile = Rect::from_center_size(pos2(r.min.x + 17.0, r.center().y), vec2(18.0, 18.0));
+        ui.painter().rect_filled(tile, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
         ui.painter().text(tile.center(), Align2::CENTER_CENTER, letter.to_string(), regular(11.0), t.text);
-        label_x = r.min.x + 38.0;
+        label_x = r.min.x + 34.0;
     }
-    ui.painter().text(pos2(label_x, r.center().y), Align2::LEFT_CENTER, &row.label, regular(13.0), t.text);
-    ui.painter().text(pos2(r.max.x - 10.0, r.center().y), Align2::RIGHT_CENTER, &row.hint, regular(11.0), t.text_secondary);
+    ui.painter().text(pos2(label_x, r.center().y), Align2::LEFT_CENTER, &row.label, regular(12.0), t.text);
+    ui.painter().text(pos2(r.max.x - 8.0, r.center().y), Align2::RIGHT_CENTER, &row.hint, regular(11.0), t.text_secondary);
     resp
 }
 

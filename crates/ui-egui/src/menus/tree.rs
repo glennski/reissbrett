@@ -1,4 +1,4 @@
-use super::{Color32, CornerRadius, Icon, Id, Rect, Sense, Stroke, Tokens, Ui, a11y, i18n, icons, pos2, pretty_shortcut, regular, vec2};
+use super::{CornerRadius, Icon, Id, Rect, Sense, Stroke, Tokens, Ui, a11y, i18n, icons, pos2, pretty_shortcut, regular, vec2};
 
 /// A submenu row `label` in the menu being drawn; while it's open, `add` draws its items beside
 /// it. `key` names the submenu (its menu path, unique in its menu tree). Returns what `add`
@@ -275,7 +275,8 @@ pub(super) fn submenu_at<R>(ui: &mut Ui, options: SubmenuOptions<'_>, add: impl 
     // The open submenu's row stays highlighted while the pointer is in the submenu (not while it
     // rests on another row of this menu).
     let keep = open && !pending_elsewhere(ui.ctx(), &at);
-    paint_submenu_row(ui, r, label, keep || (resp.hovered() && !aim) || resp.has_focus(), t);
+    let highlight = crate::anim::lit(ui, &resp, keep || (resp.hovered() && !aim) || resp.has_focus());
+    paint_submenu_row(ui, r, label, highlight, t);
     if !open {
         return None;
     }
@@ -302,17 +303,19 @@ pub(super) fn submenu_at<R>(ui: &mut Ui, options: SubmenuOptions<'_>, add: impl 
 pub(crate) fn separator(ui: &mut Ui) {
     ui.add_space(4.0);
     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
-    ui.painter().line_segment([r.left_center(), r.right_center()], Stroke::new(1.0, Color32::from_white_alpha(30)));
+    ui.painter().line_segment([r.left_center(), r.right_center()], Stroke::new(1.0, Tokens::get(ui.ctx()).border));
     ui.add_space(4.0);
 }
 
 /// A menu panel drawing menu level `at`.
 pub(super) fn menu_frame<R>(ui: &mut Ui, t: &Tokens, at: At, add: impl FnOnce(&mut Ui) -> R) -> R {
+    // The design's menu: the popover glass, R20, an 8 pt edge to the rows and a hairline.
     egui::Frame::NONE
-        .fill(t.menu)
-        .corner_radius(CornerRadius::same(13))
-        .inner_margin(egui::Margin::same(8))
-        .shadow(egui::Shadow { offset: [0, 4], blur: 16, spread: 0, color: Color32::from_black_alpha(60) })
+        .fill(t.glass_dialog)
+        .stroke(Stroke::new(1.0, t.border))
+        .corner_radius(CornerRadius::same(crate::theme::RADIUS_MENU))
+        .inner_margin(egui::Margin::same(crate::theme::MENU_INSET as i8))
+        .shadow(egui::Shadow { offset: [0, 8], blur: 24, spread: 0, color: t.shadow })
         .show(ui, |ui| {
             // As wide as its widest row asked for (labels run longer in some languages).
             let w = ui.data(|d| d.get_temp::<f32>(width_key(ui))).unwrap_or(0.0).max(MENU_W);
@@ -405,6 +408,8 @@ pub(super) fn indented_item(ui: &mut Ui, label: &str, shortcut: &str, enabled: b
     let w = ui.available_width();
     let (r, resp) = ui.allocate_exact_size(vec2(w, 28.0), Sense::click());
     a11y::menu_item(&resp, label, shortcut, checked.then_some(true));
+    // The rows of an opening menu fade in one after another (restored below).
+    let opacity = crate::anim::menu_row_in(ui, r, &resp);
     if !enabled {
         a11y::disabled(&resp);
     }
@@ -414,8 +419,9 @@ pub(super) fn indented_item(ui: &mut Ui, label: &str, shortcut: &str, enabled: b
     // The keyboard's item is highlighted like the hovered one.
     a11y::own_focus(&resp);
     let hov = plain_row_hover(ui, &resp) && enabled;
-    if hov {
-        ui.painter().rect_filled(r, CornerRadius::same(5), t.menu_hover);
+    let lit = crate::anim::lit(ui, &resp, hov);
+    if lit > 0.0 {
+        ui.painter().rect_filled(r, crate::theme::menu_row_radius(), t.menu_hover.gamma_multiply(lit));
     }
     let col = if enabled { t.menu_text } else { t.menu_dim };
     if checked {
@@ -424,20 +430,20 @@ pub(super) fn indented_item(ui: &mut Ui, label: &str, shortcut: &str, enabled: b
         icons::paint(ui.painter(), Rect::from_center_size(pos2(r.min.x + 12.0, r.center().y), vec2(12.0, 12.0)), Icon::Lock, col);
     }
     let galley = ui.painter().layout_no_wrap(label.to_string(), regular(12.0), col);
-    let keys = (!shortcut.is_empty())
-        .then(|| ui.painter().layout_no_wrap(pretty_shortcut(shortcut), regular(12.0), if hov { t.menu_text } else { t.menu_dim }));
+    let keys = (!shortcut.is_empty()).then(|| ui.painter().layout_no_wrap(pretty_shortcut(shortcut), regular(12.0), t.menu_dim));
     need_width(ui, 28.0 + indent + galley.size().x + keys.as_ref().map_or(8.0, |k| 16.0 + k.size().x + 10.0));
     let text_rect = Rect::from_min_max(pos2(r.min.x + 28.0 + indent, r.min.y), pos2(r.max.x - 8.0, r.max.y));
     ui.painter().with_clip_rect(text_rect).galley(pos2(text_rect.min.x, r.center().y - galley.size().y / 2.0), galley, col);
     if let Some(k) = keys {
         ui.painter().galley(pos2(r.max.x - 10.0 - k.size().x, r.center().y - k.size().y / 2.0), k, col);
     }
+    ui.set_opacity(opacity);
     resp.clicked()
 }
 
-fn paint_submenu_row(ui: &mut Ui, r: Rect, label: &str, highlight: bool, t: &Tokens) {
-    if highlight {
-        ui.painter().rect_filled(r, CornerRadius::same(5), t.menu_hover);
+fn paint_submenu_row(ui: &mut Ui, r: Rect, label: &str, highlight: f32, t: &Tokens) {
+    if highlight > 0.0 {
+        ui.painter().rect_filled(r, crate::theme::menu_row_radius(), t.menu_hover.gamma_multiply(highlight));
     }
     let galley = ui.painter().layout_no_wrap(label.to_string(), regular(12.0), t.menu_text);
     need_width(ui, 28.0 + galley.size().x + 28.0);

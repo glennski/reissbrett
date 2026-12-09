@@ -1,7 +1,7 @@
 //! `#join=`, `?control` and `?save=managed` in the page's URL, and the server the page names for
 //! itself.
 
-use crate::query::{confirms_saves, control, join_link, page_server};
+use crate::query::{confirms_saves, control, join_link, open_query, page_server};
 
 #[test]
 fn join_takes_the_rest_of_the_fragment() {
@@ -98,4 +98,15 @@ fn confirmed_saves_are_opt_in() {
         assert!(!confirms_saves(search, None), "{search:?}");
     }
     assert!(!confirms_saves("?host=parent", Some("auto")));
+}
+
+#[test]
+fn a_place_link_is_the_query_with_an_open_entry_and_nothing_longer_than_2_kib() {
+    assert_eq!(open_query("?open=abc&nodes=1,2"), Some("?open=abc&nodes=1,2"));
+    assert_eq!(open_query("?x=1&open=abc"), Some("?x=1&open=abc"), "after other entries");
+    for search in ["", "?", "?xopen=abc", "?control=1&reopen=abc"] {
+        assert_eq!(open_query(search), None, "{search:?}");
+    }
+    let long = format!("?open={}", "a".repeat(2048));
+    assert_eq!(open_query(&long), None, "an overlong query is ignored");
 }

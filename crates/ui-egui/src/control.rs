@@ -17,7 +17,7 @@
 //!   for the frames that follow (all false: released); `gamepad` presses a controller button in the
 //!   prototype playing (presenter or preview pane)
 //! - `ui.menu.invoke {id}` — a menu item exactly like clicking it (may open a dialog)
-//! - `ui.set {rightTab?, leftTab?, theme?, home?, homeSection?, homeSearch?, homeRecentsView?, homeRecentsSort?, homeRecentsOrder?, palette?, focusRegion?, preview?, presentScroll?, …}`
+//! - `ui.set {rightTab?, leftTab?, theme?, home?, homeSection?, homeSearch?, homeRecentsView?, homeRecentsSort?, homeRecentsOrder?, homeAccountView?, homeAccountSort?, homeAccountOrder?, palette?, focusRegion?, preview?, presentScroll?, …}`
 //! - `ui.screenshot {path?}` — PNG of the window, written to `path` or returned as base64 `data`;
 //!   a hidden window is asked to paint (`RequestPaintWhileHidden`) and the request expires once at
 //!   its deadline (native; the shared web runner does not implement hidden paint yet)
@@ -1267,6 +1267,17 @@ fn ui_set_view(app: &mut FigApp, ctx: &Context, p: &Value) -> Result<(), String>
     if let Some(order) = p.get("homeRecentsOrder").and_then(Value::as_str).filter(|o| matches!(*o, "asc" | "desc")) {
         let sort = crate::home_recents::Sort::of(&app.session.prefs);
         crate::home_recents::Sort { descending: order == "desc", ..sort }.store(&mut app.session.prefs);
+    }
+    // Your files (the account's): grid or list (kept in the preferences), and what they are ordered by.
+    if let Some(view) = p.get("homeAccountView").and_then(Value::as_str).and_then(crate::home_recents::View::parse) {
+        crate::home::account::set_view(&mut app.session.prefs, view);
+    }
+    let by = p.get("homeAccountSort").and_then(Value::as_str).and_then(crate::home_recents::SortKey::parse);
+    if let Some(key) = by.filter(|k| *k != crate::home_recents::SortKey::Created) {
+        app.ui.home_view.account.sort = crate::home_recents::Sort::by(key);
+    }
+    if let Some(order) = p.get("homeAccountOrder").and_then(Value::as_str).filter(|o| matches!(*o, "asc" | "desc")) {
+        app.ui.home_view.account.sort.descending = order == "desc";
     }
     if let Some(h) = p.get("palette").and_then(Value::as_bool) {
         crate::menus::set_palette(&mut app.ui, h);

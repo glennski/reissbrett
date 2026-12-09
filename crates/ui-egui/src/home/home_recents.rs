@@ -20,7 +20,7 @@ use crate::FigApp;
 use crate::a11y;
 use crate::i18n::{tr, tr_noop, trf, trn};
 use crate::icons::{self, Icon};
-use crate::theme::{ACCENT, Tokens, regular, semibold};
+use crate::theme::{Tokens, regular, semibold};
 use crate::widgets;
 
 /// The gap between cards, across and down.
@@ -66,11 +66,20 @@ impl View {
 
     /// The view the preferences keep for the recent files.
     pub fn of(prefs: &Prefs) -> View {
-        prefs.home_views.get(SECTION).and_then(|v| View::parse(v)).unwrap_or_default()
+        View::of_section(prefs, SECTION, View::default())
     }
 
     pub fn store(self, prefs: &mut Prefs) {
-        prefs.home_views.insert(SECTION.into(), self.id().into());
+        self.store_section(prefs, SECTION);
+    }
+
+    /// The view the preferences keep for home section `section` (`default` when they keep none).
+    pub fn of_section(prefs: &Prefs, section: &str, default: View) -> View {
+        prefs.home_views.get(section).and_then(|v| View::parse(v)).unwrap_or(default)
+    }
+
+    pub fn store_section(self, prefs: &mut Prefs, section: &str) {
+        prefs.home_views.insert(section.into(), self.id().into());
     }
 }
 
@@ -98,7 +107,7 @@ impl SortKey {
         SortKey::ALL.into_iter().find(|k| k.id() == id)
     }
 
-    fn label(self) -> &'static str {
+    pub(crate) fn label(self) -> &'static str {
         match self {
             SortKey::Name => tr_noop("Alphabetical"),
             SortKey::Created => tr_noop("Date created"),
@@ -655,7 +664,10 @@ fn toolbar(ui: &mut Ui, t: &Tokens, view: View, sort: Sort, with_created: bool) 
         }
     });
     let label = tr(sort.key.label());
-    let w = (ui.painter().layout_no_wrap(label.to_string(), regular(11.0), t.text).size().x + 40.0).max(110.0);
+    let w = (ui.painter().layout_no_wrap(label.to_string(), regular(widgets::CONTROL_FONT), t.text).size().x
+        + 2.0 * widgets::content_inset(f32::MAX)
+        + 20.0)
+        .max(110.0);
     let menu = Rect::from_min_size(pos2(toggle.min.x - 8.0 - w, row.min.y), vec2(w, widgets::FIELD_H));
     ui.scope_builder(egui::UiBuilder::new().max_rect(menu), |ui| {
         let resp = widgets::dropdown(ui, label, w, None);
@@ -682,7 +694,7 @@ fn toolbar(ui: &mut Ui, t: &Tokens, view: View, sort: Sort, with_created: bool) 
 }
 
 /// A group's heading in a menu.
-fn heading(ui: &mut Ui, t: &Tokens, text: &str) {
+pub(crate) fn heading(ui: &mut Ui, t: &Tokens, text: &str) {
     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 22.0), Sense::hover());
     ui.painter().text(pos2(r.min.x + 8.0, r.center().y), Align2::LEFT_CENTER, text, regular(10.5), t.text_secondary);
 }
@@ -858,7 +870,7 @@ struct CardPaint<'a> {
 fn card(paint: CardPaint<'_>) {
     let CardPaint { ui, tokens: t, rect, picture_h, response: resp, selected, file, stat, picture, alpha, now } = paint;
     let p = ui.painter();
-    p.rect_filled(rect, CornerRadius::same(8), if resp.hovered() { t.hover } else { t.panel });
+    p.rect_filled(rect, CornerRadius::same(8), crate::anim::mix(t.panel, t.hover, crate::anim::hover(ui, resp, true)));
     let area = Rect::from_min_size(rect.min, vec2(rect.width(), picture_h)).shrink(1.0);
     let top = CornerRadius { nw: 7, ne: 7, sw: 0, se: 0 };
     p.rect_filled(area, top, t.canvas);
@@ -889,9 +901,14 @@ fn card(paint: CardPaint<'_>) {
     let detail = widgets::elide_font(ui, &file.detail(now), w, regular(11.5));
     p.text(pos2(x, y + 9.0), Align2::LEFT_CENTER, detail, regular(11.5), t.text_secondary);
     if selected {
-        p.rect_stroke(rect, CornerRadius::same(8), Stroke::new(2.0, ACCENT), StrokeKind::Inside);
+        p.rect_stroke(rect, CornerRadius::same(8), Stroke::new(2.0, crate::theme::MARK), StrokeKind::Inside);
     } else {
-        p.rect_stroke(rect, CornerRadius::same(8), Stroke::new(1.0, if resp.hovered() { t.border_strong } else { t.border }), StrokeKind::Inside);
+        p.rect_stroke(
+            rect,
+            CornerRadius::same(8),
+            Stroke::new(1.0, crate::anim::mix(t.border, t.border_strong, crate::anim::hover(ui, resp, true))),
+            StrokeKind::Inside,
+        );
         if resp.has_focus() {
             p.rect_stroke(rect, CornerRadius::same(8), Stroke::new(2.0, t.focus), StrokeKind::Outside);
         }
@@ -918,9 +935,7 @@ fn list(ui: &mut Ui, t: &Tokens, recents: &mut Recents, files: &[Shown], now: u6
         let resp = ui.interact(cell, Id::unique(("home_recents_header", key.id())), Sense::click());
         a11y::button(&resp, &trf("Sort by {column}", &[("column", label)]));
         let on = sort.key == *key;
-        if resp.hovered() {
-            ui.painter().rect_filled(cell, CornerRadius::same(4), t.hover);
-        }
+        crate::anim::wash(ui, &resp, cell, CornerRadius::same(4), t.hover);
         let font = if on { semibold(11.0) } else { regular(11.0) };
         let end = ui
             .painter()
@@ -954,11 +969,7 @@ fn list(ui: &mut Ui, t: &Tokens, recents: &mut Recents, files: &[Shown], now: u6
         recents.picture(&file.path, true, ui.input(|i| i.time));
         let selected = recents.selected.as_deref() == Some(file.path.as_str());
         let p = ui.painter();
-        if selected {
-            p.rect_filled(r, CornerRadius::same(5), t.selected_row);
-        } else if resp.hovered() {
-            p.rect_filled(r, CornerRadius::same(5), t.hover);
-        }
+        crate::anim::state_wash(ui, &resp, selected, r, CornerRadius::same(5), t.selected_row, t.hover);
         if resp.has_focus() && !selected {
             p.rect_stroke(r, CornerRadius::same(5), Stroke::new(2.0, t.focus), StrokeKind::Inside);
         }

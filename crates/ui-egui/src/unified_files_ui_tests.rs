@@ -154,7 +154,10 @@ fn connected_the_home_screen_is_one_list_of_the_accounts_files_each_saying_how_i
     }
     // Each row says how it stands, in words (the mark isn't the only sign).
     let words = names(&shapes).join("\n");
-    assert!(words.contains("2 KB · Changed 2026-10-12 · Synced"), "{words}");
+    // The list has a column for each (the whole line is the row's name for a screen reader).
+    for column in ["2026-10-12", "2 KB", "Synced"] {
+        assert!(words.lines().any(|l| l == column), "{column}: {words}");
+    }
     assert!(words.contains("Changes waiting to be sent"), "{words}");
     let inspected = h.app.inspect()["account"]["files"].to_string();
     assert!(inspected.contains("\"state\":\"synced\"") && inspected.contains("\"state\":\"waiting\""), "{inspected}");
@@ -231,6 +234,7 @@ fn signing_out_asks_first_when_files_hold_changes_the_server_doesnt_have_and_rem
     let (mut h, store, wire) = harness(vec![file("f2", "Icons")], &[("f2", true)]);
     h.app.ui.home = false;
     h.app.ui.preferences = true;
+    h.app.ui.preferences_tab = crate::dialogs::PrefsTab::Sharing;
     let shapes = h.frames(3);
     assert!(has_text(&shapes, "Disconnect") && has_text(&shapes, "Sign out and remove local copies…"), "{:?}", names(&shapes));
     h.click(text_center(&shapes, "Disconnect"));

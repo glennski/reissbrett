@@ -11,6 +11,7 @@
 //! in it) for the app, or for the server's browser build. Files on a server… lists every file of a
 //! server you run, with its key ([`crate::home::server_files`]).
 
+use crate::dialogs::DialogExt;
 use egui::{Align2, CornerRadius, Rect, Sense, Ui, pos2, vec2};
 use reissbrett_engine::live::utc_date;
 use reissbrett_engine::online::{FileState, OnlineFile, ServerProblem, server_host};
@@ -185,9 +186,7 @@ fn row(app: &mut FigApp, ui: &mut Ui, t: &Tokens, f: &OnlineFile, busy: bool) {
         .interact(more, ui.scope_id().with(("online_more", &f.server, &f.file)), Sense::click())
         .tip(trf("Actions for {name}", &[("name", &f.name)]));
     a11y::menu_button(&mresp, &trf("Actions for {name}", &[("name", &f.name)]), a11y::menu_open(&mresp));
-    if mresp.hovered() {
-        ui.painter().rect_filled(more, CornerRadius::same(5), t.pressed);
-    }
+    crate::anim::wash(ui, &mresp, more, CornerRadius::same(5), t.pressed);
     icons::paint(ui.painter(), crate::widgets::icon_glyph_rect(more), Icon::Dots, t.icon);
     let ctx = ui.ctx().clone();
     let at = (f.server.as_str(), f.file.as_str());
@@ -319,9 +318,7 @@ fn team_row(app: &mut FigApp, ui: &mut Ui, t: &Tokens, server: &str, web: &str, 
     let mresp =
         ui.interact(more, ui.scope_id().with(("team_more", server, &f.file)), Sense::click()).tip(trf("Actions for {name}", &[("name", &f.name)]));
     a11y::menu_button(&mresp, &trf("Actions for {name}", &[("name", &f.name)]), a11y::menu_open(&mresp));
-    if mresp.hovered() {
-        ui.painter().rect_filled(more, CornerRadius::same(5), t.pressed);
-    }
+    crate::anim::wash(ui, &mresp, more, CornerRadius::same(5), t.pressed);
     icons::paint(ui.painter(), crate::widgets::icon_glyph_rect(more), Icon::Dots, t.icon);
     crate::right::menu_popup(&mresp).width(240.0).show(|ui| {
         if crate::right::menu_item(ui, tr("Open"), "") {
@@ -372,7 +369,7 @@ pub fn dialogs(app: &mut FigApp, ctx: &egui::Context) {
     let t = Tokens::get(ctx);
     if let Some((server, file, name)) = app.ui.online.remove.take() {
         let (mut open, mut cancel, mut go) = (true, false, false);
-        crate::dialogs::window(tr("Remove from server"), ctx).id(egui::Id::unique("Remove online file")).open(&mut open).show(ctx, |ui| {
+        crate::dialogs::window(tr("Remove from server"), ctx).id(egui::Id::unique("Remove online file")).show_dialog(ctx, tr("Remove from server"), &mut open, |ui| {
             ui.set_width(380.0);
             ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
             widgets::label(ui, &trf("Remove {name} from {server}?", &[("name", &name), ("server", &server_host(&server))]), t.text);
@@ -402,22 +399,27 @@ pub fn dialogs(app: &mut FigApp, ctx: &egui::Context) {
     if let Some((server, file, mut name)) = app.ui.online.rename.take() {
         let (mut open, mut cancel, mut go) = (true, false, false);
         let focus = std::mem::take(&mut app.ui.online.focus_rename);
-        crate::dialogs::window(tr("Rename on the server"), ctx).id(egui::Id::unique("Rename online file")).open(&mut open).show(ctx, |ui| {
-            ui.set_width(380.0);
-            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
-            widgets::label(ui, tr("The name in your online files and on the server. The document inside keeps its own name."), t.text_secondary);
-            let resp = widgets::text_input(ui, egui::Id::unique("online_rename"), &mut name, 380.0, tr("File name"));
-            a11y::text(&resp, tr("File name"), &name);
-            if focus {
-                resp.request_focus();
-            }
-            go = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-            ui.add_space(4.0);
-            ui.horizontal(|ui| {
-                go |= widgets::button(ui, tr("Rename"), true, !name.trim().is_empty()).clicked();
-                cancel = widgets::button(ui, tr("Cancel"), false, true).clicked();
-            });
-        });
+        crate::dialogs::window(tr("Rename on the server"), ctx).id(egui::Id::unique("Rename online file")).show_dialog(
+            ctx,
+            tr("Rename on the server"),
+            &mut open,
+            |ui| {
+                ui.set_width(380.0);
+                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
+                widgets::label(ui, tr("The name in your online files and on the server. The document inside keeps its own name."), t.text_secondary);
+                let resp = widgets::text_input(ui, egui::Id::unique("online_rename"), &mut name, 380.0, tr("File name"));
+                a11y::text(&resp, tr("File name"), &name);
+                if focus {
+                    resp.request_focus();
+                }
+                go = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    go |= widgets::button(ui, tr("Rename"), true, !name.trim().is_empty()).clicked();
+                    cancel = widgets::button(ui, tr("Cancel"), false, true).clicked();
+                });
+            },
+        );
         if go && !name.trim().is_empty() {
             manage(app, ctx, (&server, &file), "rename", json!({"name": name.trim()}), Box::new(|_, _, _| {}));
         } else if open && !cancel {

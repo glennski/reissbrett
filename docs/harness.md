@@ -181,6 +181,51 @@ Everything else — endpoint, key, model by hand, reasoning, reads images, price
 is under **Advanced** on the Connections screen. Switching model or connection is the model chip
 in the composer.
 
+**OpenRouter model catalog (RSB-151).** For an OpenRouter connection (recognised by its host, not
+its name) the Connections screen shows an **OpenRouter model** panel and a picker dialog behind it.
+The catalog is read from `GET {base}/models?output_modalities=text` page by page (`offset`/`limit`,
+no key is sent: the listing is public) in `crates/agent/src/openrouter.rs`, only after the person
+opens the list, uses **Refresh the catalog** or sends a message; it is cached for five minutes
+with its fetch time, and a failed refresh keeps the last list marked stale. Everything the picker
+decides is a pure function of that answer: capability filters (tools, images; an unstated
+capability never counts as supported), search over name, model provider and full id (exact id
+first, 150 ms debounce, an answer to an older request dropped), prices per million tokens (a
+missing price is "Not specified", never zero; small prices keep their digits), favorites and
+recent models by model id (stored per connection in `agents.json`). A choice is saved only with
+**Use model**. Before a message is sent, the model is checked against the cached catalog: a model
+that is no longer listed, or that cannot call tools (or read images while the agent sends
+screenshots), stops the request and the message stays in the composer. The same choices are
+commands for scripts, the CLI and MCP clients (next section).
+
+### Configuring connections without the window
+
+An agent, a script or `reissbrett-cli run` can set up the connections the Agent tab shows, with the
+`agent.*` commands (`docs/mcp.md`, "AI agent connections"): `agent.provider.list`, `.set`,
+`.remove`, `agent.model.set`, `agent.model.favorite` and `agent.openrouter.catalog`. They read and
+write the same `agents.json`; the running app notices the change (the Agent tab compares the file's
+time each frame it draws and reads it again, and a running agent follows a changed active
+connection), so a connection made by a command is there when the person looks.
+
+The engine owns the commands (`crates/engine/src/agent_connections.rs`) but cannot reach
+`reissbrett-agent` (the layers: engine L5, agent L6), so it holds a `Host` the apps install at
+start-up: the desktop app and `reissbrett-cli` call `reissbrett_agent::connections::install` with
+their settings folder's `agents.json` (`crates/agent/src/connections.rs`). A build without a host (the
+browser, the server) refuses the commands and says so. What the commands keep:
+
+- **The key is never read back.** `agent.provider.set {apiKey}` writes it to the file (mode `0600`,
+  as the Agent tab does) and nothing else: results show `hasKey`, an error never repeats it (the
+  engine also blanks it out of a host's message and withholds a result that holds it), the session
+  journal does not keep the call, and nothing logs it.
+- **The model list is read only with permission.** `agent.openrouter.catalog` contacts openrouter.ai
+  only after the person used the model picker (the app then records `catalogConsent` in
+  `agents.json`) or the operator started the process with `REISSBRETT_ALLOW_AGENT_CATALOG=1`; no
+  command can give it, and it is refused while automation roots confine the session. A model is
+  checked against the catalog (`agent.model.set`) only when a catalog read in the last five minutes
+  exists; otherwise it is saved and the answer says `modelVerified: false`.
+- **The in-app agent asks first.** `agent.*` commands run by the in-app agent need the person's
+  Allow like the other commands that change connections or reach a server.
+- **A damaged `agents.json` is reported and left alone.**
+
 Connections are stored in `<settings folder>/agents.json`, mode `0600` on Unix because the file
 holds API keys. A connection left with neither a key nor a model (an older, half-finished setup)
 is dropped when the file is read. Env vars are not read; a proxy environment variable is honoured

@@ -59,6 +59,10 @@ impl Backend for SharedStore {
         self.with(|s| s.room(file, server, bytes))
     }
 
+    fn room_to_shrink(&mut self, file: &str, server: &Server, bytes: usize) -> Result<(), String> {
+        self.with(|s| s.room_to_shrink(file, server, bytes))
+    }
+
     fn idle(&mut self, file: &str, server: &mut Server) -> bool {
         self.with(|s| s.idle(file, server))
     }

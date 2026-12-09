@@ -15,6 +15,7 @@ use serde_json::{Value, json};
 use crate::FigApp;
 use crate::i18n::{tr, tr_noop, trf, trn};
 use crate::icons::{self, Icon};
+use crate::panels::quality_field::quality_field;
 use crate::right::{common, menu_popup, menu_row, row};
 use crate::theme::{Tokens, regular};
 use crate::widgets::{self, FIELD_H};
@@ -97,7 +98,7 @@ fn setting_row(app: &mut FigApp, ui: &mut Ui, ids: &[NodeId], i: usize, e: &Expo
     row(ui, 32.0, |ui| {
         // Tighter spacing so the advanced options and remove buttons fit beside the fields.
         ui.spacing_mut().item_spacing.x = 4.0;
-        let (format_w, button, gap) = (54.0, 22.0, ui.spacing().item_spacing.x);
+        let (format_w, button, gap) = (64.0, 22.0, ui.spacing().item_spacing.x);
         let size_w = e.format.is_raster().then_some(52.0);
         let suffix_w = (ui.available_width() - size_w.map_or(0.0, |w| w + gap) - format_w - button * 2.0 - gap * 3.0).max(32.0);
         if let Some(size_w) = size_w {
@@ -154,10 +155,29 @@ fn setting_row(app: &mut FigApp, ui: &mut Ui, ids: &[NodeId], i: usize, e: &Expo
             app.run("export.remove", json!({"ids": ids, "index": i}));
         }
     });
+    // The quality belongs to JPG only: PNG and the others have no such field, and the value stays
+    // in the setting while another format is chosen.
+    if e.format == ExportFormat::Jpg {
+        active |= quality_row(app, ui, ids, i, e.quality());
+    }
     if e.format == ExportFormat::Pdf {
         print_row(app, ui, ids, i, &e.print);
     }
     active
+}
+
+/// A JPG setting's quality: its label, then the slider and the number field (1 to 100). A change
+/// runs `export.update {quality}`; it exports nothing. True when the user changed it.
+fn quality_row(app: &mut FigApp, ui: &mut Ui, ids: &[NodeId], i: usize, quality: u8) -> bool {
+    widgets::sublabels(ui, tr("Quality"), None);
+    let mut changed = false;
+    row(ui, 32.0, |ui| {
+        if let Some(q) = quality_field(ui, Id::unique(("export_quality", i)), quality, tr("Quality")) {
+            app.run("export.update", json!({"ids": ids, "index": i, "quality": q}));
+            changed = true;
+        }
+    });
+    changed
 }
 
 /// What a format's short label doesn't say ("XML" is an Android Vector Drawable), for its tooltip.
@@ -231,13 +251,11 @@ fn color_profile_label(p: ExportColorProfile, file: ColorProfile) -> String {
 /// A PDF setting's print settings: a summary row that opens them.
 fn print_row(app: &mut FigApp, ui: &mut Ui, ids: &[NodeId], i: usize, p: &PrintSettings) {
     let t = Tokens::get(ui.ctx());
-    row(ui, 26.0, |ui| {
+    row(ui, 32.0, |ui| {
         let open_id = Id::unique(("export_print", i));
         let open = egui::Popup::is_id_open(ui.ctx(), open_id);
         let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), FIELD_H), Sense::click());
-        if resp.hovered() || open {
-            ui.painter().rect_filled(r, CornerRadius::same(5), t.hover);
-        }
+        crate::anim::wash_on(ui, &resp, open, r, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
         let label = ui.painter().layout(print_summary(p), regular(11.0), t.text_secondary, r.width() - 32.0);
         ui.painter().galley(pos2(r.min.x + 8.0, r.center().y - label.size().y / 2.0), label, t.text_secondary);
         icons::paint(ui.painter(), Rect::from_center_size(pos2(r.max.x - 12.0, r.center().y), vec2(14.0, 14.0)), Icon::Dots, t.icon_secondary);
@@ -300,6 +318,15 @@ pub(crate) fn print_options(ui: &mut Ui, id: Id, p: &PrintSettings) -> Option<Pr
     if p.bleed_marks && p.bleed() <= 0.0 {
         widgets::label(ui, tr("Bleed marks need a bleed"), t.text_secondary);
     }
+    // What CMYK does and does not do: the PDF writer has no profile to embed, so there is no switch
+    // for one; the note says how the colours are made.
+    if p.cmyk {
+        let note = tr(
+            "Colours are converted with a fixed formula and written as DeviceCMYK. No CMYK profile is embedded: proof against your print shop's own profile.",
+        );
+        let resp = ui.add(egui::Label::new(egui::RichText::new(note).font(regular(11.0)).color(t.text_secondary)).wrap());
+        crate::a11y::label(&resp, note);
+    }
     (next != *p).then_some(next)
 }
 
@@ -346,12 +373,10 @@ fn preview(app: &mut FigApp, ui: &mut Ui, doc: &Document, id: NodeId, settings: 
     *preview_idx = active_idx;
     let setting = settings.get(active_idx).cloned().or_else(|| doc.node(id).and_then(|n| n.exports.first()).cloned()).unwrap_or_default();
     row(ui, 28.0, |ui| {
-        let selector_w = if settings.len() > 1 { 80.0 } else { 0.0 };
+        let selector_w = if settings.len() > 1 { 100.0 } else { 0.0 };
         let toggle_w = (ui.available_width() - selector_w).max(40.0);
         let (r, resp) = ui.allocate_exact_size(vec2(toggle_w, FIELD_H), Sense::click());
-        if resp.hovered() {
-            ui.painter().rect_filled(r, CornerRadius::same(5), t.hover);
-        }
+        crate::anim::wash(ui, &resp, r, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
         let rtl = crate::widgets::rtl(ui);
         let icon = match (open, rtl) {
             (true, _) => Icon::Chevron,
@@ -436,10 +461,8 @@ pub(crate) fn wide_button(ui: &mut Ui, label: &str) -> bool {
     row(ui, 40.0, |ui| {
         let w = ui.available_width();
         let (r, resp) = ui.allocate_exact_size(vec2(w, FIELD_H), Sense::click());
-        if resp.hovered() {
-            ui.painter().rect_filled(r, CornerRadius::same(5), t.hover);
-        }
-        ui.painter().rect_stroke(r, CornerRadius::same(5), Stroke::new(1.0, t.border_strong), StrokeKind::Inside);
+        crate::anim::wash(ui, &resp, r, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
+        ui.painter().rect_stroke(r, CornerRadius::same(crate::theme::RADIUS_CONTROL), Stroke::new(1.0, t.border_strong), StrokeKind::Inside);
         // One line inside the button: a long layer name ends with an ellipsis and shows in full on
         // hover (#1650).
         let shown = widgets::elide(ui, &label.replace(['\r', '\n'], " "), w - 16.0);

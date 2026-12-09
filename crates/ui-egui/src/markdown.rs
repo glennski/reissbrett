@@ -110,7 +110,7 @@ pub fn parse(src: &str) -> Vec<Block> {
 }
 
 /// `# Title` as (1, "Title"): one to three marks, then a space.
-fn heading_of(line: &str) -> Option<(u8, &str)> {
+pub(crate) fn heading_of(line: &str) -> Option<(u8, &str)> {
     let marks = line.chars().take_while(|c| *c == '#').count();
     let rest = line.get(marks..)?;
     (1..=3).contains(&marks).then_some(())?;
@@ -118,16 +118,16 @@ fn heading_of(line: &str) -> Option<(u8, &str)> {
     Some((marks as u8, text.trim()))
 }
 
-fn is_rule(line: &str) -> bool {
+pub(crate) fn is_rule(line: &str) -> bool {
     let line = line.trim();
     line.len() >= 3 && ["-", "*", "_"].iter().any(|m| line.chars().all(|c| c.to_string() == *m))
 }
 
-fn bullet_of(line: &str) -> Option<&str> {
+pub(crate) fn bullet_of(line: &str) -> Option<&str> {
     line.strip_prefix("- ").or_else(|| line.strip_prefix("* ")).or_else(|| line.strip_prefix("+ ")).map(str::trim)
 }
 
-fn numbered_of(line: &str) -> Option<(&str, &str)> {
+pub(crate) fn numbered_of(line: &str) -> Option<(&str, &str)> {
     let digits = line.chars().take_while(char::is_ascii_digit).count();
     if digits == 0 || digits > 9 {
         return None;

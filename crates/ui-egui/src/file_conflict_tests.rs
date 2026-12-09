@@ -144,12 +144,12 @@ fn tab(u: &mut Ui) -> egui::FullOutput {
     u.frame_output(vec![key(true), key(false)])
 }
 
-/// Whether the focus ring (the focus colour's 2 pt outline) was painted.
+/// Whether the focus ring (the focus colour's 1.5 pt outline) was painted.
 fn ring_painted(u: &Ui, out: &egui::FullOutput) -> bool {
     fn walk(shape: &egui::Shape, colour: egui::Color32) -> bool {
         match shape {
             egui::Shape::Vec(v) => v.iter().any(|s| walk(s, colour)),
-            egui::Shape::Rect(r) => r.stroke.color == colour && r.stroke.width >= 2.0,
+            egui::Shape::Rect(r) => r.stroke.color == colour && r.stroke.width >= 1.5,
             _ => false,
         }
     }

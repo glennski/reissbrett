@@ -2,10 +2,7 @@
 
 use std::sync::{Arc, OnceLock};
 
-use crate::palette::{
-    self, CYAN_50, CYAN_100, CYAN_300, CYAN_600, CYAN_650, CYAN_700, CYAN_900, CYAN_950, GRAY_50, GRAY_100, GRAY_200, GRAY_300, GRAY_400, GRAY_500,
-    GRAY_600, GRAY_650, GRAY_700, GRAY_750, GRAY_800, GRAY_900, GRAY_950,
-};
+use crate::palette::{self, ZINC_50, ZINC_100, ZINC_200, ZINC_300, ZINC_400, ZINC_500, ZINC_600, ZINC_700, ZINC_800, ZINC_900, ZINC_950};
 use egui::{Color32, Context, FontData, FontDefinitions, FontFamily, FontId, Stroke, TextStyle, Visuals};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -37,6 +34,9 @@ pub struct Tokens {
     /// for text) on the panel, on a hovered row and on `component_row`. The canvas keeps
     /// [`COMPONENT`] for its outlines and labels.
     pub component: Color32,
+    /// The motion timeline's violet: the playhead, its time chip, keyframes (design: #A78BFA dark,
+    /// a deeper violet on light for 3:1 on the panel).
+    pub motion: Color32,
     /// A selected component's row in the Layers panel.
     pub component_row: Color32,
     /// The rows inside a selected component: a tone of its row (`selected_row_child` is the plain
@@ -63,6 +63,136 @@ pub struct Tokens {
     /// The ring around the control with the keyboard (keyboard navigation): at least 3:1 against
     /// the panels and the canvas.
     pub focus: Color32,
+    /// The global icon rail (and, on Home, the main menu): outside the workspace, darker than the
+    /// canvas. Dark: Zinc 950; light: Zinc 200 (the design's `UI/rail`).
+    pub rail: Color32,
+    /// A hovered item on the rail: it must stand out from [`Tokens::rail`], which the ordinary
+    /// `hover` tone does not in the light theme.
+    pub rail_hover: Color32,
+    /// The app's outer shell: the top bar and the 8 pt gutter around the workspace (the design's
+    /// `UI/app-chrome`).
+    pub chrome: Color32,
+    /// Semi-transparent panel surface (dark 90 %, light 90 %) for a material that lets what is
+    /// behind show through (the design's `UI/glass-panel`, which says 72 % dark). Not blurred: egui
+    /// cannot blur what is behind a surface, so the glass is the translucency alone (RSB-172). The
+    /// dark panel floats over the page's own background, which can be light, so its alpha is higher
+    /// than the design's until the blur exists: at 72 % the secondary text fell below 4.5:1.
+    pub glass_panel: Color32,
+    /// The dialogs' and popovers' surface (dark 93 %, light 97 %). The design says 84 % and 95 %
+    /// with a blur of 40; until the blur exists (RSB-172) the alpha is higher so text behind stays unreadable.
+    pub glass_dialog: Color32,
+    /// What marks the active tool, a checked box or a chosen radio: Zinc 50 on the dark theme,
+    /// Zinc 900 on the light one (the design's `UI/tool-selected`). Neutral: cyan is no general
+    /// accent any more.
+    pub tool_selected: Color32,
+    /// Ink on [`Tokens::tool_selected`] (`UI/tool-selected-on`).
+    pub tool_selected_on: Color32,
+    /// The 1 px edge of a text field: Zinc 700 on the dark theme; on the light one a grey that
+    /// keeps 3:1 against the surface (RSB-174).
+    pub field_edge: Color32,
+    /// What the edge brightens to as the pointer comes near (Zinc 400 on the dark theme, Zinc 800
+    /// on the light one); see `widgets::paint_field_edge`.
+    pub field_edge_hot: Color32,
+    /// A checked box's fill (Zinc 700 on the dark theme, the tool colour on the light one) and
+    /// the tick on it (RSB-174).
+    pub check_fill: Color32,
+    pub check_mark: Color32,
+    /// The thin outline of a floating surface: a panel, a popover, the toolbar (`UI/edge`).
+    pub edge: Color32,
+    /// A divider line (`UI/separator`): Zinc 400 or 500 at 20 %.
+    pub separator: Color32,
+    /// The veil behind a modal dialog (`UI/modal-backdrop`): the editor stays recognisable.
+    pub modal_backdrop: Color32,
+}
+
+/// `c` with its opacity set to `alpha` (0 to 1), for the glass tokens.
+fn with_alpha(c: Color32, alpha: f32) -> Color32 {
+    Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), (alpha.clamp(0.0, 1.0) * 255.0).round() as u8)
+}
+
+/// Radius of a compact control: a field, button, dropdown or menu row (the design's `radius/control`).
+pub const RADIUS_CONTROL: u8 = 8;
+/// Radius of a panel's visible surface inside the workspace: [`RADIUS_WORKSPACE`] less
+/// [`WORKSPACE_INSET`] (the design's `radius/panel`).
+pub const RADIUS_PANEL: u8 = 20;
+/// Radius of the workspace's clip and of Home's content area (the design's `radius/panel-clip`).
+pub const RADIUS_WORKSPACE: u8 = 28;
+/// The gutter between the outer shell and the workspace, and between a pane and its visible
+/// surface (the design's `shell/workspace-inset`).
+pub const WORKSPACE_INSET: f32 = 8.0;
+/// Radius of a menu, flyout or popover surface (the design's `Menus/*` and `Popovers/*`: R20).
+pub const RADIUS_MENU: u8 = RADIUS_PANEL;
+/// The gap between a menu's edge and its rows (the design's 8 pt menu padding).
+pub const MENU_INSET: f32 = 8.0;
+/// The inset of a panel's header from its pane (the design's `panel/heading-inset`): the surface's
+/// own inset plus 16 pt inside it.
+pub const HEADING_INSET: f32 = 24.0;
+
+/// The radius of a surface nested in one of radius `outer`, `inset` in from it: `max(0, outer -
+/// inset)`, never more than half the shorter edge of the nested surface (`shorter_edge`), so both
+/// outlines share one centre of curvature.
+pub fn concentric_radius(outer: f32, inset: f32, shorter_edge: f32) -> f32 {
+    (outer - inset).max(0.0).min((shorter_edge / 2.0).max(0.0))
+}
+
+/// The radius of a row in a menu, flyout or popover: the surface's R20 less [`MENU_INSET`] (12).
+pub fn menu_row_radius() -> egui::CornerRadius {
+    concentric(RADIUS_MENU, MENU_INSET, 28.0)
+}
+
+/// [`concentric_radius`] as the radius a painter takes.
+pub fn concentric(outer: u8, inset: f32, shorter_edge: f32) -> egui::CornerRadius {
+    egui::CornerRadius::same(concentric_radius(f32::from(outer), inset, shorter_edge).round().clamp(0.0, 255.0) as u8)
+}
+
+/// The soft shadow of a surface that floats over the workspace. Paint it BEFORE the surface: the
+/// shadow shape is a blurred filled rectangle, so painted after, it would darken the surface.
+pub fn float_shadow(painter: &egui::Painter, rect: egui::Rect, radius: u8, t: &Tokens) {
+    let shadow = egui::Shadow { offset: [0, 4], blur: 14, spread: 0, color: Color32::from_black_alpha(if t.dark { 70 } else { 28 }) };
+    painter.add(shadow.as_shape(rect, egui::CornerRadius::same(radius)));
+}
+
+/// The hairline of [`Tokens::edge`] inside the edge of a floating surface, painted over it.
+pub fn float_outline(painter: &egui::Painter, rect: egui::Rect, radius: u8, t: &Tokens) {
+    painter.rect_stroke(rect, egui::CornerRadius::same(radius), Stroke::new(1.0, t.edge), egui::StrokeKind::Inside);
+}
+
+/// Round the four corners of `rect` (radius `radius`, at most half its shorter edge) by painting
+/// what lies outside the rounded outline in `outside`, the colour of the surface behind. egui
+/// clips only to rectangles, so a rounded clip is drawn this way, over everything the rectangle
+/// holds: call it after the contents. The edge is softened with a hairline in the same colour.
+pub fn round_corners(painter: &egui::Painter, rect: egui::Rect, radius: f32, outside: Color32) {
+    let r = radius.min(rect.width() / 2.0).min(rect.height() / 2.0);
+    if r < 0.5 || outside == Color32::TRANSPARENT {
+        return;
+    }
+    const STEPS: usize = 10;
+    let corners = [
+        (rect.left_top(), egui::pos2(rect.min.x + r, rect.min.y + r), std::f32::consts::PI),
+        (egui::pos2(rect.max.x, rect.min.y), egui::pos2(rect.max.x - r, rect.min.y + r), std::f32::consts::PI * 1.5),
+        (rect.right_bottom(), egui::pos2(rect.max.x - r, rect.max.y - r), 0.0),
+        (egui::pos2(rect.min.x, rect.max.y), egui::pos2(rect.min.x + r, rect.max.y - r), std::f32::consts::FRAC_PI_2),
+    ];
+    let mut mesh = egui::epaint::Mesh::default();
+    for (corner, centre, from) in corners {
+        let arc: Vec<egui::Pos2> = (0..=STEPS)
+            .map(|i| {
+                let a = from + std::f32::consts::FRAC_PI_2 * i as f32 / STEPS as f32;
+                centre + egui::vec2(a.cos(), a.sin()) * r
+            })
+            .collect();
+        let base = mesh.vertices.len() as u32;
+        mesh.colored_vertex(corner, outside);
+        for p in &arc {
+            mesh.colored_vertex(*p, outside);
+        }
+        for i in 0..STEPS as u32 {
+            mesh.add_triangle(base, base + 1 + i, base + 2 + i);
+        }
+        // A hairline along the arc, so its edge is antialiased.
+        painter.add(egui::Shape::line(arc, Stroke::new(1.0, outside)));
+    }
+    painter.add(egui::Shape::mesh(mesh));
 }
 
 /// Reißbrett's signature cyan for solid surfaces on dark ones (cyan 400).
@@ -70,8 +200,12 @@ pub const BRAND: Color32 = palette::CYAN_400;
 /// Contrast-safe cyan (cyan 675) for thin selection outlines and white-on-cyan labels.
 /// It reaches 4.5:1 on white and 3:1 on the dark theme's panels and canvas.
 pub const ACCENT: Color32 = palette::CYAN_675;
+/// The neutral mark of the interface's own thin selections and drop lines (Zinc 500: 3:1 on both
+/// themes' panels). Cyan is no general accent any more (RSB-139); [`ACCENT`] stays for the canvas.
+pub const MARK: Color32 = palette::ZINC_500;
 /// Ink on the bright cyan surfaces (white would not have enough contrast).
-pub const ACCENT_ON: Color32 = palette::GRAY_950;
+pub const ACCENT_ON: Color32 = palette::ZINC_950;
+
 /// Id of the canvas overlays' cyan for this frame ([`set_canvas_page`]).
 const CANVAS_ACCENT: &str = "reissbrett-canvas-accent";
 /// Id of the page colour the canvas shows this frame ([`set_canvas_page`]).
@@ -119,14 +253,17 @@ pub fn under_white(c: Color32) -> Color32 {
 pub const AGENT: Color32 = Color32::from_rgb(0xF5, 0x9E, 0x0B);
 
 pub const COMPONENT: Color32 = Color32::from_rgb(0x97, 0x47, 0xFF);
-// Status and component hues, kept outside the gray and cyan scales so they stay apart from the
+// Status and component hues, kept outside the zinc and cyan scales so they stay apart from the
 // accent (`theme_contrast_tests`).
 /// Errors, destructive actions and the canvas guides.
 pub const DANGER: Color32 = Color32::from_rgb(0xF2, 0x48, 0x22);
 /// Red lettering in the light theme (5.5:1 on white, 4.7:1 on the page grey).
 const DANGER_TEXT_LIGHT: Color32 = Color32::from_rgb(0xC5, 0x30, 0x0E);
-/// The same in the dark theme (5.7:1 on the panel, 4.8:1 on a field).
-const DANGER_TEXT_DARK: Color32 = Color32::from_rgb(0xFF, 0x7A, 0x5C);
+/// The same in the dark theme (6.5:1 on the panel, 4.5:1 on a hovered row or a field).
+const DANGER_TEXT_DARK: Color32 = Color32::from_rgb(0xFF, 0x8A, 0x6E);
+/// Dim text in the dark theme: dimmer than secondary text, 3.2:1 on a pressed row (`ZINC_400`
+/// reaches 2.9:1 there).
+const TEXT_TERTIARY_DARK: Color32 = Color32::from_rgb(0xA5, 0xA5, 0xAE);
 pub const WARNING: Color32 = Color32::from_rgb(0xFF, 0xCD, 0x29);
 /// Auto layout padding grips on the canvas.
 pub const PADDING_GRIP: Color32 = Color32::from_rgb(0xF2, 0x48, 0x8C);
@@ -135,7 +272,7 @@ const COMPONENT_TEXT_LIGHT: Color32 = Color32::from_rgb(0x86, 0x38, 0xF0);
 const COMPONENT_ROW_LIGHT: Color32 = Color32::from_rgb(0xF1, 0xE9, 0xFF);
 const COMPONENT_ROW_CHILD_LIGHT: Color32 = Color32::from_rgb(0xF8, 0xF4, 0xFF);
 /// The same in the dark theme.
-const COMPONENT_TEXT_DARK: Color32 = Color32::from_rgb(0xD2, 0x7C, 0xFF);
+const COMPONENT_TEXT_DARK: Color32 = Color32::from_rgb(0xDC, 0x8C, 0xFF);
 const COMPONENT_ROW_DARK: Color32 = Color32::from_rgb(0x3E, 0x30, 0x52);
 const COMPONENT_ROW_CHILD_DARK: Color32 = Color32::from_rgb(0x36, 0x2B, 0x47);
 /// Handoff status badges (white text on these, in both themes).
@@ -147,35 +284,35 @@ impl Tokens {
     pub fn light() -> Self {
         Self {
             dark: false,
-            bg: Color32::WHITE,
-            panel: Color32::WHITE,
-            canvas: GRAY_100,
-            border: GRAY_200,
-            border_strong: GRAY_300,
-            text: GRAY_900,
+            bg: ZINC_50,
+            panel: ZINC_50,
+            canvas: ZINC_100,
+            border: ZINC_200,
+            border_strong: ZINC_300,
+            text: ZINC_900,
             // 6.9:1 on fields and hovered rows, 6.4:1 on a selected component row: WCAG AA.
-            text_secondary: GRAY_600,
+            text_secondary: ZINC_600,
             // Dim text: 4.1:1 on the selected component row (the tightest of the rows it
             // lands on), still dimmer than secondary text.
-            text_tertiary: GRAY_500,
-            icon: GRAY_900,
-            icon_secondary: GRAY_500,
-            hover: GRAY_100,
-            pressed: GRAY_200,
-            field: GRAY_100,
-            field_hover_border: GRAY_300,
-            // 3.7:1 on white, so a filled control shows against the panel; ink on it 5.5:1.
-            accent: CYAN_600,
-            // A shade darker under the pointer; its ink stays above 4.5:1.
-            accent_hover: CYAN_650,
-            accent_on: ACCENT_ON,
-            // Darker cyan keeps links and labels legible on white and selected rows.
-            accent_text: CYAN_700,
-            selected_row: CYAN_100,
-            selected_row_child: CYAN_50,
+            text_tertiary: ZINC_500,
+            icon: ZINC_900,
+            icon_secondary: ZINC_500,
+            hover: ZINC_100,
+            pressed: ZINC_200,
+            field: ZINC_100,
+            field_hover_border: ZINC_300,
+            // Neutral (the design's `UI/accent`): Zinc 900 with Zinc 50 ink, a shade lighter
+            // under the pointer. Cyan is no general action, selection or navigation colour.
+            accent: ZINC_900,
+            accent_hover: ZINC_700,
+            accent_on: ZINC_50,
+            accent_text: ZINC_900,
+            selected_row: ZINC_200,
+            selected_row_child: ZINC_100,
             // A shade darker than the canvas purple: 5.5:1 on white, 4.7:1 on the selected
             // component row and 5.0:1 on a hovered row (the canvas purple reaches 3.8:1 and 4.1:1).
             component: COMPONENT_TEXT_LIGHT,
+            motion: Color32::from_rgb(0x7C, 0x3A, 0xED),
             component_row: COMPONENT_ROW_LIGHT,
             component_row_child: COMPONENT_ROW_CHILD_LIGHT,
             danger: DANGER,
@@ -185,43 +322,64 @@ impl Tokens {
             guide: DANGER,
             padding_grip: PADDING_GRIP,
             padding_grip_border: Color32::WHITE,
-            tab_bar: GRAY_200,
-            tab_active: Color32::WHITE,
+            tab_bar: ZINC_200,
+            tab_active: ZINC_50,
             shadow: Color32::from_black_alpha(40),
-            menu: GRAY_900,
-            menu_text: Color32::WHITE,
-            menu_hover: ACCENT,
-            menu_dim: GRAY_400,
-            focus: CYAN_700,
+            // Menus, flyouts and popovers are the theme's own surface (the design's Light
+            // elevation), with a neutral highlight: no longer the dark menu of the first UI3.
+            menu: ZINC_50,
+            menu_text: ZINC_900,
+            menu_hover: ZINC_200,
+            // 7.4:1 on the menu, so a shortcut or a disabled row still reads.
+            menu_dim: ZINC_600,
+            // Neutral (`UI/focus-ring`): 7:1 on the panel.
+            focus: ZINC_600,
+            rail: ZINC_200,
+            rail_hover: ZINC_300,
+            chrome: ZINC_200,
+            glass_panel: with_alpha(ZINC_50, 0.90),
+            glass_dialog: with_alpha(ZINC_50, 0.97),
+            tool_selected: ZINC_900,
+            tool_selected_on: ZINC_50,
+            field_edge: ZINC_500,
+            field_edge_hot: ZINC_800,
+            check_fill: ZINC_900,
+            check_mark: ZINC_50,
+            edge: with_alpha(ZINC_900, 0.12),
+            separator: with_alpha(ZINC_500, 0.20),
+            modal_backdrop: with_alpha(ZINC_950, 0.30),
         }
     }
 
     pub fn dark() -> Self {
         Self {
             dark: true,
-            bg: GRAY_800,
-            panel: GRAY_800,
-            canvas: GRAY_900,
-            border: GRAY_700,
-            border_strong: GRAY_600,
-            text: GRAY_50,
-            text_secondary: GRAY_300,
-            text_tertiary: GRAY_400,
-            icon: GRAY_100,
-            icon_secondary: GRAY_300,
-            hover: GRAY_750,
-            pressed: GRAY_700,
-            field: GRAY_750,
-            field_hover_border: GRAY_650,
-            accent: BRAND,
-            accent_hover: CYAN_300,
-            accent_on: ACCENT_ON,
-            accent_text: CYAN_300,
-            selected_row: CYAN_900,
-            selected_row_child: CYAN_950,
+            bg: ZINC_800,
+            panel: ZINC_800,
+            canvas: ZINC_900,
+            border: ZINC_700,
+            border_strong: ZINC_600,
+            text: ZINC_50,
+            text_secondary: ZINC_300,
+            text_tertiary: TEXT_TERTIARY_DARK,
+            icon: ZINC_100,
+            icon_secondary: ZINC_300,
+            hover: ZINC_700,
+            pressed: ZINC_600,
+            // The design's `UI/field`: darker than the panel it sits on.
+            field: ZINC_900,
+            field_hover_border: ZINC_600,
+            accent: ZINC_700,
+            accent_hover: ZINC_600,
+            accent_on: ZINC_50,
+            accent_text: ZINC_100,
+            selected_row: ZINC_700,
+            // Between the selected row and the panel.
+            selected_row_child: Color32::from_rgb(0x33, 0x33, 0x38),
             // 5.6:1 on the panel, 4.6:1 on the selected component row, 4.8:1 on a hovered row
             // (the canvas purple reaches 3.1:1 and 2.7:1, #1903).
             component: COMPONENT_TEXT_DARK,
+            motion: Color32::from_rgb(0xA7, 0x8B, 0xFA),
             component_row: COMPONENT_ROW_DARK,
             component_row_child: COMPONENT_ROW_CHILD_DARK,
             danger: DANGER,
@@ -231,14 +389,28 @@ impl Tokens {
             guide: DANGER,
             padding_grip: PADDING_GRIP,
             padding_grip_border: Color32::WHITE,
-            tab_bar: GRAY_950,
-            tab_active: GRAY_800,
+            tab_bar: ZINC_950,
+            tab_active: ZINC_800,
             shadow: Color32::from_black_alpha(90),
-            menu: GRAY_950,
-            menu_text: Color32::WHITE,
-            menu_hover: ACCENT,
-            menu_dim: GRAY_400,
-            focus: BRAND,
+            menu: ZINC_800,
+            menu_text: ZINC_50,
+            menu_hover: ZINC_700,
+            menu_dim: ZINC_400,
+            focus: ZINC_300,
+            rail: ZINC_950,
+            rail_hover: ZINC_800,
+            chrome: ZINC_950,
+            glass_panel: with_alpha(ZINC_900, 0.90),
+            glass_dialog: with_alpha(ZINC_900, 0.93),
+            tool_selected: ZINC_50,
+            tool_selected_on: ZINC_950,
+            field_edge: ZINC_700,
+            field_edge_hot: ZINC_400,
+            check_fill: ZINC_700,
+            check_mark: ZINC_50,
+            edge: with_alpha(Color32::WHITE, 0.10),
+            separator: with_alpha(ZINC_400, 0.20),
+            modal_backdrop: with_alpha(ZINC_950, 0.64),
         }
     }
 
@@ -252,8 +424,9 @@ fn tokens_id() -> egui::Id {
     egui::Id::unique("reissbrett_tokens")
 }
 
-/// egui's default for how long hover fades and openings animate.
-const ANIMATION_TIME: f32 = 0.2;
+/// How long egui fades a popup, menu or window in and runs its own hover fades: the dropdown
+/// surface time of the micro-animation rules ([`crate::anim`], RSB-162).
+const ANIMATION_TIME: f32 = crate::anim::SURFACE_S;
 
 /// Install tokens and egui visuals.
 pub fn apply(ctx: &Context, t: Tokens) {
@@ -268,7 +441,8 @@ pub fn apply_with(ctx: &Context, t: Tokens, reduce_motion: bool) {
     ctx.global_style_mut(|s| {
         s.spacing.item_spacing = egui::vec2(8.0, 6.0);
         s.spacing.button_padding = egui::vec2(8.0, 4.0);
-        s.spacing.interact_size = egui::vec2(24.0, 24.0);
+        // A compact control is 28 pt high (the design's `control/field-height`).
+        s.spacing.interact_size = egui::vec2(24.0, crate::widgets::FIELD_H);
         s.spacing.menu_margin = egui::Margin::same(8);
         s.spacing.window_margin = egui::Margin::same(12);
         s.text_styles = [
@@ -298,20 +472,22 @@ pub(crate) const SCROLL_HANDLE_HOVER_OPACITY: f32 = 0.7;
 fn visuals(t: Tokens) -> Visuals {
     let mut v = if t.dark { Visuals::dark() } else { Visuals::light() };
     v.panel_fill = t.panel;
-    v.window_fill = t.panel;
+    v.window_fill = t.glass_dialog;
     v.extreme_bg_color = t.field;
     v.faint_bg_color = t.hover;
     v.override_text_color = Some(t.text);
     v.window_stroke = Stroke::new(1.0, t.border);
-    v.window_corner_radius = egui::CornerRadius::same(13);
-    v.menu_corner_radius = egui::CornerRadius::same(13);
+    // A dialog and a menu are panel-sized surfaces (R20): a menu's rows sit 8 in from its edge, so
+    // they take the concentric 12 ([`menu_row_radius`]).
+    v.window_corner_radius = egui::CornerRadius::same(RADIUS_PANEL);
+    v.menu_corner_radius = egui::CornerRadius::same(RADIUS_MENU);
     v.selection.bg_fill = t.accent.gamma_multiply(0.3);
     // Also the colour of selected text on that highlight (and a focused text box's outline): the
     // theme's readable cyan, not the darker one that sinks into the dark theme's highlight.
     v.selection.stroke = Stroke::new(1.0, t.accent_text);
     v.hyperlink_color = t.accent_text;
     for w in [&mut v.widgets.inactive, &mut v.widgets.hovered, &mut v.widgets.active, &mut v.widgets.open, &mut v.widgets.noninteractive] {
-        w.corner_radius = egui::CornerRadius::same(5);
+        w.corner_radius = egui::CornerRadius::same(RADIUS_CONTROL);
         w.fg_stroke = Stroke::new(1.0, t.text);
     }
     v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, t.border);
@@ -324,12 +500,12 @@ fn visuals(t: Tokens) -> Visuals {
     v.widgets.hovered.bg_stroke = Stroke::new(1.0, t.field_hover_border);
     v.widgets.active.bg_fill = t.pressed;
     v.widgets.active.weak_bg_fill = t.pressed;
-    v.widgets.active.bg_stroke = Stroke::new(1.0, ACCENT);
+    v.widgets.active.bg_stroke = Stroke::new(1.0, t.border_strong);
     // A window's title bar paints with the "open" fill, so it must match the panel the window body uses.
     v.widgets.open.weak_bg_fill = t.panel;
     v.popup_shadow = egui::Shadow { offset: [0, 4], blur: 16, spread: 0, color: t.shadow };
     v.window_shadow = egui::Shadow { offset: [0, 8], blur: 24, spread: 0, color: t.shadow };
-    v.text_cursor.stroke = Stroke::new(1.0, ACCENT);
+    v.text_cursor.stroke = Stroke::new(1.0, t.text);
     v
 }
 

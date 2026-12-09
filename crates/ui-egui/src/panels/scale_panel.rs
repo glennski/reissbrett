@@ -126,7 +126,7 @@ fn scale_about(b: reissbrett_geom::Rect, anchor: (u8, u8), k: f64) -> Option<(f6
 fn anchor_picker(ui: &mut Ui, cur: (u8, u8)) -> Option<(u8, u8)> {
     let t = Tokens::get(ui.ctx());
     let (r, _) = ui.allocate_exact_size(vec2(48.0, 48.0), Sense::hover());
-    ui.painter().rect_filled(r, CornerRadius::same(5), t.field);
+    ui.painter().rect_filled(r, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.field);
     let mut out = None;
     for row in 0..3u8 {
         for col in 0..3u8 {
@@ -138,14 +138,14 @@ fn anchor_picker(ui: &mut Ui, cur: (u8, u8)) -> Option<(u8, u8)> {
                 ui.painter().rect_filled(Rect::from_center_size(c, vec2(7.0, 7.0)), CornerRadius::same(2), t.accent);
             } else {
                 let dot = Rect::from_center_size(c, vec2(if resp.hovered() { 6.0 } else { 4.0 }, if resp.hovered() { 6.0 } else { 4.0 }));
-                ui.painter().rect_filled(dot, CornerRadius::same(1), if resp.hovered() { t.icon } else { t.icon_secondary });
+                ui.painter().rect_filled(dot, CornerRadius::same(1), crate::anim::mix(t.icon_secondary, t.icon, crate::anim::hover(ui, &resp, true)));
             }
             if resp.clicked() {
                 out = Some((col, row));
             }
         }
     }
-    ui.painter().rect_stroke(r, CornerRadius::same(5), Stroke::new(1.0, t.border), StrokeKind::Inside);
+    ui.painter().rect_stroke(r, CornerRadius::same(crate::theme::RADIUS_CONTROL), Stroke::new(1.0, t.border), StrokeKind::Inside);
     out
 }
 

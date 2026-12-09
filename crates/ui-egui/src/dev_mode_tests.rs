@@ -378,3 +378,25 @@ fn a_rule_added_while_its_field_keeps_focus_is_added_once() {
     idle(&mut u, 2);
     assert_eq!(u.app.session.doc().unwrap().node(f).unwrap().annotations.len(), 1, "a second activation adds nothing");
 }
+
+/// The Annotation button sits in the toolbar only while the Inspect tab is open (Developer Mode).
+#[test]
+fn the_annotation_button_goes_with_the_inspect_tab() {
+    let (mut u, _, _) = setup();
+    let dev = crate::toolbar::bar_width(&u.app);
+    u.app.ui.right_tab = crate::RightTab::Design;
+    u.frame(vec![]);
+    assert!(dev > crate::toolbar::bar_width(&u.app), "the Inspect tab's toolbar has one more button");
+}
+
+/// Developer Mode's inspector is clearly wider than the Design panel at its default width: it holds
+/// code and specs.
+#[test]
+fn the_inspector_is_wider_than_the_design_panel() {
+    let (mut u, _, _) = setup();
+    let inspect = u.app.canvas.rect.width();
+    u.app.ui.right_tab = crate::RightTab::Design;
+    u.frames(2, Vec::new);
+    let design = u.app.canvas.rect.width();
+    assert!(inspect < design - 80.0, "canvas {inspect} beside the inspector, {design} beside the Design panel");
+}

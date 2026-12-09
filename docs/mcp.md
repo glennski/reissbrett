@@ -61,6 +61,16 @@ with the other View toggles) turns it off. Still display only: no undo step, not
 sent, nothing changes in what an agent may do. `ui.inspect` lists the cursors drawn
 (`live.agentCursors`).
 
+With the cursors on, the app also shows an attached agent's change in step with its cursor: the
+canvas keeps the earlier version, the cursor arrives, the changed area is drawn in the cursor's
+colour, and then the change appears (`pref.agentPreview {on?}`, Preferences ▸ Preview agent
+changes, on by default; it is off with the cursors off and with reduced motion, and the change then
+shows at once). This is only what the canvas draws: the command's result, the file, saving,
+exports, undo and live sessions have the change immediately and never wait for it, and the
+area is no layer. An edit of your own, an undo, another file or page, or a backlog (more than 8
+waiting changes are merged; after 6 s the canvas catches up) ends the hold. `ui.inspect` lists it
+(`live.agentPreview`: `{wanted, held, pending, marks}`).
+
 Attached calls are never automatically replayed after a transport failure: the app may have
 applied the request before its reply was lost. The error reports that the operation may have
 completed; inspect the document before retrying an edit. The next explicit call reconnects.
@@ -293,7 +303,9 @@ log says what each step saw (`event=oauth_register`, `oauth_allowed`, `oauth_tok
 screenshots, exports as data, `run_command`), on **your account's files only**: `list_files`
 lists them, `open_file {file}` opens one as the file in front (once: asked again it says
 `reused: true`), `create_file {name}` makes a new one, `close_file {file}` lets go of one, and
-`workspace_status` says what the workspace has open. Every tool that takes `document` also takes
+`resolve_link {link}` reads a link copied from the Share panel (a file, branch, page, layers and
+canvas position by id; it carries no access), opens its file when the account may, and returns the
+ids to use next (it selects nothing). `workspace_status` says what the workspace has open. Every tool that takes `document` also takes
 **`file`** (an id from `list_files`): the server opens the file when it isn't open and acts on it
 whether or not it is in front, so `{file, …}` in each call works after any reconnect. A file is
 opened by joining its live session, so people with it open in the browser see
@@ -308,6 +320,115 @@ needs both automation roots. A token reaches only its own account: another accou
 is answered like a file that doesn't exist. Requests a browser makes from another site (an
 `Origin` that isn't the server's) are refused, a token may make 240 requests a minute, and a request
 may be 1 MiB.
+
+### Read-only development profile (`/mcp/dev`, `mcp --dev`)
+
+A coding agent that builds a design in code needs to *read* it, and nothing more. The development
+profile is the same server with only the tools that read, so connecting an agent to it cannot
+change, save, open or delete anything. It is three separate walls, so a mistake in one does not
+open the others:
+
+1. **Its tools.** `tools/list` offers only `dev_target`, `dev_spec`, `dev_preview`, `dev_changes`,
+   `dev_read` and `dev_commands` (and, on the server, `list_files` and `workspace_status`). There
+   is no `run_command`, `batch`, `create_node`, `set_properties`, `open_file`, `save_file`, `undo`,
+   screenshot or pointer tool, no resource and no prompt.
+2. **Its backend.** Every call runs on a backend that passes only `engine.commands`,
+   `document.inspect`, `node.get` and `engine.execute` of a command on one allow list
+   (`reissbrett_engine::handoff::READ_COMMANDS`: `node.get`, `node.find`, `inspect.*`, `dev.*`,
+   `version.list`, `branch.list`, `variable.list`, `style.list`, `component.list`, …). Anything else is
+   refused whichever tool asked, `dev.compare` with `show` (it opens a view) and `codeConnect.list`
+   with `root` (it reads the server's folders) included. A test asserts that every entry is a
+   command that does not edit.
+3. **Its link to the file.** On the server the workspace joins files with a read-only hello: the
+   store admits it as a *viewer*, so the file itself refuses an edit.
+
+**Server.** `https://YOUR-SERVER/mcp/dev` takes a token with the OAuth scope `mcp.dev` (or `mcp`,
+which is more). The consent page says "Read-only: it can't change, save or delete anything". A
+token with only `mcp.dev` is refused (`403`, `insufficient_scope`) at `/mcp`. Its workspace is
+kept apart from the app's editing one.
+
+```sh
+claude mcp add --transport http reissbrett-dev https://YOUR-SERVER/mcp/dev
+```
+
+**On this computer.** `reissbrett-cli mcp --dev` serves the same tools on stdio over a headless
+session (both automation roots are still required, as without `--dev`), over the open window
+(`--attach PORT`) or, with the ArtCraft Launcher's agents switch on, over the open app:
+
+```sh
+claude mcp add reissbrett-dev -- /path/to/reissbrett-cli mcp --dev --automation-read-root DIR --automation-write-root DIR
+```
+
+`--listen PORT` serves them over HTTP instead, for an agent that speaks only that, and is **off
+unless you start it**. It is strictly local: it binds `127.0.0.1` only (0 picks a free port), answers
+a request only when its `Host` is `127.0.0.1:PORT` or `localhost:PORT` and it has no `Origin` (a
+web page sends one), and wants `Authorization: Bearer <token>` with the token of *this launch*. The
+token is written to `control/dev-mcp-PORT.token` in the settings folder, readable by you only; its
+path is printed, the token never is, and it is not logged. A new start has a new token. The
+endpoint is `http://127.0.0.1:PORT/mcp`.
+
+```sh
+reissbrett-cli mcp --dev --attach 7979 --listen 7980
+claude mcp add --transport http reissbrett-dev http://127.0.0.1:7980/mcp --header "Authorization: Bearer $(cat ~/PATH/TO/dev-mcp-7980.token)"
+```
+
+**Name the target in every call.** The profile is stateless: each read says which file (`file`
+on the server, an id from `list_files`; `document` elsewhere, an id from
+`dev_read {command: "doc.list"}`), which `branch` (a name or an id from `branch.list`; it has to be
+open in the session, because the profile opens nothing, and a branch that is not there is an
+error, never the main file in its place) and which layers (`ids`) or `page`. Nothing follows the tab
+in front or the selection, so two agents, or an agent and a person, never read each other's state.
+A call without a file is refused. Every answer carries a `snapshot` (the file, its branch and
+where its history stands: the live revision of a shared file, the latest saved version, whether
+there are unsaved changes), so an agent can see which state it read.
+
+**`dev_target`** says which of the named layers exist in that state and which are gone
+(`status: ok | missing | empty`); a layer that is gone is reported, never replaced.
+
+**`dev_spec`** (`dev.spec`, also a command of the full profile) is the structured handoff of
+layers or a page: per layer the blocks `layout`, `typography`, `appearance`, `tokens`, `component`
+(with its `codeMapping`), `states`, `notes` and `motion`. Every block has a `status`:
+
+| Status | Meaning |
+|---|---|
+| `present` | the file says it; `origin` says where from (explicit values, derived layout, a variable…) |
+| `missing` | the file says nothing: do not make a default up (no bound variable, no code mapping, no motion, no responsive intent) |
+| `unknown` | the file has the data but it could not be read |
+| `unsupported` | the file format cannot say it (stagger between layers, a reduced-motion alternative) |
+| `notApplicable` | it makes no sense for this layer (typography of a rectangle) |
+
+Once at the top: `tokens` with, for each variable a layer is bound to, **the alias chain** (each
+step: variable, collection, mode, what it stores) **and the effective value in every mode** of its
+collection; the styles, the components with their code links, the `responsive` intent the designer
+stated (frames marked mobile, tablet or desktop, rules in annotations, `explicit: false` when there
+is none), the assets and `missing` for what a reader may not assume. A big spec is cut to `maxNodes`
+and `maxBytes` and says so under `truncated`: ask again for the parts you need.
+
+**`dev_preview {id, width, height?}`** (`dev.preview`) works out what a frame's auto layout,
+wrapping and constraints do at another width on a *copy*: the file, its history and its revision
+stay as they were. It is labelled `observed`: observed behaviour, not intent. The intent the file
+states comes beside it as `documentedIntent`.
+
+**`dev_changes {base, to?, ids?, page?, limit?, cursor?}`** (`dev.changes`) says what changed since a
+saved version (ids from `version.list`) and another one or now: the direct property changes first,
+then what layers **inherit from changed main components** (those that follow the change and those
+that keep their own value, by override group) and **from changed variables** (through an alias too),
+each with its cause. A baseline that does not exist is refused, not replaced by another. It pages
+with `nextCursor`, and `readiness` lists the layers' development status.
+
+**`dev_read {command, params}`** runs one other reading command, `dev_commands` lists them.
+
+**Known gaps.**
+- *Ready for development* is a status on a layer, not a reviewed revision: the file holds no
+  revision it was marked at, so `dev_changes` reports the status and what changed since a version
+  you name, and does not claim a layer was reviewed.
+- A branch is read only while it is open in the session. On a server, a branch lives with the person
+  who made it: the workspace sees the branches of the joined file only.
+- Stagger and reduced motion are `unsupported`: the file format does not store them.
+- Starting and stopping the local listener from the app's Developer Mode panel is not built yet; it is
+  started with `reissbrett-cli mcp --dev --listen`.
+- Variables bound only through a shared style are not traced to their layers in `dev_changes`, and a
+  layer that is renamed or moved is matched by id (a copy under a new id is removed and added).
 
 ## Conventions agents must know
 
@@ -927,7 +1048,7 @@ one undo step and returns the ids it made:
   build, scripts without the network and a server with automation roots refuse with a reason and leave the card as it was.
 - `board.openLink {id?}` → `{id, url}`: asks the app to open the card's page in the browser.
 - `board.shape {shape, x, y, width?, height?, text?, color?, parent?}` → `{id, text}`: a shape with centred,
-  wrapping text: `rectangle roundedRectangle ellipse diamond triangle triangleDown parallelogramRight parallelogramLeft trapezoid pentagon hexagon octagon star plus arrowLeft arrowRight chevron speechBubble database document predefinedProcess manualInput internalStorage`.
+  wrapping text: `rectangle roundedRectangle ellipse diamond triangle triangleDown parallelogramRight parallelogramLeft trapezoid pentagon hexagon octagon star plus arrowLeft arrowRight chevron speechBubble database document predefinedProcess manualInput internalStorage queue file folder multipleDocuments shield summingJunction or`.
 - `board.connector {from, to, fromSide?, toSide?, fromAt?, toAt?, style?: straight|elbow|curved, startCap?, endCap?, label?}`
   → `{id, label?}`: `from`/`to` are layer ids or `{x, y}` page points; sides are `auto` (the side
   facing the other end) or `top right bottom left`; `fromAt`/`toAt` are `[x, y]` fractions of the
@@ -998,7 +1119,7 @@ design file they refuse.
   `running`, `paused` or `done` (it ran out: 0:00 until someone stops it), `left` milliseconds,
   `text` as `m:ss` (or `h:mm:ss`).
 - `board.vote {action: start|cast|retract|end|clear|delete, …}` → the vote as `board.voteResults` gives
-  it. One vote at a time: `start {votes? (per person, 1–99, default 3), on?: all|stickies|selection
+  it. One vote at a time: `start {votes? (per person, 1–99, default 3), question? (what it is about, up to 200 characters; longer is refused), on?: all|stickies|selection
   (default all), ids? (with selection; default the selected layers)}` (a vote that ended may be
   replaced; one still running is refused), `cast {id}` puts one of your votes on an object (several
   on the same object are fine; once yours are used up it refuses), `retract {id}` takes one back,
@@ -1007,7 +1128,7 @@ design file they refuse.
   votes as someone else, for scripts and tests; by default you are your live-session client, or
   your name (`pref.userName`) when the file isn't shared. In the app a click on an object votes
   while a vote runs, and a click on your badge (or an Alt-click) takes the vote back.
-- `board.voteResults {voter?}` → `{state: off|running|ended, votesPerPerson, on, by, left, mine:
+- `board.voteResults {voter?}` → `{state: off|running|ended, votesPerPerson, on, by, question, left, mine:
   [{id, votes}], voters, results?, sessions}` (off: `{state, sessions}`): while it runs you see your own votes only (`mine`, `left`) and
   how many have voted; once it ends `results` lists `[{id, name, votes, rank, voters}]`, most votes
   first (ties share a rank), with `name` the sticky's text or the layer's name and `voters` who
@@ -1142,6 +1263,9 @@ on; `key` resolves keys the way the canvas does. Commands behind keys:
   the wheel (#286).
 - `pref.reduceMotion {on?}`: reduced motion (the interface's own animations off; the system's
   accessibility setting turns it on too). Prototype transitions still play.
+- `pref.agentPreview {on?}`: show an attached agent's changes on the canvas only after its cursor
+  has arrived and the changed area was drawn (on by default; needs `view.agentCursors`, off with
+  reduced motion). A view setting: results, the file, saving and exports never wait.
 - `pref.uiScale {scale?}`: how large the whole interface is drawn, relative to the system's display
   scale: 1 (the default) is the system's own size on every screen, 1.25 means 125 %, not 125; from
   0.75 to 3 (outside the range it stops at the nearest end; `"auto"` is 1). Omit `scale` to read it.
@@ -1157,6 +1281,16 @@ on; `key` resolves keys the way the canvas does. Commands behind keys:
   Menus, tooltips, the Actions palette, the canvas, the control channel's `key` and MCP `key` use the
   new keys at once. `pref.shortcutsReset {}` puts every command's defaults back (`{reset}`: how many
   had their own).
+- `pref.shortcutsExport {path?}` and `pref.shortcutsImport {path?, data?, shortcuts?}` (RSB-153): the
+  keys the user changed as a shortcuts file (JSON with `format`, `version` and `shortcuts`, command
+  id to its keys), and back. Export returns `{text, count}`, or writes `path` and returns
+  `{path, count}`. Import reads `path` (at most 1 MiB), `data` (the file's bytes as base64) or
+  `shortcuts` (the map, or its JSON text): every command in the file gets its keys and the others
+  keep theirs. An entry that names no command, holds a text that is not a key, a key the canvas keeps
+  (`reserved-key`), too many keys, or a key another command keeps (`key-taken`, with `holders`) is
+  left out and listed in `skipped` (`{id, code, detail, key?, holders?}`); its command keeps what it
+  had. Returns `{applied, skipped, total}`. With the automation roots, `path` is read from a read
+  root and written to a write root, like every other file the engine touches.
 - `pref.autoSave {on?}`: files that have a path save themselves a few seconds after they change
   (off by default; the desktop app's timer does it, so scripts still call `file.save`).
 - `pref.startOnHome {on?}`: the desktop app starts on the Home screen instead of reopening the
@@ -2277,6 +2411,60 @@ disk is not changed. `account.sync.status {}` → `{connected, online, stale, li
 unsent, unsentFiles, drafts}` asks nothing of the network. `file.saveCopy {path}` writes the shown file
 to a `.figcraft` file and changes nothing about the tab. With automation roots (`reissbrett-cli mcp`)
 none of this reaches the network and no copies are kept.
+
+### AI agent connections
+
+The connections of the app's Agent tab (`agents.json` in the settings folder) can be set up without
+the window, so an agent can configure another one that then shows up in the app (RSB-151; how it is
+built is in [`harness.md`](harness.md)). They need a host the desktop app and `reissbrett-cli` install;
+the browser build and the server refuse them. The settings are the app's own, not a document's: the
+automation roots don't cover `agents.json`.
+
+- `agent.provider.list {}` → `{providers: [{name, kind, baseUrl, model, hasKey, active, ready,
+  openrouter, vision, contextWindow, maxTokens, reasoning, priceIn, priceOut, favorites, recent}],
+  active, presets, catalogAllowed}`. `kind` is `openAiCompletions`, `anthropicMessages`,
+  `claudeCode`, `codex` or `openCode`. **The key is never returned**, only `hasKey`.
+- `agent.provider.set {name?, preset?, kind?, baseUrl?, apiKey?, model?, contextWindow?, maxTokens?,
+  vision?, reasoning?, priceIn?, priceOut?, active?}` → `{created, provider, modelVerified?,
+  modelNote?}` adds a connection or changes the one with that name (only what is given). `preset`
+  (`OpenRouter`, `Anthropic`, `OpenAI`, `OpenCode Go`, `OpenCode Zen`, `DeepSeek`, `Ollama`,
+  `LM Studio`, `Claude Code`, `Codex`, `OpenCode`) fills in kind and address and names the
+  connection. `apiKey` is written to the file (mode `0600`) and nowhere else: not in the result,
+  an error, the session journal or a log; an empty string removes the saved key. A command-line
+  kind takes no key. A connection to an https address needs a key or a model, as the app drops one
+  with neither as unfinished. `active: true` makes it the one requests go to.
+- `agent.provider.remove {name}` → `{removed, active}` (its saved key goes with it).
+- `agent.model.set {provider?, model}` → `{provider, model, modelVerified, modelNote?}`. On an
+  OpenRouter connection with a catalog read in the last five minutes the model must be listed,
+  answer in text and call tools (and read images while the connection sends screenshots), and the
+  connection takes the catalog's context size and prices, as the picker's **Use model** does;
+  without a fresh catalog the model is saved unchecked (`modelVerified: false`, `modelNote` says
+  why). Only a command-line connection may use an empty model (its program's default).
+- `agent.model.favorite {provider?, model, on?}` → `{provider, model, favorite, favorites}`: the
+  picker's star (`on` omitted toggles).
+- `agent.openrouter.catalog {provider?, query?, tools?, images?, minContext?, maxInputPrice?,
+  maxOutputPrice?, vendor?, tab?, sort?, limit?, refresh?}` → `{provider, state: ready | loading,
+  models: [{id, name, vendor, context, maxOutput, tools, images, priceIn, priceOut, priceVaries,
+  expires, favorite, recent, gone?}], matches, shown, catalogSize, ageSeconds}`: the same filtering,
+  search and sorting as the picker (`crates/agent/src/openrouter.rs`), prices in US dollars per
+  million tokens (`null` when the catalog states none, never 0), at most `limit` rows (25 by
+  default, 200 at most). `tools`, `images`, `minContext` and the price limits drop models that
+  don't meet them or don't say. `tab` is `all` (default), `suited`, `favorites` or `recent`;
+  `sort` is `relevance`, `priceIn`, `priceOut`, `context` or `newest`. The call waits up to 20
+  seconds for the request; a slower one answers `state: loading` and the next call finds the
+  list. The list is kept five minutes (`refresh: true` asks again).
+
+**Permission.** `agent.openrouter.catalog` reads openrouter.ai's public list (no key is sent) only
+after the person used the model picker in the Agent tab once, which the app records as
+`catalogConsent` in `agents.json`, or after whoever starts the process sets
+`REISSBRETT_ALLOW_AGENT_CATALOG=1` (the CLI, the MCP server, a container); until then it is refused,
+and it is refused while automation roots confine the session (nothing reaches a server). No
+command sets either, and no `agent.*` command changes `catalogConsent`. `agent.provider.list`
+shows `catalogAllowed`. Inside the app's own agent, `agent.*` commands wait for the person's Allow.
+
+The running app reads a change at once (an open Agent tab, a running agent included); a damaged
+`agents.json` is reported (`Failed`) and never overwritten. The headless CLI and the app share the
+file, so changes made with `reissbrett-cli run` while the app is closed show when it opens.
 
 ### Plugins
 

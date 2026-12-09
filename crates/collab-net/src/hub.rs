@@ -359,13 +359,17 @@ impl<B: Backend> Hub<B> {
             return self.presence(file, id, p);
         }
         // A batch the file has no room for is refused before the session takes it (the client
-        // rolls it back with the reason).
-        if let (ClientMsg::Changes { batch_id, .. }, Some(n)) = (&msg, bytes)
+        // rolls it back with the reason). A batch that only deletes or removes can only make the
+        // file smaller: it is asked about separately, so a file at its quota can be shrunk.
+        if let (ClientMsg::Changes { batch_id, changes, .. }, Some(n)) = (&msg, bytes)
             && let Some(room) = self.rooms.get(file)
-            && let Err(reason) = self.backend.room(file, &room.server, n)
         {
-            let reject = ServerMsg::Reject { batch_id: *batch_id, reason, fixes: Vec::new() };
-            return self.queue(file, vec![Outgoing::To(id, reject)]);
+            let shrinking = !changes.is_empty() && changes.iter().all(reissbrett_collab::Change::shrinks);
+            let verdict = if shrinking { self.backend.room_to_shrink(file, &room.server, n) } else { self.backend.room(file, &room.server, n) };
+            if let Err(reason) = verdict {
+                let reject = ServerMsg::Reject { batch_id: *batch_id, reason, fixes: Vec::new() };
+                return self.queue(file, vec![Outgoing::To(id, reject)]);
+            }
         }
         if let (ClientMsg::Branch(req), Some(n)) = (&msg, bytes)
             && let Some(room) = self.rooms.get(file)
@@ -772,7 +776,7 @@ impl<B: Backend> Hub<B> {
                 let mut bytes = None;
                 // One count against the server's budget, and each block's, for every copy of this
                 // message; welcomes aren't counted against blocks.
-                let mut held = Charges { skip_blocks: matches!(msg, ServerMsg::Welcome { .. }), ..Charges::default() };
+                let mut held = Charges { skip_blocks: matches!(msg, ServerMsg::Welcome { .. } | ServerMsg::SnapshotChunk(_)), ..Charges::default() };
                 for id in to {
                     if let Some((local, inbox)) = room.local.as_ref().filter(|(l, _)| *l == id) {
                         to_local(inbox, *local, &msg);

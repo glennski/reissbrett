@@ -15,6 +15,7 @@ use crate::store::{SharedStore, now};
 
 mod api;
 mod assets;
+mod covers;
 mod login;
 pub mod mcp;
 pub mod oauth;

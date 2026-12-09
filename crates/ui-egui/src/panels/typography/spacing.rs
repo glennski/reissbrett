@@ -99,11 +99,11 @@ fn lead_field(ui: &mut Ui, id: Id, glyph: LeadGlyph, value: &str, width: f32, ti
     let mut editing: Option<String> = ui.data(|d| d.get_temp(editing_id));
     let resp = ui.interact(rect, id.with("click"), crate::widgets::field_sense(editing.is_some())).on_hover_text(tip);
     crate::a11y::text(&resp, tip, value);
-    ui.painter().rect_filled(rect, CornerRadius::same(5), t.field);
+    ui.painter().rect_filled(rect, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.field);
     if editing.is_some() {
-        ui.painter().rect_stroke(rect, CornerRadius::same(5), Stroke::new(1.0, crate::theme::ACCENT), StrokeKind::Inside);
-    } else if resp.hovered() {
-        ui.painter().rect_stroke(rect, CornerRadius::same(5), Stroke::new(1.0, t.field_hover_border), StrokeKind::Inside);
+        ui.painter().rect_stroke(rect, CornerRadius::same(crate::theme::RADIUS_CONTROL), Stroke::new(1.0, crate::theme::MARK), StrokeKind::Inside);
+    } else {
+        crate::anim::ring(ui, &resp, rect, CornerRadius::same(crate::theme::RADIUS_CONTROL), Stroke::new(1.0, t.field_hover_border));
     }
     paint_lead(ui.painter(), lead, glyph, t.icon_secondary);
     let started = editing.is_none() && resp.clicked();

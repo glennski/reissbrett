@@ -23,6 +23,8 @@ struct Dir {
     tamper: bool,
     /// Send this id's bundle whatever was asked for.
     swap: Option<String>,
+    /// The connection fails with this.
+    fail: Option<String>,
 }
 
 struct Link(Arc<Mutex<Dir>>);
@@ -43,6 +45,9 @@ impl LiveLink for Link {
     fn plugins(&mut self, server: &str, req: PluginReq) -> Result<PluginReply, String> {
         let mut d = self.0.lock().unwrap();
         d.requests.push((server.to_string(), req.clone()));
+        if let Some(why) = d.fail.clone() {
+            return Err(why);
+        }
         Ok(match req {
             PluginReq::List { .. } => PluginReply::List(d.plugins.iter().map(|(e, _)| e.clone()).collect()),
             PluginReq::Fetch { id, version } => {
@@ -141,6 +146,30 @@ fn listing_remembers_the_server_without_its_key() {
     // Without a link (the browser, a bare session) it's a clear error.
     let e = Session::new().execute("plugin.directory.list", &json!({"server": "ws://127.0.0.1:9/"})).unwrap_err().to_string();
     assert!(e.contains("desktop app"), "{e}");
+}
+
+/// A directory that can't be reached says why where the plugins would be listed, and a listing
+/// that works takes that away; a plugin written for a newer API than this version runs is
+/// listed but marked, so the app doesn't offer to install it.
+#[test]
+fn a_failed_listing_keeps_its_reason_and_a_newer_api_is_marked() {
+    let (mut s, d) = session();
+    offer(&d, ID, "1.0.0");
+    d.lock().unwrap().fail = Some("connection refused".into());
+    assert!(s.execute("plugin.directory.list", &json!({"server": "ws://127.0.0.1:9/"})).is_err());
+    assert!(s.plugins.directory_error.as_deref().is_some_and(|e| e.contains("connection refused")));
+
+    d.lock().unwrap().fail = None;
+    d.lock().unwrap().plugins[0].0.api = reissbrett_plugin::API_VERSION;
+    let newer = bundle("org.example.newer", "1.0.0");
+    let mut e = entry("org.example.newer", "1.0.0", &newer);
+    e.api = reissbrett_plugin::API_VERSION + 1;
+    d.lock().unwrap().plugins.push((e, newer));
+    let r = s.execute("plugin.directory.list", &json!({"server": "ws://127.0.0.1:9/"})).unwrap();
+    assert!(s.plugins.directory_error.is_none(), "a listing that worked clears it");
+    let marks: Vec<(&str, bool)> =
+        r["plugins"].as_array().unwrap().iter().map(|p| (p["id"].as_str().unwrap(), p["compatible"].as_bool().unwrap())).collect();
+    assert_eq!(marks, [(ID, true), ("org.example.newer", false)]);
 }
 
 #[test]

@@ -11,14 +11,16 @@ use serde_json::{Value, json};
 
 use crate::FigApp;
 use crate::export_panel::{export_files, export_layers, save_one, suggested_name};
-use crate::i18n::{self, tr, tr_noop, trf, trn};
+use crate::i18n::{tr, trf, trn};
 use crate::theme::{Tokens, regular, semibold};
 
 mod batch_rename;
 mod color_profile;
 mod context_copy;
 mod export;
+mod html_export;
 mod menu_input;
+mod preferences;
 
 pub use batch_rename::BatchRenameUi;
 use batch_rename::batch_rename_dialog;
@@ -29,8 +31,10 @@ use color_profile::color_profile_dialog;
 use context_copy::copy_dialog;
 use export::export_dialog;
 pub(crate) use export::{fig_exported, file_saved};
+use html_export::html_export_dialog;
 pub use menu_input::MenuInput;
 use menu_input::menu_input_dialog;
+pub use preferences::PrefsTab;
 pub mod branch_ui;
 pub mod credits;
 pub mod file_conflict;
@@ -48,7 +52,7 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 const ISSUES: &str = "https://github.com/storytold/figcraft/issues";
 
 /// What the desktop app says when its window couldn't open with `error` (no frame was drawn: the
-/// language is the one [`i18n::set`] picked from the preferences). `backend_set`: `WGPU_BACKEND`
+/// language is the one [`crate::i18n::set`] picked from the preferences). `backend_set`: `WGPU_BACKEND`
 /// named the graphics API, so the hint is to unset it rather than to try another one. `tried`: the
 /// graphics APIs the app already started again with, so naming another one wouldn't help.
 pub fn window_failed(error: &str, backend_set: bool, tried: Option<&str>) -> String {
@@ -103,30 +107,6 @@ pub(crate) fn top_window<'a>(title: &'a str, ctx: &Context, offset: egui::Vec2) 
 pub(crate) const FONTS_AT: egui::Vec2 = vec2(290.0, 120.0);
 pub(crate) const MISSING_FONTS_AT: egui::Vec2 = vec2(-250.0, 48.0);
 
-/// Gives the title-bar close button that egui draws for a window opened with `.open(..)` a
-/// translated name that says which window it closes ("Close Fonts"), as a button. egui names it
-/// "Close window", untranslated and the same on every window, and the app's own record of the
-/// control with the keyboard (`ui.inspect`) does not know it. `window` is the window's rectangle
-/// (what `show` returned); call it right after `show`.
-pub(crate) fn name_close_button(ctx: &Context, layer: egui::LayerId, window: Option<egui::Rect>, title: &str) {
-    let Some(window) = window else { return };
-    // The close button is the small square control nearest the window's top-right corner.
-    let found = ctx.viewport(|v| {
-        v.this_pass
-            .widgets
-            .get_layer(layer)
-            .filter(|w| w.sense.senses_click() && (w.rect.width() - w.rect.height()).abs() < 0.5 && w.rect.width() <= 32.0)
-            .min_by(|a, b| {
-                let d = |w: &egui::WidgetRect| w.rect.center().distance(window.right_top());
-                d(a).total_cmp(&d(b))
-            })
-            .map(|w| w.id)
-    });
-    if let Some(resp) = found.and_then(|id| ctx.read_response(id)) {
-        crate::a11y::named_button(&resp, &trf("Close {name}", &[("name", &title)]));
-    }
-}
-
 /// When the keyboard moves into one of `windows` (Tab, Shift+Tab, a command that asks for it), that
 /// window comes to the front: a control with the keyboard behind another window is hidden and
 /// Enter on it opens a popup nobody sees. Only a move raises it, so a click on the window in
@@ -145,13 +125,109 @@ pub(crate) fn raise_window_with_keyboard(ctx: &Context, windows: &[egui::Id]) {
     }
 }
 
-/// A window styled like the dialogs that the user can move.
+/// A window styled like the dialogs that the user can move: the dialog material (95 % of the panel
+/// colour; egui cannot blur what is behind it), R20 and 24 pt of outer space.
 pub(crate) fn floating<'a>(title: &'a str, ctx: &Context) -> egui::Window<'a> {
     let t = Tokens::get(ctx);
     egui::Window::new(title)
         .collapsible(false)
         .resizable(false)
-        .frame(egui::Frame::window(&ctx.global_style()).fill(t.panel).inner_margin(egui::Margin::same(20)))
+        .frame(egui::Frame::window(&ctx.global_style()).fill(t.glass_dialog).inner_margin(egui::Margin::same(24)))
+}
+
+/// The height of a dialog's header row.
+const HEADER_H: f32 = 48.0;
+/// The space a dialog keeps left, right and below its content.
+const DIALOG_PAD: i8 = 24;
+
+/// A dialog's header, drawn in `row`: the title on the left (12 pt, semibold), a round close
+/// button on the right, no rule under it. True when the close button was pressed. The close
+/// button is named "Close {title}".
+fn header(ui: &mut egui::Ui, row: egui::Rect, title: &str) -> bool {
+    let t = Tokens::get(ui.ctx());
+    ui.painter().text(egui::pos2(row.min.x + f32::from(DIALOG_PAD), row.center().y), Align2::LEFT_CENTER, title, semibold(12.0), t.text);
+    let close = egui::Rect::from_center_size(egui::pos2(row.max.x - 32.0, row.center().y), vec2(32.0, 32.0));
+    close_circle(ui, close, title)
+}
+
+/// The round close button of a dialog or popover header in `rect` (32 pt): named "Close {title}".
+/// True when pressed.
+pub(crate) fn close_circle(ui: &mut egui::Ui, rect: egui::Rect, title: &str) -> bool {
+    let t = Tokens::get(ui.ctx());
+    let resp = ui.interact(rect, ui.scope_id().with(("dialog_close", title)), Sense::click());
+    crate::a11y::named_button(&resp, &trf("Close {name}", &[("name", &title)]));
+    ui.painter().circle_filled(rect.center(), 16.0, t.field);
+    crate::anim::wash(ui, &resp, rect, CornerRadius::same(16), t.hover);
+    crate::icons::paint(ui.painter(), crate::widgets::icon_glyph_rect(rect), crate::icons::Icon::Close, t.icon);
+    resp.on_hover_text(tr("Close")).clicked()
+}
+
+/// A window shown as a dialog: the shared header (see [`header`]) instead of egui's title bar,
+/// content inset 24 on the left, right and below. `open` goes false when the header's close
+/// button is pressed (Escape is handled by [`keys`], for the dialogs it lists).
+pub(crate) trait DialogExt<'a> {
+    fn show_dialog<R>(
+        self,
+        ctx: &Context,
+        title: &str,
+        open: &mut bool,
+        add: impl FnOnce(&mut egui::Ui) -> R,
+    ) -> Option<egui::InnerResponse<Option<R>>>;
+}
+
+impl DialogExt<'_> for egui::Window<'_> {
+    fn show_dialog<R>(
+        self,
+        ctx: &Context,
+        title: &str,
+        open: &mut bool,
+        add: impl FnOnce(&mut egui::Ui) -> R,
+    ) -> Option<egui::InnerResponse<Option<R>>> {
+        let t = Tokens::get(ctx);
+        let style = ctx.global_style();
+        // The glass is painted by the content (over the blurred canvas), so the frame has none.
+        let frame = egui::Frame::window(&style).fill(egui::Color32::TRANSPARENT).inner_margin(egui::Margin::ZERO);
+        let radius = style.visuals.window_corner_radius.nw;
+        let mut close = false;
+        let shown = self.title_bar(false).frame(frame).show(ctx, |ui| {
+            let glass = ui.painter().add(egui::Shape::Noop);
+            // The header is drawn once the content has said how wide the dialog is.
+            let top = ui.cursor().min;
+            let title_w = ui.painter().layout_no_wrap(title.to_string(), semibold(12.0), t.text).size().x;
+            ui.set_min_width(title_w + 2.0 * f32::from(DIALOG_PAD) + 64.0);
+            ui.add_space(HEADER_H);
+            let out =
+                egui::Frame::NONE.inner_margin(egui::Margin { left: DIALOG_PAD, right: DIALOG_PAD, top: 0, bottom: DIALOG_PAD }).show(ui, add).inner;
+            let row = egui::Rect::from_min_max(top, egui::pos2(ui.min_rect().max.x, top.y + HEADER_H));
+            let surface = ui.min_rect();
+            let painter = ui.painter().clone();
+            let mut shapes: Vec<egui::Shape> = crate::canvas::published_frost_shape(ui.ctx(), surface, radius).into_iter().collect();
+            shapes.push(egui::Shape::rect_filled(surface, CornerRadius::same(radius), t.glass_dialog));
+            // The frame's own outline lies under the glass, so it is drawn again over it.
+            shapes.push(egui::Shape::rect_stroke(surface, CornerRadius::same(radius), style.visuals.window_stroke, egui::StrokeKind::Inside));
+            painter.set(glass, egui::Shape::Vec(shapes));
+            close = header(ui, row, title);
+            out
+        });
+        if close {
+            *open = false;
+        }
+        shown
+    }
+}
+
+/// A box of its own inside a dialog (a prompt, a confirmation, one family's details): the field
+/// colour and the control radius, as wide as the room. Returns what `add` returns.
+pub(crate) fn inset_box<R>(ui: &mut egui::Ui, t: &Tokens, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    egui::Frame::NONE
+        .fill(t.field)
+        .corner_radius(CornerRadius::same(crate::theme::RADIUS_CONTROL))
+        .inner_margin(egui::Margin::symmetric(12, 10))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            add(ui)
+        })
+        .inner
 }
 
 /// The About window's tabs.
@@ -180,19 +256,25 @@ pub const ABOUT_WIDTH: f32 = 660.0;
 
 /// The About window's tab row, drawn like the Design / Prototype tabs of the right panel.
 /// A row of tabs (the About window's, the shortcuts panel's): the current one highlighted.
+///
+/// Tabs are as tall as a control; a row too long for the window wraps to a second line, so none
+/// is out of reach. The current tab has a bar under its label, besides its colour.
 pub(crate) fn tab_strip<T: Copy + PartialEq>(ui: &mut egui::Ui, t: &Tokens, tabs: &[T], label: fn(T) -> &'static str, current: &mut T) {
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 2.0;
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = vec2(2.0, 2.0);
         for &tab in tabs {
             let label = label(tab);
             let active = *current == tab;
             let galley = ui.painter().layout_no_wrap(label.into(), semibold(11.0), if active { t.text } else { t.text_secondary });
-            let (r, resp) = ui.allocate_exact_size(vec2(galley.size().x + 16.0, 24.0), Sense::click());
+            let (r, resp) = ui.allocate_exact_size(vec2(galley.size().x + 16.0, crate::widgets::FIELD_H), Sense::click());
             crate::a11y::tab(&resp, label, active);
-            if active || resp.hovered() {
-                ui.painter().rect_filled(r, CornerRadius::same(5), t.hover);
+            crate::anim::wash_on(ui, &resp, active, r, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
+            if active {
+                let bar = egui::Rect::from_min_max(egui::pos2(r.min.x + 8.0, r.max.y - 3.0), egui::pos2(r.max.x - 8.0, r.max.y - 1.0));
+                ui.painter().rect_filled(bar, CornerRadius::same(1), t.accent_text);
             }
-            ui.painter().galley(egui::pos2(r.min.x + 8.0, r.center().y - galley.size().y / 2.0), galley, t.text);
+            crate::a11y::ring_around(ui, r, &resp);
+            ui.painter().galley(egui::pos2(r.min.x + 8.0, r.center().y - galley.size().y / 2.0 - 1.0), galley, t.text);
             if resp.clicked() {
                 *current = tab;
             }
@@ -256,6 +338,9 @@ pub fn keys(app: &mut FigApp, ctx: &Context) {
         || u.missing_fonts.take().is_some()
         || u.context.copy.take().is_some()
         || u.file_conflict.take().is_some()
+        || u.shortcuts_import.take().is_some()
+        || u.plugins_manage.confirm.take().is_some()
+        || u.plugin_form.take().is_some()
     {
         return;
     }
@@ -266,7 +351,15 @@ pub fn keys(app: &mut FigApp, ctx: &Context) {
         u.close_tab = None;
         return;
     }
-    for flag in [&mut u.confirm_close, &mut u.export_preview, &mut u.shortcuts_panel, &mut u.preferences, &mut u.about] {
+    for flag in [
+        &mut u.confirm_close,
+        &mut u.export_preview,
+        &mut u.html_export,
+        &mut u.shortcuts_panel,
+        &mut u.preferences,
+        &mut u.about,
+        &mut u.plugins_window,
+    ] {
         if std::mem::take(flag) {
             return;
         }
@@ -293,9 +386,14 @@ pub(crate) fn open(u: &crate::UiState) -> bool {
         || u.missing_fonts.is_some()
         || u.context.copy.is_some()
         || u.file_conflict.is_some()
+        || u.shortcuts_import.is_some()
+        || u.plugins_manage.confirm.is_some()
+        || u.plugin_form.is_some()
+        || u.plugins_window
         || u.confirm_close
         || matches!(u.close_tab, Some(crate::windows::TabClose::Ask(_)))
         || u.export_preview
+        || u.html_export
         || u.shortcuts_panel
         || u.preferences
         || u.about
@@ -316,8 +414,11 @@ pub fn show(app: &mut FigApp, ctx: &Context) {
     let t = Tokens::get(ctx);
     if app.ui.about {
         let mut open = true;
-        window(tr("About Reißbrett"), ctx).open(&mut open).show(ctx, |ui| {
-            ui.set_width(ABOUT_WIDTH);
+        let id = egui::Id::unique("about_window");
+        // Never wider than the screen leaves room for (the dialog's margins and a gap at each side).
+        let width = ABOUT_WIDTH.min((ctx.content_rect().width() - 96.0).max(320.0));
+        window(tr("About Reißbrett"), ctx).id(id).show_dialog(ctx, tr("About Reißbrett"), &mut open, |ui| {
+            ui.set_width(width);
             tab_strip(ui, &t, &AboutTab::ALL, AboutTab::label, &mut app.ui.about_tab);
             ui.add_space(12.0);
             match app.ui.about_tab {
@@ -330,192 +431,36 @@ pub fn show(app: &mut FigApp, ctx: &Context) {
             app.ui.about = false;
         }
     }
-    if app.ui.preferences {
-        let mut open = true;
-        window(tr("Preferences"), ctx).open(&mut open).show(ctx, |ui| {
-            ui.set_width(360.0);
-            // The window can be taller than a small screen (the Privacy section lists every place the
-            // app can reach out to): it scrolls inside the screen instead of running off it.
-            let room = (ctx.content_rect().height() - 160.0).max(240.0);
-            // The window offers only the room below its own top edge, which is little for a window
-            // centred on the screen: the area asks for the height its content had, up to `room`.
-            let kept = egui::Id::unique("preferences_content_height");
-            let want = ui.data(|d| d.get_temp::<f32>(kept)).unwrap_or(room).min(room);
-            let shown = egui::ScrollArea::vertical().max_height(room).min_scrolled_height(want).auto_shrink([false, true]).show(ui, |ui| {
-                let prefs = app.session.prefs.clone();
-                let mut toggles = vec![];
-                for (label, val, cmd) in [
-                    (tr("Keep tool selected after use"), prefs.keep_tool, "pref.keepTool"),
-                    (tr("Highlight layers on hover"), prefs.highlight_on_hover, "pref.highlightHover"),
-                    (tr("Rename duplicated layers"), prefs.rename_duplicates, "pref.renameDuplicates"),
-                    (tr("Show dimensions on objects"), prefs.show_dimensions, "pref.showDimensions"),
-                    (tr("Use number keys for opacity"), prefs.number_keys_opacity, "pref.numberKeysOpacity"),
-                    (tr("Scroll wheel zoom"), prefs.scroll_wheel_zoom, "pref.scrollWheelZoom"),
-                    (tr("Invert zoom direction"), prefs.invert_zoom, "pref.invertZoom"),
-                    (tr("Scroll wheel changes number fields"), prefs.wheel_steps_fields, "pref.wheelStepsFields"),
-                    (tr("Reduce motion"), prefs.reduce_motion, "pref.reduceMotion"),
-                ] {
-                    if crate::widgets::checkbox(ui, val, label) {
-                        toggles.push(cmd);
-                    }
-                }
-                // The cursors that glide to where an AI agent or another person changes the file.
-                let kept = prefs.view.get("view.agentCursors").copied().unwrap_or(true);
-                let cursors = reissbrett_engine::cmd::view::checked(&app.session, "view.agentCursors").unwrap_or(kept);
-                if crate::widgets::checkbox(ui, cursors, tr("Show agent cursors")) {
-                    if app.session.ds().is_ok() {
-                        toggles.push("view.agentCursors");
-                    } else {
-                        // No file open: the preference alone changes, for the files opened later.
-                        app.session.prefs.view.insert("view.agentCursors".into(), !cursors);
-                        app.session.prefs_unsaved = true;
-                    }
-                }
-                if app.services.reduce_motion() {
-                    crate::widgets::label(ui, tr("Your system asks for reduced motion: animations stay off."), t.text_secondary);
-                }
-                // The browser has no files to save to.
-                if !cfg!(target_arch = "wasm32") && crate::widgets::checkbox(ui, prefs.auto_save, tr("Save files automatically")) {
-                    toggles.push("pref.autoSave");
-                }
-                if !cfg!(target_arch = "wasm32") && crate::widgets::checkbox(ui, prefs.start_on_home, tr("Start on the Home screen")) {
-                    toggles.push("pref.startOnHome");
-                }
-                for c in toggles {
-                    app.run(c, json!({}));
-                }
-                // Where the app registers itself as the opener of invite links (Windows).
-                if let Some(on) = app.session.invite_links_on() {
-                    if crate::widgets::checkbox(ui, on, tr("Open invite links in Reißbrett")) {
-                        app.run("collab.registerLinks", json!({"on": !on}));
-                    }
-                    crate::widgets::label(
-                        ui,
-                        tr("figcraft:// links from a browser, chat or email open this app and join the session."),
-                        t.text_secondary,
-                    );
-                }
-                ui.add_space(8.0);
-                ui.horizontal(|ui| {
-                    ui.label(tr("Your name"));
-                    crate::live::name_field(app, ui, egui::Id::unique("pref_user_name"), 160.0);
-                });
-                ui.add_space(8.0);
-                ui.horizontal(|ui| {
-                    ui.label(tr("Server for online sharing"));
-                    // Where Share ▸ Online keeps files and join codes are asked; no key here
-                    // (preferences are saved as text).
-                    let name = tr("Server for online sharing");
-                    if let Some(url) =
-                        crate::widgets::text_field_named(ui, egui::Id::unique("pref_publish_server"), &prefs.publish_server, 220.0, name)
-                    {
-                        app.run("pref.publishServer", json!({"url": url}));
-                    }
-                    let usual = prefs.publish_server == reissbrett_engine::live::DEFAULT_SERVER;
-                    if crate::widgets::button(ui, tr("Reset"), false, !usual).on_hover_text(tr("Back to the Reißbrett server")).clicked() {
-                        app.run("pref.publishServer", json!({}));
-                    }
-                });
-                if prefs.publish_server.is_empty() {
-                    crate::widgets::label(ui, tr("Online sharing is off: files are shared on the local network only."), t.text_secondary);
-                }
-                // The browser build has no refresh token to keep and no browser to open.
-                if !cfg!(target_arch = "wasm32") {
-                    ui.add_space(8.0);
-                    crate::server_account::section(app, ui);
-                }
-                ui.add_space(8.0);
-                ui.horizontal(|ui| {
-                    ui.label(tr("Nudge amount"));
-                    let mut small = prefs.nudge_small;
-                    let mut big = prefs.nudge_big;
-                    let a = ui.add(egui::DragValue::new(&mut small).range(0.1..=100.0));
-                    let b = ui.add(egui::DragValue::new(&mut big).range(1.0..=1000.0));
-                    if a.changed() || b.changed() {
-                        app.run("pref.nudge", json!({"small": small, "big": big}));
-                    }
-                });
-                ui.add_space(8.0);
-                interface_size(app, ui, prefs.ui_scale);
-                ui.add_space(8.0);
-                crate::board_bar::grid_settings(app, ui);
-                ui.add_space(8.0);
-                ui.horizontal(|ui| {
-                    ui.label(tr("Theme"));
-                    for (l, c) in
-                        [(tr_noop("Light"), "view.themeLight"), (tr_noop("Dark"), "view.themeDark"), (tr_noop("System"), "view.themeSystem")]
-                    {
-                        if ui.selectable_label(app.session.prefs.theme.eq_ignore_ascii_case(l), tr(l)).clicked() {
-                            app.run(c, json!({}));
-                        }
-                    }
-                });
-                ui.add_space(8.0);
-                ui.horizontal(|ui| {
-                    ui.label(tr("Language"));
-                    // Each language by its own name; System follows the OS (the browser on the web).
-                    let langs = || {
-                        [("system", tr("System"))]
-                            .into_iter()
-                            .chain(i18n::languages().iter().filter(|l| crate::cjk::can_show(l.code)).map(|l| (l.code, l.name)))
-                    };
-                    let on = |code: &str| app.session.prefs.language.eq_ignore_ascii_case(code);
-                    let selected = langs().find(|(code, _)| on(code)).map_or(tr("System"), |(_, name)| name);
-                    let resp = crate::widgets::dropdown(ui, selected, 220.0, None);
-                    let mut pick = None;
-                    // Vertical-only fallback: keep the menu anchored to the dropdown's start edge.
-                    let alt = if ui.style().right_to_left { &[egui::RectAlign::TOP_END] } else { &[egui::RectAlign::TOP_START] };
-                    crate::right::menu_popup(&resp).align_alternatives(alt).show(|ui| {
-                        egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
-                            for (code, name) in langs() {
-                                if crate::right::menu_check(ui, on(code), name, "") {
-                                    pick = Some(code);
-                                    ui.close();
-                                }
-                            }
-                        });
-                    });
-                    if let Some(code) = pick {
-                        app.run("pref.language", json!({"language": code}));
-                        ui.ctx().request_repaint();
-                    }
-                });
-                if let Some(lang) = i18n::current().filter(|l| l.draft) {
-                    let note = trf("{language}: draft translation, waiting for a native speaker's review.", &[("language", &lang.name)]);
-                    crate::widgets::label(ui, &note, t.text_secondary);
-                }
-                crate::privacy_prefs::section(app, ui);
-            });
-            ui.data_mut(|d| d.insert_temp(kept, shown.content_size.y));
-        });
-        if !open {
-            app.ui.preferences = false;
-        }
-    }
+    preferences::show(app, ctx);
     crate::shortcuts_panel::show(app, ctx);
     if let Some((mut find, mut replace)) = app.ui.find.clone() {
         let mut open = true;
         let mut action = None;
-        egui::Window::new(tr("Find and replace"))
-            .id(egui::Id::unique("Find and replace"))
-            .open(&mut open)
-            .anchor(Align2::LEFT_TOP, vec2(260.0, 120.0))
-            .resizable(false)
-            .show(ctx, |ui| {
-                ui.set_width(280.0);
-                let r = ui.add(egui::TextEdit::singleline(&mut find).hint_text(tr("Find")).desired_width(260.0));
+        let id = egui::Id::unique("Find and replace");
+        floating(tr("Find and replace"), ctx).id(id).anchor(Align2::LEFT_TOP, vec2(260.0, 120.0)).show_dialog(
+            ctx,
+            tr("Find and replace"),
+            &mut open,
+            |ui| {
+                ui.set_width(300.0);
+                let r = crate::widgets::text_input(ui, egui::Id::unique("find_text"), &mut find, 300.0, tr("Find"));
+                crate::a11y::text(&r, tr("Find"), &find);
                 crate::widgets::select_all_on_focus(ui, &r, &find);
-                let r = ui.add(egui::TextEdit::singleline(&mut replace).hint_text(tr("Replace with")).desired_width(260.0));
+                ui.add_space(6.0);
+                let r = crate::widgets::text_input(ui, egui::Id::unique("find_replace_text"), &mut replace, 300.0, tr("Replace with"));
+                crate::a11y::text(&r, tr("Replace with"), &replace);
                 crate::widgets::select_all_on_focus(ui, &r, &replace);
+                ui.add_space(12.0);
                 ui.horizontal(|ui| {
-                    if ui.button(tr("Find")).clicked() {
+                    if crate::widgets::button(ui, tr("Find"), false, true).clicked() {
                         action = Some(false);
                     }
-                    if ui.button(tr("Replace all")).clicked() {
+                    if crate::widgets::button(ui, tr("Replace all"), true, true).clicked() {
                         action = Some(true);
                     }
                 });
-            });
+            },
+        );
         if let Some(rep) = action
             && !find.is_empty()
         {
@@ -540,9 +485,13 @@ pub fn show(app: &mut FigApp, ctx: &Context) {
     if app.ui.export_preview {
         export_dialog(app, ctx);
     }
+    if app.ui.html_export {
+        html_export_dialog(app, ctx);
+    }
     copy_dialog(app, ctx);
     color_profile_dialog(app, ctx);
     crate::plugins_ui::show(app, ctx);
+    crate::live::share_account::dialog(app, ctx);
     crate::live::join_dialog(app, ctx);
     crate::live::publish_dialog(app, ctx);
     crate::online::dialogs(app, ctx);

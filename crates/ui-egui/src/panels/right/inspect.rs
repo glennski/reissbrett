@@ -8,11 +8,11 @@ use super::{
 /// variable it comes from. Clicking a row copies its value.
 pub(crate) fn inspect_section(app: &mut FigApp, ui: &mut Ui, s: &reissbrett_engine::devinspect::Section) {
     let t = Tokens::get(ui.ctx());
-    widgets::separator(ui);
+    widgets::divider(ui);
     let (hr, _) = ui.allocate_exact_size(vec2(ui.available_width(), 32.0), Sense::hover());
     let rtl = widgets::rtl(ui);
     let align = if rtl { Align2::RIGHT_CENTER } else { Align2::LEFT_CENTER };
-    ui.painter().text(pos2(widgets::flip_x(rtl, hr, hr.min.x + PAD), hr.center().y), align, tr(s.title), semibold(11.0), t.text);
+    ui.painter().text(pos2(widgets::flip_x(rtl, hr, hr.min.x + PAD), hr.center().y), align, tr(s.title), semibold(widgets::CONTROL_FONT), t.text);
     for p in &s.rows {
         prop_row(app, ui, p);
     }
@@ -25,9 +25,7 @@ pub(crate) fn prop_row(app: &mut FigApp, ui: &mut Ui, p: &reissbrett_engine::dev
     let t = Tokens::get(ui.ctx());
     let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 26.0), Sense::click());
     let resp = resp.tip(trf("Copy {value}", &[("value", &p.value)]));
-    if resp.hovered() {
-        ui.painter().rect_filled(r.shrink2(vec2(8.0, 0.0)), CornerRadius::same(5), t.hover);
-    }
+    crate::anim::wash(ui, &resp, r.shrink2(vec2(8.0, 0.0)), CornerRadius::same(5), t.hover);
     let painter = ui.painter();
     // The engine's property labels ("Width") are keys of their own.
     let label = tr(&p.label);
@@ -86,7 +84,7 @@ const ASSET_THUMB: f32 = 40.0;
 /// export settings.
 fn inspect_assets(app: &mut FigApp, ui: &mut Ui, doc: &Document, assets: &[reissbrett_engine::devinspect::Asset]) {
     let t = Tokens::get(ui.ctx());
-    widgets::separator(ui);
+    widgets::divider(ui);
     let export_all = [(Icon::Export, tr("Export all"))];
     let all = widgets::section_header(ui, tr("Assets"), if assets.is_empty() { &[] } else { &export_all }, false).is_some();
     if assets.is_empty() {
@@ -106,13 +104,14 @@ fn inspect_assets(app: &mut FigApp, ui: &mut Ui, doc: &Document, assets: &[reiss
     for a in assets {
         let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), ASSET_ROW_H), Sense::click());
         let resp = resp.tip(trf("Export {name}", &[("name", &a.name)]));
-        if resp.hovered() {
-            ui.painter().rect_filled(r.shrink2(vec2(8.0, 1.0)), CornerRadius::same(6), t.hover);
+        crate::anim::wash(ui, &resp, r.shrink2(vec2(8.0, 1.0)), CornerRadius::same(6), t.hover);
+        let over = crate::anim::hover(ui, &resp, true);
+        if over > 0.0 {
             icons::paint(
                 ui.painter(),
                 Rect::from_center_size(pos2(r.max.x - widgets::PAD_RIGHT - 6.0, r.center().y), vec2(12.0, 12.0)),
                 Icon::Export,
-                t.icon,
+                t.icon.gamma_multiply(over),
             );
         }
         // The preview, as exporting it paints it (a slice shows the page under it). Rows scrolled
@@ -148,12 +147,8 @@ fn inspect_assets(app: &mut FigApp, ui: &mut Ui, doc: &Document, assets: &[reiss
         let btn = Rect::from_min_size(pos2(x, r.min.y + 31.0), vec2(74.0, 20.0));
         let btn_resp = ui.interact(btn, Id::unique(("inspect_asset_format", a.id)), Sense::click());
         a11y::combo(&btn_resp, tr("Format"), fmt.label(), a11y::menu_open(&btn_resp));
-        if btn_resp.hovered() {
-            ui.painter().rect_filled(btn, CornerRadius::same(5), t.field);
-            ui.painter().rect_stroke(btn, CornerRadius::same(5), Stroke::new(1.0, t.field_hover_border), egui::StrokeKind::Inside);
-        } else {
-            ui.painter().rect_filled(btn, CornerRadius::same(5), t.field);
-        }
+        ui.painter().rect_filled(btn, CornerRadius::same(5), t.field);
+        crate::anim::ring(ui, &btn_resp, btn, CornerRadius::same(5), Stroke::new(1.0, t.field_hover_border));
         ui.painter().text(pos2(btn.min.x + 8.0, btn.center().y), Align2::LEFT_CENTER, fmt.label(), regular(11.0), t.text);
         icons::paint(ui.painter(), Rect::from_center_size(pos2(btn.max.x - 9.0, btn.center().y), vec2(10.0, 10.0)), Icon::Chevron, t.icon_secondary);
         menu_popup(&btn_resp).show(|ui| {
@@ -199,7 +194,7 @@ pub(super) fn inspect(app: &mut FigApp, ui: &mut Ui) {
     };
     // The layer's name on one line: a long one ends with an ellipsis and shows in full on hover (#1650).
     let name = doc.node(first).map(|n| n.name.replace(['\r', '\n'], " ")).unwrap_or_default();
-    let shown = widgets::elide_font(ui, &name, ui.available_width() - PAD - widgets::PAD_RIGHT, semibold(11.0));
+    let shown = widgets::elide_font(ui, &name, ui.available_width() - PAD - widgets::PAD_RIGHT, semibold(widgets::CONTROL_FONT));
     let (_, header) = widgets::section_header_resp(ui, &shown, &[], false);
     if shown != name {
         header.on_hover_text(name);
@@ -233,7 +228,7 @@ pub(super) fn inspect(app: &mut FigApp, ui: &mut Ui) {
     let lang = ui.data(|d| d.get_temp::<usize>(lang_id)).and_then(|i| CodeLang::ALL.get(i).copied()).unwrap_or_default();
     // A component tried with other property values: its code replaces the layer's below.
     let played = crate::dev_mode::playground_section(app, ui, &doc, first, lang);
-    widgets::separator(ui);
+    widgets::divider(ui);
     let copy = widgets::section_header(ui, tr("Code"), &[(Icon::Export, tr("Copy"))], false).is_some();
     // Pixels or rem (of a 16 px root) for the web languages.
     let rem_id = Id::unique("inspect_rem");

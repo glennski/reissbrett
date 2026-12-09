@@ -140,6 +140,8 @@ impl Store {
             ip: ip.map(|i| i.to_string()),
             opened: 0,
             account: account.map(str::to_string),
+            members: Vec::new(),
+            invites: Vec::new(),
         };
         let kept: Vec<Link> = made.iter().flat_map(|((e, _), (v, _))| [e.clone(), v.clone()]).collect();
         let dir = self.dir(&id);

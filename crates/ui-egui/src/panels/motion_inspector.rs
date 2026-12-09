@@ -74,9 +74,7 @@ pub fn section(app: &mut FigApp, ui: &mut Ui, doc: &Document, sel: &[NodeId]) ->
         let resp = ui.interact(button, ui.scope_id().with(("motion_key", prop.path())), Sense::click());
         let label = trf("{property}: {action}", &[("property", &name), ("action", &action.label())]);
         a11y::toggle(&resp, &label, has_key);
-        if resp.hovered() {
-            ui.painter().rect_filled(button, CornerRadius::same(5), t.hover);
-        }
+        crate::anim::wash(ui, &resp, button, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
         let c = button.center();
         let r = 5.5;
         let points = vec![c + vec2(0.0, -r), c + vec2(r, 0.0), c + vec2(0.0, r), c + vec2(-r, 0.0)];

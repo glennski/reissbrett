@@ -488,6 +488,20 @@ pub fn specs() -> Vec<CommandSpec> {
         spec!("pref.highlightHover", "Highlight layers on hover", "{on?}", false, |s, p| pref(s, p, |x| &mut x.highlight_on_hover)),
         spec!("pref.renameDuplicates", "Rename duplicated layers", "{on?}", false, |s, p| pref(s, p, |x| &mut x.rename_duplicates)),
         spec!("pref.showDimensions", "Show dimensions on objects", "{on?}", false, |s, p| pref(s, p, |x| &mut x.show_dimensions)),
+        spec!(
+            "pref.canvasDots",
+            "Show dot grid",
+            "{on?}  a faint grid of dots on the design canvas behind the page's layers (a layer that covers it hides the dots under it; they thin out when zoomed far out); on by default, kept between runs. A view setting only: it adds no layer to the file and is not in exports or file covers; the board grid (`board.grid`) is separate → {on}",
+            false,
+            |s, p| pref(s, p, |x| &mut x.canvas_dots)
+        ),
+        spec!(
+            "pref.agentPreview",
+            "Preview agent changes",
+            "{on?}  while an attached AI agent changes the file, the canvas first shows the earlier state, then the agent's cursor arrives, an area in its colour is drawn, and only then the change appears; on by default, kept between runs. Needs `view.agentCursors` on and is off with reduced motion (`pref.reduceMotion` or the system's): the change then shows at once. A view setting only: the agent's results, the file, saving, exports, undo and live sessions never wait for it → {on}",
+            false,
+            |s, p| pref(s, p, |x| &mut x.agent_preview)
+        ),
         spec!("pref.numberKeysOpacity", "Use number keys for opacity", "{on?}", false, |s, p| pref(s, p, |x| &mut x.number_keys_opacity)),
         spec!(
             "pref.scrollWheelZoom",

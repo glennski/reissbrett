@@ -35,12 +35,12 @@ pub fn handle(cx: &Ctx, req: &Req) -> Option<HttpResponse> {
 }
 
 /// An error answer.
-fn fail(status: u16, code: &str, message: &str) -> HttpResponse {
+pub(super) fn fail(status: u16, code: &str, message: &str) -> HttpResponse {
     answer(status, &json!({"error": code, "message": message}))
 }
 
 /// A JSON answer.
-fn answer(status: u16, body: &Value) -> HttpResponse {
+pub(super) fn answer(status: u16, body: &Value) -> HttpResponse {
     HttpResponse::new(status, "application/json", body.to_string())
 }
 
@@ -49,8 +49,8 @@ fn no_content() -> HttpResponse {
 }
 
 /// Who is asking, and how.
-struct Asker {
-    account: Account,
+pub(super) struct Asker {
+    pub(super) account: Account,
     /// The web session's token or the access token presented.
     token: String,
     /// It came with the session cookie (not a bearer token).
@@ -67,7 +67,21 @@ fn route(cx: &Ctx, req: &Req, path: &str) -> HttpResponse {
         _ => {}
     }
     // Everything else is the account's own; what is no route at all is told before who asks.
-    let known = matches!(segments.as_slice(), ["me"] | ["session"] | ["ws-ticket"] | ["files"] | ["files", _] | ["session", "refresh"]);
+    let known = matches!(
+        segments.as_slice(),
+        ["me"]
+            | ["session"]
+            | ["ws-ticket"]
+            | ["files"]
+            | ["files", _]
+            | ["files", _, "cover"]
+            | ["session", "refresh"]
+            | ["files", _, "access"]
+            | ["files", _, "invitations"]
+            | ["files", _, "invitations", _]
+            | ["files", _, "invitations", _, "resend"]
+            | ["files", _, "members", _]
+    );
     if !known {
         return fail(404, "not_found", "There is no such request.");
     }
@@ -81,10 +95,19 @@ fn route(cx: &Ctx, req: &Req, path: &str) -> HttpResponse {
         ("GET", ["me"]) => me(cx, &who),
         ("DELETE", ["session"]) => sign_out(cx, &who),
         ("GET", ["ws-ticket"]) => ticket(cx, &who),
-        ("GET", ["files"]) => answer(200, &json!(cx.store.with(|s| s.account_files(&who.account.id)))),
+        ("GET", ["files"]) => list(cx, &who),
+        ("GET", ["files", id, "access"]) => access(cx, &who, id),
+        ("POST", ["files", id, "invitations"]) => invite(cx, req, &who, id),
+        ("PATCH", ["files", id, "invitations", invitation]) => invitation_role(cx, req, &who, id, invitation),
+        ("DELETE", ["files", id, "invitations", invitation]) => revoke(cx, &who, id, invitation),
+        ("POST", ["files", id, "invitations", invitation, "resend"]) => resend(cx, &who, id, invitation),
+        ("PATCH", ["files", id, "members", member]) => member_role(cx, req, &who, id, member),
+        ("DELETE", ["files", id, "members", member]) => remove_member(cx, &who, id, member),
         ("POST", ["files"]) => create(cx, req, &who),
         ("PATCH", ["files", id]) => rename(cx, req, &who, id),
         ("DELETE", ["files", id]) => remove(cx, &who, id),
+        ("GET", ["files", id, "cover"]) => super::covers::get(cx, req, &who, id),
+        ("POST", ["files", id, "cover"]) => super::covers::set(cx, req, &who, id),
         _ => fail(405, "method_not_allowed", "That request doesn't take this method.").with("Allow", "GET, POST, PATCH, DELETE"),
     }
 }
@@ -121,7 +144,9 @@ fn account_json(a: &Account) -> Value {
     json!({"id": a.id, "name": a.name, "email": a.email, "admin": a.admin})
 }
 
-fn me(_cx: &Ctx, who: &Asker) -> HttpResponse {
+fn me(cx: &Ctx, who: &Asker) -> HttpResponse {
+    // Signing in with the address an invitation names is what accepts it: the page asks who it is first.
+    cx.store.with(|s| s.claim_invitations(&who.account));
     let mut body = account_json(&who.account);
     // The page's own requests carry it back as the `X-CSRF` header.
     if who.cookie
@@ -133,7 +158,7 @@ fn me(_cx: &Ctx, who: &Asker) -> HttpResponse {
 }
 
 /// The JSON a request carries, or the answer that says why not.
-fn body(req: &Req) -> Result<Value, HttpResponse> {
+pub(super) fn body(req: &Req) -> Result<Value, HttpResponse> {
     let kind = req.http.header("content-type").unwrap_or_default().to_ascii_lowercase();
     if !kind.starts_with("application/json") {
         return Err(fail(415, "unsupported_media_type", "Send JSON (Content-Type: application/json)."));
@@ -238,6 +263,83 @@ fn refused(e: AccountError) -> HttpResponse {
         AccountError::Missing => fail(404, "not_found", "There is no such file in your account."),
         AccountError::Limit(m) => fail(409, "limit_reached", &m),
         AccountError::Refused(m) => fail(400, "refused", &m),
+        AccountError::Forbidden(m) => fail(403, "forbidden", &m),
+        AccountError::Duplicate(m) => fail(409, "duplicate", &m),
+    }
+}
+
+/// The account's files, including those others gave it a role in; invitations for its address
+/// are accepted first, so a file someone invited it to is in the list the first time it asks.
+fn list(cx: &Ctx, who: &Asker) -> HttpResponse {
+    answer(
+        200,
+        &json!(cx.store.with(|s| {
+            s.claim_invitations(&who.account);
+            s.account_files(&who.account.id)
+        })),
+    )
+}
+
+fn access(cx: &Ctx, who: &Asker, id: &str) -> HttpResponse {
+    match cx.store.with(|s| s.account_access(&who.account, id)) {
+        Ok(list) => answer(200, &json!(list)),
+        Err(e) => refused(e),
+    }
+}
+
+/// `POST /files/{id}/invitations` `{email, role}`: the invitation waits for the account with that
+/// address; this server sends no email (`mail_delivery` of the access list says so).
+fn invite(cx: &Ctx, req: &Req, who: &Asker, id: &str) -> HttpResponse {
+    let v = match body(req) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    match cx.store.with(|s| s.invite_to_file(&who.account, id, text(&v, "email"), text(&v, "role"))) {
+        Ok(i) => answer(201, &json!(i)),
+        Err(e) => refused(e),
+    }
+}
+
+fn invitation_role(cx: &Ctx, req: &Req, who: &Asker, id: &str, invitation: &str) -> HttpResponse {
+    let v = match body(req) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    match cx.store.with(|s| s.set_invitation_role(&who.account, id, invitation, text(&v, "role"))) {
+        Ok(i) => answer(200, &json!(i)),
+        Err(e) => refused(e),
+    }
+}
+
+fn revoke(cx: &Ctx, who: &Asker, id: &str, invitation: &str) -> HttpResponse {
+    match cx.store.with(|s| s.revoke_invitation(&who.account, id, invitation)) {
+        Ok(()) => no_content(),
+        Err(e) => refused(e),
+    }
+}
+
+fn resend(cx: &Ctx, who: &Asker, id: &str, invitation: &str) -> HttpResponse {
+    match cx.store.with(|s| s.resend_invitation(&who.account, id, invitation)) {
+        Ok(i) => answer(200, &json!(i)),
+        Err(e) => refused(e),
+    }
+}
+
+fn member_role(cx: &Ctx, req: &Req, who: &Asker, id: &str, member: &str) -> HttpResponse {
+    let v = match body(req) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    match cx.store.with(|s| s.set_member_role(&who.account, id, member, text(&v, "role"))) {
+        Ok(()) => answer(200, &json!({"account": member, "role": text(&v, "role").trim().to_ascii_lowercase()})),
+        Err(e) => refused(e),
+    }
+}
+
+fn remove_member(cx: &Ctx, who: &Asker, id: &str, member: &str) -> HttpResponse {
+    match cx.store.with(|s| s.remove_member(&who.account, id, member)) {
+        Ok(()) => no_content(),
+        Err(e) => refused(e),
     }
 }
 
@@ -291,7 +393,10 @@ fn rename(cx: &Ctx, req: &Req, who: &Asker, id: &str) -> HttpResponse {
 
 fn remove(cx: &Ctx, who: &Asker, id: &str) -> HttpResponse {
     match cx.store.with(|s| s.remove_account_file(&who.account.id, id)) {
-        Ok(()) => no_content(),
+        Ok(()) => {
+            super::covers::forget(cx, &who.account.id, id);
+            no_content()
+        }
         Err(e) => refused(e),
     }
 }

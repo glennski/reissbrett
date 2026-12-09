@@ -52,8 +52,8 @@ pub(crate) fn show(app: &mut FigApp, ui: &Ui, pill: Rect) {
             a11y::toggle(&resp, label, on);
             if on {
                 ui.painter().rect_stroke(r.expand(3.0), CornerRadius::same(7), Stroke::new(2.0, t.accent), StrokeKind::Inside);
-            } else if resp.hovered() {
-                ui.painter().rect_filled(r.expand(2.0), CornerRadius::same(6), t.hover);
+            } else {
+                crate::anim::wash(ui, &resp, r.expand(2.0), CornerRadius::same(6), t.hover);
             }
             x += SWATCH + GAP;
             (resp, r)
@@ -141,8 +141,8 @@ fn eraser(app: &mut FigApp, ui: &Ui, pill: Rect) {
                 a11y::toggle(&resp, label, on);
                 if on {
                     ui.painter().rect_stroke(r.shrink(1.0), CornerRadius::same(6), Stroke::new(2.0, t.accent), StrokeKind::Inside);
-                } else if resp.hovered() {
-                    ui.painter().rect_filled(r, CornerRadius::same(6), t.hover);
+                } else {
+                    crate::anim::wash(ui, &resp, r, CornerRadius::same(6), t.hover);
                 }
                 // Growing dots: the sizes reach 4, 10 and 20 points, more than a cell shows.
                 ui.painter().circle_filled(r.center(), 3.0 + 3.0 * i as f32, t.icon);

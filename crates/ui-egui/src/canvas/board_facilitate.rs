@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use egui::{Align2, Color32, CornerRadius, Rect, RichText, Stroke, Ui, pos2, vec2};
-use reissbrett_doc::BoardTimer;
+use reissbrett_doc::{BoardTimer, VOTE_QUESTION_MAX};
 use reissbrett_engine::cmd::facilitate::{self, BADGE_PX};
 use serde_json::{Value, json};
 
@@ -15,6 +15,10 @@ use crate::theme::{Tokens, regular, semibold};
 use crate::widgets;
 
 const CELL: f32 = 28.0;
+/// The most width a running vote's question takes in the pill.
+const QUESTION_PILL_W: f32 = 220.0;
+/// The width of the vote dialogs.
+const DIALOG_W: f32 = 360.0;
 /// The presets the timer offers (minutes).
 const PRESETS: [u32; 5] = [1, 3, 5, 10, 15];
 /// What a vote can be on, as `board.vote {on}` takes it.
@@ -24,7 +28,7 @@ const SCOPES: [(&str, &str); 3] = [("all", tr_noop("All objects")), ("stickies",
 /// board), or running (your votes left).
 enum VoteView {
     Off { results: bool },
-    Running { left: u32 },
+    Running { left: u32, question: String, ends: Option<u64> },
 }
 
 fn vote_view(app: &FigApp) -> VoteView {
@@ -32,7 +36,7 @@ fn vote_view(app: &FigApp) -> VoteView {
     match &doc.vote {
         Some(vote) if !vote.ended => {
             let used: u32 = facilitate::mine(doc, &facilitate::voter(&app.session, &Value::Null)).iter().map(|m| m.1).sum();
-            VoteView::Running { left: vote.per_person.saturating_sub(used) }
+            VoteView::Running { left: vote.per_person.saturating_sub(used), question: vote.question.clone(), ends: vote.ends }
         }
         ended => VoteView::Off { results: ended.is_some() || !doc.vote_history.is_empty() },
     }
@@ -46,6 +50,19 @@ pub fn show(app: &mut FigApp, ctx: &egui::Context, canvas: Rect) {
     }
     let timer = doc.timer;
     let now = facilitate::now_ms();
+    // A vote with a time limit wakes the pill each second and closes itself when it is up.
+    if let Some(ends) = doc.vote.as_ref().filter(|v| !v.ended).and_then(|v| v.ends) {
+        if ends <= now {
+            // Once for this vote, whatever the answer: a refusal is not asked again every frame.
+            let tried = egui::Id::unique(("board_vote_auto_end", ends));
+            if app.session.active_read_only().is_none() && !ctx.data(|d| d.get_temp::<bool>(tried).unwrap_or(false)) {
+                ctx.data_mut(|d| d.insert_temp(tried, true));
+                app.run("board.vote", json!({"action": "end"}));
+            }
+        } else {
+            ctx.request_repaint_after(Duration::from_millis((ends - now) % 1000 + 5));
+        }
+    }
     if let Some(left) = timer.filter(|t| matches!(t, BoardTimer::Running { .. })).map(|t| t.left(now)).filter(|l| *l > 0) {
         // Wake when the shown second changes; nothing else ticks.
         ctx.request_repaint_after(Duration::from_millis(left % 1000 + 5));
@@ -167,12 +184,32 @@ fn vote_part(app: &mut FigApp, ui: &mut Ui, vote: VoteView, editable: bool, t: &
                 results_popup(app, &resp, editable);
             }
         }
-        VoteView::Running { left } => {
+        VoteView::Running { left, question, ends } => {
             let (r, resp) = ui.allocate_exact_size(vec2(20.0, CELL), egui::Sense::hover());
             icons::paint(ui.painter(), Rect::from_center_size(r.center(), vec2(16.0, 16.0)), Icon::Vote, t.accent_text);
             let hint = tr("Click objects to vote; click your badge to take a vote back");
             resp.on_hover_text(hint);
+            // While it runs the question is cut to fit the pill; the whole of it shows in the
+            // results and as a tip.
+            if !question.is_empty() {
+                let shown = widgets::elide(ui, &question, QUESTION_PILL_W);
+                let resp = ui.label(RichText::new(shown.as_str()).font(semibold(12.0)).color(t.text));
+                if shown != question {
+                    resp.on_hover_text(question.as_str());
+                }
+                ui.add_space(6.0);
+            }
             ui.label(RichText::new(trn("{n} votes left", left as usize, &[])).font(regular(12.0)).color(t.text)).on_hover_text(hint);
+            if let Some(ends) = ends {
+                // The time left, as wide as the same clock in zeros so the pill keeps its size.
+                let text = facilitate::clock(ends.saturating_sub(facilitate::now_ms()));
+                let zeros: String = text.chars().map(|c| if c.is_ascii_digit() { '0' } else { c }).collect();
+                let w = ui.painter().layout_no_wrap(zeros, semibold(12.0), t.text).size().x;
+                ui.add_space(6.0);
+                let (r, resp) = ui.allocate_exact_size(vec2(w + 2.0, CELL), egui::Sense::hover());
+                ui.painter().text(r.left_center(), Align2::LEFT_CENTER, text, semibold(12.0), t.text);
+                resp.on_hover_text(tr("Time left in the vote"));
+            }
             ui.add_space(4.0);
             if editable && widgets::button(ui, tr("End vote"), true, true).clicked() {
                 app.run("board.vote", json!({"action": "end"}));
@@ -184,20 +221,34 @@ fn vote_part(app: &mut FigApp, ui: &mut Ui, vote: VoteView, editable: bool, t: &
 /// The vote button's popover: votes per person, what to vote on, Start.
 fn vote_popup(app: &mut FigApp, anchor: &egui::Response) {
     let selected = !app.session.selection().is_empty();
-    crate::right::menu_popup(anchor).width(236.0).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
+    crate::right::menu_popup(anchor).width(DIALOG_W).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
         ui.spacing_mut().item_spacing.y = 6.0;
-        ui.add_space(2.0);
-        ui.label(RichText::new(tr("Voting session")).font(semibold(12.0)));
+        dialog_header(ui, tr("Voting session"), |_| {});
         let (votes_id, on_id) = (egui::Id::unique("board_vote_votes"), egui::Id::unique("board_vote_on"));
         let mut votes: u32 = ui.data(|d| d.get_temp(votes_id)).unwrap_or(3);
         let mut on: usize = ui.data(|d| d.get_temp(on_id)).unwrap_or(0);
         if on == 2 && !selected {
             on = 0;
         }
+        let question_id = egui::Id::unique("board_vote_question");
+        let mut question: String = ui.data(|d| d.get_temp(question_id)).unwrap_or_default();
+        let secondary = Tokens::get(ui.ctx()).text_secondary;
+        widgets::label(ui, tr("Question"), secondary);
+        let field = egui::Id::unique("board_vote_question_field");
+        let width = ui.available_width();
+        if let Some(v) = widgets::text_field(ui, field, &question, width, tr("What is the vote about?")) {
+            // Longer than the vote takes: cut here, and the counter says so.
+            question = v.chars().take(VOTE_QUESTION_MAX).collect();
+        }
+        if !question.is_empty() {
+            widgets::label(ui, &trf("{n} of {max}", &[("n", &question.chars().count()), ("max", &VOTE_QUESTION_MAX)]), secondary);
+        }
+        ui.data_mut(|d| d.insert_temp(question_id, question.clone()));
         ui.horizontal(|ui| {
-            widgets::label(ui, tr("Votes per person"), Tokens::get(ui.ctx()).text_secondary);
+            widgets::label(ui, tr("Votes per person"), secondary);
             ui.add(egui::DragValue::new(&mut votes).range(1..=99));
         });
+        let duration = duration_choice(ui);
         for (i, (_, label)) in SCOPES.iter().enumerate() {
             // The selection is offered while there is one.
             if (i != 2 || selected) && widgets::radio(ui, on == i, tr(label)) {
@@ -210,10 +261,78 @@ fn vote_popup(app: &mut FigApp, anchor: &egui::Response) {
         });
         let scope = SCOPES.get(on).map_or("all", |s| s.0);
         if widgets::button(ui, tr("Start vote"), true, true).clicked() {
-            app.run("board.vote", json!({"action": "start", "votes": votes, "on": scope}));
+            let mut params = json!({"action": "start", "votes": votes, "on": scope});
+            if !question.trim().is_empty() {
+                params["question"] = json!(question.trim());
+            }
+            if let Some(minutes) = duration {
+                params["minutes"] = json!(minutes);
+            }
+            if app.run("board.vote", params).is_some() {
+                ui.data_mut(|d| d.remove::<String>(question_id));
+            }
             ui.close();
         }
     });
+}
+
+/// How long a vote may run: the choices of the duration menu, in minutes (`None`: until it is
+/// ended). The custom row asks for its own number.
+const DURATIONS: [Option<u32>; 4] = [Some(2), Some(15), Some(24 * 60), None];
+
+/// The menu text of duration `i` of [`DURATIONS`].
+fn duration_label(i: usize) -> &'static str {
+    match i {
+        0 => tr("Quick: 2 minutes"),
+        1 => tr("Medium: 15 minutes"),
+        2 => tr("Until tomorrow: 24 hours"),
+        _ => tr("No time limit"),
+    }
+}
+const CUSTOM: usize = 4;
+
+/// The duration menu of the start dialog and, for "Custom", a minutes field. Returns the minutes
+/// to start the vote with (`None`: no time limit).
+fn duration_choice(ui: &mut Ui) -> Option<u32> {
+    let (pick_id, custom_id) = (egui::Id::unique("board_vote_duration"), egui::Id::unique("board_vote_custom_minutes"));
+    let mut pick: usize = ui.data(|d| d.get_temp(pick_id)).unwrap_or(3);
+    let mut custom: u32 = ui.data(|d| d.get_temp(custom_id)).unwrap_or(30);
+    let secondary = Tokens::get(ui.ctx()).text_secondary;
+    widgets::label(ui, tr("Duration"), secondary);
+    let label = if pick == CUSTOM { trf("Custom: {n} minutes", &[("n", &custom)]) } else { duration_label(pick).to_string() };
+    let width = ui.available_width();
+    // A popup inside the dialog's popover would close it, so the list opens in place.
+    let open_id = egui::Id::unique("board_vote_duration_open");
+    let mut open: bool = ui.data(|d| d.get_temp(open_id)).unwrap_or(false);
+    let resp = widgets::dropdown(ui, &label, width, None);
+    crate::a11y::combo(&resp, tr("Duration"), &label, open);
+    if resp.clicked() {
+        open = !open;
+    }
+    if open {
+        for i in 0..DURATIONS.len() {
+            if crate::right::menu_item(ui, duration_label(i), "") {
+                pick = i;
+                open = false;
+            }
+        }
+        if crate::right::menu_item(ui, tr("Custom…"), "") {
+            pick = CUSTOM;
+            open = false;
+        }
+    }
+    ui.data_mut(|d| d.insert_temp(open_id, open));
+    if pick == CUSTOM {
+        ui.horizontal(|ui| {
+            widgets::label(ui, tr("Minutes"), secondary);
+            ui.add(egui::DragValue::new(&mut custom).range(1..=facilitate::VOTE_MINUTES_MAX).speed(0.5));
+        });
+    }
+    ui.data_mut(|d| {
+        d.insert_temp(pick_id, pick);
+        d.insert_temp(custom_id, custom);
+    });
+    if pick == CUSTOM { Some(custom) } else { DURATIONS[pick] }
 }
 
 /// Ended votes' results, newest first with arrows to earlier ones: each object, most votes first,
@@ -221,20 +340,25 @@ fn vote_popup(app: &mut FigApp, anchor: &egui::Response) {
 /// board off it; Delete removes the results shown from the file.
 fn results_popup(app: &mut FigApp, anchor: &egui::Response, editable: bool) {
     // It stays open while you step through votes, pick objects or delete results.
-    crate::right::menu_popup(anchor).width(260.0).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
+    crate::right::menu_popup(anchor).width(DIALOG_W).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
         // Built only while it shows.
         let sessions = facilitate::sessions(&app.session).unwrap_or_default();
         let pick_id = egui::Id::unique("board_vote_session");
         let pick = ui.data(|d| d.get_temp::<usize>(pick_id)).unwrap_or(0).min(sessions.len().saturating_sub(1));
         let secondary = Tokens::get(ui.ctx()).text_secondary;
-        ui.add_space(2.0);
-        if let Some(p) = results_header(ui, pick, sessions.len(), secondary) {
+        let mut stepped = None;
+        dialog_header(ui, tr("Results"), |ui| stepped = results_stepper(ui, pick, sessions.len(), secondary));
+        if let Some(p) = stepped {
             ui.data_mut(|d| d.insert_temp(pick_id, p));
         }
         if sessions.get(pick).is_none_or(|s| s.rows.is_empty()) {
             widgets::label(ui, tr("No votes yet"), secondary);
         }
         let Some(session) = sessions.get(pick) else { return };
+        if !session.vote.question.is_empty() {
+            // The whole question, wrapped.
+            ui.add(egui::Label::new(RichText::new(session.vote.question.as_str()).font(semibold(12.0))).wrap());
+        }
         for row in &session.rows {
             result_row(app, ui, row, secondary);
         }
@@ -244,27 +368,38 @@ fn results_popup(app: &mut FigApp, anchor: &egui::Response, editable: bool) {
     });
 }
 
-/// The popover's title and, with several votes, the "‹ n of m ›" stepper. Returns the vote an
-/// arrow stepped to.
-fn results_header(ui: &mut Ui, pick: usize, count: usize, secondary: Color32) -> Option<usize> {
+/// With several votes, the "‹ n of m ›" stepper. Returns the vote an arrow stepped to.
+fn results_stepper(ui: &mut Ui, pick: usize, count: usize, secondary: Color32) -> Option<usize> {
     let mut step = None;
-    ui.horizontal(|ui| {
-        ui.label(RichText::new(tr("Results")).font(semibold(12.0)));
-        if count > 1 {
-            ui.add_space(8.0);
-            // Newest first: "1 of 3" is the last vote, the right arrow goes further back. Both
-            // arrows always show (one dimmed at an end), so the count stays put.
-            if ui.add_enabled_ui(pick > 0, |ui| widgets::icon_button(ui, Icon::ChevronLeft, tr("A later vote"))).inner {
-                step = pick.checked_sub(1);
-            }
-            let at = trf("{n} of {total}", &[("n", &(pick + 1)), ("total", &count)]);
-            ui.label(RichText::new(at).font(regular(11.0)).color(secondary));
-            if ui.add_enabled_ui(pick + 1 < count, |ui| widgets::icon_button(ui, Icon::ChevronRight, tr("An earlier vote"))).inner {
-                step = Some(pick + 1).filter(|p| *p < count);
-            }
+    if count > 1 {
+        // Newest first: "1 of 3" is the last vote, the right arrow goes further back. Both
+        // arrows always show (one dimmed at an end), so the count stays put.
+        if ui.add_enabled_ui(pick > 0, |ui| widgets::icon_button(ui, Icon::ChevronLeft, tr("A later vote"))).inner {
+            step = pick.checked_sub(1);
         }
-    });
+        let at = trf("{n} of {total}", &[("n", &(pick + 1)), ("total", &count)]);
+        ui.label(RichText::new(at).font(regular(11.0)).color(secondary));
+        if ui.add_enabled_ui(pick + 1 < count, |ui| widgets::icon_button(ui, Icon::ChevronRight, tr("An earlier vote"))).inner {
+            step = Some(pick + 1).filter(|p| *p < count);
+        }
+    }
     step
+}
+
+/// A dialog's header row: the title on the left (12 pt, semibold), `extra` after it, and a close
+/// button on the right that closes the popover. No rule under it.
+fn dialog_header(ui: &mut Ui, title: &str, extra: impl FnOnce(&mut Ui)) {
+    ui.horizontal(|ui| {
+        ui.set_min_height(40.0);
+        ui.label(RichText::new(title).font(semibold(12.0)));
+        extra(ui);
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let (rect, _) = ui.allocate_exact_size(vec2(32.0, 32.0), egui::Sense::hover());
+            if crate::dialogs::close_circle(ui, rect, title) {
+                ui.close();
+            }
+        });
+    });
 }
 
 /// One object in the results (a click selects it), with who voted for it under it.

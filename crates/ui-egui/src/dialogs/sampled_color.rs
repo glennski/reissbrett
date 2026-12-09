@@ -3,6 +3,7 @@
 //! (`dialog.createFromColor`), which asks which to make, what to call it and (a variable) in which
 //! collection, then runs `style.create` or `variable.create`.
 
+use crate::dialogs::DialogExt;
 use egui::{Context, RichText};
 use reissbrett_color::{Color, Paint};
 use serde_json::{Value, json};
@@ -93,7 +94,7 @@ pub fn show(app: &mut FigApp, ctx: &Context) {
         .map(|d| reissbrett_engine::library::local_collections(d).map(|c| (c.id.clone(), c.name.clone())).collect())
         .unwrap_or_default();
     let (mut open, mut cancel, mut create) = (true, false, false);
-    window(tr("Create from color"), ctx).id(egui::Id::unique("Create from color")).open(&mut open).show(ctx, |ui| {
+    window(tr("Create from color"), ctx).id(egui::Id::unique("Create from color")).show_dialog(ctx, tr("Create from color"), &mut open, |ui| {
         ui.set_width(280.0);
         ui.horizontal(|ui| {
             let paint = Color::from_hex(&s.color).map(Paint::solid);

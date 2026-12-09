@@ -6,6 +6,7 @@
 //! command (`file.revert`, `file.save {overwrite}`, `file.saveCopy`), so the CLI and MCP have the
 //! same choices. Until one is made the tab keeps its changes, and the save can be tried again.
 
+use crate::dialogs::DialogExt;
 use egui::{Context, Id, Rect, RichText};
 use reissbrett_engine::DiskChange;
 use serde_json::json;
@@ -166,7 +167,7 @@ pub fn show(app: &mut FigApp, ctx: &Context) {
     let mut chosen = None;
     let mut cancelled = false;
     let mut safe_button = None;
-    super::window(title(change), ctx).open(&mut open).show(ctx, |ui| {
+    super::window(title(change), ctx).show_dialog(ctx, title(change), &mut open, |ui| {
         ui.set_width(420.0);
         ui.label(RichText::new(headline(change, &file)).font(semibold(12.0)).color(t.text));
         ui.add_space(6.0);

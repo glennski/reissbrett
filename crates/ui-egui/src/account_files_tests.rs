@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 
 use egui::{Shape, pos2};
 use reissbrett_engine::live::{
-    AccountFile, Event as LiveEvent, FilesReply, FilesReq, HostOptions, LiveLink, NetReply, NetRequest, Presence, SessionInfo,
+    AccountFile, CoverAnswer, Event as LiveEvent, FilesReply, FilesReq, HostOptions, LiveLink, NetReply, NetRequest, Presence, SessionInfo,
 };
 use reissbrett_engine::reissbrett_collab::message::ClientMsg;
 use serde_json::json;
@@ -25,6 +25,10 @@ struct Script {
     answers: Vec<LiveEvent>,
     offline: bool,
     session: u64,
+    /// The covers the server keeps: file id to (version, PNG).
+    covers: std::collections::HashMap<String, (u64, Vec<u8>)>,
+    /// Asking for or sending a cover fails.
+    cover_fails: bool,
 }
 
 type Shared = Arc<Mutex<Script>>;
@@ -67,7 +71,22 @@ impl LiveLink for Link {
                 s.files.retain(|f| f.id != id);
                 FilesReply::Done
             }
-            FilesReq::Import { .. } => return Err("not in this test".into()),
+            FilesReq::Cover { .. } | FilesReq::SetCover { .. } if s.cover_fails => return Err("the cover store is down".into()),
+            FilesReq::Cover { id, since } => FilesReply::Cover(match s.covers.get(&id) {
+                Some((version, _)) if since == Some(*version) => CoverAnswer::Unchanged { version: *version },
+                Some((version, png)) => CoverAnswer::Picture { version: *version, png: png.clone() },
+                None => CoverAnswer::None,
+            }),
+            FilesReq::SetCover { id, png } => {
+                let version = s.covers.get(&id).map_or(1, |c| c.0 + 1);
+                if png.is_empty() {
+                    s.covers.remove(&id);
+                } else {
+                    s.covers.insert(id, (version, png));
+                }
+                FilesReply::CoverSet { version }
+            }
+            FilesReq::Import { .. } | FilesReq::Access(_) => return Err("not in this test".into()),
         })
     }
     fn background(&mut self, job: u64, req: NetRequest) -> bool {
@@ -103,8 +122,8 @@ fn names(shapes: &[Shape]) -> Vec<String> {
 /// Open the menu of the row of the file called `name`.
 fn menu(h: &mut Harness, name: &str) -> Vec<Shape> {
     let shapes = h.frames(1);
-    // The button at the row's end (the list is 720 wide from x = 280).
-    h.click(pos2(280.0 + 720.0 - 18.0, text_center(&shapes, name).y));
+    // The button at the row's end (the list is 1000 wide from x = 280; the button is 24 wide, 8 from the edge).
+    h.click(pos2(280.0 + 1000.0 - 20.0, text_center(&shapes, name).y));
     h.frames(3)
 }
 
@@ -117,7 +136,7 @@ fn click(h: &mut Harness, shapes: &[Shape], text: &str) -> Vec<Shape> {
 fn a_signed_in_page_starts_on_its_files_and_asks_the_server_once() {
     let (mut h, script) = harness(vec![file("f1", "Mood board"), file("f2", "Icons")]);
     let shapes = h.frames(1);
-    for t in ["Your files", "Mood board", "Icons", "2 KB · Changed 2026-10-12"] {
+    for t in ["Your files", "Mood board", "Icons", "Name", "Last modified", "2 KB", "2026-10-12"] {
         assert!(has_text(&shapes, t), "the home screen shows {t:?}: {:?}", names(&shapes));
     }
     assert_eq!(script.lock().unwrap().asked, [FilesReq::List]);
@@ -191,4 +210,171 @@ fn a_server_that_cant_be_reached_says_so_and_try_again_asks_again() {
     script.lock().unwrap().offline = false;
     let shapes = click(&mut h, &shapes, "Try again");
     assert!(!has_text(&shapes, "Try again"), "{:?}", names(&shapes));
+}
+
+/// Where the texts `s` start across (their x), top to bottom.
+fn xs(shapes: &[Shape], s: &str) -> Vec<f32> {
+    texts(shapes).iter().filter(|t| t.0 == s).map(|t| t.1.x).collect()
+}
+
+#[test]
+fn the_list_has_columns_that_stand_at_the_same_place_whatever_the_names_say() {
+    let long =
+        "A file with a name that goes on and on and on and on and on and on and on and on and on and on and on and on and on and on and on and on";
+    let (mut h, _) = harness(vec![file("f1", "Icons"), file("f2", long)]);
+    let shapes = h.frames(1);
+    for column in ["2026-10-12", "2 KB"] {
+        let at = xs(&shapes, column);
+        assert!(at.len() == 2 && (at[0] - at[1]).abs() < 0.5, "{column} stands at the same x in every row: {at:?}");
+    }
+    // The header over the names starts where the names do; the one over the dates where the dates do.
+    let (head, name) = (xs(&shapes, "Name"), xs(&shapes, "Icons"));
+    assert!(!head.is_empty() && !name.is_empty() && (head[0] - name[0]).abs() < 0.5, "{head:?} {name:?}");
+    let (head, date) = (xs(&shapes, "Last modified"), xs(&shapes, "2026-10-12"));
+    assert!(!head.is_empty() && (head[0] - date[0]).abs() < 0.5, "{head:?} {date:?}");
+    // The long name is cut with an ellipsis, and the dates stayed where they were.
+    assert!(!has_text(&shapes, long));
+    assert!(texts(&shapes).iter().any(|t| t.0.starts_with("A file with a name") && t.0.ends_with('…')), "{:?}", names(&shapes));
+}
+
+/// Where the text `s` is on screen (its middle).
+fn at(shapes: &[Shape], s: &str) -> egui::Pos2 {
+    text_center(shapes, s)
+}
+
+fn ui_set(h: &mut Harness, p: serde_json::Value) {
+    let ctx = h.ctx.clone();
+    crate::control::handle(&mut h.app, &ctx, "ui.set", &p).unwrap();
+}
+
+#[test]
+fn the_view_switch_shows_the_same_files_in_the_same_order_and_keeps_the_choice() {
+    let (mut h, _) = harness(vec![file("f1", "Zebra"), file("f2", "Apple"), file("f3", "Mango")]);
+    assert_eq!(h.app.inspect()["account"]["view"], "list", "the list it always was");
+    ui_set(&mut h, json!({"homeAccountSort": "name", "homeAccountOrder": "asc"}));
+    let shapes = h.frames(2);
+    // In the list the files go down, by name.
+    let (a, m, z) = (at(&shapes, "Apple"), at(&shapes, "Mango"), at(&shapes, "Zebra"));
+    assert!(a.y < m.y && m.y < z.y, "{a:?} {m:?} {z:?}");
+    // As cards the same files, in the same order, go across.
+    ui_set(&mut h, json!({"homeAccountView": "grid"}));
+    let shapes = h.frames(2);
+    assert_eq!(h.app.inspect()["account"]["view"], "grid");
+    for name in ["Apple", "Mango", "Zebra"] {
+        assert!(has_text(&shapes, name), "{name} is on a card: {:?}", names(&shapes));
+    }
+    let (a, m, z) = (at(&shapes, "Apple"), at(&shapes, "Mango"), at(&shapes, "Zebra"));
+    assert!(a.x < m.x && m.x < z.x, "{a:?} {m:?} {z:?}");
+    assert!(!has_text(&shapes, "Last modified"), "a card has no column headers");
+    assert_eq!(h.app.session.prefs.home_views.get("account").map(String::as_str), Some("grid"), "kept in the preferences");
+    // And back: the order was kept through both.
+    ui_set(&mut h, json!({"homeAccountView": "list"}));
+    let shapes = h.frames(2);
+    assert!(at(&shapes, "Apple").y < at(&shapes, "Zebra").y);
+    let a = &h.app.inspect()["account"];
+    assert_eq!((&a["sort"], &a["order"]), (&json!("name"), &json!("asc")));
+}
+
+#[test]
+fn the_chosen_file_stays_chosen_through_a_change_of_view() {
+    let (mut h, _) = harness(vec![file("f1", "Zebra"), file("f2", "Apple")]);
+    h.app.ui.home_view.account.selected = Some("f2".into());
+    for view in ["grid", "list"] {
+        ui_set(&mut h, json!({"homeAccountView": view}));
+        h.frames(2);
+        assert_eq!(h.app.inspect()["account"]["selected"], "f2", "{view}");
+    }
+}
+
+#[test]
+fn a_card_opens_its_file_like_a_row() {
+    let (mut h, script) = harness(vec![file("f1", "Mood board")]);
+    ui_set(&mut h, json!({"homeAccountView": "grid"}));
+    let shapes = h.frames(2);
+    h.click(at(&shapes, "Mood board"));
+    h.frames(3);
+    assert_eq!(script.lock().unwrap().joined, ["figcraft://join?server=wss://reissbrett.test/&file=f1&account=1"]);
+}
+
+/// A real cover, as the engine draws it: the first page of a file with a shape on it.
+fn a_cover() -> Vec<u8> {
+    let mut s = reissbrett_engine::Session::new();
+    s.execute("shape.rectangle", &json!({"x": 0, "y": 0, "width": 160, "height": 100})).unwrap();
+    match reissbrett_engine::live::render_cover(s.doc().unwrap()) {
+        reissbrett_engine::live::CoverRender::Png(p) => p,
+        other => panic!("no cover: {other:?}"),
+    }
+}
+
+fn cover_states(h: &Harness) -> Vec<(String, String)> {
+    let a = h.app.inspect()["account"].clone();
+    a["files"].as_array().unwrap().iter().map(|f| (f["id"].as_str().unwrap().to_string(), f["cover"].as_str().unwrap().to_string())).collect()
+}
+
+fn state_of(h: &Harness, id: &str) -> String {
+    cover_states(h).into_iter().find(|(i, _)| i == id).map(|(_, s)| s).unwrap()
+}
+
+#[test]
+fn a_card_shows_the_picture_the_server_has_and_a_placeholder_for_a_file_without_one() {
+    let (mut h, script) = harness(vec![file("f1", "Mood board"), file("f2", "Icons")]);
+    script.lock().unwrap().covers.insert("f1".into(), (3, a_cover()));
+    // In the list nothing is asked: it has no pictures.
+    h.frames(6);
+    assert!(!script.lock().unwrap().asked.iter().any(|r| matches!(r, FilesReq::Cover { .. })), "the list asks for no covers");
+    ui_set(&mut h, json!({"homeAccountView": "grid"}));
+    let shapes = h.frames(12);
+    assert_eq!((state_of(&h, "f1").as_str(), state_of(&h, "f2").as_str()), ("picture", "none"));
+    assert!(has_text(&shapes, "Icons") && has_text(&shapes, "Mood board"), "both cards are there: {:?}", names(&shapes));
+}
+
+#[test]
+fn a_cover_that_cannot_be_had_leaves_the_list_and_its_actions_as_they_are() {
+    let (mut h, script) = harness(vec![file("f1", "Mood board"), file("f2", "Icons")]);
+    script.lock().unwrap().cover_fails = true;
+    ui_set(&mut h, json!({"homeAccountView": "grid"}));
+    let shapes = h.frames(12);
+    assert_eq!(state_of(&h, "f1"), "failed");
+    let a = &h.app.inspect()["account"];
+    assert!(a["problem"].is_null() && a["offline"] == false, "the list says nothing of it: {a}");
+    assert!(has_text(&shapes, "Mood board") && has_text(&shapes, "Icons"));
+    // The card still opens its file.
+    h.click(text_center(&shapes, "Mood board"));
+    h.frames(3);
+    assert_eq!(script.lock().unwrap().joined.len(), 1);
+    // The server is back: asked for again with the list.
+    {
+        let mut s = script.lock().unwrap();
+        s.cover_fails = false;
+        s.covers.insert("f1".into(), (1, a_cover()));
+        // The file changed meanwhile, which is what asks for its cover again.
+        s.files[0].updated += 60;
+    }
+    h.app.run("account.files.list", json!({}));
+    h.frames(12);
+    assert_eq!(state_of(&h, "f1"), "picture");
+}
+
+#[test]
+fn a_file_that_changed_gets_its_cover_asked_for_again_and_one_that_did_not_keeps_it() {
+    let (mut h, script) = harness(vec![file("f1", "Mood board")]);
+    script.lock().unwrap().covers.insert("f1".into(), (3, a_cover()));
+    ui_set(&mut h, json!({"homeAccountView": "grid"}));
+    h.frames(12);
+    assert_eq!(state_of(&h, "f1"), "picture");
+    let asks = |script: &Shared| script.lock().unwrap().asked.iter().filter(|r| matches!(r, FilesReq::Cover { .. })).count();
+    let first = asks(&script);
+    h.frames(8);
+    assert_eq!(asks(&script), first, "a file as it was is not asked about again");
+    // It changed on the server, and its cover with it.
+    {
+        let mut s = script.lock().unwrap();
+        s.files[0].updated += 60;
+        s.covers.insert("f1".into(), (4, a_cover()));
+    }
+    h.app.run("account.files.list", json!({}));
+    h.frames(12);
+    let s = script.lock().unwrap();
+    let last = s.asked.iter().rev().find_map(|r| if let FilesReq::Cover { since, .. } = r { Some(*since) } else { None });
+    assert_eq!(last, Some(Some(3)), "asked with the version it has");
 }

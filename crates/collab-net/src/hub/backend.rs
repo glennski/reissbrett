@@ -76,6 +76,15 @@ pub trait Backend: Send + 'static {
         Ok(())
     }
 
+    /// [`room`](Self::room) for a batch that can only make the file smaller (it only deletes layers
+    /// or removes entries: [`reissbrett_collab::Change::shrinks`]). A file that has reached its
+    /// storage quota can't take any other batch, so this is how it is brought back under the quota;
+    /// a backend with quotas lets such a batch through (but still refuses when it can't write at
+    /// all, a full disk). The default asks [`room`](Self::room).
+    fn room_to_shrink(&mut self, file: &str, server: &Server, bytes: usize) -> Result<(), String> {
+        self.room(file, server, bytes)
+    }
+
     /// Everyone left `file`: save it. True closes it (the next hello opens it again).
     fn idle(&mut self, _file: &str, _server: &mut Server) -> bool {
         false

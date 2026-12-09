@@ -26,6 +26,7 @@ macro_rules! errln {
 
 mod account;
 mod args;
+mod dev_http;
 mod diff;
 mod files;
 mod live;
@@ -90,6 +91,8 @@ fn dispatch(cli: Cli, io: &mut Io) -> CliResult<i32> {
         // The operator's own switch, from the command line: no command can set it.
         reissbrett_engine::fonts::allow_downloads_for_process();
     }
+    // The `agent.*` commands read and write the same `agents.json` as the app's Agent tab.
+    reissbrett_agent::connections::install(live::settings_dir().map(|d| d.join("agents.json")), std::sync::Arc::new(|| {}));
     if !cli.no_system_fonts {
         // Text lays out with the installed fonts, like the desktop app, so headless renders and
         // auto layout sizes match what users see.
@@ -127,7 +130,7 @@ fn dispatch(cli: Cli, io: &mut Io) -> CliResult<i32> {
             Ok(0)
         }
         // `--attach` conflicts with the roots: the app runs the commands, only its own roots can confine them.
-        Command::Mcp(_) => mcp(mcp_plan.ok_or_else(|| CliError::Failed("no MCP plan".into()))?, io),
+        Command::Mcp(a) => mcp(mcp_plan.ok_or_else(|| CliError::Failed("no MCP plan".into()))?, a.dev, a.listen, io),
         Command::Login(a) => account::login(&a, io),
         Command::Logout => account::logout(io),
         Command::Whoami(a) => account::whoami(&a, io),
@@ -231,7 +234,10 @@ fn mcp_plan(a: &McpArgs, allowed: &dyn Fn() -> bool) -> CliResult<McpPlan> {
     }
 }
 
-fn mcp(plan: McpPlan, io: &mut Io) -> CliResult<i32> {
+/// `dev`: serve the read-only development profile; `listen`: over HTTP on this port of 127.0.0.1
+/// (`--dev` only) instead of stdio. Either way the plan's backend and roots are what they are
+/// without `--dev`: a headless session is still confined to both automation roots.
+fn mcp(plan: McpPlan, dev: bool, listen: Option<u16>, io: &mut Io) -> CliResult<i32> {
     let (backend, roots): (Box<dyn reissbrett_mcp::Backend>, _) = match plan {
         McpPlan::Attach { addr, timeout } => {
             let no_app = |e: std::io::Error| format!("can't reach the Reißbrett app at {addr}: {e} (start it with `reissbrett --control PORT`)");
@@ -250,11 +256,21 @@ fn mcp(plan: McpPlan, io: &mut Io) -> CliResult<i32> {
         McpPlan::Live(options) => (Box::new(live::LiveBackend::new(options)), None),
         McpPlan::Server => return account::mcp_bridge(io),
     };
-    errln!(io, "reissbrett MCP server ({}) on stdio", backend.describe());
+    let profile = if dev { reissbrett_mcp::Profile::DevRead } else { reissbrett_mcp::Profile::Full };
+    let how = if dev { "read-only development profile, " } else { "" };
+    if listen.is_none() {
+        errln!(io, "reissbrett MCP server ({how}{}) on stdio", backend.describe());
+    } else {
+        errln!(io, "reissbrett MCP server ({how}{})", backend.describe());
+    }
     if let Some(r) = &roots {
         errln!(io, "file access confined to {}", r.to_json());
     }
-    let mut server = reissbrett_mcp::Server::new(backend).with_roots(roots);
+    let mut server = reissbrett_mcp::Server::new(backend).with_roots(roots).with_profile(profile);
+    if let Some(port) = listen {
+        dev_http::serve(&mut server, port, io)?;
+        return Ok(0);
+    }
     let stdin = std::io::stdin();
     let stdout = std::io::stdout();
     server.serve(stdin.lock(), stdout.lock()).map_err(|e| format!("stdio: {e}"))?;
@@ -414,6 +430,8 @@ mod mcp_roots_tests {
             attach: attach.map(str::to_string),
             headless,
             server: false,
+            dev: false,
+            listen: None,
             timeout: None,
             automation_allow_servers: Vec::new(),
             roots: RootArgs { automation_read_root: own(read), automation_write_root: own(write) },

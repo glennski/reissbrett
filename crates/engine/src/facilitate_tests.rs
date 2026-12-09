@@ -345,3 +345,46 @@ fn ties_share_a_rank() {
     let ranks: Vec<u64> = r["results"].as_array().unwrap().iter().map(|x| x["rank"].as_u64().unwrap()).collect();
     assert_eq!(ranks, vec![1, 1, 1, 4], "{r}");
 }
+
+/// A vote's question is kept whole (up to 200 characters), travels with the vote into its kept
+/// results, and a longer one is refused rather than cut.
+#[test]
+fn a_vote_keeps_its_question() {
+    let mut s = board();
+    let a = sticky(&mut s, 0.0, "A");
+    let long = "q".repeat(201);
+    assert!(s.execute("board.vote", &json!({"action": "start", "question": long})).is_err(), "over 200 characters");
+    assert!(s.doc().unwrap().vote.is_none(), "a refused start changes nothing");
+    let question = "w".repeat(200);
+    let r = ex(&mut s, "board.vote", json!({"action": "start", "question": format!("  {question} ")}));
+    assert_eq!(r["question"], json!(question), "trimmed, whole");
+    ex(&mut s, "board.vote", json!({"action": "cast", "id": a}));
+    ex(&mut s, "board.vote", json!({"action": "end"}));
+    let r = ex(&mut s, "board.voteResults", json!({}));
+    assert_eq!(r["sessions"][0]["question"], json!(question), "kept with the results");
+    let r = ex(&mut s, "board.vote", json!({"action": "start"}));
+    assert_eq!(r["question"], json!(""), "no question asked, none kept");
+}
+
+#[test]
+fn a_vote_with_minutes_stops_taking_votes_when_its_time_is_up() {
+    let mut s = board();
+    let note = sticky(&mut s, 0.0, "a");
+    let started = ex(&mut s, "board.vote", json!({"action": "start", "minutes": 5}));
+    let ends = started["ends"].as_u64().expect("a timed vote says when it ends");
+    assert!(ends > crate::cmd::facilitate::now_ms(), "it ends in the future");
+    // Without minutes a vote runs until it is ended.
+    ex(&mut s, "board.vote", json!({"action": "end"}));
+    let open = ex(&mut s, "board.vote", json!({"action": "start"}));
+    assert!(open["ends"].is_null());
+    // Out of range minutes are refused, whole minutes only.
+    ex(&mut s, "board.vote", json!({"action": "end"}));
+    for bad in [json!(0), json!(10_081), json!(1.5)] {
+        assert!(s.execute("board.vote", &json!({"action": "start", "minutes": bad})).is_err(), "{bad}");
+    }
+    // Once the time is up, a vote is refused.
+    ex(&mut s, "board.vote", json!({"action": "start", "minutes": 1}));
+    s.doc_mut().unwrap().vote.as_mut().unwrap().ends = Some(1);
+    let late = s.execute("board.vote", &json!({"action": "cast", "id": note}));
+    assert!(matches!(late, Err(EngineError::Disabled(..))), "{late:?}");
+}

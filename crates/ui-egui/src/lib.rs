@@ -22,6 +22,9 @@ pub const UPDATE_APP: craft_update::app::App = craft_update::app::App {
 };
 
 pub mod a11y;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod agent_models;
+pub mod anim;
 pub mod bidi;
 pub mod canvas;
 pub mod channel;
@@ -32,6 +35,7 @@ mod combo_menu;
 pub mod control;
 pub mod dialogs;
 pub mod framework;
+pub mod grow;
 pub mod home;
 pub mod i18n;
 pub mod icons;
@@ -83,6 +87,8 @@ mod emoji_font_tests;
 mod eraser_bar_tests;
 #[cfg(test)]
 mod scrollbar_tests;
+#[cfg(test)]
+mod shell_tests;
 #[cfg(test)]
 mod theme_contrast_tests;
 #[cfg(test)]
@@ -327,6 +333,8 @@ mod popover_tests;
 #[cfg(test)]
 mod popup_width_tests;
 #[cfg(test)]
+mod preferences_tabs_tests;
+#[cfg(test)]
 mod present_copy_link_tests;
 #[cfg(test)]
 mod present_links_tests;
@@ -417,6 +425,8 @@ mod variables_export_ui_tests;
 mod variables_group_create_tests;
 #[cfg(test)]
 mod variables_rename_tests;
+#[cfg(test)]
+mod variables_reorder_tests;
 #[cfg(test)]
 mod variables_select_tests;
 #[cfg(test)]
@@ -531,6 +541,7 @@ pub use control::{ControlReply, ControlRequest, RequestGate, RequestState};
 mod app;
 mod clock;
 mod markdown;
+mod markdown_live;
 mod open;
 mod selection_cache;
 mod services;
@@ -545,7 +556,8 @@ pub use services::{
 };
 use services::{DialogDone, PickFuture, Picked, RepaintWaker};
 pub use state::{
-    AutoSaveEncoding, CANVAS_MIN, LEFT_PANEL, LeftTab, MobilePanel, NARROW_WIDTH, PANEL_DEFAULT, RIGHT_PANEL, RightTab, TitleBar, fit_panels,
+    AutoSaveEncoding, CANVAS_MIN, LEFT_PANEL, LeftTab, MobilePanel, NARROW_WIDTH, PANEL_DEFAULT, RIGHT_DEFAULT, RIGHT_PANEL, RightTab, TitleBar,
+    fit_panels,
 };
 
 /// A native dialog in flight. The app keeps working while it is open, so its result goes to the
@@ -624,6 +636,8 @@ pub struct UiState {
     /// The tab the About window shows.
     pub about_tab: dialogs::AboutTab,
     pub preferences: bool,
+    /// The category the Preferences window shows.
+    pub preferences_tab: dialogs::PrefsTab,
     /// A menu command that needs a value before the engine can run it.
     pub menu_input: Option<dialogs::MenuInput>,
     /// File ▸ Rename: the file name in the left panel starts its inline rename on the next frame.
@@ -636,7 +650,12 @@ pub struct UiState {
     pub motion: motion_panel::MotionUi,
     /// The Keyboard shortcuts panel's tab and search text.
     pub shortcuts_tab: reissbrett_engine::keymap::Group,
+    /// The panel's All tab is the one in front (it lists every group; `shortcuts_tab` is kept for
+    /// the next time a group's tab is chosen).
+    pub shortcuts_all: bool,
     pub shortcuts_query: String,
+    /// What the last Load in the panel took and left out (RSB-153): shown until it's dismissed.
+    pub shortcuts_import: Option<shortcuts_panel::ImportReport>,
     /// The command whose keys the panel is changing.
     pub shortcut_rebind: Option<shortcuts_panel::Rebind>,
     /// An opacity digit just typed and when (a second one soon after makes an exact percentage).
@@ -731,6 +750,8 @@ pub struct UiState {
     pub quit: bool,
     /// The Export dialog is open.
     pub export_preview: bool,
+    /// The Export prototype as HTML dialog is open.
+    pub html_export: bool,
     /// The Export dialog's PDF print options (bleed, marks, CMYK).
     pub pdf_print: reissbrett_doc::PrintSettings,
     /// The Color profile dialog is open, with this profile chosen.
@@ -853,7 +874,7 @@ impl Default for UiState {
     fn default() -> Self {
         Self {
             left_width: PANEL_DEFAULT,
-            right_width: PANEL_DEFAULT,
+            right_width: RIGHT_DEFAULT,
             right_panel_rect: None,
             field_selection: None,
             right_tab: RightTab::Design,
@@ -879,13 +900,16 @@ impl Default for UiState {
             about: false,
             about_tab: dialogs::AboutTab::About,
             preferences: false,
+            preferences_tab: dialogs::PrefsTab::default(),
             menu_input: None,
             rename_file: false,
             ui_scale: ui_scale::plan(1.0, None, None),
             shortcuts_panel: false,
             motion: motion_panel::MotionUi::default(),
             shortcuts_tab: reissbrett_engine::keymap::Group::Essential,
+            shortcuts_all: true,
             shortcuts_query: String::new(),
+            shortcuts_import: None,
             shortcut_rebind: None,
             opacity_digit: None,
             home: false,
@@ -936,6 +960,7 @@ impl Default for UiState {
             render_ms: 0.0,
             quit: false,
             export_preview: false,
+            html_export: false,
             pdf_print: reissbrett_doc::PrintSettings::default(),
             color_profile: None,
             style_picker: None,

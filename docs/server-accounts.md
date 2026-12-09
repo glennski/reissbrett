@@ -44,10 +44,10 @@ embedding is wanted), `Referrer-Policy: no-referrer` and, unless a handler says 
 absolute paths (`/login`), so it can't live under a path prefix of another site.
 
 **The look.** Every page is one card on a page-coloured background, the wordmark above its title, in
-the app's colours: Tailwind gray neutrals and the cyan signature colour, mapped as the app maps them
-(`crates/ui-egui/src/theme.rs`): light is white and gray-100 with gray-900 text, cyan-600 buttons under
-gray-950 ink and cyan-700 links and focus ring; dark is gray-800 and gray-900 with gray-50 text and cyan-400
-buttons under gray-950 ink. The page follows `prefers-color-scheme`. The values live in one place,
+the app's colours: Tailwind zinc neutrals and the cyan signature colour, mapped as the app maps them
+(`crates/ui-egui/src/theme.rs`): light is a zinc-50 card on a zinc-100 page with zinc-900 text, cyan-600
+buttons under zinc-950 ink and cyan-700 links and focus ring; dark is a zinc-800 card on a zinc-900 page with
+zinc-50 text and cyan-400 buttons under zinc-950 ink. The page follows `prefers-color-scheme`. The values live in one place,
 `apps/reissbrett-server/src/web/theme.rs` (`LIGHT` and `DARK`), which generates the CSS custom
 properties; the rules only ever say `var(--name)`. A test measures the pairs (text 4.5:1, outlines,
 focus ring and logo 3:1) so a changed value that stops reading fails there. The style sheet is
@@ -138,6 +138,75 @@ Quotas: `max_account_files` (default 1000) per account on top of `max_files`; a 
 the free-disk limits are the store's, as for any file (a change over them is refused with the reason
 and not kept).
 
+## Sharing a file with people
+
+A file has one owner (its `account`). The owner can give other accounts a role in it: **view**
+(look), **comment** (look and comment) or **edit**. The roles are kept in the file's `meta.json`
+(`members`: account id, role; `invites`: the invitations below), nothing else about the file changes,
+and a file from before has none and behaves as it did.
+
+- **The server decides.** The role is the access the hub admits the account with (`Access::View`,
+  `Comment`, `Edit`), so a view-only person can't change the file whatever their client does. The
+  owner alone lists addresses, invites, changes roles and removes people; the owner can't be removed
+  or given another role. A person can remove themselves (leave). A file someone else has given you a
+  role in is in `GET /files` with `role` set (`edit`, `comment` or `view`; `owner` for your own).
+- **A role change takes effect on an open connection.** The admitted link carries the role
+  (`acct:{origin}:{access}`); the recheck every 3 s compares it with the current one and closes the
+  connection with "your access to this file changed: open it again" (or "you no longer have access
+  to this file" after a removal). The next connection gets the new role.
+- **Invitations are records, not mail.** `POST /files/{id}/invitations {email, role}` keeps a
+  pending invitation for that address (lower-cased; one per address; at most 100 people and
+  invitations a file; 14 days). **This server sends no email and has no SMTP setting**: nothing tells the
+  person. They find the file when an account with that address signs in and asks for its files
+  (`GET /files`, `GET /me`) or opens it, which accepts the invitation (it becomes a member). Every
+  answer says so (`mail_delivery: false`; each invitation has `delivery: "not_configured"`), and the Share
+  panel says so next to the Invite button; the owner tells the person, for example with the link
+  to the file. An expired invitation stays in the list so the owner can send it again (which renews it).
+  Addresses are never logged and only the owner is shown other people's addresses.
+
+| Request | Answer |
+|---|---|
+| `GET /files/{id}/access` | `{file, role, can_manage, people: [{account, name, email?, role, you}], invitations?: [{id, email, role, created, expires, state: pending\|expired, delivery, resent}], mail_delivery}`; `email` and `invitations` only for the owner. Any account that has a role in the file may ask |
+| `POST /files/{id}/invitations` `{email, role}` | `201`, the invitation; `409` for an address that has access or is already invited, `400` for a bad address or role |
+| `PATCH /files/{id}/invitations/{invitation}` `{role}` | the invitation with its new role |
+| `POST /files/{id}/invitations/{invitation}/resend` | the invitation, renewed for 14 days (no mail) |
+| `DELETE /files/{id}/invitations/{invitation}` | `204`; the address can't accept it any more |
+| `PATCH /files/{id}/members/{account}` `{role}` | `200` `{account, role}`; the owner can't be changed |
+| `DELETE /files/{id}/members/{account}` | `204`; the owner removes anyone, a person removes themselves, the owner can't be removed |
+
+Anyone but the owner gets `403 forbidden` for the changes. The engine commands
+`account.access.list | invite | resend | revoke | setRole | remove` ask these routes (browser and
+desktop client both), so a script or an agent does what the Share panel does.
+
+## Links to a place in a file
+
+A design link opens a file of the account at a place: the file, a branch of it, a page, layers, a
+canvas position, and for a handoff the Inspect tab.
+
+`https://host[:port]/?open=<file>&branch=<id>&page=<layer id>&nodes=4,9&view=<x>,<y>,<zoom>&mode=dev`
+
+The desktop form is the same pairs on the app's scheme (`figcraft://open?server=wss://host/&file=…`,
+the existing `figcraft://join` links are unchanged). Without `branch` the link is to the main file;
+at most 64 layers; at most 1900 characters.
+
+- **A link grants nothing.** It names ids and carries no token, code or key (a link with one of
+  those is refused, so a pasted share link or ticket can't be mistaken for it), and a link to a
+  server on this computer (`localhost`, `127.*`, `::1`) is not made, since nobody else could open
+  it. Opening it needs a signed-in account with a role in the file, which the hub checks at
+  admission as for any connection. Somebody not signed in is sent by the server to the sign-in form
+  and back to the same address (the query survives `next`), then the page opens the link.
+- **Commands** (`link.make`, `link.resolve`, `link.open`): `link.make {target: file | selection |
+  view, dev?}` writes the link for what is in front (the branch when a branch tab is shown),
+  `link.resolve {link}` reads one without opening it or asking the server, `link.open {link}` opens
+  it: the file as `account.files.open` does, then the branch, page, layers and position as soon as
+  they arrive (a note says what is no longer in the file). `collab.join` takes a design link too.
+  The Share panel's *Copy link* and *Copy app link*, and *Copy link to selection* (Edit menu and
+  context menu) in a file of the account, make them.
+- **Not carried by a link:** whether the Inspect tab opens for a script (only a window has one: a
+  script is told `dev: true`), and the file revision, which a link doesn't pin.
+- **MCP:** `resolve_link {link}` (account endpoint) reads a link, opens its file if the account may,
+  and returns the branch, page, layer ids and position for the next calls.
+
 ## JSON API (`/api/v1`)
 
 Auth: the session cookie (every scope), or a bearer access token (`Authorization: Bearer fct_…`)
@@ -160,14 +229,29 @@ file), `method_not_allowed` (405), `unsupported_media_type` (415), `bad_request`
 | `POST /session/refresh` `{refresh_token}` | a new pair, as above without `account` (30 failed refreshes an address in 15 minutes lock that address out) |
 | `DELETE /session` | `204`; revokes the presented credential (a bearer token ends its whole pair; the cookie's session also clears the cookie) |
 | `GET /ws-ticket` | `{ticket, expires_in}` |
-| `GET /files` | `[{id, name, bytes, updated, shared}]` of the account, the last changed first |
+| `GET /files` | `[{id, name, bytes, updated, shared, role}]` of the account's files and those others gave it a role in, the last changed first; `role` is `owner`, `edit`, `comment` or `view`. Pending invitations for the account's address are accepted first |
 | `POST /files` `{name?}` | `201` with the new file as above (empty, named `Untitled` without a name); the document is an empty one with a first page the engine opens like any |
 | `POST /files?name=…` with `Content-Type: application/vnd.figcraft.snapshot` | `201`, the new file: the body is `reissbrett_collab::message::encode` of a document's snapshot (the changes that build it), which the server checks as it does a published file and keeps as the file's first state **with its ids as they are**: how the desktop app puts a file from the computer, or one made offline, in the account. The only request whose body may be larger than 1 MiB (up to the server's file limit) |
 | `PATCH /files/{id}` `{name}` | `200`, the file; renames it in the list (the document inside keeps its own name) |
 | `DELETE /files/{id}` | `204`; deletes it for good, and whoever is in it is disconnected |
+| `GET /files/{id}/cover[?since=N]` | `200`: `{version, png}` (base64 PNG), `{version, unchanged: true}` when `since` is the kept version, or `{version: 0}` when the file has no cover; `404` for a file that isn't the account's (see "Covers") |
+| `POST /files/{id}/cover` `{png}` | `200 {version}`; keeps the base64 PNG as the file's cover, an empty `png` removes it; `400` for a picture that is not a PNG that decodes within the limits, `413` far over them |
 
 A file's content never goes over this API: clients open its id over the WebSocket like any live
 session (snapshot + log, resume, merge).
+
+### Covers
+
+A cover is the small picture of a file's first page that the home screen's cards show. The server
+never draws one: the app that has the file open does (`account.files.setCover`, the first page in
+the file's stored page order as an export draws it, without the canvas's dot grid, at most 640 px on
+its longer side) and sends it, and every client, the browser too, reads it back
+(`account.files.cover`). Only the account that owns the file can read or set its cover; anyone else
+gets the same `404` as for a file that isn't there. What is kept is a PNG of at most 256 KB and 1024
+pixels a side that decodes to the size its header names; its version is the time it was kept. It is a
+flat file `cover.<account>.<file>.png` in the data directory, removed with its file, and covers of
+files that are gone are swept whenever the account sets one. A file with nothing on its first page has
+no cover, and the cards show a neutral placeholder instead.
 
 ## OAuth 2.1 and MCP
 

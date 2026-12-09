@@ -18,6 +18,7 @@ mod autopan;
 mod background;
 mod builder;
 mod drag_sprite;
+mod frost;
 pub(crate) mod input;
 pub(crate) use input::release_fields_for_press;
 mod outline;
@@ -51,6 +52,7 @@ pub mod proto_canvas;
 pub mod render_worker;
 pub(crate) mod selection_spacing;
 pub(crate) mod text_size_handle;
+pub(crate) mod variant_plus;
 pub mod widget_bar;
 
 pub struct CanvasState {
@@ -83,6 +85,8 @@ pub struct CanvasState {
     /// The coarse image of the area around the view ([`render_worker::Surround`]), shown where
     /// the texture doesn't reach, and the file and page it is of.
     surround: Option<(egui::TextureHandle, reissbrett_render::View, (u64, NodeId))>,
+    /// A strongly blurred copy of that image ([`frost`]): what the side panels' glass lies over.
+    frost: Option<egui::TextureHandle>,
     submitted: Option<JobKey>,
     /// The dragged layers drawn from a texture of their own while the base render stays put
     /// ([`drag_sprite`]), and the gesture (its start document, held weakly) that can't have one.
@@ -180,6 +184,7 @@ impl Default for CanvasState {
             sharp: None,
             kept: Vec::new(),
             surround: None,
+            frost: None,
             submitted: None,
             sprite: None,
             sprite_declined: None,
@@ -407,6 +412,10 @@ impl FigApp {
             // The motion preview: a copy of the document as of the playhead; the file keeps its own
             // values. Its number goes in the render job's key, since the copy's address is reused.
             (doc, None, Some(copy))
+        } else if let Some(held) = self.session.agent_preview.shown(ds.uid) {
+            // An agent's change the canvas shows only once its cursor has come: the version before
+            // it. A real, earlier document, so its address names the render job.
+            (held.clone(), None, None)
         } else {
             (ds.doc.clone(), None, None)
         }
@@ -447,6 +456,82 @@ fn pointer_event(app: &FigApp, kind: PointerKind, pos: Pos2, m: &egui::Modifiers
     }
 }
 
+/// The page's background colour on screen (the canvas colour when there is no page). It also
+/// fills the workspace behind the floating side panels, so they hover over the page itself.
+pub(crate) fn page_background(app: &FigApp, ctx: &egui::Context, t: &Tokens) -> egui::Color32 {
+    app.session
+        .ds()
+        .ok()
+        .and_then(|ds| match ds.doc.node(ds.page).map(|n| &n.kind) {
+            Some(NodeKind::Page { background, .. }) => Some(doc_c32(ctx, *background)),
+            _ => None,
+        })
+        .unwrap_or(t.canvas)
+}
+
+/// The blurred image of what the canvas shows around the view, with the screen rect it covers,
+/// for a side panel's glass to lie over: `None` before the first render of the file and page
+/// shown, in pixel preview (which keeps no image around the view), or in a browser's first frames.
+pub(crate) fn frost_backdrop(app: &FigApp, ppp: f32) -> Option<(egui::TextureId, Rect)> {
+    let ds = app.session.ds().ok()?;
+    let (_, view, of) = app.canvas.surround.as_ref()?;
+    if (ds.uid, ds.page) != *of || ds.view.pixel_preview_scale().is_some() {
+        return None;
+    }
+    let at = presented_image_rect(app.to_screen(view.origin.0, view.origin.1), view, ds.view.zoom, ppp, false);
+    Some((app.canvas.frost.as_ref()?.id(), at))
+}
+
+/// Paint the blurred canvas under `surface` (a side panel's rect) with its corners rounded to
+/// `radius`; false when there is none to paint and the page colour stays.
+pub(crate) fn paint_frost(app: &FigApp, painter: &egui::Painter, surface: Rect, radius: u8) -> bool {
+    let Some((texture, at)) = frost_backdrop(app, painter.ctx().pixels_per_point()) else { return false };
+    match frost_shape(texture, at, surface, radius) {
+        Some(shape) => {
+            painter.add(shape);
+            true
+        }
+        None => false,
+    }
+}
+
+fn frost_shape(texture: egui::TextureId, at: Rect, surface: Rect, radius: u8) -> Option<egui::Shape> {
+    if !at.is_positive() {
+        return None;
+    }
+    let uv = frost::uv_under(at, surface);
+    Some(egui::epaint::RectShape::filled(surface, egui::CornerRadius::same(radius), Color32::WHITE).with_texture(texture, uv).into())
+}
+
+/// What the dialogs and popovers' glass lies over: the canvas's blurred image and the pass it was
+/// published in (a window outlives the canvas when the home screen takes over).
+#[derive(Clone, Copy)]
+struct PublishedFrost {
+    texture: egui::TextureId,
+    at: Rect,
+    pass: u64,
+}
+
+fn published_key() -> egui::Id {
+    egui::Id::unique("reissbrett-published-frost")
+}
+
+/// Hand the blurred canvas to the windows that are drawn after the canvas (they have no `FigApp`).
+fn publish_frost(app: &FigApp, ctx: &egui::Context) {
+    let value = frost_backdrop(app, ctx.pixels_per_point()).map(|(texture, at)| PublishedFrost { texture, at, pass: ctx.cumulative_pass_nr() });
+    ctx.data_mut(|d| d.insert_temp(published_key(), value));
+}
+
+/// The blurred canvas under `surface` as a shape, for a surface that has no `FigApp` in reach (a
+/// dialog): the image the canvas published this pass or the one before.
+pub(crate) fn published_frost_shape(ctx: &egui::Context, surface: Rect, radius: u8) -> Option<egui::Shape> {
+    let f = ctx.data(|d| d.get_temp::<Option<PublishedFrost>>(published_key()))??;
+    if ctx.cumulative_pass_nr().saturating_sub(f.pass) > 2 {
+        return None;
+    }
+    frost_shape(f.texture, f.at, surface, radius)
+}
+
 /// Run one canvas pass: update the viewport size and first-fit zoom; handle pointer/key input
 /// and accessibility; draw the drop overlay, guides, live pointer and preedit; request/poll
 /// renders and upload the texture; draw the page background and last texture; then draw overlays,
@@ -456,6 +541,7 @@ pub fn show(app: &mut FigApp, ui: &mut Ui, worker: &mut Worker) {
     let old_rect = std::mem::replace(&mut app.canvas.rect, rect);
     let ctx = ui.ctx().clone();
     let ppp = ctx.pixels_per_point();
+    publish_frost(app, &ctx);
     let resp = ui.interact(rect, ui.scope_id().with("canvas"), Sense::click_and_drag());
     // Tab is the focused canvas's (next layer, pick select) only while Reißbrett's regions run; over
     // a dialog, the palette or the presenter it moves the focus.
@@ -516,16 +602,10 @@ pub fn show(app: &mut FigApp, ui: &mut Ui, worker: &mut Worker) {
     let max_texture_side = (ctx.input(|i| i.max_texture_side).min(16_384) as u32).saturating_sub(1).max(1);
     let t = Tokens::get(&ctx);
     // Page background (also behind a stale/partial texture).
-    let bg = app
-        .session
-        .ds()
-        .ok()
-        .and_then(|ds| match ds.doc.node(ds.page).map(|n| &n.kind) {
-            Some(NodeKind::Page { background, .. }) => Some(doc_c32(&ctx, *background)),
-            _ => None,
-        })
-        .unwrap_or(t.canvas);
+    let bg = page_background(app, &ctx, &t);
     let dots = crate::board_bar::dots(app, bg, &t);
+    // An agent's change shows once its cursor has come (or at once: see `live::preview`).
+    crate::live::preview::tick(app, &ctx);
     request_render(app, worker, &ctx, ppp, max_texture_side, dots);
     drag_sprite::drop_orphan(&mut app.canvas);
     // Every finished render is shown, even when a newer one is already on its way: renders finish
@@ -546,6 +626,11 @@ pub fn show(app: &mut FigApp, ui: &mut Ui, worker: &mut Worker) {
         && let render_worker::Pixels::Whole(image) = around.image
     {
         let of = (around.uid, around.page);
+        let blurred = frost::frost(&image);
+        match &mut app.canvas.frost {
+            Some(t) => t.set(blurred, egui::TextureOptions::LINEAR),
+            None => app.canvas.frost = Some(ctx.load_texture("reissbrett-canvas-frost", blurred, egui::TextureOptions::LINEAR)),
+        }
         match &mut app.canvas.surround {
             Some((t, view, at)) => {
                 t.set(image, egui::TextureOptions::LINEAR);
@@ -600,7 +685,8 @@ pub fn show(app: &mut FigApp, ui: &mut Ui, worker: &mut Worker) {
             painter.rect_stroke(area, CornerRadius::ZERO, Stroke::new(1.0, accent(&painter)), StrokeKind::Inside);
         }
     }
-    // Above the selection overlays, below the handles you drag.
+    // Above the selection overlays, below the handles you drag; the areas under the cursors.
+    crate::live::preview::draw(app, &painter);
     crate::live::swarm::draw(app, ui, &painter, &ctx);
     crate::dev_mode::draw(app, &painter);
     crate::handles::draw(app, &painter);
@@ -610,6 +696,7 @@ pub fn show(app: &mut FigApp, ui: &mut Ui, worker: &mut Worker) {
     crate::board_connect::show(app, &ctx);
     crate::board_facilitate::show(app, &ctx, rect);
     crate::widget_bar::show(app, &ctx);
+    variant_plus::show(app, &ctx);
     crate::selection_spacing::draw(app, &painter);
     crate::comments::draw(app, &painter);
     crate::live_text::draw(app, &painter);

@@ -20,6 +20,10 @@ const OVERFLOW_WIDTH: f32 = 32.0;
 /// overflow chevron. 20 pt is drawn at 20 pt at 100 % and 200 % display scale (`icons::paint`
 /// steps the 16 pt grid by quarters).
 const BAR_ICON: f32 = 20.0;
+/// How far a tab's capsule is in from the tab's edge: 32 pt high in the 40 pt bar.
+const TAB_INSET: f32 = 4.0;
+/// A tab's capsule (full radius).
+const TAB_RADIUS: CornerRadius = CornerRadius::same(16);
 /// Size of the new tab and theme buttons that hold their icons.
 const BAR_BUTTON: f32 = 32.0;
 /// The notifications bell's place left of the theme toggle (centre to centre).
@@ -113,12 +117,12 @@ fn tab_drop_position(visible: &[(usize, Rect)], from: usize, pointer_x: f32) -> 
 /// open/close/reorder animation and tab closing, pausing the presenter when going Home.
 pub fn tab_bar(app: &mut FigApp, ui: &mut Ui) {
     let t = Tokens::get(ui.ctx());
-    egui::Panel::top("tab_bar").exact_size(HEIGHT).frame(egui::Frame::NONE.fill(t.tab_bar)).show(ui, |ui| {
+    // The top bar is part of the outer shell: the chrome colour, no line under it.
+    egui::Panel::top("tab_bar").exact_size(HEIGHT).show_separator_line(false).frame(egui::Frame::NONE.fill(t.chrome)).show(ui, |ui| {
         let rect = ui.max_rect();
         let buttons_w = if app.ui.title_bar == TitleBar::Custom { window_buttons(app, ui, rect) } else { 0.0 };
         let mut x = rect.min.x + if app.ui.title_bar == TitleBar::Inset { 76.0 } else { 8.0 };
         x += home_tab(app, ui, &t, x, rect);
-        ui.painter().line_segment([pos2(x, rect.min.y), pos2(x, rect.max.y)], Stroke::new(1.0, t.border));
         let document_tabs: Vec<usize> = app.session.docs.iter().enumerate().filter_map(|(i, d)| app.shows(d.uid).then_some(i)).collect();
         let now = ui.input(|input| input.time);
         let motion_id = ui.scope_id().with("tab_motion");
@@ -198,6 +202,7 @@ pub fn tab_bar(app: &mut FigApp, ui: &mut Ui) {
                 rects: [r, close_r],
                 width: w,
                 state: [active, resp.hovered(), cresp.hovered(), dirty],
+                key: d.uid,
                 live,
                 lost,
                 progress,
@@ -213,14 +218,13 @@ pub fn tab_bar(app: &mut FigApp, ui: &mut Ui) {
                 close = Some(i);
             }
             x += w;
-            ui.painter().line_segment([pos2(x, rect.min.y + 10.0), pos2(x, rect.max.y - 10.0)], Stroke::new(1.0, t.border));
         }
         let visible: Vec<(usize, Rect)> = tab_rects.iter().copied().enumerate().map(|(slot, r)| (document_tabs[layout.first + slot], r)).collect();
         if let Some((from, p)) = dragging
             && (rect.min.y - 12.0..=rect.max.y + 12.0).contains(&p.y)
             && let Some((_, at)) = tab_drop_position(&visible, from, p.x)
         {
-            ui.painter().line_segment([pos2(at, rect.min.y + 5.0), pos2(at, rect.max.y - 5.0)], Stroke::new(3.0, crate::theme::ACCENT));
+            ui.painter().line_segment([pos2(at, rect.min.y + 5.0), pos2(at, rect.max.y - 5.0)], Stroke::new(3.0, crate::theme::MARK));
         }
         let reorder = dropped.and_then(|(from, at)| tab_drop_position(&visible, from, at).map(|(to, _)| (from, to)));
         if layout.overflow {
@@ -242,7 +246,6 @@ pub fn tab_bar(app: &mut FigApp, ui: &mut Ui) {
                 close_present_tab = Some(tab.id);
             }
             x += w;
-            ui.painter().line_segment([pos2(x, rect.min.y + 10.0), pos2(x, rect.max.y - 10.0)], Stroke::new(1.0, t.border));
         }
         if present_layout.overflow {
             let resp = overflow_button(ui, &t, pos2(x, rect.min.y), "present_overflow", tr("Open presentations"));
@@ -252,9 +255,7 @@ pub fn tab_bar(app: &mut FigApp, ui: &mut Ui) {
         // New tab.
         let nr = Rect::from_center_size(pos2(x + 22.0, rect.center().y), Vec2::splat(BAR_BUTTON));
         let nresp = ui.interact(nr, ui.scope_id().with("newtab"), Sense::click()).tip(crate::shortcuts::tip(tr("New design file"), "file.new"));
-        if nresp.hovered() {
-            ui.painter().rect_filled(nr, CornerRadius::same(5), t.hover);
-        }
+        crate::anim::wash(ui, &nresp, nr, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
         icons::paint(ui.painter(), Rect::from_center_size(nr.center(), Vec2::splat(BAR_ICON)), Icon::Plus, t.icon);
         if nresp.clicked() {
             pause_present(app);
@@ -298,9 +299,7 @@ fn overflow_button(ui: &mut Ui, t: &Tokens, at: egui::Pos2, salt: &str, label: &
     let r = Rect::from_min_size(at, vec2(OVERFLOW_WIDTH, HEIGHT));
     let resp = ui.interact(r, ui.scope_id().with(salt), Sense::click()).tip(label);
     crate::a11y::menu_button(&resp, label, crate::a11y::menu_open(&resp));
-    if resp.hovered() {
-        ui.painter().rect_filled(r, CornerRadius::ZERO, t.hover);
-    }
+    crate::anim::wash(ui, &resp, r, CornerRadius::ZERO, t.hover);
     icons::paint(ui.painter(), Rect::from_center_size(r.center(), Vec2::splat(BAR_ICON)), Icon::Chevron, t.icon);
     resp
 }
@@ -342,11 +341,7 @@ fn home_tab(app: &mut FigApp, ui: &mut Ui, t: &Tokens, x: f32, rect: Rect) -> f3
     let hresp = ui.interact(hr, ui.scope_id().with("home"), Sense::click()).tip(tr("Home"));
     let home_active = (app.ui.home || !app.has_files()) && app.ui.present.is_none();
     crate::a11y::tab(&hresp, tr("Home"), home_active);
-    if home_active {
-        ui.painter().rect_filled(hr, CornerRadius::ZERO, t.tab_active);
-    } else if hresp.hovered() {
-        ui.painter().rect_filled(hr, CornerRadius::ZERO, t.hover);
-    }
+    crate::anim::state_wash(ui, &hresp, home_active, hr.shrink(TAB_INSET), TAB_RADIUS, t.tab_active, t.hover);
     icons::paint(ui.painter(), Rect::from_center_size(hr.center(), Vec2::splat(BAR_ICON)), Icon::Home, t.icon);
     if hresp.clicked() {
         pause_present(app);
@@ -359,9 +354,7 @@ fn home_tab(app: &mut FigApp, ui: &mut Ui, t: &Tokens, x: f32, rect: Rect) -> f3
 fn theme_toggle(app: &mut FigApp, ui: &mut Ui, t: &Tokens, rect: Rect, buttons_w: f32) -> Rect {
     let theme_r = Rect::from_center_size(pos2(rect.max.x - buttons_w - 26.0, rect.center().y), Vec2::splat(BAR_BUTTON));
     let tresp = ui.interact(theme_r, ui.scope_id().with("theme"), Sense::click()).tip(tr("Toggle light/dark theme"));
-    if tresp.hovered() {
-        ui.painter().rect_filled(theme_r, CornerRadius::same(5), t.hover);
-    }
+    crate::anim::wash(ui, &tresp, theme_r, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
     icons::paint(
         ui.painter(),
         Rect::from_center_size(theme_r.center(), Vec2::splat(BAR_ICON)),
@@ -482,6 +475,8 @@ struct TabPaint<'a> {
     width: f32,
     /// [active, body hovered, close hovered, unsaved changes].
     state: [bool; 4],
+    /// What the tab's own fades are keyed by (its file).
+    key: u64,
     /// In a live session: whether others get in.
     live: Option<bool>,
     /// Disconnected from its live session.
@@ -492,29 +487,40 @@ struct TabPaint<'a> {
 
 /// Draws a document tab: background, icon, name, live mark, unsaved dot and close button.
 fn paint_tab(ui: &Ui, t: &Tokens, tab: &TabPaint) {
-    let TabPaint { name, kind, branch, rects: [r, close_r], width: w, state: [active, hovered, close_hovered, dirty], live, lost, progress } = *tab;
+    let TabPaint { name, kind, branch, rects: [r, close_r], width: w, state: [active, hovered, close_hovered, dirty], key, live, lost, progress } =
+        *tab;
     let mark_w = if live.is_some() || lost { LIVE_MARK_WIDTH } else { 0.0 };
     let paint_r = r.translate(vec2(-28.0 * (1.0 - progress).powi(2), 0.0));
     let painter = ui.painter().with_clip_rect(r);
-    if active {
-        painter.rect_filled(paint_r, CornerRadius::ZERO, t.tab_active.linear_multiply(progress));
-    } else if hovered || close_hovered {
-        painter.rect_filled(paint_r, CornerRadius::ZERO, t.hover.linear_multiply(progress));
+    // The design's capsule: 32 pt high inside the 40 pt bar, 4 pt in on every side.
+    let pill = paint_r.shrink(TAB_INSET);
+    // The capsule fades between rest, hover and active rather than switching.
+    let ctx = ui.ctx();
+    let on = crate::anim::fade(ctx, egui::Id::unique(("tab-on", key)), active, crate::anim::TOGGLE_MS);
+    let over = crate::anim::fade(
+        ctx,
+        egui::Id::unique(("tab-hover", key)),
+        hovered || close_hovered,
+        if hovered || close_hovered { crate::anim::HOVER_MS } else { crate::anim::EXIT_MS },
+    );
+    if on > 0.0 || over > 0.0 {
+        let fill = crate::anim::mix(t.hover.gamma_multiply(over), t.tab_active, on);
+        painter.rect_filled(pill, TAB_RADIUS, fill.linear_multiply(progress));
     }
     icons::paint(
         &painter,
-        Rect::from_center_size(pos2(paint_r.min.x + 17.0, paint_r.center().y), Vec2::splat(BAR_ICON)),
+        Rect::from_center_size(pos2(paint_r.min.x + 20.0, paint_r.center().y), Vec2::splat(BAR_ICON)),
         if branch { Icon::Branch } else { icons::file_mark(kind) },
-        crate::theme::ACCENT.linear_multiply(progress),
+        crate::theme::MARK.linear_multiply(progress),
     );
     // The unsaved-changes dot follows the name on screen, whichever way the name reads.
     let shown = crate::bidi::paint_name(
         &painter,
-        pos2(paint_r.min.x + 32.0, paint_r.center().y),
+        pos2(paint_r.min.x + 40.0, paint_r.center().y),
         name,
         regular(12.0),
         t.text.linear_multiply(progress),
-        (w - mark_w - if dirty { 72.0 } else { 60.0 }).max(0.0),
+        (w - mark_w - if dirty { 80.0 } else { 68.0 }).max(0.0),
     );
     let at = Rect::from_center_size(pos2(paint_r.max.x - 42.0, paint_r.center().y), Vec2::splat(BAR_ICON));
     if lost {
@@ -525,11 +531,17 @@ fn paint_tab(ui: &Ui, t: &Tokens, tab: &TabPaint) {
     if dirty {
         painter.text(pos2(shown.max.x + 4.0, paint_r.center().y), Align2::LEFT_CENTER, "•", regular(12.0), t.text.linear_multiply(progress));
     }
-    let cr = Rect::from_center_size(close_r.center() + vec2(paint_r.min.x - r.min.x, 0.0), Vec2::splat(20.0));
+    let cr = Rect::from_center_size(close_r.center() + vec2(paint_r.min.x - r.min.x - 4.0, 0.0), Vec2::splat(24.0));
     // The close target never overlaps the draggable body, including on inactive tabs.
     if hovered || close_hovered || active {
-        if close_hovered {
-            painter.rect_filled(cr, CornerRadius::same(4), t.pressed.linear_multiply(progress));
+        let close_over = crate::anim::fade(
+            ctx,
+            egui::Id::unique(("tab-close", key)),
+            close_hovered,
+            if close_hovered { crate::anim::HOVER_MS } else { crate::anim::EXIT_MS },
+        );
+        if close_over > 0.0 {
+            painter.rect_filled(cr, CornerRadius::same(12), t.pressed.gamma_multiply(close_over).linear_multiply(progress));
         }
         icons::paint(&painter, Rect::from_center_size(cr.center(), Vec2::splat(CLOSE_ICON)), Icon::Close, t.icon_secondary.linear_multiply(progress));
     }
@@ -545,18 +557,16 @@ fn present_tab(ui: &mut Ui, t: &Tokens, tab: &PresentTab, r: Rect, active: bool)
     let cresp = ui.interact(close_r, ui.scope_id().with(("presentation_close", tab.id)), Sense::click()).tip(tr("Close preview"));
     crate::a11y::tab(&resp, &label, active);
     let hovered = resp.hovered() || cresp.hovered();
-    if active {
-        ui.painter().rect_filled(r, CornerRadius::ZERO, t.tab_active);
-    } else if hovered {
-        ui.painter().rect_filled(r, CornerRadius::ZERO, t.hover);
+    let on = crate::anim::fade(ui.ctx(), resp.id.with("anim-on"), active, crate::anim::TOGGLE_MS);
+    let over = crate::anim::fade(ui.ctx(), resp.id.with("anim-over"), hovered, if hovered { crate::anim::HOVER_MS } else { crate::anim::EXIT_MS });
+    if on > 0.0 || over > 0.0 {
+        ui.painter().rect_filled(r.shrink(TAB_INSET), TAB_RADIUS, crate::anim::mix(t.hover.gamma_multiply(over), t.tab_active, on));
     }
-    icons::paint(ui.painter(), Rect::from_center_size(pos2(r.min.x + 19.0, r.center().y), Vec2::splat(BAR_ICON)), Icon::Play, t.icon);
-    crate::bidi::paint_name(ui.painter(), pos2(r.min.x + 34.0, r.center().y), &label, regular(12.0), t.text, r.width() - 62.0);
+    icons::paint(ui.painter(), Rect::from_center_size(pos2(r.min.x + 20.0, r.center().y), Vec2::splat(BAR_ICON)), Icon::Play, t.icon);
+    crate::bidi::paint_name(ui.painter(), pos2(r.min.x + 40.0, r.center().y), &label, regular(12.0), t.text, r.width() - 72.0);
     if hovered || active {
-        let cr = Rect::from_center_size(close_r.center(), Vec2::splat(20.0));
-        if cresp.hovered() {
-            ui.painter().rect_filled(cr, CornerRadius::same(4), t.pressed);
-        }
+        let cr = Rect::from_center_size(close_r.center() - vec2(4.0, 0.0), Vec2::splat(24.0));
+        crate::anim::wash(ui, &cresp, cr, CornerRadius::same(12), t.pressed);
         icons::paint(ui.painter(), Rect::from_center_size(cr.center(), Vec2::splat(CLOSE_ICON)), Icon::Close, t.icon_secondary);
     }
     let closed = cresp.clicked() || resp.middle_clicked() || cresp.middle_clicked();

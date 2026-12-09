@@ -5,7 +5,7 @@
 //! server gave for the session. A `401` means the sign-in is over: the page goes to `/login` and
 //! comes back to where it was.
 
-use reissbrett_engine::live::{FilesReply, FilesReq};
+use reissbrett_engine::live::{AccessReq, FilesReply, FilesReq, cover_answer_from_json, cover_request_body, cover_version_from_json};
 use wasm_bindgen::{JsCast as _, JsValue};
 use wasm_bindgen_futures::JsFuture;
 use web_sys::{Headers, RequestCache, RequestCredentials, RequestInit, RequestMode, Response};
@@ -109,6 +109,26 @@ pub async fn files(req: FilesReq) -> Result<FilesReply, String> {
             let token = csrf().await?;
             through(call("DELETE", &format!("/files/{id}"), None, Some(&token)).await?)?;
             Ok(FilesReply::Done)
+        }
+        FilesReq::Cover { id, since } => {
+            let query = since.map_or_else(String::new, |v| format!("?since={v}"));
+            let body = through(call("GET", &format!("/files/{id}/cover{query}"), None, None).await?)?;
+            let v: serde_json::Value = serde_json::from_str(&body).map_err(|_| "the server's cover couldn't be read".to_string())?;
+            Ok(FilesReply::Cover(cover_answer_from_json(&v)?))
+        }
+        FilesReq::SetCover { id, png } => {
+            let token = csrf().await?;
+            let body = cover_request_body(&png).to_string();
+            let answer = through(call("POST", &format!("/files/{id}/cover"), Some(body), Some(&token)).await?)?;
+            let v: serde_json::Value = serde_json::from_str(&answer).map_err(|_| "the server's answer to the cover couldn't be read".to_string())?;
+            Ok(FilesReply::CoverSet { version: cover_version_from_json(&v)? })
+        }
+        FilesReq::Access(access) => {
+            let (method, path, body) = access.http();
+            // Looking changes nothing; everything else carries the CSRF value.
+            let token = if method == "GET" { None } else { Some(csrf().await?) };
+            let text = through(call(method, &path, body.map(|b| b.to_string()), token.as_deref()).await?)?;
+            AccessReq::reply(&text)
         }
     }
 }

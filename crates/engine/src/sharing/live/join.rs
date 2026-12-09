@@ -12,6 +12,10 @@ fn join(s: &mut Session, p: &Value) -> Result<Value> {
         Some(code) => code,
         None => req_string(CMD, p, "link").map_err(|_| bad(CMD, "give the join `code` you were told, or the invite `link`"))?,
     };
+    // A link to a place in a file of your account (`link.open`) is joined the same way.
+    if super::link::is_design_link(&typed) {
+        return super::link::open_text(s, CMD, &typed);
+    }
     let link = join_target(&s.prefs.publish_server, &typed).map_err(|e| bad(CMD, e))?;
     let id = start_join(s, CMD, &link, None, None, None)?;
     Ok(s.live.get(id).map_or(Value::Null, |l| s.summary(l)))

@@ -24,8 +24,9 @@ similar permissive licenses); see each crate's metadata.
 
 Tailwind CSS colour values
 --------------------------
-The gray and cyan colour scales of the user interface (crates/ui-egui/src/palette.rs) use the sRGB
-values of Tailwind CSS v3.4.17 (https://github.com/tailwindlabs/tailwindcss, src/public/colors.js).
+The zinc and cyan colour scales of the user interface (crates/ui-egui/src/palette.rs) use the colour
+values of Tailwind CSS (https://github.com/tailwindlabs/tailwindcss): zinc from v4
+(packages/tailwindcss/theme.css, rounded to sRGB), cyan from v3.4.17 (src/public/colors.js).
 Only these colour values are used; no Tailwind code or stylesheet is included. Tailwind CSS's MIT
 licence:
 

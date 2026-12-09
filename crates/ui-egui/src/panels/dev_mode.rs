@@ -26,6 +26,9 @@ use crate::theme::{ACCENT, Tokens, doc_c32, regular, semibold};
 use crate::widgets::{self, DropLead, PAD};
 use crate::{FigApp, RightTab};
 
+/// The least width of the right panel while the Inspect tab is open (the Design panel keeps what
+/// the user dragged it to): the code, specs and annotations need it.
+pub(crate) const INSPECTOR_WIDTH: f32 = 360.0;
 /// Width of an annotation callout on the canvas.
 const CALLOUT_W: f32 = 220.0;
 /// Gap between a layer and its callouts.
@@ -256,7 +259,12 @@ impl Callout {
     fn paint(self, painter: &egui::Painter, t: &Tokens, rect: Rect, color: Color32, pinned: &[(&Pinnable, Option<Prop>)], selected: bool) {
         painter.add(egui::epaint::Shadow { offset: [0, 2], blur: 8, spread: 0, color: t.shadow }.as_shape(rect, CornerRadius::same(6)));
         painter.rect_filled(rect, CornerRadius::same(6), t.panel);
-        painter.rect_stroke(rect, CornerRadius::same(6), Stroke::new(1.0, if selected { ACCENT } else { t.border_strong }), StrokeKind::Inside);
+        painter.rect_stroke(
+            rect,
+            CornerRadius::same(6),
+            Stroke::new(1.0, if selected { crate::theme::MARK } else { t.border_strong }),
+            StrokeKind::Inside,
+        );
         painter.rect_filled(Rect::from_min_size(rect.min + vec2(0.0, 6.0), vec2(3.0, rect.height() - 12.0)), CornerRadius::same(2), color);
         let x = rect.min.x + 12.0;
         let mut y = rect.min.y + 8.0;
@@ -665,9 +673,7 @@ pub fn plugins_section(app: &mut FigApp, ui: &mut Ui) {
     for (id, command, label) in &runnable {
         let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::click());
         let resp = resp.tip(trf("Run {label}", &[("label", label)]));
-        if resp.hovered() {
-            ui.painter().rect_filled(r.shrink2(vec2(8.0, 0.0)), CornerRadius::same(5), t.hover);
-        }
+        crate::anim::wash(ui, &resp, r.shrink2(vec2(8.0, 0.0)), CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
         icons::paint(ui.painter(), Rect::from_center_size(pos2(r.min.x + PAD + 6.0, r.center().y), vec2(12.0, 12.0)), Icon::Actions, t.icon);
         let name = widgets::elide(ui, label, r.width() - PAD * 2.0 - 20.0);
         ui.painter().text(pos2(r.min.x + PAD + 20.0, r.center().y), Align2::LEFT_CENTER, name, regular(11.0), t.text);
@@ -940,9 +946,7 @@ fn measurement_row(ui: &mut Ui, t: &Tokens, doc: &Document, m: &Placed) -> Optio
     let name = |id: NodeId| doc.node(id).map_or(String::new(), |n| n.name.clone());
     let mut action = None;
     let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 36.0), Sense::click());
-    if resp.hovered() {
-        ui.painter().rect_filled(r.shrink2(vec2(PAD / 2.0, 1.0)), CornerRadius::same(4), t.hover);
-    }
+    crate::anim::wash(ui, &resp, r.shrink2(vec2(PAD / 2.0, 1.0)), CornerRadius::same(4), t.hover);
     icons::paint(ui.painter(), Rect::from_center_size(pos2(r.min.x + PAD + 7.0, r.center().y), vec2(14.0, 14.0)), Icon::Measure, t.icon_secondary);
     let what = match (m.measurement.to, m.measurement.side) {
         (Some(to), _) => format!("{} → {}", name(m.from), name(to)),
@@ -1038,7 +1042,12 @@ pub fn categories_section(app: &mut FigApp, ui: &mut Ui) {
         crate::a11y::color(&sw_resp, &c.name, &c.color.to_css_hex());
         ui.painter().rect_filled(sw, CornerRadius::same(4), doc_c32(ui.ctx(), c.color));
         if sw_resp.hovered() {
-            ui.painter().rect_stroke(sw.expand(2.0), CornerRadius::same(5), Stroke::new(1.0, t.border_strong), StrokeKind::Inside);
+            ui.painter().rect_stroke(
+                sw.expand(2.0),
+                CornerRadius::same(crate::theme::RADIUS_CONTROL),
+                Stroke::new(1.0, t.border_strong),
+                StrokeKind::Inside,
+            );
         }
         egui::Popup::menu(&sw_resp).style(crate::right::menu_style).show(|ui| {
             ui.horizontal(|ui| {
@@ -1047,7 +1056,12 @@ pub fn categories_section(app: &mut FigApp, ui: &mut Ui) {
                     let (cr, resp) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::click());
                     ui.painter().rect_filled(cr, CornerRadius::same(4), doc_c32(ui.ctx(), col));
                     if col.to_hex() == c.color.to_hex() {
-                        ui.painter().rect_stroke(cr.expand(2.0), CornerRadius::same(5), Stroke::new(1.5, ACCENT), StrokeKind::Inside);
+                        ui.painter().rect_stroke(
+                            cr.expand(2.0),
+                            CornerRadius::same(crate::theme::RADIUS_CONTROL),
+                            Stroke::new(1.5, t.text),
+                            StrokeKind::Inside,
+                        );
                     }
                     if resp.clicked() {
                         action = Some(("annotation.editCategory", json!({"id": c.id, "color": col.to_css_hex()})));
@@ -1135,9 +1149,7 @@ pub fn ready_list(app: &mut FigApp, ui: &mut Ui) {
     for item in &app.ui.dev.ready {
         let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::click());
         let resp = resp.tip(trf("Go to {name}", &[("name", &item.name)]));
-        if resp.hovered() {
-            ui.painter().rect_filled(r.shrink2(vec2(8.0, 0.0)), CornerRadius::same(5), t.hover);
-        }
+        crate::anim::wash(ui, &resp, r.shrink2(vec2(8.0, 0.0)), CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
         // The status colours the canvas badges use; a changed one also says so after its name.
         let n = doc.node(item.id);
         let dot = n.and_then(crate::canvas::status_label).map_or(t.text_tertiary, |(_, c)| c);
@@ -1159,7 +1171,7 @@ pub fn ready_list(app: &mut FigApp, ui: &mut Ui) {
         if resp.hovered() || over_focus {
             ui.painter().rect_filled(
                 Rect::from_min_max(pos2(focus_r.min.x - 4.0, r.min.y + 2.0), pos2(r.max.x - 8.0, r.max.y - 2.0)),
-                CornerRadius::same(5),
+                CornerRadius::same(crate::theme::RADIUS_CONTROL),
                 t.hover,
             );
             if widgets::icon_button_at(ui, Id::unique(("ready_focus", item.id)), focus_r, Icon::Frame, tr("Open in focus view")) {

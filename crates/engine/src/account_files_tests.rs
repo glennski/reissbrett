@@ -182,3 +182,32 @@ fn a_file_of_the_account_has_nothing_unsaved_once_the_server_has_everything() {
     // And one that isn't the account's keeps its own idea of saved.
     assert!(!s.account_doc(u64::MAX));
 }
+
+#[test]
+fn a_link_opens_only_for_the_account_of_its_server_and_waits_for_the_file() {
+    let (mut s, script) = session();
+    let link = "https://reissbrett.test/?open=f1&view=120,-40,2";
+    let e = s.execute("link.open", &json!({"link": link})).unwrap_err();
+    assert!(e.to_string().contains("sign in"), "nobody is signed in: {e}");
+    s.sign_in_account(SERVER, "Ada", "ada@example.com");
+    let e = s.execute("link.open", &json!({"link": "https://elsewhere.test/?open=f1"})).unwrap_err();
+    assert!(e.to_string().contains("another server"), "{e}");
+    assert!(s.execute("link.open", &json!({"link": "https://reissbrett.test/?open=f1&token=abc"})).is_err(), "a link carries no access");
+    assert!(script.lock().unwrap().joined.is_empty(), "nothing was joined for those");
+    // Reading a link changes nothing and asks nobody.
+    let read = s.execute("link.resolve", &json!({"link": link})).unwrap();
+    assert_eq!((read["sameServer"].as_bool(), read["open"].as_bool()), (Some(true), Some(false)));
+    assert!(script.lock().unwrap().joined.is_empty());
+    // The file opens, and the place is shown once the file has arrived, not before.
+    let opened = s.execute("link.open", &json!({"link": link})).unwrap();
+    assert_eq!(opened["link"]["pending"], json!(true));
+    assert_eq!(script.lock().unwrap().joined.len(), 1);
+    let mut doc = Document::new("Mood board");
+    doc.repair();
+    let (_server, me, welcome) = serve(&doc);
+    push(&script, vec![Event::Welcome { info: info(Role::Guest, me), peers: vec![] }, welcome]);
+    s.live_poll();
+    let view = &s.ds().unwrap().view;
+    assert_eq!((view.cx, view.cy, view.zoom), (120.0, -40.0, 2.0));
+    assert_eq!(s.live().account.as_deref(), Some("f1"), "the file the link names is the one in front");
+}

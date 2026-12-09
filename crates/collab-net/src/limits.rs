@@ -16,6 +16,15 @@ pub struct NetLimits {
     /// room for any file up to 1023 MiB and well past the servers' defaults, while a hostile server
     /// (any link can name one) can't make the app or a browser tab buffer more than that.
     pub max_server_message: usize,
+    /// The largest chunk message in bytes (envelope included) this client accepts when a server
+    /// sends a document in chunks ([`reissbrett_collab::snapshot`]); it tells the server in its
+    /// hello, which never sends larger ones, and refuses a header or chunk beyond it. Far below
+    /// `max_server_message`: a joining client no longer needs one message for the whole file.
+    pub max_chunk_bytes: usize,
+    /// The most bytes this client accepts for one document sent in chunks, all chunks together
+    /// (what it keeps in memory while it assembles them, before they are decoded), separate from
+    /// the size of any one message and from the document's quota on a server.
+    pub max_snapshot_bytes: usize,
     /// Messages a client may send per second on average, and in a burst; beyond that it is
     /// disconnected.
     pub rate: f64,
@@ -71,6 +80,8 @@ impl Default for NetLimits {
             max_client_message: reissbrett_collab::Limits::default().max_message_bytes,
             max_hello: 64 << 10,
             max_server_message: 1 << 30,
+            max_chunk_bytes: 4 << 20,
+            max_snapshot_bytes: 1 << 30,
             rate: 100.0,
             burst: 400.0,
             hello_timeout: Duration::from_secs(10),
@@ -91,6 +102,45 @@ impl Default for NetLimits {
             reserve_for_sessions: 0,
             request_idle: Duration::from_secs(45),
         }
+    }
+}
+
+/// The environment variable that sets [`NetLimits::max_snapshot_bytes`], in whole MiB (1 to 16384).
+pub const ENV_MAX_SNAPSHOT_MB: &str = "REISSBRETT_MAX_SNAPSHOT_MB";
+
+/// The environment variable that sets [`NetLimits::max_chunk_bytes`], in whole KiB (4 to 16384).
+pub const ENV_MAX_CHUNK_KIB: &str = "REISSBRETT_MAX_CHUNK_KIB";
+
+impl NetLimits {
+    /// The defaults, with what the user set in the environment (the native app and CLI; the
+    /// browser has no environment and keeps the defaults): [`ENV_MAX_SNAPSHOT_MB`] and
+    /// [`ENV_MAX_CHUNK_KIB`].
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn from_env() -> Self {
+        Self::default().with_env(|name| std::env::var(name).ok())
+    }
+
+    /// These limits with the snapshot limits `var` names (an environment variable, or a table in
+    /// tests) set where it holds a whole number in range; anything else is ignored with a log
+    /// line, so a typo never turns a limit off or makes it absurd.
+    pub fn with_env(mut self, var: impl Fn(&str) -> Option<String>) -> Self {
+        let read = |name: &str, unit: u32, min: u64, max: u64| -> Option<usize> {
+            let text = var(name).filter(|t| !t.trim().is_empty())?;
+            let n = text.trim().parse::<u64>().ok().filter(|n| (min..=max).contains(n)).and_then(|n| usize::try_from(n << unit).ok());
+            if n.is_none() {
+                log::warn!("{name} must be a whole number from {min} to {max}, not `{}`: ignored", text.trim());
+            }
+            n
+        };
+        let (min_chunk, max_chunk) =
+            ((reissbrett_collab::snapshot::MIN_CHUNK_BYTES as u64) >> 10, (reissbrett_collab::snapshot::MAX_CHUNK_BYTES as u64) >> 10);
+        if let Some(bytes) = read(ENV_MAX_SNAPSHOT_MB, 20, 1, 16384) {
+            self.max_snapshot_bytes = bytes;
+        }
+        if let Some(bytes) = read(ENV_MAX_CHUNK_KIB, 10, min_chunk, max_chunk) {
+            self.max_chunk_bytes = bytes;
+        }
+        self
     }
 }
 
@@ -160,6 +210,29 @@ mod tests {
         // Publishing uploads a whole file; a slow link must not cut it off at the session idle
         // timeout. Keep the reply wait comfortably above it.
         assert!(d.request_reply_timeout > d.idle_timeout);
+    }
+
+    #[test]
+    fn the_snapshot_limits_can_be_set_and_nonsense_is_ignored() {
+        let d = NetLimits::default();
+        let set = |mb: &str, kib: &str| {
+            d.with_env(|k| match k {
+                ENV_MAX_SNAPSHOT_MB => Some(mb.to_string()),
+                ENV_MAX_CHUNK_KIB => Some(kib.to_string()),
+                _ => None,
+            })
+        };
+        let n = set("2048", " 512 ");
+        assert_eq!((n.max_snapshot_bytes, n.max_chunk_bytes), (2048 << 20, 512 << 10));
+        assert_eq!((n.max_server_message, n.rate), (d.max_server_message, d.rate), "nothing else moves");
+        assert_eq!(set("", ""), d, "unset or empty: the defaults");
+        assert_eq!(d.with_env(|_| None), d);
+        for bad in ["0", "-1", "1.5", "abc", "99999999"] {
+            assert_eq!(set(bad, bad), d, "{bad}");
+        }
+        // Each is read on its own: a chunk smaller than a chunk can be is ignored, the snapshot limit stays.
+        let n = set("3", "3");
+        assert_eq!((n.max_snapshot_bytes, n.max_chunk_bytes), (3 << 20, d.max_chunk_bytes));
     }
 
     #[test]

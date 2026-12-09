@@ -36,12 +36,18 @@ pub type AutoSaveEncoding = std::thread::JoinHandle<(reissbrett_engine::cmd::fil
 
 /// The side panels' widths: the least and most a drag of their edge gives, what a double-click on
 /// the edge puts back, and how much of the window they leave the canvas. The limits are Figma's,
-/// measured in the web app: left 240 to 450, right 240 to 500, both 240 by default.
+/// measured in the web app: left 240 to 450, right 240 to 500; 240 by default, except the right panel (272, so the
+/// inspector's grid has its 100 pt columns: see [`RIGHT_DEFAULT`]).
 pub const LEFT_PANEL: std::ops::RangeInclusive<f32> = 240.0..=450.0;
 
 pub const RIGHT_PANEL: std::ops::RangeInclusive<f32> = 240.0..=500.0;
 
 pub const PANEL_DEFAULT: f32 = 240.0;
+
+/// The right panel's default width: its content is 16 less (its surface stands in 8 on each side), so
+/// the inspector's grid `8 | 100 | 8 | 100 | 8 | 24 | 8` fits: two 100 pt field columns and the
+/// button column at a row's end. A narrower panel (down to 240) gives the columns less.
+pub const RIGHT_DEFAULT: f32 = 272.0;
 
 /// Windows narrower than this (logical points: phones, portrait tablets) show one side panel at a
 /// time over the canvas, opened from two buttons, instead of both beside it.
@@ -65,7 +71,13 @@ pub const CANVAS_MIN: f32 = 160.0;
 /// gives way last).
 pub fn fit_panels(avail: f32, left: Option<f32>, right: Option<f32>) -> (f32, f32) {
     let fit = |w: f32, range: &std::ops::RangeInclusive<f32>, room: f32| {
-        let w = if w.is_finite() { w } else { PANEL_DEFAULT };
+        let w = if w.is_finite() {
+            w
+        } else if range.end() == RIGHT_PANEL.end() {
+            RIGHT_DEFAULT
+        } else {
+            PANEL_DEFAULT
+        };
         w.clamp(*range.start(), room.clamp(*range.start(), *range.end()))
     };
     let left_min = left.map_or(0.0, |_| *LEFT_PANEL.start());

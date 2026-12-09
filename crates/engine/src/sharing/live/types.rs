@@ -378,6 +378,51 @@ pub enum FilesReq {
         name: String,
         bytes: Vec<u8>,
     },
+    /// The cover of a file: its first page as a small PNG. `since` is the version the asker has
+    /// already (the answer then says so instead of sending it again).
+    Cover {
+        id: String,
+        since: Option<u64>,
+    },
+    /// Keep `png` as the cover of a file of the account (empty: remove the cover).
+    SetCover {
+        id: String,
+        png: Vec<u8>,
+    },
+    /// Who has access to a file, and changing it ([`AccessReq`]).
+    Access(AccessReq),
+}
+
+/// What the server says of a file's cover ([`FilesReq::Cover`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CoverAnswer {
+    /// The file has no cover.
+    None,
+    /// The cover is the version the asker has.
+    Unchanged { version: u64 },
+    /// The cover, a PNG, and its version (it changes whenever the cover does).
+    Picture { version: u64, png: Vec<u8> },
+}
+
+/// A request about who has access to one of the account's files (`docs/server-accounts.md`,
+/// "Sharing a file with people"). `id` is the file's id; the server does the checking: only the
+/// owner may change anything, and the owner can't be removed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AccessReq {
+    /// Who has access, what is pending and what the asker may do.
+    List { id: String },
+    /// Invite the account with this email address (`role`: `view`, `comment` or `edit`).
+    Invite { id: String, email: String, role: String },
+    /// Renew an invitation (the server sends no mail: nothing is delivered).
+    Resend { id: String, invitation: String },
+    /// Take an invitation back.
+    Revoke { id: String, invitation: String },
+    /// Another role for an account that has access.
+    SetRole { id: String, account: String, role: String },
+    /// Another role for an invitation that is pending.
+    SetInvitationRole { id: String, invitation: String, role: String },
+    /// Take an account's access away (or leave a file someone shared).
+    Remove { id: String, account: String },
 }
 
 /// The answer to a [`FilesReq`].
@@ -388,6 +433,15 @@ pub enum FilesReply {
     File(AccountFile),
     /// A file was removed.
     Done,
+    /// A file's cover.
+    Cover(CoverAnswer),
+    /// The cover was kept (or removed), as this version.
+    CoverSet {
+        version: u64,
+    },
+    /// The server's answer to an [`AccessReq`]: its JSON (the access list, or the invitation or
+    /// role that was changed; `null` when something was taken away).
+    Access(serde_json::Value),
 }
 
 /// What a session that can't ask a server for an account's files says.

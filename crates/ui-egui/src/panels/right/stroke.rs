@@ -1,4 +1,5 @@
 use super::menu::{menu_item, menu_item_with, menu_popup, row};
+use super::stroke_pick;
 use super::{
     Brush, Color32, Document, FigApp, Icon, Id, Lead, NodeId, NodeKind, PAD, Pos2, Rect, Stroke, StrokeAlign, StrokeCap, StrokeJoin, StrokeProps,
     Tokens, Ui, Value, WidthPoint, WidthPreset, WidthProfile, a11y, common, icons, json, pos2, tr, widgets,
@@ -280,66 +281,71 @@ fn dash_settings(app: &mut FigApp, ui: &mut Ui, ids: &[NodeId], dashes: Option<&
     }
 }
 
-/// A dropdown of `caps` setting the prop `key`, showing `shown` (`None`: mixed).
-fn cap_dropdown(app: &mut FigApp, ui: &mut Ui, ids: &[NodeId], key: &str, shown: Option<StrokeCap>, caps: &[StrokeCap], width: f32) {
-    let resp = widgets::dropdown(ui, shown.map(|c| tr(c.label())).unwrap_or(tr("Mixed")), width, None);
-    menu_popup(&resp).show(|ui| {
-        for &c in caps {
-            if menu_item_with(ui, tr(c.label()), "", CAP_ART_W, |p, r, col| cap_art(p, r, col, c, key == "startCap")) {
-                app.set_props(ids, json!({key: format!("{c:?}")}));
-                ui.close();
-            }
+/// The cap of a dashed stroke's dashes: flat, round or square, drawn as a dash with its ends. Unset,
+/// dashes take the end point caps: it shows those. `None` (mixed) when the layers differ, or when
+/// their start and end caps do and the dashes follow them.
+fn dash_cap_row(app: &mut FigApp, ui: &mut Ui, ids: &[NodeId], doc: &Document, sel: &[NodeId]) {
+    let shown = common(doc, sel, |n| {
+        let [start, end] = n.stroke.band_caps().map(StrokeCap::shape);
+        (start == end).then_some(start)
+    })
+    .flatten();
+    widgets::sublabels(ui, tr("Dash cap"), None);
+    let half = widgets::col_width(ui.available_width());
+    row(ui, 32.0, |ui| {
+        if let Some(cap) = stroke_pick::dash_cap(ui, half, shown) {
+            app.set_props(ids, json!({"dashCap": format!("{cap:?}")}));
         }
     });
 }
 
-/// The cap of a dashed stroke's dashes. Unset, dashes take the end point caps: it shows those.
-fn dash_cap_row(app: &mut FigApp, ui: &mut Ui, ids: &[NodeId], stroke: &StrokeProps) {
-    let [start, end] = stroke.band_caps().map(StrokeCap::shape);
-    widgets::sublabels(ui, tr("Dash cap"), None);
+/// Stroke settings > Join: the corner joins as pictures, then (for a miter) its angle as a number.
+fn join_row(app: &mut FigApp, ui: &mut Ui, ids: &[NodeId], doc: &Document, sel: &[NodeId]) {
     let half = widgets::col_width(ui.available_width());
-    row(ui, 32.0, |ui| cap_dropdown(app, ui, ids, "dashCap", (start == end).then_some(start), &StrokeCap::DASH, half));
+    let join = common(doc, sel, |n| n.stroke.join);
+    widgets::sublabels(ui, tr("Join|stroke"), (join == Some(StrokeJoin::Miter)).then_some(tr("Miter angle")));
+    row(ui, 32.0, |ui| {
+        if let Some(j) = stroke_pick::join(ui, half, join) {
+            app.set_props(ids, json!({"strokeJoin": j}));
+        }
+        if join == Some(StrokeJoin::Miter) {
+            // Joins sharper than this angle bevel: the limit, as a number of degrees.
+            let angle = common(doc, sel, |n| (n.stroke.miter_angle() * 100.0).round() / 100.0);
+            let e = widgets::number_field(ui, Id::unique("stroke_miter"), Lead::Named(tr("Miter angle")), angle, "°", half, 1.0);
+            app.field(ids, "miterAngle", e, |v| json!(v));
+        }
+    });
+}
+
+/// Stroke settings > Start point and End point of open paths: each cap as a picture.
+fn end_points_row(app: &mut FigApp, ui: &mut Ui, ids: &[NodeId], doc: &Document, sel: &[NodeId]) {
+    let half = widgets::col_width(ui.available_width());
+    let caps = [(true, "startCap", common(doc, sel, |n| n.stroke.cap_start)), (false, "endCap", common(doc, sel, |n| n.stroke.cap_end))];
+    widgets::sublabels(ui, tr("Start point"), Some(tr("End point")));
+    row(ui, 32.0, |ui| {
+        for (start, key, cap) in caps {
+            if let Some(c) = stroke_pick::end_point(ui, half, start, cap) {
+                app.set_props(ids, json!({key: format!("{c:?}")}));
+            }
+        }
+    });
 }
 
 /// Advanced stroke settings: dash pattern, width profile, join and the end points of open paths.
 pub(super) fn stroke_settings(app: &mut FigApp, ui: &mut Ui, doc: &Document, sel: &[NodeId]) {
     let ids = sel.to_vec();
-    let half = widgets::col_width(ui.available_width());
     let st = common(doc, sel, |n| n.stroke.clone());
     let weight = st.as_ref().map(|s| s.weight).unwrap_or(1.0).max(1.0);
     dash_settings(app, ui, &ids, st.as_ref().map(|s| s.dashes.as_slice()), weight);
-    if let Some(s) = st.as_ref().filter(|s| !s.dashes.is_empty()) {
-        dash_cap_row(app, ui, &ids, s);
+    if crate::selection_cache::every(doc, sel, |n| !n.stroke.dashes.is_empty()) {
+        dash_cap_row(app, ui, &ids, doc, sel);
     }
     width_profile_row(app, ui, &ids, st.as_ref().map(|s| s.profile().cloned()));
     brush_row(app, ui, &ids, st.as_ref().map(|s| s.brush.clone()), ui.available_width());
-    let join = st.as_ref().map(|s| s.join);
-    widgets::sublabels(ui, tr("Join|stroke"), (join == Some(StrokeJoin::Miter)).then_some(tr("Miter angle")));
-    row(ui, 32.0, |ui| {
-        let resp = widgets::dropdown(ui, join.map(join_label).unwrap_or(tr("Mixed")), half, None);
-        menu_popup(&resp).show(|ui| {
-            for j in StrokeJoin::ALL {
-                if menu_item(ui, join_label(j), "") {
-                    app.set_props(&ids, json!({"strokeJoin": j}));
-                    ui.close();
-                }
-            }
-        });
-        if join == Some(StrokeJoin::Miter) {
-            let angle = st.as_ref().map(|s| (s.miter_angle() * 100.0).round() / 100.0);
-            let e = widgets::number_field(ui, Id::unique("stroke_miter"), Lead::None, angle, "°", half, 1.0);
-            app.field(&ids, "miterAngle", e, |v| json!(v));
-        }
-    });
+    join_row(app, ui, &ids, doc, sel);
     // End points only mean something on open paths.
-    let open_paths = crate::selection_cache::every(doc, sel, |n| matches!(n.kind, NodeKind::Line | NodeKind::Vector { .. }));
-    if open_paths {
-        widgets::sublabels(ui, tr("Start point"), Some(tr("End point")));
-        row(ui, 32.0, |ui| {
-            for (key, cap) in [("startCap", st.as_ref().map(|s| s.cap_start)), ("endCap", st.as_ref().map(|s| s.cap_end))] {
-                cap_dropdown(app, ui, &ids, key, cap, &StrokeCap::ALL, half);
-            }
-        });
+    if crate::selection_cache::every(doc, sel, |n| matches!(n.kind, NodeKind::Line | NodeKind::Vector { .. })) {
+        end_points_row(app, ui, &ids, doc, sel);
     }
     ui.add_space(4.0);
 }

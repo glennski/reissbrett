@@ -60,26 +60,35 @@ use crate::params::{get, num, req_string, string};
 use crate::tools::ToolId;
 use crate::{DocState, EngineError, Result, Session, TextEdit, ViewState, bad, spec};
 
+mod access;
 mod account;
 mod branches;
+mod cover;
 mod events;
 mod host;
 mod join;
+mod link;
 mod sync;
 mod types;
 mod unified;
 
+pub use access::{MAX_INVITES, ROLES, split_emails, valid_email};
 pub(crate) use account::page_status;
 pub use account::{Signed, specs as account_specs};
+pub use cover::{
+    COVER_PX, CoverRender, MAX_COVER_BYTES, MAX_COVER_SIDE, answer_from_json as cover_answer_from_json, cover_area, png_size as cover_png_size,
+    render as render_cover, request_body as cover_request_body, version_from_json as cover_version_from_json,
+};
 use host::unavailable;
 pub use host::{MAX_REPORT, hosting_json, with_key};
 pub(crate) use host::{clean_shared, share_answer};
 pub(crate) use join::start_join;
 pub use join::{can_remove_people, specs};
 pub use types::{
-    AccountFile, Bind, DEFAULT_SERVER, Event, FilesReply, FilesReq, HostOptions, LiveLink, MAX_NAME, MAX_PEERS, MAX_SELECTION, MAX_WEB_BYTES,
-    NO_ACCOUNT_FILES, NO_HOSTING, NO_SESSION, NO_WEB, NetReply, NetRequest, ONLINE_OFF, PEOPLE, PageInfo, PublishOptions, Published, Role, SessionId,
-    SessionInfo, Share, Shared, SharedLink, Status, TOO_LARGE_TO_JOIN, Via, WayIn, WebPage, join_target, parse_color,
+    AccessReq, AccountFile, Bind, CoverAnswer, DEFAULT_SERVER, Event, FilesReply, FilesReq, HostOptions, LiveLink, MAX_NAME, MAX_PEERS,
+    MAX_SELECTION, MAX_WEB_BYTES, NO_ACCOUNT_FILES, NO_HOSTING, NO_SESSION, NO_WEB, NetReply, NetRequest, ONLINE_OFF, PEOPLE, PageInfo,
+    PublishOptions, Published, Role, SessionId, SessionInfo, Share, Shared, SharedLink, Status, TOO_LARGE_TO_JOIN, Via, WayIn, WebPage, join_target,
+    parse_color,
 };
 pub(crate) use unified::Unified;
 pub use unified::{Draft, Row, SyncState, is_offline};
@@ -162,6 +171,8 @@ pub struct Live {
     /// The id of the file of your account this session is (`account.files.open`): it is saved on
     /// the server as you edit, so it has nothing to save, and it has no invite link to share.
     pub account: Option<String>,
+    /// A link to a place in the file that is waiting for the file (`link.open`).
+    pending_link: Option<link::PendingLink>,
 }
 
 /// What's kept of a session you joined once it can't go on by itself. The tab stays yours to work

@@ -95,7 +95,7 @@ impl Client {
                 let limits = crate::Limits::default();
                 crate::delta_snapshot::decode_delta_snapshot(&bytes, 1 << 30, limits.max_nodes)?
             }
-            CatchUp::Delta(_) | CatchUp::Packed(_) => {
+            CatchUp::Delta(_) | CatchUp::Packed(_) | CatchUp::Chunked(_) => {
                 return Err(Error::Protocol("expected a welcome with the document".into()));
             }
         };
@@ -480,6 +480,11 @@ impl Client {
             | ServerMsg::Resolved { .. }
             | ServerMsg::Branches(_)
             | ServerMsg::Branch(_) => Ok(Vec::new()),
+            // The transport assembles snapshots in chunks (`snapshot::SnapshotReceiver`) and hands
+            // over an ordinary welcome.
+            ServerMsg::SnapshotChunk(_) | ServerMsg::SnapshotRestart(_) | ServerMsg::SnapshotDone { .. } => {
+                Err(Error::Protocol("a snapshot chunk the transport should have assembled".into()))
+            }
             ServerMsg::Welcome { .. } if self.online => Err(Error::Protocol("already joined".into())),
             ServerMsg::Welcome { session, client_id, seq, catch_up, processed, peers, access, secret } => {
                 if session != self.session || client_id != self.id {
@@ -573,9 +578,10 @@ impl Client {
         peers: Vec<Peer>,
         recompute: &dyn Recompute,
     ) -> Result<Vec<ClientMsg>, Error> {
-        // The transport unpacks a packed document first (`message::unpack`).
-        if matches!(catch_up, CatchUp::Packed(_)) {
-            return Err(Error::Protocol("expected the document unpacked".into()));
+        // The transport unpacks a packed document first (`message::unpack`) and assembles a
+        // chunked one (`snapshot::SnapshotReceiver`).
+        if matches!(catch_up, CatchUp::Packed(_) | CatchUp::Chunked(_)) {
+            return Err(Error::Protocol("expected the document unpacked and whole".into()));
         }
         let last_batch = processed.last_batch;
         // An undo or redo lost in flight is made again before it goes out, knowing what others did
@@ -590,7 +596,7 @@ impl Client {
         self.presence.clear();
         let offline = || "it no longer applied when the connection came back".to_string();
         match catch_up {
-            CatchUp::Packed(_) => {}
+            CatchUp::Packed(_) | CatchUp::Chunked(_) => {}
             CatchUp::Delta(batches) => {
                 for acc in batches {
                     if acc.author == self.id {

@@ -64,7 +64,8 @@ impl NetLink {
     pub fn new(wake: Waker) -> Self {
         let libraries = Inbox::new(wake.clone());
         Self {
-            limits: NetLimits::default(),
+            // The defaults, and what the user set in the environment (`NetLimits::from_env`).
+            limits: NetLimits::from_env(),
             sessions: Sessions::new(wake),
             guest: |c| c,
             libraries,
