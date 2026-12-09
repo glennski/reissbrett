@@ -510,6 +510,7 @@ pub fn show(app: &mut FigApp, ui: &mut Ui, allowed: bool) {
     // the left, right and below, rounded like them, no carrier strip under it (RSB-176).
     let inset = DOCK_GAP;
     let page_bg = crate::canvas::page_background(app, &ctx, &t);
+    let behind = crate::canvas::backdrop(app, ctx.pixels_per_point());
     let height = dock_height(ui.available_height());
     let margin = Margin { left: inset as i8, right: inset as i8, top: 0, bottom: inset as i8 };
     let dock = egui::Panel::bottom("motion_timeline")
@@ -520,7 +521,7 @@ pub fn show(app: &mut FigApp, ui: &mut Ui, allowed: bool) {
         .show(ui, |ui| {
             let surface = crate::app::pane_surface(app, ui, &t);
             body(app, ui);
-            theme::round_corners(ui.painter(), surface, f32::from(theme::RADIUS_PANEL), page_bg);
+            theme::round_corners_over(ui.painter(), surface, f32::from(theme::RADIUS_PANEL), page_bg, behind);
         })
         .response
         .rect;

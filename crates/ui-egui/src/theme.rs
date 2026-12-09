@@ -162,6 +162,12 @@ pub fn float_outline(painter: &egui::Painter, rect: egui::Rect, radius: u8, t: &
 /// clips only to rectangles, so a rounded clip is drawn this way, over everything the rectangle
 /// holds: call it after the contents. The edge is softened with a hairline in the same colour.
 pub fn round_corners(painter: &egui::Painter, rect: egui::Rect, radius: f32, outside: Color32) {
+    round_corners_over(painter, rect, radius, outside, None);
+}
+
+/// [`round_corners`] with `behind`, a texture laid over its screen rect, painted into the corners
+/// instead of the flat colour (what the workspace's gutters show: the canvas, not the page colour).
+pub fn round_corners_over(painter: &egui::Painter, rect: egui::Rect, radius: f32, outside: Color32, behind: Option<(egui::TextureId, egui::Rect)>) {
     let r = radius.min(rect.width() / 2.0).min(rect.height() / 2.0);
     if r < 0.5 || outside == Color32::TRANSPARENT {
         return;
@@ -174,6 +180,14 @@ pub fn round_corners(painter: &egui::Painter, rect: egui::Rect, radius: f32, out
         (egui::pos2(rect.min.x, rect.max.y), egui::pos2(rect.min.x + r, rect.max.y - r), std::f32::consts::FRAC_PI_2),
     ];
     let mut mesh = egui::epaint::Mesh::default();
+    let vertex = |mesh: &mut egui::epaint::Mesh, p: egui::Pos2| match behind {
+        Some((texture, at)) if at.is_positive() => {
+            mesh.texture_id = texture;
+            let uv = egui::pos2(((p.x - at.min.x) / at.width()).clamp(0.0, 1.0), ((p.y - at.min.y) / at.height()).clamp(0.0, 1.0));
+            mesh.vertices.push(egui::epaint::Vertex { pos: p, uv, color: Color32::WHITE });
+        }
+        _ => mesh.colored_vertex(p, outside),
+    };
     for (corner, centre, from) in corners {
         let arc: Vec<egui::Pos2> = (0..=STEPS)
             .map(|i| {
@@ -182,15 +196,17 @@ pub fn round_corners(painter: &egui::Painter, rect: egui::Rect, radius: f32, out
             })
             .collect();
         let base = mesh.vertices.len() as u32;
-        mesh.colored_vertex(corner, outside);
+        vertex(&mut mesh, corner);
         for p in &arc {
-            mesh.colored_vertex(*p, outside);
+            vertex(&mut mesh, *p);
         }
         for i in 0..STEPS as u32 {
             mesh.add_triangle(base, base + 1 + i, base + 2 + i);
         }
         // A hairline along the arc, so its edge is antialiased.
-        painter.add(egui::Shape::line(arc, Stroke::new(1.0, outside)));
+        if behind.is_none() {
+            painter.add(egui::Shape::line(arc, Stroke::new(1.0, outside)));
+        }
     }
     painter.add(egui::Shape::mesh(mesh));
 }
@@ -870,5 +886,28 @@ mod tests {
                 assert!(f.has_glyphs(&font, thai), "UI font draws {thai:?}");
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod corner_tests {
+    use super::*;
+
+    /// The corners of a panel that floats over the canvas show the canvas's image, not the page colour.
+    #[test]
+    fn corners_over_a_texture_are_painted_from_it() {
+        let ctx = egui::Context::default();
+        let rect = egui::Rect::from_min_size(egui::pos2(10.0, 10.0), egui::vec2(100.0, 80.0));
+        let texture = egui::TextureId::User(7);
+        let mesh_texture = |behind| {
+            let mut out = ctx.run_ui(egui::RawInput::default(), |ui| round_corners_over(ui.painter(), rect, 12.0, Color32::RED, behind));
+            out.textures_delta.clear();
+            out.shapes.iter().find_map(|c| match &c.shape {
+                egui::Shape::Mesh(m) => Some(m.texture_id),
+                _ => None,
+            })
+        };
+        assert_eq!(mesh_texture(Some((texture, rect.expand(50.0)))), Some(texture));
+        assert_ne!(mesh_texture(None), Some(texture));
     }
 }

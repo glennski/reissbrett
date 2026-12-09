@@ -390,7 +390,10 @@ impl FigApp {
         let page_bg = canvas::page_background(self, &ctx, &t);
         if !hidden {
             ui.painter().rect_filled(workspace, 0.0, page_bg);
+            // The canvas's own image over it, so the gutters around the panes show the canvas.
+            canvas::paint_backdrop(self, ui.painter(), workspace);
         }
+        let behind = canvas::backdrop(self, ctx.pixels_per_point());
         // The panels are as wide as asked, less in a window too small for them and the canvas.
         let left_open = !hidden && !minimized && if narrow { mobile == Some(MobilePanel::Left) } else { !self.ui.left_collapsed };
         let (left_w, right_w) = self.panel_widths(ui.available_width(), narrow, left_open, right_open);
@@ -423,7 +426,7 @@ impl FigApp {
                 };
                 a11y::region(&mut self.ui.nav, ui, a11y::Region::Layers, egui::accesskit::Role::Pane, label);
                 layers::left_panel(self, ui);
-                theme::round_corners(ui.painter(), surface, f32::from(theme::RADIUS_PANEL), page_bg);
+                theme::round_corners_over(ui.painter(), surface, f32::from(theme::RADIUS_PANEL), page_bg, behind);
                 surfaces.push((surface, !mirrored));
             });
         }
@@ -443,7 +446,7 @@ impl FigApp {
                 let cur_sel = self.session.selection().to_vec();
                 widgets::update_selection_snapshot(ui.ctx(), doc_uid, cur_sel);
                 right::right_panel(self, ui);
-                theme::round_corners(ui.painter(), surface, f32::from(theme::RADIUS_PANEL), page_bg);
+                theme::round_corners_over(ui.painter(), surface, f32::from(theme::RADIUS_PANEL), page_bg, behind);
                 surfaces.push((surface, mirrored));
             });
         }
