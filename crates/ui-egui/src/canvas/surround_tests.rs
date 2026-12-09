@@ -10,7 +10,7 @@ use reissbrett_render::{View, Work};
 use serde_json::json;
 
 use super::zoom_preview_tests::{document, job, view_at};
-use crate::render_worker::{Job, PREVIEW_FACTOR, Surround, Worker, surround_view};
+use crate::render_worker::{Inline, Job, PREVIEW_FACTOR, Surround, Worker, surround_view};
 
 /// Whether `outer` shows all of the page `inner` does, give or take the snapping to whole pixels.
 fn contains(outer: &View, inner: &View) -> bool {
@@ -80,4 +80,25 @@ fn the_worker_hands_over_the_image_around_each_refined_view() {
     assert_eq!((around.uid, around.page), (ds.uid, ds.page));
     assert!(contains(&around.view, &surround_view(&j.view)), "it reaches a view past every side");
     assert!(w.poll().is_some_and(|d| !d.coarse), "the refined image came through as before");
+}
+
+#[test]
+fn the_browser_worker_draws_the_image_around_the_view_once_the_view_has_settled() {
+    let (s, _) = document();
+    let ds = s.ds().unwrap();
+    let j = job(&ds.doc, ds.page, ds.uid, view_at((250.0, 150.0), 1.0, 400, 300));
+    let mut w = Inline::with_settle(egui::Context::default(), Duration::ZERO);
+    w.submit(j.clone());
+    assert!(w.surround().is_none(), "not while a render is still due");
+    let mut shown = false;
+    for _ in 0..200 {
+        shown = w.poll().is_some();
+        if shown {
+            break;
+        }
+    }
+    assert!(shown, "the canvas image came");
+    let around = w.surround().expect("the image around the view, after the canvas image");
+    assert!(contains(&around.view, &surround_view(&j.view)));
+    assert!(w.surround().is_none(), "once for a view");
 }
