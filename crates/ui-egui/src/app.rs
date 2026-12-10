@@ -476,7 +476,7 @@ impl FigApp {
             theme::round_corners(ui.painter(), workspace, f32::from(theme::RADIUS_WORKSPACE), t.chrome);
             // The workspace's own hairline, and the floating panes' outline: what lets a pane
             // read as a plate that hovers over the workspace (the design's `UI/edge`).
-            float_panes(ui, &surfaces, &t);
+            float_panes(ui, &surfaces, workspace, &t);
             ui.painter().rect_stroke(
                 workspace,
                 egui::CornerRadius::same(theme::RADIUS_WORKSPACE),
@@ -565,11 +565,13 @@ pub(crate) fn right_tab_label(tab: RightTab) -> &'static str {
 /// starts at a surface's edge, so the shadow a pane painted before it is covered on that side: it
 /// is painted again, now over the canvas, in the strip it spreads into (`bool`: the canvas is on
 /// the surface's right).
-fn float_panes(ui: &egui::Ui, surfaces: &[(egui::Rect, bool)], t: &theme::Tokens) {
+fn float_panes(ui: &egui::Ui, surfaces: &[(egui::Rect, bool)], workspace: egui::Rect, t: &theme::Tokens) {
     const REACH: f32 = 40.0;
     for &(surface, canvas_on_right) in surfaces {
         let (x0, x1) = if canvas_on_right { (surface.max.x, surface.max.x + REACH) } else { (surface.min.x - REACH, surface.min.x) };
-        let strip = egui::Rect::from_min_max(egui::pos2(x0, surface.min.y), egui::pos2(x1, surface.max.y));
+        // Down past the surface too, so the shadow follows the rounded corner instead of being cut
+        // off flat at the surface's bottom edge.
+        let strip = egui::Rect::from_min_max(egui::pos2(x0, surface.min.y), egui::pos2(x1, surface.max.y + REACH)).intersect(workspace);
         theme::float_shadow(&ui.painter().with_clip_rect(strip), surface, theme::RADIUS_PANEL, t);
         theme::float_outline(ui.painter(), surface, theme::RADIUS_PANEL, t);
     }
