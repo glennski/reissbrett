@@ -462,7 +462,7 @@ pub fn apply_with(ctx: &Context, t: Tokens, reduce_motion: bool) {
         s.spacing.menu_margin = egui::Margin::same(8);
         s.spacing.window_margin = egui::Margin::same(12);
         s.text_styles = [
-            (TextStyle::Small, FontId::new(10.0, FontFamily::Proportional)),
+            (TextStyle::Small, FontId::new(11.0, FontFamily::Proportional)),
             (TextStyle::Body, FontId::new(11.0, FontFamily::Proportional)),
             (TextStyle::Button, FontId::new(11.0, FontFamily::Proportional)),
             (TextStyle::Heading, FontId::new(13.0, FontFamily::Name("semibold".into()))),
@@ -697,8 +697,23 @@ pub fn font_data(face: &reissbrett_text::Face) -> FontData {
     data
 }
 
+/// The UI's type scale in points (the design's roles: Small 11, Control and Reading 12, List and
+/// Label 13, Heading 14, Panel 16; 9 is the micro badge). Sizes in between snap to the nearest
+/// step, so half sizes at a call site cannot make neighbouring texts uneven.
+pub fn snap_size(size: f32) -> f32 {
+    match size {
+        s if s < 10.0 => 9.0,
+        s if s < 11.25 => 11.0,
+        s if s < 12.25 => 12.0,
+        s if s < 13.25 => 13.0,
+        s if s < 14.5 => 14.0,
+        s if s <= 16.0 => 16.0,
+        s => s,
+    }
+}
+
 pub fn semibold(size: f32) -> FontId {
-    FontId::new(size, FontFamily::Name("semibold".into()))
+    FontId::new(snap_size(size), FontFamily::Name("semibold".into()))
 }
 
 pub fn brand(size: f32) -> FontId {
@@ -736,7 +751,7 @@ pub fn paint_app_icon(ui: &egui::Ui, rect: egui::Rect) {
 }
 
 pub fn regular(size: f32) -> FontId {
-    FontId::new(size, FontFamily::Proportional)
+    FontId::new(snap_size(size), FontFamily::Proportional)
 }
 
 pub fn c32(c: reissbrett_color::Color) -> Color32 {
@@ -886,6 +901,26 @@ mod tests {
                 assert!(f.has_glyphs(&font, thai), "UI font draws {thai:?}");
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod scale_tests {
+    use super::*;
+
+    /// Whatever size a call site asks for lands on a step of the scale, never between two, and a
+    /// larger ask never gives a smaller text.
+    #[test]
+    fn sizes_snap_to_the_scale_in_order() {
+        const STEPS: [f32; 6] = [9.0, 11.0, 12.0, 13.0, 14.0, 16.0];
+        let mut last = 0.0;
+        for tenth in 80..=160 {
+            let size = tenth as f32 / 10.0;
+            let got = snap_size(size);
+            assert!(STEPS.contains(&got), "{size} gave {got}");
+            assert!(got >= last, "{size} gave {got}, smaller than the size below it");
+            last = got;
+        }
     }
 }
 
