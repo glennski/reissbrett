@@ -40,6 +40,7 @@ pub mod home;
 pub mod i18n;
 pub mod icons;
 pub mod live;
+pub mod loading;
 pub mod menus;
 pub mod notices;
 mod packed;

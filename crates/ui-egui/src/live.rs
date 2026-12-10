@@ -131,6 +131,9 @@ pub struct LiveUi {
     /// The join started from the home screen: what it is doing shows under the field, and its
     /// file's tab shows when it opens.
     pub home_join: Option<SessionId>,
+    /// The UI clock when that join was first waited for: after a while the loading card says the
+    /// file is taking long and offers the way back.
+    pub home_join_since: Option<f64>,
     /// A join started from a join field, with what was typed for it: the Join dialog shows it
     /// from the click until its file is ready, or why it failed, to try again.
     pub joining: Option<(SessionId, String)>,
@@ -878,12 +881,7 @@ fn joining_dialog(app: &mut FigApp, ctx: &egui::Context) -> bool {
         |ui| {
             ui.set_width(380.0);
             match &failed {
-                None => {
-                    ui.horizontal(|ui| {
-                        ui.add(egui::Spinner::new().size(14.0));
-                        widgets::label(ui, tr("Joining live session…"), t.text);
-                    });
-                }
+                None => crate::loading::busy_line(ui, tr("Joining live session…")),
                 Some(reason) => widgets::label(ui, reason, t.danger),
             }
             ui.horizontal(|ui| {

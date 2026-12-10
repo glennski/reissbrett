@@ -197,6 +197,11 @@ pub fn show(app: &mut FigApp, ui: &mut Ui) {
         if app.session.unified() && matches!(app.ui.home_view.section, Section::Recents | Section::Online) {
             app.ui.home_view.section = Section::Account;
         }
+        // A file from the account or a code is on its way and not there yet: the loading card
+        // takes the page, so a large file is not a page that looks idle.
+        if file_loading(app, ui, main, &t) {
+            return;
+        }
         if app.ui.home_view.file_query.trim().is_empty() && app.ui.home_view.section == Section::Online {
             // Your online files lay themselves out in the area (and scroll their own list).
             let area = main.shrink2(vec2(40.0, 32.0));
@@ -516,6 +521,46 @@ fn open_files(app: &mut FigApp, ui: &mut Ui, t: &Tokens, query: &str) -> usize {
         app.ui.home = false;
     }
     count
+}
+
+/// After this many seconds the card says the file is taking longer than usual.
+const SLOW_AFTER_S: f64 = 8.0;
+
+/// While the file joined from the home screen has not arrived: the loading card over the page, its
+/// state the real one (on its way, taking long, failed with the reason). Whether it showed.
+fn file_loading(app: &mut FigApp, ui: &mut Ui, main: Rect, t: &Tokens) -> bool {
+    use crate::loading::{CardAction, CardState};
+    use reissbrett_engine::live::Status;
+    let Some(id) = app.ui.live.home_join else {
+        app.ui.live.home_join_since = None;
+        return false;
+    };
+    let Some(live) = app.session.live.get(id) else { return false };
+    if live.syncing() {
+        return false;
+    }
+    let now = ui.input(|i| i.time);
+    let since = *app.ui.live.home_join_since.get_or_insert(now);
+    let (state, detail) = match &live.status {
+        Status::Failed { reason } => (CardState::Error, Some(crate::live::failure_text(reason).into_owned())),
+        _ if now - since > SLOW_AFTER_S => (CardState::Slow, None),
+        _ => (CardState::File, None),
+    };
+    // The slow state turns on by the clock: ask for the frame it is due.
+    ui.ctx().request_repaint_after(std::time::Duration::from_secs(1));
+    let card = Rect::from_center_size(main.center(), vec2(520.0, 480.0));
+    let mut action = None;
+    ui.scope_builder(egui::UiBuilder::new().max_rect(card), |ui| {
+        ui.painter().rect_filled(card, CornerRadius::same(crate::theme::RADIUS_WORKSPACE), t.glass_panel);
+        ui.add_space(32.0);
+        action = crate::loading::card(ui, state, None, detail.as_deref(), false);
+    });
+    if action == Some(CardAction::Overview) {
+        app.run("collab.leave", json!({"session": id}));
+        app.ui.live.home_join = None;
+        app.ui.live.home_join_since = None;
+    }
+    true
 }
 
 /// The file joined from the home screen (a code, or one of your online files) opened in a tab of

@@ -162,7 +162,7 @@ fn a_row_opens_its_file_as_a_session_of_the_account() {
     let shapes = h.frames(1);
     let shapes = click(&mut h, &shapes, "Mood board");
     assert_eq!(script.lock().unwrap().joined, ["figcraft://join?server=wss://reissbrett.test/&file=f1&account=1"]);
-    assert!(has_text(&shapes, "Joining…") && h.app.ui.home, "still on the home screen while it joins");
+    assert!(has_text(&shapes, "Loading file …") && h.app.ui.home, "still on the home screen while it joins, with the loading card");
     assert_eq!(h.app.session.live.iter().filter(|l| l.account.as_deref() == Some("f1")).count(), 1);
 }
 
@@ -173,7 +173,7 @@ fn new_file_makes_one_on_the_server_and_opens_it() {
     let shapes = click(&mut h, &shapes, "New file");
     assert_eq!(script.lock().unwrap().asked.last(), Some(&FilesReq::Create { name: "Untitled".into() }));
     assert_eq!(script.lock().unwrap().joined, ["figcraft://join?server=wss://reissbrett.test/&file=n2&account=1"]);
-    assert!(has_text(&shapes, "Joining…"), "{:?}", names(&shapes));
+    assert!(has_text(&shapes, "Loading file …"), "{:?}", names(&shapes));
 }
 
 #[test]
@@ -342,6 +342,8 @@ fn a_cover_that_cannot_be_had_leaves_the_list_and_its_actions_as_they_are() {
     h.click(text_center(&shapes, "Mood board"));
     h.frames(3);
     assert_eq!(script.lock().unwrap().joined.len(), 1);
+    // Back from the loading card to the list (the join is called off).
+    h.app.ui.live.home_join = None;
     // The server is back: asked for again with the list.
     {
         let mut s = script.lock().unwrap();

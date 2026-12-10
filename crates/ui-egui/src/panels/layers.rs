@@ -393,7 +393,7 @@ fn branch_header(app: &mut FigApp, ui: &mut Ui, head: Rect, rtl: bool) {
             ui.close();
         }
         if loading {
-            branches_loading_rows(ui, &t, branches.is_empty());
+            branches_loading_rows(ui, branches.is_empty());
         }
         for (id, bname, st) in &branches {
             let is_cur = current_branch_id.as_deref() == Some(id.as_str());
@@ -469,17 +469,11 @@ fn branch_header(app: &mut FigApp, ui: &mut Ui, head: Rect, rtl: bool) {
 /// The branch menu while the server has not said which branches there are: a status line that
 /// screen readers announce once, and, with none known yet, stable placeholder bars. Branches that
 /// are known stay listed below it (RSB-184).
-fn branches_loading_rows(ui: &mut Ui, t: &Tokens, none_known: bool) {
-    let text = tr("Loading branches …");
-    ui.horizontal(|ui| {
-        ui.add(egui::Spinner::new().size(12.0).color(t.text_secondary));
-        let r = ui.label(egui::RichText::new(text).font(regular(11.0)).color(t.text_secondary));
-        a11y::live_status(&r, text);
-    });
+fn branches_loading_rows(ui: &mut Ui, none_known: bool) {
+    crate::loading::busy_line(ui, tr("Loading branches …"));
     if none_known {
         for w in [0.7, 0.45, 0.6] {
-            let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width() * w, 8.0), Sense::hover());
-            ui.painter().rect_filled(rect, CornerRadius::same(4), t.hover);
+            crate::loading::skeleton_line(ui, ui.available_width() * w, 8.0);
             ui.add_space(4.0);
         }
     }
