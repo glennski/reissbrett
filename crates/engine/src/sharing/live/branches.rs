@@ -57,6 +57,16 @@ fn from_status(s: BranchStatus) -> BranchState {
 }
 
 impl Session {
+    /// Whether the file of document `uid` is in a live session whose server has not yet said which
+    /// branches the file has (it sends them after the welcome, which for a large file comes late):
+    /// the list on hand is then unfinished, not empty.
+    // shortcut: a server that never sends the list (one from before shared branches) reads as
+    // loading for good; a version check on the welcome would end it, once such servers matter.
+    pub fn branches_loading(&self, uid: u64) -> bool {
+        use super::types::Status;
+        self.live.doc(uid).is_some_and(|l| !l.shared_branches && matches!(l.status, Status::Connecting | Status::Live | Status::Reconnecting { .. }))
+    }
+
     /// Whether branch `id` of document `uid` is synced with the live session's server.
     pub(crate) fn live_branch_shared(&self, uid: u64, id: &str) -> bool {
         self.live.doc(uid).is_some_and(|l| l.syncing() && l.shared_branches && l.branch_replicas.contains_key(id))

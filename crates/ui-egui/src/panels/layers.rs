@@ -314,6 +314,9 @@ fn branch_header(app: &mut FigApp, ui: &mut Ui, head: Rect, rtl: bool) {
         .map(|m| (m.uid, m.doc.name.clone(), m.branches.iter().map(|b| (b.id.clone(), b.name.clone(), b.state)).collect()))
         .unwrap_or_default();
     let main_in_window = app.shows(main_uid);
+    // The server has not yet said which branches the file has: what is listed is unfinished, so
+    // neither "no branches" nor a count is claimed until it has (RSB-184).
+    let loading = app.session.branches_loading(main_uid);
     let active_count = branches.iter().filter(|(_, _, s)| *s == BranchState::Active).count();
     let current_branch = current_branch_id.as_deref().and_then(|id| branches.iter().find(|(bid, _, _)| bid == id));
 
@@ -324,6 +327,7 @@ fn branch_header(app: &mut FigApp, ui: &mut Ui, head: Rect, rtl: bool) {
     };
 
     let (label, on_active_branch, font, text_col, icon_col) = match current_branch {
+        None if loading => (tr("Main").to_string(), false, regular(11.0), t.text_secondary, t.icon_secondary),
         Some((_, bname, BranchState::Active)) => (bname.clone(), true, semibold(11.0), t.accent_text, t.accent_text),
         Some((_, bname, st)) => (format!("{bname} · {}", state_label(*st)), false, regular(11.0), t.text_secondary, t.icon_secondary),
         None if active_count > 0 => {
@@ -346,11 +350,16 @@ fn branch_header(app: &mut FigApp, ui: &mut Ui, head: Rect, rtl: bool) {
 
     let tip = match current_branch {
         Some(_) => trf("Branch of {file}", &[("file", &main_name)]),
+        None if loading => tr("Loading branches …").to_string(),
         None => tr("Branches and version history").to_string(),
     };
     let resp = ui.interact(pill, Id::unique("branch_menu_button"), Sense::click()).tip(&tip);
     let open = a11y::menu_open(&resp);
-    let a11y_label = trf("{label}, branches and version history", &[("label", &label)]);
+    let a11y_label = if loading {
+        trf("{label}, loading branches", &[("label", &label)])
+    } else {
+        trf("{label}, branches and version history", &[("label", &label)])
+    };
     a11y::menu_button(&resp, &a11y_label, open);
     a11y::ring_around(ui, pill, &resp);
 
@@ -382,6 +391,9 @@ fn branch_header(app: &mut FigApp, ui: &mut Ui, head: Rect, rtl: bool) {
                 chosen = Some(MenuAction::SwitchMain(main_uid));
             }
             ui.close();
+        }
+        if loading {
+            branches_loading_rows(ui, &t, branches.is_empty());
         }
         for (id, bname, st) in &branches {
             let is_cur = current_branch_id.as_deref() == Some(id.as_str());
@@ -451,6 +463,25 @@ fn branch_header(app: &mut FigApp, ui: &mut Ui, head: Rect, rtl: bool) {
             app.run("file.versionHistory", json!({}));
         }
         None => {}
+    }
+}
+
+/// The branch menu while the server has not said which branches there are: a status line that
+/// screen readers announce once, and, with none known yet, stable placeholder bars. Branches that
+/// are known stay listed below it (RSB-184).
+fn branches_loading_rows(ui: &mut Ui, t: &Tokens, none_known: bool) {
+    let text = tr("Loading branches …");
+    ui.horizontal(|ui| {
+        ui.add(egui::Spinner::new().size(12.0).color(t.text_secondary));
+        let r = ui.label(egui::RichText::new(text).font(regular(11.0)).color(t.text_secondary));
+        a11y::live_status(&r, text);
+    });
+    if none_known {
+        for w in [0.7, 0.45, 0.6] {
+            let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width() * w, 8.0), Sense::hover());
+            ui.painter().rect_filled(rect, CornerRadius::same(4), t.hover);
+            ui.add_space(4.0);
+        }
     }
 }
 
