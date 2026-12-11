@@ -126,6 +126,8 @@ fn signals_never_reach_the_document_or_the_log() {
 fn an_agent_is_told_to_those_who_read_signals_and_to_a_newcomer_while_it_is_here() {
     assert!(is_agent_client(&format!("{} {AGENT_CLIENT}", client_version())));
     assert!(!is_agent_client(&client_version()), "an ordinary client is no agent");
+    // A client cleans every signal it gets: this one must come through, or nobody learns of the agent.
+    assert_eq!(Signal::agent().clean(), Some(Signal::agent()));
     let mut s = server();
     let (person, _) = s.join(hello(&client_version())).unwrap();
     let (agent, out) = s.join(hello(&format!("{} {AGENT_CLIENT}", client_version()))).unwrap();
