@@ -219,3 +219,73 @@ fn drawing_names_the_layers_being_drawn_for_the_cursors() {
     assert!(later.len() >= 2 && later.iter().all(|d| d.rect.width() > 0.0));
     assert!(s.agent_preview.building(crate::activity::ActorKey::Agent));
 }
+
+#[test]
+fn a_shorter_cap_in_the_setting_builds_a_big_screen_faster() {
+    let mut s = session();
+    s.agent_preview.set_cap(20.0);
+    let kids: Vec<Value> = (0..2000).map(|i| json!({"type": "rectangle", "x": (i % 50) * 10, "y": (i / 50) * 10, "width": 8, "height": 8})).collect();
+    agent(&mut s, "node.create", json!({"type": "frame", "x": 0, "y": 0, "width": 600, "height": 600, "children": kids}));
+    tick(&mut s, 0.0);
+    let mut t = 0.0;
+    while s.agent_preview.pending() > 0 && t < 100.0 {
+        t += 0.5;
+        tick(&mut s, t);
+    }
+    assert_eq!(s.agent_preview.pending(), 0);
+    assert!(t < 30.0, "the build keeps to the cap it was given: {t}");
+}
+
+#[test]
+fn the_cap_is_a_setting_with_limits() {
+    let mut s = Session::new();
+    assert_eq!(s.execute("pref.agentPreviewSeconds", &json!({})).unwrap()["seconds"], 90);
+    assert_eq!(s.execute("pref.agentPreviewSeconds", &json!({"seconds": 120})).unwrap()["seconds"], 120);
+    assert_eq!(s.execute("pref.agentPreviewSeconds", &json!({"seconds": 1})).unwrap()["seconds"], 5);
+    assert_eq!(s.execute("pref.agentPreviewSeconds", &json!({"seconds": 99999})).unwrap()["seconds"], 600);
+}
+
+#[test]
+fn texts_are_cut_into_about_syllables() {
+    let cut = |s: &str| -> Vec<String> {
+        let c: Vec<char> = s.chars().collect();
+        let mut from = 0;
+        crate::agent_preview::tokens(s)
+            .into_iter()
+            .map(|e| {
+                let t: String = c[from..e].iter().collect();
+                from = e;
+                t
+            })
+            .collect()
+    };
+    assert_eq!(cut("Karte Titel"), ["Kar", "te ", "Ti", "tel"]);
+    assert_eq!(cut("A 12, ok"), ["A ", "12, ", "ok"]);
+    assert!(crate::agent_preview::tokens("").is_empty());
+    // Every token moves on and the last one reaches the end.
+    let text = "Eine längere Beschreibung: schön, nicht wahr?! (ja)";
+    let ends = crate::agent_preview::tokens(text);
+    assert!(ends.windows(2).all(|w| w[0] < w[1]) && ends.last() == Some(&text.chars().count()));
+}
+
+#[test]
+fn a_new_text_types_on_token_by_token_after_its_box() {
+    let mut s = session();
+    let text = "A short description of the card";
+    let v = agent(&mut s, "node.create", json!({"type": "text", "x": 0, "y": 0, "characters": text}));
+    let t = id(&v);
+    let chars = |s: &Session| -> String {
+        let ds = s.ds().unwrap();
+        s.agent_preview.shown(ds.uid).unwrap_or(&ds.doc).node(t).unwrap().kind.text().unwrap().characters.clone()
+    };
+    tick(&mut s, 0.0);
+    tick(&mut s, DRAW + 0.01);
+    let first = chars(&s);
+    assert!(!first.is_empty() && first.len() < text.len() && text.starts_with(&first), "it shows its first token: {first:?}");
+    tick(&mut s, DRAW + 0.4);
+    let later = chars(&s);
+    assert!(later.len() > first.len() && text.starts_with(&later), "then more: {later:?}");
+    tick(&mut s, DRAW + 5.0);
+    assert_eq!(chars(&s), text, "and all of it in the end");
+    assert!(s.agent_preview.shown(s.ds().unwrap().uid).is_none(), "the canvas follows the document again");
+}

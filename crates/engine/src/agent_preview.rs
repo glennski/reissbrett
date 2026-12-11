@@ -18,6 +18,8 @@
 //! - An element's area is drawn in over [`DRAW`] seconds, then the layer shows, and the area fades
 //!   over [`FADE`] seconds. Elements start [`BASE_PER`] seconds apart, so a few areas are drawing at
 //!   once; a build of many elements is faster, so that none takes longer than [`SCREEN_CAP`].
+//! - A new text shows with its first token and then types on, token by token (a token is about a
+//!   syllable), over at most [`TYPE_MAX`] seconds; in a build that is sped up it types faster.
 //! - Elements outside the visible part of the page build up as well: the preview does not know
 //!   who is looking.
 //! - Anything the preview did not make (the user's own edit, an undo, another file or page in front,
@@ -41,8 +43,13 @@ pub const FADE: f64 = 0.35;
 pub const BASE_PER: f64 = 0.14;
 /// The shortest time between two starts: a build of thousands of layers is not faster than this.
 pub const MIN_PER: f64 = 0.01;
-/// The longest a build is meant to take (seconds). A build with more elements than this allows at
-/// [`BASE_PER`] runs faster, down to [`MIN_PER`].
+/// How long one token of a text takes to type, and the most a whole text takes (seconds), at the
+/// slowest pace ([`BASE_PER`]); faster builds type in proportion.
+pub const TOKEN: f64 = 0.07;
+pub const TYPE_MAX: f64 = 1.5;
+/// The longest a build is meant to take (seconds), unless the setting says otherwise
+/// (`pref.agentPreviewSeconds`, see [`Preview::set_cap`]). A build with more elements than this
+/// allows at [`BASE_PER`] runs faster, down to [`MIN_PER`].
 pub const SCREEN_CAP: f64 = 90.0;
 /// Most elements one build keeps: a change that made more layers shows at once.
 pub const MAX_ELEMENTS: usize = 4000;
@@ -105,6 +112,8 @@ struct Element {
     rect: Option<Rect>,
     /// When it starts, in seconds after its build began.
     offset: f64,
+    /// The seconds between two starts in its build: how fast its text types.
+    per: f64,
 }
 
 /// The new layers inside one top-level layer.
@@ -121,20 +130,20 @@ struct Build {
 
 impl Build {
     /// The seconds between two starts for a build of `n` elements.
-    fn per(n: usize) -> f64 {
-        (SCREEN_CAP / n.max(1) as f64).clamp(MIN_PER, BASE_PER)
+    fn per(n: usize, cap: f64) -> f64 {
+        (cap / n.max(1) as f64).clamp(MIN_PER, BASE_PER)
     }
 
     /// Add `fresh` (new layers, in build order) to the build at `now`.
-    fn add(&mut self, fresh: Vec<(NodeId, Option<Rect>)>, now: f64) {
-        let per = Self::per(self.elements.len() + fresh.len());
+    fn add(&mut self, fresh: Vec<(NodeId, Option<Rect>)>, now: f64, cap: f64) {
+        let per = Self::per(self.elements.len() + fresh.len(), cap);
         // A build that ran dry starts the new ones now, not in the past.
         let mut offset = self.elements.last().map_or(0.0, |e| e.offset + per);
         if let Some(began) = self.began {
             offset = offset.max(now - began);
         }
         for (id, rect) in fresh {
-            self.elements.push(Element { id, rect, offset });
+            self.elements.push(Element { id, rect, offset, per });
             offset += per;
         }
     }
@@ -153,6 +162,74 @@ struct Fade {
     revealed: f64,
 }
 
+/// A text being typed: it shows its first `k` tokens.
+#[derive(Clone, Debug)]
+struct Typing {
+    id: NodeId,
+    /// When the first token showed, and the seconds between two tokens.
+    start: f64,
+    step: f64,
+    /// Where each token ends, in characters.
+    ends: Vec<usize>,
+    k: usize,
+}
+
+/// Where each token of `text` ends, in characters (cumulative): about a syllable, a word's end
+/// carrying the space after it. A vowel group ends a token, with a consonant after it when that
+/// ends the word or when two consonants follow (`Bei-spiel`, `Ti-tel`, `Kar-te`).
+pub fn tokens(text: &str) -> Vec<usize> {
+    let c: Vec<char> = text.chars().collect();
+    let vowel = |ch: char| "aeiouyäöüAEIOUYÄÖÜ".contains(ch);
+    let letter = |i: usize| c.get(i).is_some_and(|ch| ch.is_alphabetic());
+    let mut ends = Vec::new();
+    let mut i = 0;
+    while i < c.len() {
+        if letter(i) {
+            while letter(i) && !vowel(c[i]) {
+                i += 1;
+            }
+            while letter(i) && vowel(c[i]) {
+                i += 1;
+            }
+            let mut j = i;
+            while letter(j) && !vowel(c[j]) {
+                j += 1;
+            }
+            // Consonants up to the next vowel (`j`), or up to the end of the word.
+            if !letter(j) {
+                i = j;
+            } else if j - i >= 2 {
+                i += 1;
+            }
+        } else {
+            while i < c.len() && !letter(i) && !c[i].is_whitespace() {
+                i += 1;
+            }
+        }
+        // Spaces belong to the token before them.
+        while i < c.len() && c[i].is_whitespace() {
+            i += 1;
+        }
+        // A token always moves on.
+        if ends.last().is_none_or(|e| *e < i) {
+            ends.push(i);
+        } else {
+            i += 1;
+        }
+    }
+    ends
+}
+
+/// Text layer `id` of `doc` with the first `keep` characters of its text in `full`.
+fn cut(doc: &mut Document, full: &Document, id: NodeId, keep: usize) {
+    let (Some(n), Some(f)) = (doc.node_mut(id), full.node(id)) else { return };
+    n.kind = f.kind.clone();
+    if let Some(t) = n.kind.text_mut() {
+        let len = t.characters.chars().count();
+        t.replace_range(keep, len, "");
+    }
+}
+
 /// The preview of one session.
 #[derive(Clone, Debug, Default)]
 pub struct Preview {
@@ -167,6 +244,9 @@ pub struct Preview {
     shown: Option<Arc<Document>>,
     builds: VecDeque<Build>,
     fading: Vec<Fade>,
+    typing: Vec<Typing>,
+    /// The seconds one build may take (0: [`SCREEN_CAP`]).
+    cap: f64,
 }
 
 /// Whether `a` and `b` hold the same layers (the same version, or one rebuilt without change).
@@ -282,12 +362,22 @@ impl Preview {
         }
     }
 
+    /// Set the seconds one screen of a build may take (the setting; later builds use it).
+    pub fn set_cap(&mut self, seconds: f64) {
+        self.cap = if seconds.is_finite() && seconds > 0.0 { seconds } else { SCREEN_CAP };
+    }
+
+    fn cap(&self) -> f64 {
+        if self.cap > 0.0 { self.cap } else { SCREEN_CAP }
+    }
+
     /// End the build-up and drop every area: the canvas shows the current document.
     pub fn clear(&mut self) {
         self.latest = None;
         self.shown = None;
         self.builds.clear();
         self.fading.clear();
+        self.typing.clear();
     }
 
     /// The document the canvas shows for file `uid`, while layers are not drawn yet; `None`: the
@@ -303,7 +393,7 @@ impl Preview {
 
     /// Whether anything is held back or fading (the canvas keeps asking for frames then).
     pub fn animating(&self) -> bool {
-        !self.builds.is_empty() || !self.fading.is_empty()
+        !self.builds.is_empty() || !self.fading.is_empty() || !self.typing.is_empty()
     }
 
     /// Whether `actor` has a build under way.
@@ -352,6 +442,7 @@ impl Preview {
         let mut roots: Vec<NodeId> = by_root.keys().copied().collect();
         roots.sort_by_key(|r| order.iter().position(|c| c == r).unwrap_or(usize::MAX));
         let held = self.latest.is_some();
+        let cap = self.cap();
         self.uid = uid;
         self.page = Some(page);
         for root in roots {
@@ -361,15 +452,15 @@ impl Preview {
             }
             let fresh: Vec<(NodeId, Option<Rect>)> = ids.into_iter().map(|id| (id, after.world_bounds(id).and_then(tidy))).collect();
             match self.builds.iter_mut().find(|b| b.root == root && b.actor == actor) {
-                Some(b) => b.add(fresh, now),
+                Some(b) => b.add(fresh, now, cap),
                 None => {
                     let mut b = Build { actor, root, elements: Vec::new(), next: 0, began: None };
-                    b.add(fresh, now);
+                    b.add(fresh, now, cap);
                     self.builds.push_back(b);
                 }
             }
         }
-        if self.builds.is_empty() && !held {
+        if self.builds.is_empty() && self.typing.is_empty() && !held {
             return;
         }
         self.latest = Some(after.clone());
@@ -380,7 +471,7 @@ impl Preview {
     fn rebuild(&mut self) {
         let Some(latest) = self.latest.clone() else { return };
         let hidden: Vec<NodeId> = self.builds.iter().flat_map(|b| b.elements[b.next..].iter().map(|e| e.id)).collect();
-        if hidden.is_empty() {
+        if hidden.is_empty() && self.typing.is_empty() {
             self.shown = None;
             return;
         }
@@ -389,6 +480,9 @@ impl Preview {
             if let Some(n) = doc.node_mut(id) {
                 n.opacity = 0.0;
             }
+        }
+        for t in &self.typing {
+            cut(&mut doc, &latest, t.id, t.ends[t.k - 1]);
         }
         self.shown = Some(Arc::new(doc));
     }
@@ -405,7 +499,7 @@ impl Preview {
             return;
         }
         self.fading.retain(|x| now - x.revealed < FADE);
-        let mut shown_now: Vec<NodeId> = Vec::new();
+        let mut shown_now: Vec<(NodeId, f64, f64)> = Vec::new();
         while let Some(build) = self.builds.front_mut() {
             let began = *build.began.get_or_insert(now);
             while let Some(e) = build.elements.get(build.next) {
@@ -413,7 +507,7 @@ impl Preview {
                 if at > now {
                     break;
                 }
-                shown_now.push(e.id);
+                shown_now.push((e.id, at, e.per));
                 if let Some(rect) = e.rect {
                     self.fading.push(Fade { actor: build.actor, page: f.page, rects: vec![rect], revealed: at });
                 }
@@ -426,22 +520,53 @@ impl Preview {
         }
         let over = self.fading.len().saturating_sub(MAX_FADING);
         self.fading.drain(..over);
-        if self.builds.is_empty() {
+        // A text that showed starts typing; the typing ones go on.
+        let Some(latest) = self.latest.clone() else { return };
+        let mut cuts: Vec<(NodeId, usize)> = Vec::new();
+        for (id, at, per) in &shown_now {
+            let ends = latest.node(*id).and_then(|n| n.kind.text()).map(|t| tokens(&t.characters)).unwrap_or_default();
+            if ends.len() > 1 {
+                let total = (TYPE_MAX * per / BASE_PER).min(TOKEN * ends.len() as f64 * per / BASE_PER);
+                let step = total / ends.len() as f64;
+                cuts.push((*id, ends[0]));
+                self.typing.push(Typing { id: *id, start: *at, step, ends, k: 1 });
+            }
+        }
+        for t in &mut self.typing {
+            let k = if t.step > 0.0 { (((now - t.start) / t.step).floor() as usize + 1).min(t.ends.len()) } else { t.ends.len() };
+            if k > t.k {
+                t.k = k;
+                cuts.push((t.id, t.ends[k - 1]));
+            }
+        }
+        // The full text shows again at the last token (the layer is as in `latest`).
+        let finished: Vec<NodeId> = self.typing.iter().filter(|t| t.k >= t.ends.len()).map(|t| t.id).collect();
+        self.typing.retain(|t| t.k < t.ends.len());
+        if self.builds.is_empty() && self.typing.is_empty() {
             self.shown = None;
             self.latest = None;
-        } else if !shown_now.is_empty() {
-            self.restore(&shown_now);
+        } else if !shown_now.is_empty() || !cuts.is_empty() {
+            self.restore(&shown_now.iter().map(|(id, ..)| *id).collect::<Vec<_>>(), &cuts, &finished);
         }
     }
 
-    /// Show the layers `ids` in the document the canvas shows: their opacity as in `latest`.
-    fn restore(&mut self, ids: &[NodeId]) {
+    /// Show the layers `ids` in the document the canvas shows (their opacity as in `latest`), cut
+    /// the texts in `cuts` to the characters given and give the `finished` their full text.
+    fn restore(&mut self, ids: &[NodeId], cuts: &[(NodeId, usize)], finished: &[NodeId]) {
         let (Some(latest), Some(shown)) = (self.latest.as_ref(), self.shown.as_ref()) else { return };
         let mut doc = (**shown).clone();
         for id in ids {
             if let (Some(n), Some(o)) = (doc.node_mut(*id), latest.node(*id).map(|o| o.opacity)) {
                 n.opacity = o;
             }
+        }
+        for id in finished {
+            if let (Some(n), Some(full)) = (doc.node_mut(*id), latest.node(*id).map(|o| o.kind.clone())) {
+                n.kind = full;
+            }
+        }
+        for (id, keep) in cuts.iter().filter(|(id, _)| !finished.contains(id)) {
+            cut(&mut doc, latest, *id, *keep);
         }
         self.shown = Some(Arc::new(doc));
     }

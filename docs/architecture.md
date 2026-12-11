@@ -88,7 +88,7 @@ own synthetic cursor region: a 2 px box in the agent's colour grows over it (0.3
 shown, the box fades (0.35 s). Time per element is `Build::per` (at most 0.14 s, at least 0.01 s),
 chosen so a screen stays within `SCREEN_CAP` (90 s); builds of different screens run one after the
 other, and a later change of the same agent joins the running build. Layers that existed before and
-changed flash their box once. The user's edit, an undo, another file or page, or the setting or the
+changed flash their box once. A new text shows its first token (about a syllable, `agent_preview::tokens`) and types on over at most 1.5 s; the shown copy holds the text cut to the tokens so far. `SCREEN_CAP` is the default of the setting `pref.agentPreviewSeconds` (`Preview::set_cap`, set by the canvas every frame). The user's edit, an undo, another file or page, or the setting or the
 cursors turned off, or reduced motion, ends it so the canvas shows the current document. In a live session the same is done for what an agent builds: the agent's
 client says so in its hello (`agent-client`), the server tells the others with an `agent` signal, and a
 change made by one of those peers is recorded like a local agent's; a person's change is not held

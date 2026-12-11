@@ -1270,6 +1270,9 @@ on; `key` resolves keys the way the canvas does. Commands behind keys:
   the wheel (#286).
 - `pref.reduceMotion {on?}`: reduced motion (the interface's own animations off; the system's
   accessibility setting turns it on too). Prototype transitions still play.
+- `pref.agentPreviewSeconds {seconds?}`: the longest one top-level frame of an agent's work takes to
+  build up on the canvas (5 to 600, default 90; omit `seconds` to read it) → `{seconds}`. A view
+  setting. New texts type on token by token while they build.
 - `pref.agentPreview {on?}`: show an attached agent's changes on the canvas as they are built, element
   by element with a box and cursor each (on by default; needs `view.agentCursors`, off with reduced
   motion). A view setting: results, the file, saving and exports never wait.

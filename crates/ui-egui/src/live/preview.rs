@@ -48,6 +48,7 @@ pub(crate) fn tick(app: &mut FigApp, ctx: &egui::Context) {
 pub(crate) fn tick_at(app: &mut FigApp, now: f64) {
     let on = wanted(app);
     app.session.agent_preview.set_enabled(on);
+    app.session.agent_preview.set_cap(f64::from(app.session.prefs.agent_preview_seconds));
     let Ok(ds) = app.session.ds() else {
         app.session.agent_preview.clear();
         return;

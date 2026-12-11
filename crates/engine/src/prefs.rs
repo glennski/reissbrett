@@ -11,6 +11,10 @@ pub const UI_SCALE_MAX: f64 = 3.0;
 /// them; `pref.uiScale` takes any size up to [`UI_SCALE_MAX`]).
 pub const UI_SCALE_SIZES: [f64; 8] = [0.75, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0];
 
+/// The shortest and longest cap for building up one screen of an agent's work (seconds).
+pub const MIN_AGENT_PREVIEW_SECONDS: u32 = 5;
+pub const MAX_AGENT_PREVIEW_SECONDS: u32 = 600;
+
 pub fn clamp_ui_scale(scale: f64) -> Option<f64> {
     scale.is_finite().then(|| scale.clamp(UI_SCALE_MIN, UI_SCALE_MAX))
 }
@@ -146,6 +150,10 @@ pub struct Prefs {
     /// the agent's results, saving and exports always have the change at once. On by default, also
     /// for settings saved before it existed.
     pub agent_preview: bool,
+    /// The longest one screen (a top-level layer) of an agent's work takes to build up on the
+    /// canvas, in seconds (`pref.agentPreviewSeconds`; [`MIN_AGENT_PREVIEW_SECONDS`] to
+    /// [`MAX_AGENT_PREVIEW_SECONDS`]). A build with many elements is sped up to stay within it.
+    pub agent_preview_seconds: u32,
     /// Recently run actions (the Actions palette's Recents), newest first, at most
     /// [`MAX_RECENT_ACTIONS`]. Entries are `command:<id>`, `plugin:<plugin>/<command>` or
     /// `widget:<plugin>`.
@@ -211,6 +219,7 @@ impl Default for Prefs {
             board_grid: Default::default(),
             canvas_dots: true,
             agent_preview: true,
+            agent_preview_seconds: crate::agent_preview::SCREEN_CAP as u32,
             recent_actions: Vec::new(),
             team_libraries: Vec::new(),
             shortcuts: BTreeMap::new(),

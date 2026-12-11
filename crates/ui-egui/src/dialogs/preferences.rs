@@ -390,6 +390,17 @@ fn agents(app: &mut FigApp, ui: &mut Ui) {
     }
     let preview = app.session.prefs.agent_preview;
     toggles(app, ui, &[(tr("Preview agent changes"), preview, "pref.agentPreview")]);
+    ui.add_enabled_ui(preview, |ui| {
+        ui.horizontal(|ui| {
+            ui.label(tr("Longest build-up per screen"));
+            let mut seconds = app.session.prefs.agent_preview_seconds;
+            let (lo, hi) = (reissbrett_engine::MIN_AGENT_PREVIEW_SECONDS, reissbrett_engine::MAX_AGENT_PREVIEW_SECONDS);
+            let r = ui.add(egui::DragValue::new(&mut seconds).range(lo..=hi).suffix(" s"));
+            if r.changed() {
+                app.run("pref.agentPreviewSeconds", json!({"seconds": seconds}));
+            }
+        });
+    });
 }
 
 #[cfg(test)]
