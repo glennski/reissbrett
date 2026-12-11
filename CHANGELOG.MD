@@ -35,7 +35,7 @@ on its way instead of looking empty.
   neighbouring texts no longer differ by half a point.
 - **One system notice for every message.** Short messages (saved, copied, a failed open), the lost
   connection and a file that changed on disk now share one card from the design (*System notices*): a
-  rounded card with an icon, a title, an optional second line and buttons, at the top centre of the
+  compact rounded card (13 and 12 points) with an icon, a title, an optional second line and buttons, at the top centre of the
   canvas, 16 points from the edge, over the canvas and clear of the panels. There are six kinds
   (information, warning, error, success, progress, critical); a warning or an error tints the card,
   a critical one is solid. A card slides in from above. A message that goes by itself shows a ring
@@ -53,10 +53,11 @@ on its way instead of looking empty.
   zoom you chose is kept otherwise. Moving the view yourself ends it, as with a person. Only
   agents that announce themselves (MCP sessions of the server and of `reissbrett-cli mcp`) are
   followed this way.
-- **Pages and layers look alike.** The pages list and the layers list used different sizes (11 and 13
-  points), and top-level frames were set in bold. Both lists now use 13 points in the regular cut, their
-  titles are 13 points semibold, and the page rows have the same height and gap as the layer rows. The
-  current page and a top-level frame are told apart by their fill and icon, not by weight.
+- **Pages and layers look like the right panel.** The pages list and the layers list used different sizes (11 and 13
+  points), and top-level frames were set in bold. Both lists now use the right panel's sizes: 12 points
+  regular for the rows and 12 points semibold for the titles, as the inspector's section headers and
+  controls do, and the page rows have the same height (32) and gap (4) as the layer rows. The current
+  page and a top-level frame are told apart by their fill and icon, not by weight.
 - **Branch menu while branches load.** In a file in a live session the server names the branches after
   the welcome, which for a large file comes late. Until then the menu shows a status line and
   placeholder lines and claims neither "no branches" nor a count; known branches stay listed. After

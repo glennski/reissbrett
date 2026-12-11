@@ -15,14 +15,15 @@ use crate::theme::{Tokens, regular, semibold};
 use crate::{FigApp, LeftTab};
 
 pub const ROW: f32 = 32.0;
-/// A layer row's height and the gap between two rows (the design's 36 + 4), the type icon and
+/// A layer row's height and the gap between two rows (32 + 4), the type icon and
 /// the name's size, and the step of one level of nesting.
-const LAYER_ROW: f32 = 36.0;
+const LAYER_ROW: f32 = 32.0;
 const LAYER_GAP: f32 = 4.0;
 const LAYER_ICON: f32 = 16.0;
-const LAYER_FONT: f32 = 13.0;
-/// A panel section's title ("Pages", "Layers"): the list rows' size, in the semibold cut.
-const SECTION_FONT: f32 = 13.0;
+const LAYER_FONT: f32 = crate::widgets::CONTROL_FONT;
+/// A panel section's title ("Pages", "Layers"): the right panel's section header size
+/// ([`crate::widgets::section_header`]), semibold; the rows are in its regular cut.
+const SECTION_FONT: f32 = crate::widgets::CONTROL_FONT;
 const LAYER_INDENT: f32 = 16.0;
 /// Where a row's content starts, inside the row: the 12 pt disclosure slot, 8 to the icon, 8 more
 /// to the name (so the icon and name are `ICON_AT` and `NAME_AT` from the disclosure's start).

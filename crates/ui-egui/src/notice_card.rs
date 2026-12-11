@@ -85,8 +85,8 @@ pub struct Reply {
 }
 
 const GAP_TOP: f32 = 16.0;
-const SLOT: f32 = 36.0;
-const SLOT_CRITICAL: f32 = 40.0;
+const SLOT: f32 = 32.0;
+const SLOT_CRITICAL: f32 = 36.0;
 /// How long it takes to come in, and to go out.
 const IN_SECS: f64 = 0.28;
 pub const OUT_SECS: f64 = 0.25;
@@ -139,7 +139,7 @@ fn look(t: &Tokens, kind: Kind) -> Look {
         title: t.text,
         body: t.text_secondary,
         action: (t.border, t.text),
-        radius: 16,
+        radius: 14,
     };
     match kind {
         Kind::Warning | Kind::Error => Look {
@@ -160,7 +160,7 @@ fn look(t: &Tokens, kind: Kind) -> Look {
             title: Color32::from_rgb(0xFF, 0xF5, 0xF6),
             body: Color32::from_rgb(0xFF, 0xE2, 0xE5),
             action: (Color32::from_rgb(0xFF, 0xF2, 0xF4), Color32::from_rgb(0x65, 0x16, 0x29)),
-            radius: 18,
+            radius: 16,
         },
         Kind::Critical => Look {
             fill: Color32::from_rgb(0xFF, 0xDC, 0xE1),
@@ -170,7 +170,7 @@ fn look(t: &Tokens, kind: Kind) -> Look {
             title: Color32::from_rgb(0x5A, 0x10, 0x20),
             body: Color32::from_rgb(0x7A, 0x2A, 0x38),
             action: (Color32::from_rgb(0xA0, 0x20, 0x38), Color32::WHITE),
-            radius: 18,
+            radius: 16,
         },
         _ => quiet,
     }
@@ -255,22 +255,22 @@ pub fn show(ctx: &egui::Context, id: Id, canvas: Rect, below: f32, card: &Card, 
     let look = look(&t, card.kind);
     let critical = card.kind == Kind::Critical;
     let slot = if critical { SLOT_CRITICAL } else { SLOT };
-    let (title_font, body_font) = if critical { (semibold(16.0), regular(14.0)) } else { (semibold(14.0), regular(14.0)) };
-    let button_h = if critical { 42.0 } else { 38.0 };
-    let width = (canvas.width() - 2.0 * GAP_TOP).clamp(280.0, if critical { 640.0 } else { 560.0 });
-    let (pad_l, pad_r, pad_v, gap) = (16.0, 12.0, 16.0, 12.0);
+    let (title_font, body_font) = if critical { (semibold(14.0), regular(13.0)) } else { (semibold(13.0), regular(12.0)) };
+    let button_h = if critical { 36.0 } else { 32.0 };
+    let width = (canvas.width() - 2.0 * GAP_TOP).clamp(280.0, if critical { 560.0 } else { 480.0 });
+    let (pad_l, pad_r, pad_v, gap) = (14.0, 10.0, 12.0, 10.0);
 
     // The room the action buttons take, then what is left for the text.
     let labels: Vec<std::sync::Arc<egui::Galley>> =
-        card.actions.iter().map(|a| ctx.fonts_mut(|f| f.layout_no_wrap((*a).to_string(), semibold(13.0), look.action.1))).collect();
-    let widths: Vec<f32> = labels.iter().map(|g| (g.size().x + 32.0).max(80.0)).collect();
+        card.actions.iter().map(|a| ctx.fonts_mut(|f| f.layout_no_wrap((*a).to_string(), semibold(12.0), look.action.1))).collect();
+    let widths: Vec<f32> = labels.iter().map(|g| (g.size().x + 24.0).max(64.0)).collect();
     let actions_w = widths.iter().sum::<f32>() + gap * widths.len().saturating_sub(1) as f32;
     let text_w = width - pad_l - pad_r - slot - gap - if widths.is_empty() { 0.0 } else { actions_w + gap };
     let layout = |s: &str, font: egui::FontId, c: Color32| ctx.fonts_mut(|f| f.layout(s.to_string(), font, c, text_w.max(80.0)));
     let title = layout(card.title, title_font, look.title);
     let body = (!card.body.is_empty()).then(|| layout(card.body, body_font, look.body));
     let text_h = title.size().y + body.as_ref().map_or(0.0, |b| 3.0 + b.size().y);
-    let content_h = slot.max(if body.is_some() { text_h.max(48.0) } else { text_h });
+    let content_h = slot.max(if body.is_some() { text_h.max(slot) } else { text_h });
     let height = content_h + 2.0 * pad_v;
 
     let e = entered(ctx, id, card.motion);
@@ -303,14 +303,14 @@ pub fn show(ctx: &egui::Context, id: Id, canvas: Rect, below: f32, card: &Card, 
 
         // The icon slot, with the ring round the mark while the card runs down.
         let slot_rect = Rect::from_min_size(egui::pos2(rect.min.x + pad_l, rect.center().y - slot / 2.0), vec2(slot, slot));
-        painter.rect_filled(slot_rect, CornerRadius::same(12), look.slot);
+        painter.rect_filled(slot_rect, CornerRadius::same(10), look.slot);
         let c = slot_rect.center();
         match card.kind {
             Kind::Information => {
-                painter.text(c, Align2::CENTER_CENTER, "i", semibold(16.0), look.mark);
+                painter.text(c, Align2::CENTER_CENTER, "i", semibold(14.0), look.mark);
             }
             Kind::Warning | Kind::Critical => {
-                painter.text(c, Align2::CENTER_CENTER, "!", semibold(if critical { 22.0 } else { 16.0 }), look.mark);
+                painter.text(c, Align2::CENTER_CENTER, "!", semibold(if critical { 18.0 } else { 14.0 }), look.mark);
             }
             Kind::Error => icons::paint(&painter, Rect::from_center_size(c, vec2(14.0, 14.0)), Icon::Close, look.mark),
             Kind::Success => icons::paint(&painter, Rect::from_center_size(c, vec2(14.0, 14.0)), Icon::Check, look.mark),
@@ -337,7 +337,7 @@ pub fn show(ctx: &egui::Context, id: Id, canvas: Rect, below: f32, card: &Card, 
             a11y::button(&resp, card.actions[i]);
             let (fill, ink) = if i == 0 { look.action } else { (t.border, t.text) };
             let fill = anim::mix(fill, Color32::WHITE, 0.12 * anim::hover(ui, &resp, true));
-            painter.rect_filled(r, CornerRadius::same(if critical { 11 } else { 10 }), fill);
+            painter.rect_filled(r, CornerRadius::same(if critical { 9 } else { 8 }), fill);
             painter.galley(r.center() - label.size() / 2.0, label.clone(), ink);
             if anim::keyboard_focus(ui, &resp) {
                 anim::focus_ring(&painter, r, 10, t.focus);
