@@ -33,6 +33,19 @@ on its way instead of looking empty.
 ### Changed
 - **Text sizes follow one scale.** Every size in the interface snaps to 11, 12, 13, 14 or 16 points, so
   neighbouring texts no longer differ by half a point.
+- **One system notice for every message.** Short messages (saved, copied, a failed open), the lost
+  connection and a file that changed on disk now share one card from the design (*System notices*): a
+  rounded card with an icon, a title, an optional second line and buttons, at the top centre of the
+  canvas, 16 points from the edge, over the canvas and clear of the panels. There are six kinds
+  (information, warning, error, success, progress, critical); a warning or an error tints the card,
+  a critical one is solid. A card slides in from above. A message that goes by itself shows a ring
+  round its icon that runs down with the time it has left, and slides out at the end; warnings and
+  errors stay twice as long as a confirmation. A card that stays (a lost connection, a changed file)
+  has no ring. Under *Reduce motion* it just appears, with no ring. The thin red strip across the
+  canvas for a lost connection is gone, so the canvas no longer jumps when the connection drops.
+  Several at once do not overlap: a bar of a mode (version preview, focus view, spotlight) comes
+  first, then the connection's card, then the changed file's, then the toast. A message without a
+  button lets clicks through to what is under it.
 - **Pages and layers look alike.** The pages list and the layers list used different sizes (11 and 13
   points), and top-level frames were set in bold. Both lists now use 13 points in the regular cut, their
   titles are 13 points semibold, and the page rows have the same height and gap as the layer rows. The
@@ -57,6 +70,7 @@ on its way instead of looking empty.
   branches) reads as loading. (RSB-184)
 - The loading indicators and the start screen are tested in the app's own tests; the browser start
   screen has not been checked in a real browser yet.
+- **System notices.** Most short messages are still of the information kind, because the places that raise them do not say what kind they are yet; only the connection and file-changed cards use warning and error. Mode bars (version preview, focus view, branch, spotlight) keep their own look.
 
 ## [0.21.0] - 2026-12-09
 

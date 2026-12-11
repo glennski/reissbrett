@@ -1,6 +1,5 @@
 use super::clock::{
-    AUTO_SAVE_RETRY_SECS, AUTO_SAVE_SECS, AUTOSAVE_SECS, CJK_CHANGES, FrameClock, REFRESH_POLL_SECS, REFRESH_RETRY_SECS, TOAST_SECS, ToastClock,
-    repaint_in,
+    AUTO_SAVE_RETRY_SECS, AUTO_SAVE_SECS, AUTOSAVE_SECS, CJK_CHANGES, FrameClock, REFRESH_POLL_SECS, REFRESH_RETRY_SECS, ToastClock, repaint_in,
 };
 use super::open::open_extensions;
 use super::services::{DialogFuture, PickFuture, Picked, RepaintWaker, Services};

@@ -1,6 +1,6 @@
 use super::{
-    Arc, CJK_CHANGES, FigApp, LEFT_PANEL, MobilePanel, PANEL_DEFAULT, RIGHT_DEFAULT, RIGHT_PANEL, RightTab, TOAST_SECS, ToastClock, Value, a11y, cjk,
-    i18n, icons, json, repaint_in, theme,
+    Arc, CJK_CHANGES, FigApp, LEFT_PANEL, MobilePanel, PANEL_DEFAULT, RIGHT_DEFAULT, RIGHT_PANEL, RightTab, ToastClock, Value, a11y, cjk, i18n,
+    icons, json, repaint_in, theme,
 };
 use crate::notices::Origin;
 
@@ -182,9 +182,16 @@ impl FigApp {
     /// [`FigApp::toast`] for a message that came from `origin`: the notifications list names it, and
     /// a screen reader hears it before the text.
     pub fn toast_from(&mut self, origin: Origin, msg: impl Into<String>) {
+        self.toast_kind(crate::notice_card::Kind::Information, origin, msg);
+    }
+
+    /// [`FigApp::toast_from`] for a message of `kind`: a failure or a warning looks like one and
+    /// stays longer, a confirmation shows a tick.
+    pub fn toast_kind(&mut self, kind: crate::notice_card::Kind, origin: Origin, msg: impl Into<String>) {
         let msg = msg.into();
         self.ui.notices.push_from(origin, &msg, reissbrett_engine::cmd::comment::now_secs());
         self.ui.toast = Some((msg, ToastClock::Raised));
+        self.ui.toast_kind = kind;
     }
 
     /// Say that `n` documents left unsaved by a crash were opened again from recovery copies.
@@ -359,12 +366,16 @@ impl FigApp {
         });
     }
 
-    /// Draw the toast: start its lifetime on the frame **after** the first drawn frame, request
-    /// that frame and the frame that hides it, expire and remove it at the deadline, and place it
-    /// at the bottom centre.
+    /// Draw the toast as a system notice ([`crate::notice_card`]) at the top centre of the canvas:
+    /// start its lifetime on the frame **after** the first drawn frame, request that frame and the
+    /// frame that hides it, expire and remove it at the deadline. It slides in, runs down in a ring
+    /// round its icon and slides out for its last moments.
     pub(super) fn toast_ui(&mut self, ctx: &egui::Context) {
+        let kind = self.ui.toast_kind;
+        let motion = !self.reduce_motion();
         let Some((msg, clock)) = &mut self.ui.toast else { return };
         let now = ctx.input(|i| i.time);
+        let total = kind.secs();
         // The clock starts on the frame after the one that first draws the toast: that frame's
         // time was taken before whatever raised it ran (a file dialog, a long open), and would
         // count that wait against it, so a failed open's message expired before it was seen.
@@ -372,13 +383,13 @@ impl FigApp {
             ToastClock::Raised => {
                 *clock = ToastClock::Drawn;
                 ctx.request_repaint();
-                TOAST_SECS
+                total
             }
             ToastClock::Drawn => {
                 *clock = ToastClock::Since(now);
-                TOAST_SECS
+                total
             }
-            ToastClock::Since(t) => TOAST_SECS - (now - t),
+            ToastClock::Since(t) => total - (now - t),
         };
         if left <= 0.0 {
             self.ui.toast = None;
@@ -386,28 +397,19 @@ impl FigApp {
         }
         let msg = msg.clone();
         let said = self.ui.notices.said(&msg);
-        // Nothing moves while it shows: the next frame it needs is the one that hides it.
+        // Moving, it draws every frame; still, the next frame it needs is the one that hides it.
         if matches!(clock, ToastClock::Since(_)) {
-            repaint_in(ctx, left);
+            if motion {
+                ctx.request_repaint();
+            } else {
+                repaint_in(ctx, left);
+            }
         }
-        let screen = ctx.content_rect();
-        egui::Area::new(egui::Id::unique("toast"))
-            .fixed_pos(egui::pos2(screen.center().x, screen.max.y - 96.0))
-            .pivot(egui::Align2::CENTER_BOTTOM)
-            .order(egui::Order::Tooltip)
-            .show(ctx, |ui| {
-                egui::Frame::NONE
-                    .fill(crate::palette::ZINC_900)
-                    .corner_radius(egui::CornerRadius::same(8))
-                    .inner_margin(egui::Margin::symmetric(14, 10))
-                    .show(ui, |ui| {
-                        // Wrapped at a readable width (the area alone would wrap at a sliver).
-                        let width = (screen.width() - 64.0).clamp(120.0, 480.0);
-                        let galley = ui.painter().layout(said.clone(), theme::regular(12.0), egui::Color32::WHITE, width);
-                        let resp = ui.label(galley);
-                        // Read out when it appears: a toast tells what happened away from the keyboard.
-                        crate::a11y::live_status(&resp, &said);
-                    });
-            });
+        let canvas = if self.canvas.rect.width() > 0.0 { self.canvas.rect } else { ctx.content_rect() };
+        let leave = (1.0 - left / crate::notice_card::OUT_SECS).max(0.0) as f32;
+        let card = crate::notice_card::Card { kind, title: &said, body: "", actions: &[], left: Some((left / total) as f32), motion };
+        let below = crate::notice_card::taken_above(ctx, None);
+        let below = if below > 0.0 { below - canvas.min.y } else { 0.0 };
+        crate::notice_card::show(ctx, egui::Id::unique("toast"), canvas, below, &card, leave);
     }
 }

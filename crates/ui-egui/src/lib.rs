@@ -42,6 +42,7 @@ pub mod icons;
 pub mod live;
 pub mod loading;
 pub mod menus;
+pub mod notice_card;
 pub mod notices;
 mod packed;
 pub mod palette;
@@ -670,6 +671,8 @@ pub struct UiState {
     pub icon_gallery: bool,
     /// A message at the bottom of the window and how long it has been showing.
     pub toast: Option<(String, ToastClock)>,
+    /// What the toast is about (how it looks and how long it stays).
+    pub toast_kind: notice_card::Kind,
     /// Every message shown as a toast this session, and the bell's list.
     pub notices: notices::Notices,
     pub present: Option<present::Presenter>,
@@ -918,6 +921,7 @@ impl Default for UiState {
             title_bar: TitleBar::Native,
             icon_gallery: false,
             toast: None,
+            toast_kind: notice_card::Kind::Information,
             notices: notices::Notices::default(),
             present: None,
             presents: Vec::new(),

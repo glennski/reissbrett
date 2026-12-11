@@ -186,6 +186,8 @@ fn an_after_delay_wakes_the_presenter_when_due_even_under_an_overlay() {
 fn a_toast_wakes_the_ui_only_to_go_away() {
     let (mut h, _) = document();
     h.settle();
+    // Moving it draws every frame while it runs down; still, it wakes the UI once.
+    h.app.session.prefs.reduce_motion = true;
     h.app.toast("Saved");
     // Once it has faded in, the next frame it asks for is the one that hides it.
     let delay = h.settle();

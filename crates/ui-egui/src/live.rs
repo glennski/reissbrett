@@ -453,78 +453,59 @@ pub fn chat_box(app: &mut FigApp, ctx: &egui::Context) {
     app.ui.live.chat = Some(chat);
 }
 
-/// While the active document's live session is disconnected: a thin strip across the top of the
-/// canvas that says so, with what can be done about it. Returns how much of the canvas it takes.
+/// While the active document's live session is disconnected: a system notice at the top centre of
+/// the canvas that says so, with what can be done about it ([`crate::notice_card`]). It floats over
+/// the canvas, so it takes none of its room: the height returned is 0.
 pub fn connection_banner(app: &mut FigApp, ctx: &egui::Context, canvas: Rect) -> f32 {
-    const H: f32 = 30.0;
+    use crate::notice_card::Kind;
     let live = app.session.live();
     if !app.session.docs.get(app.session.active).is_some_and(|d| crate::tabs::live_lost(app, d.uid)) {
         return 0.0;
     }
     let account = live.account.is_some();
-    let (text, retry, gone) = match &live.status {
+    let (text, kind, retry, gone) = match &live.status {
         Status::Failed { reason } if account => (
             trf(
                 "Not connected: {reason}. Your work is in this tab and kept on this computer: it is sent when you open the file again.",
                 &[("reason", &failure_text(reason))],
             ),
+            Kind::Error,
             Some(tr("Try again")),
             false,
         ),
         // A file of your account keeps working from its copy here until the server is back.
-        Status::Reconnecting { .. } if account => (crate::unified::offline_text().to_string(), Some(tr("Retry now")), false),
-        Status::Failed { reason } => {
-            (trf("Not connected: {reason}. Your work is still in this tab.", &[("reason", &failure_text(reason))]), Some(tr("Try again")), true)
-        }
-        Status::Reconnecting { .. } => {
-            (tr("Disconnected. Your edits stay here and sync when the connection returns. Reconnecting…").to_string(), Some(tr("Retry now")), false)
-        }
-        _ => (tr("Disconnected. Reconnecting…").to_string(), None, false),
+        Status::Reconnecting { .. } if account => (crate::unified::offline_text().to_string(), Kind::Warning, Some(tr("Retry now")), false),
+        Status::Failed { reason } => (
+            trf("Not connected: {reason}. Your work is still in this tab.", &[("reason", &failure_text(reason))]),
+            Kind::Error,
+            Some(tr("Try again")),
+            true,
+        ),
+        Status::Reconnecting { .. } => (
+            tr("Disconnected. Your edits stay here and sync when the connection returns. Reconnecting…").to_string(),
+            Kind::Progress,
+            Some(tr("Retry now")),
+            false,
+        ),
+        _ => (tr("Disconnected. Reconnecting…").to_string(), Kind::Progress, None, false),
     };
-    let t = Tokens::get(ctx);
-    let ink = text_on(t.danger);
-    let (mut try_now, mut save, mut dismiss) = (false, false, false);
-    let strip = Rect::from_min_size(canvas.min, vec2(canvas.width(), H));
-    egui::Area::new(egui::Id::unique("live_connection_banner")).order(egui::Order::Foreground).fixed_pos(strip.min).show(ctx, |ui| {
-        ui.set_min_size(strip.size());
-        ui.set_max_size(strip.size());
-        ui.painter().rect_filled(strip, egui::CornerRadius::ZERO, t.danger);
-        let button = |ui: &mut Ui, label: &str| {
-            ui.add(
-                egui::Button::new(egui::RichText::new(label).font(regular(11.0)).color(ink))
-                    .fill(Color32::TRANSPARENT)
-                    .stroke(Stroke::new(1.0, ink))
-                    .corner_radius(egui::CornerRadius::same(4)),
-            )
-            .clicked()
-        };
-        let inner = strip.shrink2(vec2(12.0, 0.0));
-        ui.scope_builder(egui::UiBuilder::new().max_rect(inner).layout(egui::Layout::right_to_left(egui::Align::Center)), |ui| {
-            ui.spacing_mut().item_spacing.x = 8.0;
-            if gone {
-                dismiss = button(ui, tr("Dismiss"));
-                save = button(ui, tr("Save a copy…"));
-            }
-            if let Some(label) = retry {
-                try_now = button(ui, label);
-            }
-            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                // Read out when it appears or changes, wherever the keyboard is.
-                let resp = ui.add(egui::Label::new(egui::RichText::new(&text).font(regular(11.0)).color(ink)).truncate());
-                a11y::live_status(&resp, &text);
-            });
-        });
-    });
-    if try_now {
-        app.run("collab.reconnect", json!({}));
+    // The buttons in the order they are offered: retry first (the main one), then the way out.
+    let mut labels: Vec<&str> = retry.into_iter().collect();
+    if gone {
+        labels.push(tr("Save a copy…"));
+        labels.push(tr("Dismiss"));
     }
-    if save {
-        app.save_as_dialog();
+    let card = crate::notice_card::Card { kind, title: &text, body: "", actions: &labels, left: None, motion: !app.reduce_motion() };
+    let below = (crate::notice_card::taken_above(ctx, Some(crate::notice_card::Slot::Connection)) - canvas.min.y).max(0.0);
+    let reply = crate::notice_card::show(ctx, egui::Id::unique("live_connection_banner"), canvas, below, &card, 0.0);
+    crate::notice_card::note(ctx, crate::notice_card::Slot::Connection, reply.bottom + 8.0);
+    match reply.action.map(|i| labels[i]) {
+        Some(l) if l == tr("Save a copy…") => app.save_as_dialog(),
+        Some(l) if l == tr("Dismiss") => drop(app.run("collab.leave", json!({}))),
+        Some(_) => drop(app.run("collab.reconnect", json!({}))),
+        None => {}
     }
-    if dismiss {
-        app.run("collab.leave", json!({}));
-    }
-    H
+    0.0
 }
 
 /// While you spotlight, or someone does and you stopped following them: a banner on the canvas to

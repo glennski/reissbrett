@@ -12,7 +12,6 @@ use reissbrett_engine::DiskChange;
 use serde_json::json;
 
 use crate::FigApp;
-use crate::a11y;
 use crate::i18n::{tr, trf};
 use crate::theme::{Tokens, regular, semibold};
 use crate::widgets;
@@ -128,22 +127,24 @@ fn change_id(change: DiskChange) -> &'static str {
     }
 }
 
-/// On the tab whose file changed: a banner over the canvas with what happened and a Resolve button.
-/// It stays until the tab is settled; the canvas stays usable under it.
+/// On the tab whose file changed: a warning notice over the canvas ([`crate::notice_card`]) with what
+/// happened and a Resolve button. It stays until the tab is settled; the canvas stays usable under it.
 pub fn banner(app: &mut FigApp, ctx: &Context, canvas: Rect) {
     let Some((uid, _, text)) = banner_of(app) else { return };
     let Ok(ds) = app.session.ds() else { return };
-    // Below the banner of a shown version or a focus view, which float in the same place.
-    let canvas = if ds.preview.is_some() || ds.focus.is_some() { canvas.with_min_y(canvas.min.y + 52.0) } else { canvas };
-    let t = Tokens::get(ctx);
-    let resolve = widgets::canvas_banner(ctx, Id::unique("file_changed_banner"), canvas, |ui| {
-        let said = ui.label(RichText::new(&text).font(semibold(11.0)).color(t.text));
-        // Read out when it appears, wherever the keyboard is.
-        a11y::live_status(&said, &text);
-        ui.add_space(4.0);
-        widgets::button(ui, tr("Resolve…"), true, true).clicked()
-    });
-    if resolve {
+    // Below the bar of a shown version or a focus view and a lost connection's notice.
+    let below = (crate::notice_card::taken_above(ctx, Some(crate::notice_card::Slot::Conflict)) - canvas.min.y).max(0.0);
+    let card = crate::notice_card::Card {
+        kind: crate::notice_card::Kind::Warning,
+        title: &text,
+        body: "",
+        actions: &[tr("Resolve…")],
+        left: None,
+        motion: !app.reduce_motion(),
+    };
+    let reply = crate::notice_card::show(ctx, Id::unique("file_changed_banner"), canvas, below, &card, 0.0);
+    crate::notice_card::note(ctx, crate::notice_card::Slot::Conflict, reply.bottom + 8.0);
+    if reply.action.is_some() {
         open(app, uid);
     }
 }

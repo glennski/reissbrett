@@ -62,6 +62,8 @@ fn app_with_a_changed_file(dir: &Folder) -> (Ui, String) {
     other.execute("page.rename", &json!({"name": "Theirs"})).unwrap();
     other.execute("file.save", &json!({})).unwrap();
     let mut u = Ui::new(mine);
+    // The notice slides in over a quarter of a second; these tests click it at once.
+    u.app.session.prefs.reduce_motion = true;
     u.run("file.refresh", json!({"auto": true}));
     assert_eq!(u.app.session.ds().unwrap().disk_change(), Some(DiskChange::Changed));
     (u, path)
