@@ -1,33 +1,31 @@
-//! The agent change preview: while an attached AI agent changes the file, the canvas can first keep
-//! showing the earlier state, let the agent's cursor arrive, draw the changed area in the agent's
-//! colour, and only then show the change. This module is the choreography as plain data and a
-//! clock, like [`crate::swarm`]: it draws nothing and knows no UI types.
+//! The agent build-up: when an AI agent adds layers to a file, the canvas can show them being drawn
+//! one after the other, from the outside in, as if the agent drew them, although the layers are in
+//! the document already. This module is the choreography as plain data and a clock, like
+//! [`crate::swarm`]: it draws nothing and knows no UI types.
 //!
-//! It is a purely visual, local layer. The change itself is already in the document when a step is
-//! recorded: the command's result, the undo history, saving, exports and live sessions never wait
-//! for it. What it owns is "the document the canvas shows": the version before the agent's first
-//! pending change, then, one step at a time, the version after each. Nothing in here can change the
-//! document, so the worst a bug does is show an earlier state for a few seconds.
+//! It is a purely visual, local layer. The change is in the document when it is recorded: the
+//! command's result, the undo history, saving, exports and live sessions never wait for it. What
+//! the preview owns is "the document the canvas shows": the current document with the layers that
+//! are not drawn yet made invisible (opacity 0, so the layout around them stays as it is). Nothing
+//! in here can change the document, so the worst a bug does is show some layers a little late.
 //!
 //! Rules:
-//! - One step per agent command (a `batch` is one command, so a batch is one step). A step names
-//!   the places it changed (page coordinates; for a delete or a move also the place it left) and
-//!   the cursor regions ([`crate::activity::Region::seq`]) they went into.
-//! - The first step waits for a cursor of its actor to work on one of its regions
-//!   ([`CursorAt`]), but at most [`WAIT_MAX`] seconds. Then the area is drawn in over [`MARK_IN`]
-//!   seconds and held for [`MARK_HOLD`], and the step's version becomes the one shown. The area
-//!   fades for [`MARK_OUT`] seconds after that (it is no document element). The next step starts
-//!   at once.
-//! - A step with nothing to draw on the page in front, or only outside the visible part of it, is
-//!   shown at once: the view never jumps to it and nothing waits for what nobody sees.
-//! - More than [`MAX_STEPS`] steps waiting: all but the first are merged into one (the final
-//!   version, the places together). A hold older than [`MAX_LAG`] seconds, or anything the preview
-//!   did not make (the user's own edit, an undo, another file or page in front, the setting turned
-//!   off), ends it: the canvas shows the current document from the next frame on. An edit of the
-//!   user therefore always wins, and the preview never shows a version that is not on the way to
-//!   the current one.
+//! - One *build* for each top-level layer (a child of the page: mostly a screen) that got new
+//!   layers. Its elements are the new layers inside it, the top-level layer first, then its
+//!   children, then theirs: by depth, and within a depth in the order of the layer tree. Builds go
+//!   one after the other in the order they came; a later change to the same top-level layer joins
+//!   its build. A change to layers that were there before is no element: it flashes its place.
+//! - An element's area is drawn in over [`DRAW`] seconds, then the layer shows, and the area fades
+//!   over [`FADE`] seconds. Elements start [`BASE_PER`] seconds apart, so a few areas are drawing at
+//!   once; a build of many elements is faster, so that none takes longer than [`SCREEN_CAP`].
+//! - Elements outside the visible part of the page build up as well: the preview does not know
+//!   who is looking.
+//! - Anything the preview did not make (the user's own edit, an undo, another file or page in front,
+//!   the setting turned off) ends it: the canvas shows the current document from the next frame on.
+//!   An edit of the user therefore always wins, and the preview never shows a version that is not
+//!   on the way to the current one.
 
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
 
 use reissbrett_doc::{Document, NodeId};
@@ -35,54 +33,31 @@ use reissbrett_geom::Rect;
 
 use crate::activity::ActorKey;
 
-/// Longest a step waits for its cursor to arrive (seconds).
-pub const WAIT_MAX: f64 = 2.0;
-/// The area draws in over this long, is held this long, and fades this long after the change shows.
-pub const MARK_IN: f64 = 0.3;
-pub const MARK_HOLD: f64 = 0.25;
-pub const MARK_OUT: f64 = 0.45;
-/// Most steps waiting before the later ones are merged into one.
-pub const MAX_STEPS: usize = 12;
-/// Most stages one change that made nested layers is cut into (see `stages`).
-pub const MAX_STAGES: usize = 5;
-/// A hold this old (seconds since its first waiting step was recorded) is ended: the canvas catches
-/// up to the current document.
-pub const MAX_LAG: f64 = 6.0;
-/// Most areas one step draws; more are merged into one area per page.
-pub const MAX_MARKS: usize = 24;
+/// An element's area is drawn in over this long (seconds), and then fades over [`FADE`].
+pub const DRAW: f64 = 0.30;
+pub const FADE: f64 = 0.35;
+/// The time between the starts of two elements of a build, at its slowest (seconds). Gentle for a
+/// screen of some dozens of elements, which then builds in a few seconds.
+pub const BASE_PER: f64 = 0.14;
+/// The shortest time between two starts: a build of thousands of layers is not faster than this.
+pub const MIN_PER: f64 = 0.01;
+/// The longest a build is meant to take (seconds). A build with more elements than this allows at
+/// [`BASE_PER`] runs faster, down to [`MIN_PER`].
+pub const SCREEN_CAP: f64 = 90.0;
+/// Most elements one build keeps: a change that made more layers shows at once.
+pub const MAX_ELEMENTS: usize = 4000;
+/// Most layers one command may have changed for it to be cut into elements.
+const MAX_CHANGED: usize = 20_000;
 /// Most fading areas kept.
-const MAX_FADING: usize = 12;
-/// Most layers one command may have changed for its places to be measured: beyond it the step has
-/// no place and shows at once.
-const MAX_CHANGED: usize = 2048;
+const MAX_FADING: usize = 64;
+/// Most areas one change flashes; more are merged into one area per page.
+pub const MAX_MARKS: usize = 24;
 /// Changes this close (page units) to an area join it.
 const GAP: f64 = 8.0;
 
-/// One agent command's change.
-#[derive(Clone, Debug)]
-pub struct Step {
-    pub actor: ActorKey,
-    /// The cursor regions the change went into (see [`crate::activity::Activity::note`]).
-    pub regions: Vec<u64>,
-    /// Where it changed, each area with the page it is on.
-    pub places: Vec<(NodeId, Rect)>,
-    /// The document after it.
-    pub doc: Arc<Document>,
-    /// When it was recorded (seconds on the activity clock).
-    pub at: f64,
-}
-
-/// A cursor at work on a region, as the canvas has it right now: only cursors that have arrived
-/// (the swarm's `Working` ones) are handed in.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct CursorAt {
-    pub actor: ActorKey,
-    pub region: Option<u64>,
-}
-
-/// What an agent command did, besides the two versions: when (seconds on the activity clock), to
-/// which file and page in front, who, and the cursor regions its places went into (see
-/// [`crate::activity::Activity::note`]).
+/// What an attached agent's command did, besides the two versions: when (seconds on the activity
+/// clock), to which file and page in front, who, and the cursor regions its places went into
+/// (see [`crate::activity::Activity::note`]).
 #[derive(Clone, Debug)]
 pub struct Change {
     pub now: f64,
@@ -98,10 +73,6 @@ pub struct Frame<'a> {
     pub uid: u64,
     pub page: NodeId,
     pub current: &'a Arc<Document>,
-    /// The part of the page in front that is on screen (page coordinates); `None`: all of it.
-    pub visible: Option<Rect>,
-    /// The cursors that have arrived at a region.
-    pub working: &'a [CursorAt],
 }
 
 /// One area to draw.
@@ -116,14 +87,64 @@ pub struct MarkView {
     pub alpha: f32,
 }
 
-/// The first waiting step's clock.
-#[derive(Clone, Copy, Debug)]
-struct Head {
-    since: f64,
-    arrived: Option<f64>,
+/// Where an agent's cursor is drawing right now: one element being drawn in.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Drawing {
+    pub actor: ActorKey,
+    pub layer: NodeId,
+    pub rect: Rect,
+    /// When it started (seconds on the activity clock).
+    pub since: f64,
 }
 
-/// An area that fades after its change was shown.
+/// One new layer of a build.
+#[derive(Clone, Copy, Debug)]
+struct Element {
+    id: NodeId,
+    /// Its area on the page (`None`: nothing to draw).
+    rect: Option<Rect>,
+    /// When it starts, in seconds after its build began.
+    offset: f64,
+}
+
+/// The new layers inside one top-level layer.
+#[derive(Clone, Debug)]
+struct Build {
+    actor: ActorKey,
+    root: NodeId,
+    elements: Vec<Element>,
+    /// The first element that is not shown yet.
+    next: usize,
+    /// When it began (it is the first of the builds), seconds on the activity clock.
+    began: Option<f64>,
+}
+
+impl Build {
+    /// The seconds between two starts for a build of `n` elements.
+    fn per(n: usize) -> f64 {
+        (SCREEN_CAP / n.max(1) as f64).clamp(MIN_PER, BASE_PER)
+    }
+
+    /// Add `fresh` (new layers, in build order) to the build at `now`.
+    fn add(&mut self, fresh: Vec<(NodeId, Option<Rect>)>, now: f64) {
+        let per = Self::per(self.elements.len() + fresh.len());
+        // A build that ran dry starts the new ones now, not in the past.
+        let mut offset = self.elements.last().map_or(0.0, |e| e.offset + per);
+        if let Some(began) = self.began {
+            offset = offset.max(now - began);
+        }
+        for (id, rect) in fresh {
+            self.elements.push(Element { id, rect, offset });
+            offset += per;
+        }
+    }
+
+    fn done(&self) -> bool {
+        self.next >= self.elements.len()
+    }
+}
+
+/// An area that fades after its element was shown (or after a change to a layer that was there).
 #[derive(Clone, Debug)]
 struct Fade {
     actor: ActorKey,
@@ -140,10 +161,11 @@ pub struct Preview {
     on: bool,
     uid: u64,
     page: Option<NodeId>,
-    /// The version the canvas shows while steps wait; `None` when none do.
+    /// The newest document the preview was told of (what the canvas is to end up showing).
+    latest: Option<Arc<Document>>,
+    /// `latest` without the layers that are not drawn yet, while some are not.
     shown: Option<Arc<Document>>,
-    steps: VecDeque<Step>,
-    head: Option<Head>,
+    builds: VecDeque<Build>,
     fading: Vec<Fade>,
 }
 
@@ -177,7 +199,7 @@ pub fn places(before: &Document, after: &Document) -> Vec<(NodeId, Rect)> {
     places_without(before, after, &ids, &BTreeSet::new())
 }
 
-/// [`places`] of the changed layers `ids`, leaving out those in `skip` (they are measured on their own).
+/// [`places`] of the changed layers `ids`, leaving out those in `skip` (they are elements).
 fn places_without(before: &Document, after: &Document, ids: &[NodeId], skip: &BTreeSet<NodeId>) -> Vec<(NodeId, Rect)> {
     // A parent whose child list changed is no place of its own.
     let parents: BTreeSet<NodeId> = ids.iter().filter_map(|i| find(after, before, *i)).filter_map(|n| n.parent).collect();
@@ -192,55 +214,6 @@ fn places_without(before: &Document, after: &Document, ids: &[NodeId], skip: &BT
         }
     }
     join(found)
-}
-
-/// One stage of a change that made new layers: the version to show and the areas drawn before it.
-type Stage = (Arc<Document>, Vec<(NodeId, Rect)>);
-
-/// A change that made new layers one inside the other, cut into stages by depth: first the
-/// outermost new layers (their whole area drawn, then shown without what is in them), then the
-/// ones inside them, and so on until the version after the change, which the last stage is.
-/// Changes to layers that were there before come with the first stage. `None` when nothing new
-/// holds anything new (one stage, as for any other change), or the change is too big to cut up.
-/// Deeper than [`MAX_STAGES`] levels share the last stage.
-fn stages(before: &Document, after: &Arc<Document>) -> Option<Vec<Stage>> {
-    let ids = after.changed_ids(before, MAX_CHANGED)?;
-    let fresh: BTreeSet<NodeId> = ids.iter().copied().filter(|i| !before.contains(*i) && after.node(*i).is_some_and(|n| !n.is_page())).collect();
-    // How many new layers a new layer is inside.
-    let depth = |id: NodeId| {
-        let mut d = 0;
-        let mut up = after.node(id).and_then(|n| n.parent);
-        while let Some(p) = up.filter(|p| fresh.contains(p)) {
-            d += 1;
-            up = after.node(p).and_then(|n| n.parent);
-        }
-        d
-    };
-    let levels: Vec<(NodeId, usize)> = fresh.iter().map(|i| (*i, depth(*i))).collect();
-    let last = levels.iter().map(|(_, d)| *d).max().filter(|d| *d > 0)?.min(MAX_STAGES - 1);
-    let mut out = Vec::new();
-    for k in 0..=last {
-        let doc = if k == last {
-            after.clone()
-        } else {
-            // The version without what is more than `k` levels deep: those layers go with what is in them.
-            let mut cut = (**after).clone();
-            for (id, _) in levels.iter().filter(|(_, d)| *d == k + 1) {
-                cut.remove(*id).ok()?;
-            }
-            Arc::new(cut)
-        };
-        let mut found: Vec<(NodeId, Rect)> = levels
-            .iter()
-            .filter(|(_, d)| (*d).min(last) == k)
-            .filter_map(|(id, _)| Some((after.page_of(*id)?, after.world_bounds(*id).and_then(tidy)?)))
-            .collect();
-        if k == 0 {
-            found.extend(places_without(before, after, &ids, &fresh));
-        }
-        out.push((doc, join(found)));
-    }
-    Some(out)
 }
 
 /// `places` with neighbouring areas of a page merged (unless that makes one much larger than the
@@ -268,9 +241,35 @@ fn join(places: Vec<(NodeId, Rect)>) -> Vec<(NodeId, Rect)> {
     out
 }
 
-/// The areas of `step` on `page` that are on screen.
-fn rects_in(step: &Step, page: NodeId, visible: Option<Rect>) -> Vec<Rect> {
-    step.places.iter().filter(|(p, _)| *p == page).map(|(_, r)| *r).filter(|r| visible.is_none_or(|v| touches(v, *r))).collect()
+/// The top-level layer (a child of its page) that `id` is in, or `id` itself.
+fn top_of(doc: &Document, id: NodeId) -> Option<NodeId> {
+    let mut cur = id;
+    for _ in 0..10_000 {
+        let parent = doc.node(cur)?.parent?;
+        if doc.node(parent)?.is_page() {
+            return Some(cur);
+        }
+        cur = parent;
+    }
+    None
+}
+
+/// The new layers of `fresh` inside `root` in build order: by depth, and within a depth in the
+/// order of the layer tree.
+fn in_build_order(doc: &Document, root: NodeId, fresh: &BTreeSet<NodeId>) -> Vec<NodeId> {
+    let mut out: Vec<(usize, NodeId)> = Vec::new();
+    let mut stack: Vec<(usize, NodeId)> = vec![(0, root)];
+    while let Some((depth, id)) = stack.pop() {
+        if fresh.contains(&id) {
+            out.push((depth, id));
+        }
+        if let Some(n) = doc.node(id) {
+            stack.extend(n.children.iter().rev().map(|c| (depth + 1, *c)));
+        }
+    }
+    // Stable: layers of one depth stay in tree order.
+    out.sort_by_key(|(d, _)| *d);
+    out.into_iter().map(|(_, id)| id).collect()
 }
 
 impl Preview {
@@ -283,157 +282,195 @@ impl Preview {
         }
     }
 
-    /// End the hold and drop every area: the canvas shows the current document.
+    /// End the build-up and drop every area: the canvas shows the current document.
     pub fn clear(&mut self) {
+        self.latest = None;
         self.shown = None;
-        self.steps.clear();
-        self.head = None;
+        self.builds.clear();
         self.fading.clear();
     }
 
-    /// The version before or after `tip`, the newest one the preview knows.
-    fn tip(&self) -> Option<&Arc<Document>> {
-        self.steps.back().map(|s| &s.doc).or(self.shown.as_ref())
-    }
-
-    /// The document the canvas shows for file `uid`, while the preview holds one back; `None`: the
+    /// The document the canvas shows for file `uid`, while layers are not drawn yet; `None`: the
     /// current document.
     pub fn shown(&self, uid: u64) -> Option<&Arc<Document>> {
         self.shown.as_ref().filter(|_| self.uid == uid)
     }
 
-    /// How many changes are waiting to be shown.
+    /// How many layers are not shown yet.
     pub fn pending(&self) -> usize {
-        self.steps.len()
+        self.builds.iter().map(|b| b.elements.len() - b.next).sum()
     }
 
     /// Whether anything is held back or fading (the canvas keeps asking for frames then).
     pub fn animating(&self) -> bool {
-        !self.steps.is_empty() || !self.fading.is_empty()
+        !self.builds.is_empty() || !self.fading.is_empty()
+    }
+
+    /// Whether `actor` has a build under way.
+    pub fn building(&self, actor: ActorKey) -> bool {
+        self.builds.iter().any(|b| b.actor == actor)
     }
 
     /// An attached agent's command took a file from `before` to `after` (see [`Change`]). Nothing
-    /// happens when no canvas wants the preview, when the command changed nothing, or when it left
-    /// nothing to show on the page in front (and nothing is waiting).
+    /// happens when no canvas wants the preview, when the command changed nothing or made no
+    /// layers, or when it changed too much to cut up.
     pub fn push(&mut self, change: Change, before: &Arc<Document>, after: &Arc<Document>) {
-        let Change { now, uid, page, actor, regions } = change;
+        let Change { now, uid, page, actor, .. } = change;
         if !self.on || same(before, after) {
             return;
         }
         // Not the version the preview was on its way to (the user edited in between), or another
         // file or page: start over from this command's own start.
-        if self.uid != uid || self.page != Some(page) || self.tip().is_some_and(|t| !same(t, before)) {
+        if self.uid != uid || self.page != Some(page) || self.latest.as_ref().is_some_and(|l| !same(l, before)) {
             self.clear();
         }
-        // A page the earlier version lacks can't be shown from it.
         if !before.contains(page) || !after.contains(page) {
             self.clear();
             return;
         }
-        let changed = places(before, after);
-        // No cursor to come to (no region) or nothing to draw on this page: nothing to hold back.
-        if self.steps.is_empty() && (regions.is_empty() || !changed.iter().any(|(p, _)| *p == page)) {
-            return;
+        let Some(ids) = after.changed_ids(before, MAX_CHANGED) else { return };
+        let fresh: BTreeSet<NodeId> = ids
+            .iter()
+            .copied()
+            .filter(|i| !before.contains(*i) && after.node(*i).is_some_and(|n| !n.is_page()) && after.page_of(*i) == Some(page))
+            .collect();
+        // What was there before only flashes where it changed.
+        let flashed = join(places_without(before, after, &ids, &fresh).into_iter().filter(|(p, _)| *p == page).collect());
+        if !flashed.is_empty() {
+            self.fading.push(Fade { actor, page, rects: flashed.into_iter().map(|(_, r)| r).collect(), revealed: now });
+            let over = self.fading.len().saturating_sub(MAX_FADING);
+            self.fading.drain(..over);
         }
+        // The new layers, by the top-level layer they are in, in the page's order.
+        let mut by_root: BTreeMap<NodeId, BTreeSet<NodeId>> = BTreeMap::new();
+        for id in &fresh {
+            if let Some(root) = top_of(after, *id) {
+                by_root.entry(root).or_default().insert(*id);
+            }
+        }
+        let order: Vec<NodeId> = after.node(page).map(|p| p.children.clone()).unwrap_or_default();
+        let mut roots: Vec<NodeId> = by_root.keys().copied().collect();
+        roots.sort_by_key(|r| order.iter().position(|c| c == r).unwrap_or(usize::MAX));
+        let held = self.latest.is_some();
         self.uid = uid;
         self.page = Some(page);
-        if self.steps.is_empty() {
-            self.shown = Some(before.clone());
-            self.head = None;
-        }
-        match stages(before, after) {
-            Some(stages) => {
-                for (doc, places) in stages {
-                    self.steps.push_back(Step { actor, regions: regions.clone(), places, doc, at: now });
+        for root in roots {
+            let ids = in_build_order(after, root, &by_root[&root]);
+            if ids.is_empty() || ids.len() > MAX_ELEMENTS {
+                continue;
+            }
+            let fresh: Vec<(NodeId, Option<Rect>)> = ids.into_iter().map(|id| (id, after.world_bounds(id).and_then(tidy))).collect();
+            match self.builds.iter_mut().find(|b| b.root == root && b.actor == actor) {
+                Some(b) => b.add(fresh, now),
+                None => {
+                    let mut b = Build { actor, root, elements: Vec::new(), next: 0, began: None };
+                    b.add(fresh, now);
+                    self.builds.push_back(b);
                 }
             }
-            None => self.steps.push_back(Step { actor, regions, places: changed, doc: after.clone(), at: now }),
         }
-        self.compact();
-    }
-
-    /// Merge the steps after the first into one when there are more than [`MAX_STEPS`].
-    fn compact(&mut self) {
-        if self.steps.len() <= MAX_STEPS {
+        if self.builds.is_empty() && !held {
             return;
         }
-        let mut tail = self.steps.split_off(1).into_iter();
-        let Some(mut merged) = tail.next() else { return };
-        for s in tail {
-            merged.regions.extend(s.regions);
-            merged.places.extend(s.places);
-            merged.actor = s.actor;
-            merged.doc = s.doc;
-        }
-        merged.regions.sort_unstable();
-        merged.regions.dedup();
-        merged.places = join(merged.places);
-        self.steps.push_back(merged);
+        self.latest = Some(after.clone());
+        self.rebuild();
     }
 
-    /// Move on to `now`: end the hold when the canvas is not on the way to the current document or
-    /// the hold is too old, and else show each step whose area has been drawn.
+    /// `latest` with every layer that is not shown yet made invisible.
+    fn rebuild(&mut self) {
+        let Some(latest) = self.latest.clone() else { return };
+        let hidden: Vec<NodeId> = self.builds.iter().flat_map(|b| b.elements[b.next..].iter().map(|e| e.id)).collect();
+        if hidden.is_empty() {
+            self.shown = None;
+            return;
+        }
+        let mut doc = (*latest).clone();
+        for id in hidden {
+            if let Some(n) = doc.node_mut(id) {
+                n.opacity = 0.0;
+            }
+        }
+        self.shown = Some(Arc::new(doc));
+    }
+
+    /// Move on to `now`: end the build-up when the canvas is not on the way to the current
+    /// document, else show each element whose area has been drawn.
     pub fn tick(&mut self, now: f64, f: &Frame<'_>) {
         if !self.on || self.uid != f.uid || self.page != Some(f.page) {
             self.clear();
             return;
         }
-        if !self.steps.is_empty() {
-            let stale = self.steps.front().is_some_and(|s| now - s.at > MAX_LAG);
-            let diverged = self.tip().is_some_and(|t| !same(t, f.current));
-            let lost = self.shown.as_ref().is_some_and(|d| !d.contains(f.page));
-            if stale || diverged || lost {
-                self.clear();
-                return;
-            }
+        if self.latest.as_ref().is_some_and(|l| !same(l, f.current)) || self.shown.as_ref().is_some_and(|d| !d.contains(f.page)) {
+            self.clear();
+            return;
         }
-        self.fading.retain(|x| now - x.revealed < MARK_OUT);
-        while let Some(step) = self.steps.front() {
-            let rects = rects_in(step, f.page, f.visible);
-            if rects.is_empty() || step.regions.is_empty() {
-                self.reveal(now, f.page, Vec::new());
-                continue;
+        self.fading.retain(|x| now - x.revealed < FADE);
+        let mut shown_now: Vec<NodeId> = Vec::new();
+        while let Some(build) = self.builds.front_mut() {
+            let began = *build.began.get_or_insert(now);
+            while let Some(e) = build.elements.get(build.next) {
+                let at = began + e.offset + DRAW;
+                if at > now {
+                    break;
+                }
+                shown_now.push(e.id);
+                if let Some(rect) = e.rect {
+                    self.fading.push(Fade { actor: build.actor, page: f.page, rects: vec![rect], revealed: at });
+                }
+                build.next += 1;
             }
-            let here = f.working.iter().any(|c| c.actor == step.actor && c.region.is_some_and(|r| step.regions.contains(&r)));
-            let head = self.head.get_or_insert(Head { since: now, arrived: None });
-            if head.arrived.is_none() && (here || now - head.since >= WAIT_MAX) {
-                head.arrived = Some(now);
-            }
-            let arrived = head.arrived;
-            if arrived.is_some_and(|t0| now - t0 >= MARK_IN + MARK_HOLD) {
-                self.reveal(now, f.page, rects);
-            } else {
+            if !build.done() {
                 break;
             }
+            self.builds.pop_front();
         }
-        if self.steps.is_empty() {
+        let over = self.fading.len().saturating_sub(MAX_FADING);
+        self.fading.drain(..over);
+        if self.builds.is_empty() {
             self.shown = None;
-            self.head = None;
+            self.latest = None;
+        } else if !shown_now.is_empty() {
+            self.restore(&shown_now);
         }
     }
 
-    /// Show the first step's version; its `rects` (none: nothing to draw) fade out.
-    fn reveal(&mut self, now: f64, page: NodeId, rects: Vec<Rect>) {
-        let Some(step) = self.steps.pop_front() else { return };
-        self.head = None;
-        self.shown = (!self.steps.is_empty()).then_some(step.doc);
-        if !rects.is_empty() {
-            self.fading.push(Fade { actor: step.actor, page, rects, revealed: now });
-            let over = self.fading.len().saturating_sub(MAX_FADING);
-            self.fading.drain(..over);
+    /// Show the layers `ids` in the document the canvas shows: their opacity as in `latest`.
+    fn restore(&mut self, ids: &[NodeId]) {
+        let (Some(latest), Some(shown)) = (self.latest.as_ref(), self.shown.as_ref()) else { return };
+        let mut doc = (**shown).clone();
+        for id in ids {
+            if let (Some(n), Some(o)) = (doc.node_mut(*id), latest.node(*id).map(|o| o.opacity)) {
+                n.opacity = o;
+            }
         }
+        self.shown = Some(Arc::new(doc));
     }
 
-    /// The areas to draw on `page` at `now`: the one being drawn in for the first waiting step, and
-    /// the fading ones of the changes just shown.
+    /// The elements being drawn in at `now`, for the cursors to go to.
+    pub fn drawing(&self, now: f64) -> Vec<Drawing> {
+        let Some(build) = self.builds.front() else { return Vec::new() };
+        let Some(began) = build.began else { return Vec::new() };
+        build
+            .elements
+            .iter()
+            .skip(build.next)
+            .take_while(|e| began + e.offset <= now)
+            .filter_map(|e| Some(Drawing { actor: build.actor, layer: e.id, rect: e.rect?, since: began + e.offset }))
+            .collect()
+    }
+
+    /// The areas to draw on `page` at `now`: the ones being drawn in and the fading ones of the
+    /// elements just shown.
     pub fn marks(&self, now: f64, page: NodeId) -> Vec<MarkView> {
         let mut out = Vec::new();
-        if let (Some(Head { arrived: Some(t0), .. }), Some(step)) = (self.head, self.steps.front()) {
-            let grow = ((now - t0) / MARK_IN).clamp(0.0, 1.0) as f32;
-            out.extend(rects_in(step, page, None).into_iter().map(|rect| MarkView { actor: step.actor, rect, grow, alpha: 1.0 }));
+        if self.page == Some(page) {
+            for d in self.drawing(now) {
+                let grow = ((now - d.since) / DRAW).clamp(0.0, 1.0) as f32;
+                out.push(MarkView { actor: d.actor, rect: d.rect, grow, alpha: 1.0 });
+            }
         }
-        for f in self.fading.iter().filter(|f| f.page == page) {
-            let alpha = (1.0 - (now - f.revealed) / MARK_OUT).clamp(0.0, 1.0) as f32;
+        for f in self.fading.iter().filter(|f| f.page == page && now - f.revealed < FADE) {
+            let alpha = (1.0 - (now - f.revealed) / FADE).clamp(0.0, 1.0) as f32;
             out.extend(f.rects.iter().map(|rect| MarkView { actor: f.actor, rect: *rect, grow: 1.0, alpha }));
         }
         out

@@ -78,17 +78,18 @@ steps, the first two without any UI types:
    edge for a cursor out of view, and asks for frames only while something is on screen. The
    setting is `view.agentCursors` (Preferences ▸ Show agent cursors).
 
-An attached agent's change can also be shown in step with its cursor (`reissbrett_engine::agent_preview`,
-`live/preview.rs`; Preferences ▸ Preview agent changes, `pref.agentPreview`). The document already has
-the change when its command returns; only what the canvas renders waits. The engine keeps, per agent
-command, the version after it and the places it changed (also where a deleted or moved layer was),
-tied to the cursor regions of step 1; the canvas renders the earlier version until a cursor of that
-agent works on one of the regions (at most 2 s), draws the area in the cursor's colour (0.55 s) and
-then renders the change, the area fading after it. More than 8 waiting changes are merged, a hold older
-than 6 s catches up, and anything the preview did not make (the user's edit, undo, another file or
-page, the setting or the cursors turned off, reduced motion) ends it so the canvas shows the current
-document. A change that made nested new layers is cut into stages by depth (outermost first, at most 5), each with
-the area of its own level. In a live session the same is done for what an agent builds: the agent's
+An attached agent's change can also be shown being built (`reissbrett_engine::agent_preview`,
+`live/preview.rs`, `live/swarm.rs`; Preferences ▸ Preview agent changes, `pref.agentPreview`). The
+document already has the change when its command returns; only what the canvas renders waits. The
+engine keeps `latest` (the document with everything) and `shown` (the same with the layers not yet
+drawn at opacity 0, so layout does not move). New layers are queued per top-level layer (one screen)
+in build order: by depth, outermost first, tree order within a depth. Each element is drawn by its
+own synthetic cursor region: a 2 px box in the agent's colour grows over it (0.30 s), the layer is
+shown, the box fades (0.35 s). Time per element is `Build::per` (at most 0.14 s, at least 0.01 s),
+chosen so a screen stays within `SCREEN_CAP` (90 s); builds of different screens run one after the
+other, and a later change of the same agent joins the running build. Layers that existed before and
+changed flash their box once. The user's edit, an undo, another file or page, or the setting or the
+cursors turned off, or reduced motion, ends it so the canvas shows the current document. In a live session the same is done for what an agent builds: the agent's
 client says so in its hello (`agent-client`), the server tells the others with an `agent` signal, and a
 change made by one of those peers is recorded like a local agent's; a person's change is not held
 back. Changes outside the visible part of the page show at once; the view never moves. Nothing

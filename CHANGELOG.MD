@@ -18,15 +18,17 @@ on its way instead of looking empty.
   longer and offers *Back to overview*; a failure shows the reason and *Try again*, which asks for the
   same file again. (RSB-183)
 - **Agents build in view of everyone.** An AI agent that works in a shared file (one it joined over
-  MCP on the server, or the app's own agent) is shown step by step: its cursor flies to the place, an
-  area in its colour with a 3 px border is drawn from one corner to the opposite one, and only then
-  the layer appears. What an agent makes of nested layers (a frame with a card with a label) comes
-  from the outside in: first the area of the frame, then the frame, then the area of the card, and so
-  on, up to 5 steps. Before, a design built on the server popped up first and the cursors flew there
-  afterwards. The agent's client tells the server it is an agent (the word `agent-client` in its
-  hello, optional, so older apps and servers keep working and show an agent's changes at once); a
-  person's edits are never held back. Preferences ▸ *Preview agent changes* and *Show agent cursors*
-  turn it off, and so does reduced motion.
+  MCP on the server, or the app's own agent) is shown building: the design is already complete in the
+  document, but on screen it appears element by element, from the outside in (a frame, then what is
+  in it, then what is in that). Each element gets its own cursor and a 2 px box in the agent's
+  colour that grows over it, and the element shows when its box is drawn. Every element takes a
+  short time; a screen with many elements is sped up so that one top-level frame never takes longer
+  than about 90 seconds, and an agent that builds several screens is paced per screen, not for the
+  whole job. Layers that already existed and are changed flash their border once. Parts outside the
+  visible area build up too. As soon as you click, move or edit, everything shows at once. The
+  agent's client tells the server it is an agent (the word `agent-client` in its hello, optional, so
+  older apps and servers keep working and show an agent's changes at once). Preferences ▸ *Preview
+  agent changes* and *Show agent cursors* turn it off, and so does reduced motion.
 - **Start screen in the browser.** Before the app has loaded, the page shows the board mark and a
   status line, without an external font or image. (RSB-183)
 
@@ -78,6 +80,7 @@ on its way instead of looking empty.
   branches) reads as loading. (RSB-184)
 - The loading indicators and the start screen are tested in the app's own tests; the browser start
   screen has not been checked in a real browser yet.
+- **Agent build-up.** Text appears with its element, not typed in token by token yet. The pace per element and the 90 s cap per top-level frame are fixed values, not settings.
 - **System notices.** Most short messages are still of the information kind, because the places that raise them do not say what kind they are yet; only the connection and file-changed cards use warning and error. Mode bars (version preview, focus view, branch, spotlight) keep their own look.
 
 ## [0.21.0] - 2026-12-09
@@ -146,8 +149,8 @@ set up through commands.
 - **Agent models and connections.** An OpenRouter model catalog and picker (search, capability filters,
   favourites, recent, details, prices per million tokens, checks before a request), the Agent chat with
   readable history, composer and running states, agent connections configured through `agent.*`
-  commands, and *Preview agent changes*: the canvas shows an agent's change after its cursor has come
-  and its area was drawn (Preferences ▸ AI agents, `pref.agentPreview`). (RSB-129, RSB-150, RSB-151)
+  commands, and *Preview agent changes*: the canvas builds an agent's change up element by
+  element, each in a box in the agent's colour (Preferences ▸ AI agents, `pref.agentPreview`). (RSB-129, RSB-150, RSB-151)
 - **Read-only development MCP.** `reissbrett-cli mcp --dev` and the server's `/mcp/dev` endpoint give
   an AI app a read-only profile with explicit file and branch targets, and Dev Mode hands over a
   structured target, spec, preview and list of changes (`dev.target`, `dev.spec`, `dev.preview`,

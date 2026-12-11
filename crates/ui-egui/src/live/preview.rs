@@ -20,7 +20,7 @@ use serde_json::{Value, json};
 use crate::FigApp;
 
 /// The area's border (points): thick enough to read on any page.
-const BORDER: f32 = 3.0;
+const BORDER: f32 = 2.0;
 /// How much of the cursor's colour fills the area.
 const FILL: f32 = 0.14;
 /// An area smaller than this on the screen is drawn this big (points), round its centre.
@@ -32,17 +32,6 @@ const FRAME: Duration = Duration::from_millis(16);
 /// is tied to their arrival) and motion is not reduced.
 pub(crate) fn wanted(app: &FigApp) -> bool {
     app.session.prefs.agent_preview && app.session.ds().is_ok_and(|d| d.view.agent_cursors) && !app.reduce_motion()
-}
-
-/// The part of the page in front that is on the screen, in page coordinates (`None`: unknown, as
-/// before the canvas has a size).
-fn visible(app: &FigApp) -> Option<reissbrett_geom::Rect> {
-    let r = app.canvas.rect;
-    if !(r.width() > 0.0 && r.height() > 0.0) {
-        return None;
-    }
-    let (a, b) = (app.to_page(r.min), app.to_page(r.max));
-    Some(reissbrett_geom::Rect::new(a.x.min(b.x), a.y.min(b.y), a.x.max(b.x), a.y.max(b.y)))
 }
 
 /// One frame of the preview, before the canvas asks for its render: shows what has been drawn and
@@ -64,9 +53,7 @@ pub(crate) fn tick_at(app: &mut FigApp, now: f64) {
         return;
     };
     let (uid, page, current) = (ds.uid, ds.page, ds.doc.clone());
-    let on_screen = visible(app);
-    let working = super::swarm::working(app);
-    app.session.agent_preview.tick(now, &Frame { uid, page, current: &current, visible: on_screen, working: &working });
+    app.session.agent_preview.tick(now, &Frame { uid, page, current: &current });
 }
 
 /// The area of `m` on the screen: drawn in from its top left corner as `grow` goes to 1.
@@ -123,7 +110,7 @@ mod tests {
     use std::sync::Arc;
 
     use reissbrett_engine::Session;
-    use reissbrett_engine::agent_preview::WAIT_MAX;
+    use reissbrett_engine::agent_preview::DRAW;
     use serde_json::json;
 
     use super::{tick_at, wanted};
@@ -158,7 +145,7 @@ mod tests {
     }
 
     #[test]
-    fn the_canvas_holds_the_change_back_until_a_cursor_has_come_and_then_shows_it() {
+    fn the_canvas_holds_a_new_layer_back_while_its_area_is_drawn_and_then_shows_it() {
         let mut u = Ui::new(Session::new());
         let t0 = u.app.session.activity.now();
         tick_at(&mut u.app, t0);
@@ -167,7 +154,7 @@ mod tests {
         assert!(held(&u.app), "the document has the layer, the canvas does not show it yet");
         let t = run(&mut u.app, t0, t0 + 10.0);
         assert!(!held(&u.app), "it shows within bounded time");
-        assert!(t < t0 + WAIT_MAX + 2.0, "and not later than the longest wait and the drawing");
+        assert!(t < t0 + DRAW + 0.3, "and not later than its drawing takes");
     }
 
     #[test]

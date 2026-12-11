@@ -1,15 +1,12 @@
-//! The agent change preview ([`crate::agent_preview`]): the canvas keeps the earlier version until
-//! the agent's cursor has arrived and its area was drawn, then shows the change. Times are made up
-//! (seconds), so every run is the same. The document is always already changed: only what the
-//! canvas shows waits.
+//! The agent build-up ([`crate::agent_preview`]): the layers an agent made show one after the other,
+//! from the outside in, one top-level layer (one screen) at a time. Times are made up (seconds), so
+//! every run is the same. The document is always already changed: only what the canvas shows waits.
 
 use reissbrett_doc::NodeId;
-use reissbrett_geom::Rect;
 use serde_json::{Value, json};
 
 use crate::Session;
-use crate::activity::ActorKey;
-use crate::agent_preview::{CursorAt, Frame, MARK_HOLD, MARK_IN, MARK_OUT, MAX_LAG, MAX_STEPS, WAIT_MAX, places};
+use crate::agent_preview::{BASE_PER, DRAW, FADE, Frame, SCREEN_CAP};
 
 fn id(v: &Value) -> NodeId {
     NodeId(v["id"].as_u64().unwrap())
@@ -22,275 +19,203 @@ fn session() -> Session {
     s
 }
 
-fn agent_rect(s: &mut Session, x: i32) -> NodeId {
-    id(&s.execute_as(Some("Claude"), "shape.rectangle", &json!({"x": x, "y": 0, "width": 40, "height": 40})).unwrap())
+fn agent(s: &mut Session, cmd: &str, p: Value) -> Value {
+    s.execute_as(Some("Claude"), cmd, &p).unwrap()
 }
 
-/// The cursor regions the agent has on the page in front.
-fn regions(s: &Session) -> Vec<u64> {
-    let ds = s.ds().unwrap();
-    s.activity.regions(s.activity.now(), ds.uid, ds.page).iter().map(|r| r.seq).collect()
+/// A screen: a frame with `cards` frames in it, each with a rectangle. Returns the layers, the
+/// outside ones first: `[screen, card, card, …, rectangle, rectangle, …]`.
+fn screen(s: &mut Session, x: i32, cards: usize) -> Vec<NodeId> {
+    let kids: Vec<Value> = (0..cards)
+        .map(|i| {
+            json!({"type": "frame", "x": 10, "y": 10 + 60 * i, "width": 200, "height": 50,
+                   "children": [{"type": "rectangle", "x": 5, "y": 5, "width": 40, "height": 40}]})
+        })
+        .collect();
+    let v = agent(s, "node.create", json!({"type": "frame", "x": x, "y": 0, "width": 240, "height": 400, "children": kids}));
+    let root = id(&v);
+    let doc = s.ds().unwrap().doc.clone();
+    let cards: Vec<NodeId> = doc.node(root).unwrap().children.clone();
+    let rects: Vec<NodeId> = cards.iter().map(|c| doc.node(*c).unwrap().children[0]).collect();
+    std::iter::once(root).chain(cards).chain(rects).collect()
 }
 
-/// A cursor of the agent at work on each of its regions.
-fn arrived(s: &Session) -> Vec<CursorAt> {
-    regions(s).into_iter().map(|r| CursorAt { actor: ActorKey::Agent, region: Some(r) }).collect()
-}
-
-/// One canvas frame at `now` on the page in front.
-fn tick(s: &mut Session, now: f64, working: &[CursorAt], visible: Option<Rect>) {
+/// One canvas frame at `now`.
+fn tick(s: &mut Session, now: f64) {
     let (uid, page, current) = {
         let ds = s.ds().unwrap();
         (ds.uid, ds.page, ds.doc.clone())
     };
-    s.agent_preview.tick(now, &Frame { uid, page, current: &current, visible, working });
+    s.agent_preview.tick(now, &Frame { uid, page, current: &current });
 }
 
-/// Whether the canvas shows `layer` now.
+/// Whether the canvas shows `layer` now (at full opacity: a layer not drawn yet is in the document
+/// the canvas shows, but invisible).
 fn on_canvas(s: &Session, layer: NodeId) -> bool {
     let ds = s.ds().unwrap();
-    s.agent_preview.shown(ds.uid).unwrap_or(&ds.doc).contains(layer)
+    s.agent_preview.shown(ds.uid).unwrap_or(&ds.doc).node(layer).is_some_and(|n| n.opacity > 0.0)
 }
 
-#[test]
-fn the_change_shows_only_after_the_cursor_arrived_and_the_area_was_drawn() {
-    let mut s = session();
-    let r = agent_rect(&mut s, 0);
-    assert!(s.ds().unwrap().doc.contains(r), "the document has it at once");
-    assert!(!on_canvas(&s, r), "the canvas still shows the earlier version");
-    let page = s.ds().unwrap().page;
-    // The cursor is not there yet: nothing is drawn and the change stays out.
-    tick(&mut s, 0.0, &[], None);
-    tick(&mut s, 0.5, &[], None);
-    assert!(!on_canvas(&s, r) && s.agent_preview.marks(0.5, page).is_empty());
-    // It arrives: the area is drawn in, growing, and the change is still out.
-    let here = arrived(&s);
-    tick(&mut s, 0.6, &here, None);
-    let early = s.agent_preview.marks(0.65, page);
-    let later = s.agent_preview.marks(0.6 + MARK_IN, page);
-    assert_eq!((early.len(), later.len()), (1, 1));
-    assert!(early[0].grow < later[0].grow && later[0].grow > 0.99, "it is drawn in");
-    assert!(!on_canvas(&s, r));
-    // Drawn and held: the change shows, and the area fades after it.
-    let shown_at = 0.6 + MARK_IN + MARK_HOLD + 0.01;
-    tick(&mut s, shown_at, &here, None);
-    assert!(on_canvas(&s, r));
-    let fading = s.agent_preview.marks(shown_at + MARK_OUT / 2.0, page);
-    assert!(fading.len() == 1 && fading[0].alpha > 0.0 && fading[0].alpha < 1.0);
-    tick(&mut s, shown_at + MARK_OUT + 0.01, &here, None);
-    assert!(s.agent_preview.marks(shown_at + MARK_OUT + 0.01, page).is_empty() && !s.agent_preview.animating(), "nothing is left behind");
-}
-
-#[test]
-fn a_cursor_that_never_comes_does_not_hold_the_change_back() {
-    let mut s = session();
-    let r = agent_rect(&mut s, 0);
-    tick(&mut s, 0.0, &[], None);
-    assert!(!on_canvas(&s, r));
-    // Not another actor's cursor either: its regions are not the agent's.
-    let other = [CursorAt { actor: ActorKey::Peer(3), region: regions(&s).first().copied() }];
-    tick(&mut s, WAIT_MAX - 0.1, &other, None);
-    assert!(!on_canvas(&s, r));
-    tick(&mut s, WAIT_MAX + 0.01, &other, None);
-    tick(&mut s, WAIT_MAX + MARK_IN + MARK_HOLD + 0.02, &other, None);
-    assert!(on_canvas(&s, r), "after the longest wait and the drawing, it shows");
-}
-
-#[test]
-fn a_change_nobody_can_see_shows_at_once() {
-    let mut s = session();
-    let r = agent_rect(&mut s, 0);
-    // The view is elsewhere on the page: no area to draw, no wait, no camera move.
-    tick(&mut s, 0.0, &[], Some(Rect::new(5000.0, 5000.0, 6000.0, 6000.0)));
-    assert!(on_canvas(&s, r) && !s.agent_preview.animating());
-}
-
-#[test]
-fn a_users_own_edit_ends_the_hold_and_wins() {
-    let mut s = session();
-    let r = agent_rect(&mut s, 0);
-    tick(&mut s, 0.0, &[], None);
-    assert!(!on_canvas(&s, r));
-    let mine = id(&s.execute("shape.rectangle", &json!({"x": 200, "y": 0, "width": 40, "height": 40})).unwrap());
-    tick(&mut s, 0.1, &[], None);
-    assert!(on_canvas(&s, r) && on_canvas(&s, mine), "both the agent's layer and the user's show, nothing is held");
-    // Undo is a change the preview did not make either.
-    let r2 = agent_rect(&mut s, 400);
-    tick(&mut s, 0.2, &[], None);
-    assert!(!on_canvas(&s, r2));
-    s.execute("edit.undo", &json!({})).unwrap();
-    tick(&mut s, 0.3, &[], None);
-    assert!(!s.agent_preview.animating() && !on_canvas(&s, r2), "the canvas shows the current document");
-}
-
-#[test]
-fn another_page_or_file_in_front_ends_the_hold() {
-    let mut s = session();
-    let r = agent_rect(&mut s, 0);
-    let (uid, current) = {
-        let ds = s.ds().unwrap();
-        (ds.uid, ds.doc.clone())
-    };
-    s.agent_preview.tick(0.0, &Frame { uid, page: NodeId(u64::MAX), current: &current, visible: None, working: &[] });
-    assert!(on_canvas(&s, r) && !s.agent_preview.animating());
-    let r2 = agent_rect(&mut s, 100);
-    assert!(!on_canvas(&s, r2), "held again");
-    let page = s.ds().unwrap().page;
-    s.agent_preview.tick(0.0, &Frame { uid: uid + 1, page, current: &current, visible: None, working: &[] });
-    assert!(on_canvas(&s, r2) && !s.agent_preview.animating());
-}
-
-#[test]
-fn turning_it_off_shows_the_current_document_and_records_nothing() {
-    let mut s = session();
-    let r = agent_rect(&mut s, 0);
-    assert!(!on_canvas(&s, r));
-    s.agent_preview.set_enabled(false);
-    assert!(on_canvas(&s, r), "off: at once");
-    let r2 = agent_rect(&mut s, 100);
-    assert!(on_canvas(&s, r2) && !s.agent_preview.animating(), "and later changes are not held back");
-    // A session nobody draws (the CLI, MCP without a window) never keeps versions.
-    let mut headless = Session::new();
-    let r3 = agent_rect(&mut headless, 0);
-    assert!(on_canvas(&headless, r3) && headless.agent_preview.pending() == 0);
-}
-
-#[test]
-fn a_burst_is_bounded_and_shown_in_order_without_getting_stuck() {
-    let mut s = session();
-    let layers: Vec<NodeId> = (0..40).map(|i| agent_rect(&mut s, i * 60)).collect();
-    assert!(s.agent_preview.pending() <= MAX_STEPS, "later changes are merged");
-    let count = |s: &Session| {
-        let ds = s.ds().unwrap();
-        s.agent_preview.shown(ds.uid).unwrap_or(&ds.doc).node_count()
-    };
-    // Frames 50 ms apart, the agent's cursors always at work: what the canvas shows only grows
-    // (earlier versions first), never exceeds the document, and catches up in bounded time.
-    let (mut last, mut t) = (0, 0.0);
-    while s.agent_preview.animating() {
-        let here = arrived(&s);
-        tick(&mut s, t, &here, None);
-        let n = count(&s);
-        assert!(n >= last && n <= s.ds().unwrap().doc.node_count(), "{n} after {last}");
-        last = n;
-        t += 0.05;
-        assert!(t < MAX_LAG * 3.0, "the canvas must catch up");
-    }
-    assert!(layers.iter().all(|l| on_canvas(&s, *l)), "the end state is the document");
-}
-
-#[test]
-fn an_old_hold_catches_up_at_once() {
-    let mut s = session();
-    let r = agent_rect(&mut s, 0);
-    tick(&mut s, 0.0, &[], None);
-    assert!(!on_canvas(&s, r));
-    // The window was not drawn for a long while (a hidden tab): no waiting through the steps.
-    let late = s.activity.now() + MAX_LAG + 1.0;
-    tick(&mut s, late, &[], None);
-    assert!(on_canvas(&s, r) && !s.agent_preview.animating());
-}
-
-#[test]
-fn a_deleted_layer_is_marked_where_it_was_and_a_moved_one_where_it_was_and_is() {
-    let mut s = session();
-    let a = id(&s.execute("shape.rectangle", &json!({"x": 0, "y": 0, "width": 40, "height": 40})).unwrap());
-    let b = id(&s.execute("shape.rectangle", &json!({"x": 1000, "y": 0, "width": 40, "height": 40})).unwrap());
-    let before = s.ds().unwrap().doc.clone();
-    s.execute("edit.delete", &json!({"ids": [a]})).unwrap();
-    let deleted = places(&before, &s.ds().unwrap().doc);
-    assert!(deleted.iter().any(|(_, r)| r.x0 <= 0.0 && r.x1 >= 40.0), "the place it left: {deleted:?}");
-    let before = s.ds().unwrap().doc.clone();
-    s.execute("node.set", &json!({"id": b, "props": {"x": 3000}})).unwrap();
-    let moved = places(&before, &s.ds().unwrap().doc);
-    assert!(moved.iter().any(|(_, r)| r.x1 <= 1100.0) && moved.iter().any(|(_, r)| r.x0 >= 2900.0), "old and new place: {moved:?}");
-}
-
-#[test]
-fn a_command_that_changes_nothing_holds_nothing() {
-    let mut s = session();
-    agent_rect(&mut s, 0);
-    let here = arrived(&s);
-    tick(&mut s, 1.0, &here, None);
-    tick(&mut s, 2.0, &here, None);
-    assert_eq!(s.agent_preview.pending(), 0);
-    s.execute_as(Some("Claude"), "view.zoomFit", &json!({})).unwrap();
-    let uid = s.ds().unwrap().uid;
-    assert!(s.agent_preview.pending() == 0 && s.agent_preview.shown(uid).is_none(), "a look at the file is no change");
-}
-
-/// The setting (`pref.agentPreview`) is on unless the user turned it off, also for settings saved
-/// before it existed, and is kept with the other preferences.
-#[test]
-fn the_setting_is_on_unless_the_user_turned_it_off() {
-    let old: crate::Prefs = serde_json::from_value(json!({"nudge_small": 3.0})).unwrap();
-    assert!(old.agent_preview, "settings without the key keep it on");
-    let mut s = Session::new();
-    assert_eq!(s.execute("pref.agentPreview", &json!({"on": false})).unwrap(), json!({"on": false}));
-    let back: crate::Prefs = serde_json::from_str(&serde_json::to_string(&s.prefs).unwrap()).unwrap();
-    assert!(!back.agent_preview, "the choice is kept");
-    assert_eq!(s.execute("pref.agentPreview", &json!({})).unwrap(), json!({"on": true}), "no `on`: toggles");
-}
-
-/// An agent makes a frame with a card in it and a label in the card, in one command.
-fn agent_tree(s: &mut Session) -> (NodeId, NodeId, NodeId) {
-    let r = s
-        .execute_as(
-            Some("Claude"),
-            "node.create",
-            &json!({"type": "frame", "x": 0, "y": 0, "width": 300, "height": 200, "children": [
-                {"type": "frame", "x": 20, "y": 20, "width": 200, "height": 100, "children": [
-                    {"type": "rectangle", "x": 10, "y": 10, "width": 60, "height": 30}
-                ]}
-            ]}),
-        )
-        .unwrap();
-    let card = id(&r["children"][0]);
-    let label = id(&r["children"][0]["children"][0]);
-    (id(&r), card, label)
-}
-
-#[test]
-fn nested_new_layers_come_one_level_at_a_time_from_the_outside_in() {
-    let mut s = session();
-    let (frame, card, label) = agent_tree(&mut s);
-    let here = arrived(&s);
-    assert_eq!(s.agent_preview.pending(), 3, "one stage for each level");
-    let mut t = 0.0;
-    let mut order = Vec::new();
-    // Every stage is drawn as an area first, and the layer shows once its area was drawn.
-    while s.agent_preview.pending() > 0 && t < 20.0 {
-        tick(&mut s, t, &here, None);
-        for (name, layer) in [("frame", frame), ("card", card), ("label", label)] {
-            if on_canvas(&s, layer) && !order.contains(&name) {
-                order.push(name);
-            }
-        }
-        t += 0.05;
-    }
-    assert_eq!(order, ["frame", "card", "label"], "the outermost first, the innermost last");
-    assert!(on_canvas(&s, label) && s.ds().unwrap().doc.contains(label));
-}
-
-#[test]
-fn a_stage_draws_the_area_of_its_own_level_not_of_what_is_inside_it_or_around_it() {
-    let mut s = session();
-    let (frame, card, _label) = agent_tree(&mut s);
-    let page = s.ds().unwrap().page;
-    let here = arrived(&s);
-    tick(&mut s, 0.0, &here, None);
-    tick(&mut s, 0.1, &here, None);
-    let marks = s.agent_preview.marks(0.1 + MARK_IN, page);
+fn opacity_of(s: &Session, layer: NodeId) -> f32 {
     let ds = s.ds().unwrap();
-    let outer = ds.doc.world_bounds(frame).unwrap();
-    assert_eq!(marks.len(), 1);
-    assert!((marks[0].rect.width() - outer.width()).abs() < 1.0, "the first area is the outer frame's");
-    assert!(ds.doc.world_bounds(card).unwrap().width() < marks[0].rect.width());
+    s.agent_preview.shown(ds.uid).unwrap_or(&ds.doc).node(layer).unwrap().opacity
 }
 
 #[test]
-fn a_change_without_nesting_stays_one_stage() {
+fn a_screen_builds_from_the_outside_in_one_layer_after_the_other() {
     let mut s = session();
-    agent_rect(&mut s, 0);
-    assert_eq!(s.agent_preview.pending(), 1);
+    let layers = screen(&mut s, 0, 3);
+    let (root, cards, rects) = (layers[0], &layers[1..4], &layers[4..]);
+    assert!(s.ds().unwrap().doc.contains(root), "the document has all of it at once");
+    assert!(layers.iter().all(|l| !on_canvas(&s, *l)), "the canvas shows none of it yet");
+    let page = s.ds().unwrap().page;
+    tick(&mut s, 0.0);
+    assert!(!s.agent_preview.marks(0.0, page).is_empty(), "the first area is being drawn in");
+    // Just after the first one is drawn, the screen shows and nothing in it does.
+    tick(&mut s, DRAW + 0.01);
+    assert!(on_canvas(&s, root));
+    assert!(cards.iter().chain(rects).all(|l| !on_canvas(&s, *l)));
+    // Layers show in order of depth: no rectangle before every card.
+    let mut t = DRAW + 0.01;
+    let mut first_rect = None;
+    let mut last_card = None;
+    while t < 30.0 && layers.iter().any(|l| !on_canvas(&s, *l)) {
+        t += 0.02;
+        tick(&mut s, t);
+        if last_card.is_none() && cards.iter().all(|c| on_canvas(&s, *c)) {
+            last_card = Some(t);
+        }
+        if first_rect.is_none() && rects.iter().any(|r| on_canvas(&s, *r)) {
+            first_rect = Some(t);
+        }
+    }
+    assert!(layers.iter().all(|l| on_canvas(&s, *l)), "all of it shows in the end");
+    assert!(last_card.unwrap() <= first_rect.unwrap(), "the outer layers are shown before the inner ones");
+    assert!(t < 3.0, "a small screen is quick: {t}");
+    // Shown: the canvas follows the document again, and the areas fade away.
+    tick(&mut s, t + FADE + 0.1);
+    assert!(s.agent_preview.shown(s.ds().unwrap().uid).is_none() && !s.agent_preview.animating());
+}
+
+#[test]
+fn several_areas_draw_at_once_and_each_grows() {
+    let mut s = session();
+    screen(&mut s, 0, 6);
+    let page = s.ds().unwrap().page;
+    tick(&mut s, 0.0);
+    let t = BASE_PER * 3.0 + 0.1;
+    let early = s.agent_preview.marks(t, page);
+    let later = s.agent_preview.marks(t + 0.05, page);
+    assert!(early.iter().filter(|m| m.alpha >= 1.0).count() >= 2, "more than one is being drawn at once");
+    // The newest area is still growing, and a moment later it has grown.
+    let growing = early.iter().find(|m| m.grow < 1.0).expect("one is still being drawn in");
+    let same = later.iter().find(|m| m.rect == growing.rect).expect("and is still there");
+    assert!(same.grow > growing.grow, "it grows");
+}
+
+#[test]
+fn what_was_there_before_only_flashes_where_it_changed() {
+    let mut s = session();
+    let r = id(&s.execute("shape.rectangle", &json!({"x": 0, "y": 0, "width": 40, "height": 40})).unwrap());
+    let page = s.ds().unwrap().page;
+    tick(&mut s, 0.0);
+    agent(&mut s, "node.set", json!({"ids": [r], "props": {"opacity": 0.5}}));
+    assert!(s.agent_preview.shown(s.ds().unwrap().uid).is_none(), "nothing is held back");
+    assert!((opacity_of(&s, r) - 0.5).abs() < 1e-6, "the change is on the canvas at once");
+    let now = s.activity.now();
+    assert!(!s.agent_preview.marks(now, page).is_empty(), "its place flashes");
+    assert!(s.agent_preview.marks(now + FADE + 0.1, page).is_empty(), "and fades");
+}
+
+#[test]
+fn every_screen_is_its_own_build_one_after_the_other() {
+    let mut s = session();
+    let a = screen(&mut s, 0, 2);
+    let b = screen(&mut s, 400, 2);
+    tick(&mut s, 0.0);
+    // Run until the first screen is all there: the second has not begun.
+    let mut t = 0.0;
+    while t < 20.0 && a.iter().any(|l| !on_canvas(&s, *l)) {
+        t += 0.02;
+        tick(&mut s, t);
+    }
+    assert!(a.iter().all(|l| on_canvas(&s, *l)));
+    assert!(!on_canvas(&s, b[0]), "the next screen waits for its turn");
+    while t < 40.0 && b.iter().any(|l| !on_canvas(&s, *l)) {
+        t += 0.02;
+        tick(&mut s, t);
+    }
+    assert!(b.iter().all(|l| on_canvas(&s, *l)), "and then builds");
+}
+
+#[test]
+fn a_later_change_to_the_same_screen_joins_its_build() {
+    let mut s = session();
+    let layers = screen(&mut s, 0, 1);
+    tick(&mut s, 0.0);
+    let extra = id(&agent(&mut s, "shape.rectangle", json!({"x": 20, "y": 300, "width": 30, "height": 30, "parent": layers[0]})));
+    assert!(!on_canvas(&s, extra));
+    let mut t = 0.0;
+    while t < 20.0 && s.agent_preview.pending() > 0 {
+        t += 0.02;
+        tick(&mut s, t);
+    }
+    assert!(on_canvas(&s, extra) && layers.iter().all(|l| on_canvas(&s, *l)));
+}
+
+#[test]
+fn a_big_screen_is_faster_so_it_does_not_take_longer_than_the_cap() {
+    let mut s = session();
+    // A screen of 2000 layers.
+    let kids: Vec<Value> = (0..2000).map(|i| json!({"type": "rectangle", "x": (i % 50) * 10, "y": (i / 50) * 10, "width": 8, "height": 8})).collect();
+    let v = agent(&mut s, "node.create", json!({"type": "frame", "x": 0, "y": 0, "width": 600, "height": 600, "children": kids}));
+    let root = id(&v);
+    tick(&mut s, 0.0);
+    let n = s.ds().unwrap().doc.node(root).unwrap().children.len();
+    assert_eq!(n, 2000);
+    let mut t = 0.0;
+    while s.agent_preview.pending() > 0 && t < SCREEN_CAP * 2.0 {
+        t += 0.5;
+        tick(&mut s, t);
+    }
+    assert_eq!(s.agent_preview.pending(), 0, "it is all there");
+    assert!(t <= SCREEN_CAP + DRAW + 1.0, "within the cap: {t}");
+    assert!(t > 2000.0 * 0.01 * 0.5, "yet not at once: {t}");
+}
+
+#[test]
+fn the_users_own_edit_shows_everything_at_once() {
+    let mut s = session();
+    let layers = screen(&mut s, 0, 2);
+    tick(&mut s, 0.0);
+    assert!(!on_canvas(&s, layers[3]));
+    s.execute("shape.rectangle", &json!({"x": 900, "y": 0, "width": 10, "height": 10})).unwrap();
+    tick(&mut s, 0.1);
+    assert!(layers.iter().all(|l| on_canvas(&s, *l)), "the canvas shows the document again");
+    assert!(s.agent_preview.shown(s.ds().unwrap().uid).is_none());
+}
+
+#[test]
+fn a_session_without_a_canvas_keeps_nothing_and_the_setting_turns_it_off() {
+    let mut s = Session::new();
+    let layers = screen(&mut s, 0, 1);
+    assert!(layers.iter().all(|l| on_canvas(&s, *l)), "no canvas wants it: nothing is held back");
+    let mut s = session();
+    s.agent_preview.set_enabled(false);
+    let layers = screen(&mut s, 0, 1);
+    assert!(layers.iter().all(|l| on_canvas(&s, *l)));
+    assert!(!s.agent_preview.animating());
+}
+
+#[test]
+fn drawing_names_the_layers_being_drawn_for_the_cursors() {
+    let mut s = session();
+    let layers = screen(&mut s, 0, 2);
+    tick(&mut s, 0.0);
+    let now = 0.01;
+    let drawing = s.agent_preview.drawing(now);
+    assert_eq!(drawing.iter().map(|d| d.layer).collect::<Vec<_>>(), vec![layers[0]], "the screen first");
+    let later = s.agent_preview.drawing(BASE_PER + 0.01);
+    assert!(later.len() >= 2 && later.iter().all(|d| d.rect.width() > 0.0));
+    assert!(s.agent_preview.building(crate::activity::ActorKey::Agent));
 }
