@@ -157,22 +157,57 @@ pub fn float_outline(painter: &egui::Painter, rect: egui::Rect, radius: u8, t: &
     painter.rect_stroke(rect, egui::CornerRadius::same(radius), Stroke::new(1.0, t.edge), egui::StrokeKind::Inside);
 }
 
+/// How much the shadow of [`float_shadow`] darkens the point `p` (0 none, 1 black), computed: the
+/// shadow is a rounded rectangle shifted down by its offset, whose edge fades over its blur width.
+/// Used where the shadow has to be drawn into a shape of its own (the corners of [`round_corners_over`]).
+/// `colour` with its rgb scaled by `keep` (1 unchanged, 0 black), its alpha kept.
+fn darken(colour: Color32, keep: f32) -> Color32 {
+    let [r, g, b, a] = colour.to_array();
+    let f = |v: u8| (f32::from(v) * keep).round() as u8;
+    Color32::from_rgba_premultiplied(f(r), f(g), f(b), a)
+}
+
+fn float_shadow_alpha(rect: egui::Rect, radius: f32, p: egui::Pos2, t: &Tokens) -> f32 {
+    const OFFSET_Y: f32 = 4.0;
+    const BLUR: f32 = 14.0;
+    let peak = f32::from(if t.dark { 70u8 } else { 28u8 }) / 255.0;
+    let c = rect.center() + egui::vec2(0.0, OFFSET_Y);
+    let half = rect.size() / 2.0 - egui::Vec2::splat(radius);
+    let q = (p - c).abs() - half;
+    let outside = q.max(egui::Vec2::ZERO).length() + q.x.max(q.y).min(0.0) - radius;
+    let k = (0.5 - outside / BLUR).clamp(0.0, 1.0);
+    peak * k * k * (3.0 - 2.0 * k)
+}
+
 /// Round the four corners of `rect` (radius `radius`, at most half its shorter edge) by painting
 /// what lies outside the rounded outline in `outside`, the colour of the surface behind. egui
 /// clips only to rectangles, so a rounded clip is drawn this way, over everything the rectangle
 /// holds: call it after the contents. The edge is softened with a hairline in the same colour.
 pub fn round_corners(painter: &egui::Painter, rect: egui::Rect, radius: f32, outside: Color32) {
-    round_corners_over(painter, rect, radius, outside, None);
+    round_corners_over(painter, rect, radius, outside, None, None);
 }
 
 /// [`round_corners`] with `behind`, a texture laid over its screen rect, painted into the corners
-/// instead of the flat colour (what the workspace's gutters show: the canvas, not the page colour).
-pub fn round_corners_over(painter: &egui::Painter, rect: egui::Rect, radius: f32, outside: Color32, behind: Option<(egui::TextureId, egui::Rect)>) {
+/// instead of the flat colour (what the workspace's gutters show: the canvas, not the page colour),
+/// and `shadow`, the tokens of a floating surface whose [`float_shadow`] reaches into the corners:
+/// the shadow is darkened into them, so it follows the rounded outline instead of stopping at the
+/// corner's square, where the corner shape would otherwise have painted it over.
+pub fn round_corners_over(
+    painter: &egui::Painter,
+    rect: egui::Rect,
+    radius: f32,
+    outside: Color32,
+    behind: Option<(egui::TextureId, egui::Rect)>,
+    shadow: Option<&Tokens>,
+) {
     let r = radius.min(rect.width() / 2.0).min(rect.height() / 2.0);
     if r < 0.5 || outside == Color32::TRANSPARENT {
         return;
     }
     const STEPS: usize = 10;
+    // Rings from the arc to the corner point: the shadow changes along them, so the corner's
+    // triangles are cut up to follow it.
+    const RINGS: usize = 4;
     let corners = [
         (rect.left_top(), egui::pos2(rect.min.x + r, rect.min.y + r), std::f32::consts::PI),
         (egui::pos2(rect.max.x, rect.min.y), egui::pos2(rect.max.x - r, rect.min.y + r), std::f32::consts::PI * 1.5),
@@ -180,13 +215,17 @@ pub fn round_corners_over(painter: &egui::Painter, rect: egui::Rect, radius: f32
         (egui::pos2(rect.min.x, rect.max.y), egui::pos2(rect.min.x + r, rect.max.y - r), std::f32::consts::FRAC_PI_2),
     ];
     let mut mesh = egui::epaint::Mesh::default();
-    let vertex = |mesh: &mut egui::epaint::Mesh, p: egui::Pos2| match behind {
-        Some((texture, at)) if at.is_positive() => {
-            mesh.texture_id = texture;
-            let uv = egui::pos2(((p.x - at.min.x) / at.width()).clamp(0.0, 1.0), ((p.y - at.min.y) / at.height()).clamp(0.0, 1.0));
-            mesh.vertices.push(egui::epaint::Vertex { pos: p, uv, color: Color32::WHITE });
+    let vertex = |mesh: &mut egui::epaint::Mesh, p: egui::Pos2| {
+        let dark = shadow.map_or(0.0, |t| float_shadow_alpha(rect, r, p, t));
+        let keep = 1.0 - dark;
+        match behind {
+            Some((texture, at)) if at.is_positive() => {
+                mesh.texture_id = texture;
+                let uv = egui::pos2(((p.x - at.min.x) / at.width()).clamp(0.0, 1.0), ((p.y - at.min.y) / at.height()).clamp(0.0, 1.0));
+                mesh.vertices.push(egui::epaint::Vertex { pos: p, uv, color: Color32::from_gray((255.0 * keep).round() as u8) });
+            }
+            _ => mesh.colored_vertex(p, darken(outside, keep)),
         }
-        _ => mesh.colored_vertex(p, outside),
     };
     for (corner, centre, from) in corners {
         let arc: Vec<egui::Pos2> = (0..=STEPS)
@@ -196,15 +235,20 @@ pub fn round_corners_over(painter: &egui::Painter, rect: egui::Rect, radius: f32
             })
             .collect();
         let base = mesh.vertices.len() as u32;
-        vertex(&mut mesh, corner);
         for p in &arc {
-            vertex(&mut mesh, *p);
+            for k in 0..=RINGS {
+                vertex(&mut mesh, p.lerp(corner, k as f32 / RINGS as f32));
+            }
         }
-        for i in 0..STEPS as u32 {
-            mesh.add_triangle(base, base + 1 + i, base + 2 + i);
+        let at = |i: usize, k: usize| base + (i * (RINGS + 1) + k) as u32;
+        for i in 0..STEPS {
+            for k in 0..RINGS {
+                mesh.add_triangle(at(i, k), at(i + 1, k), at(i, k + 1));
+                mesh.add_triangle(at(i + 1, k), at(i + 1, k + 1), at(i, k + 1));
+            }
         }
         // A hairline along the arc, so its edge is antialiased.
-        if behind.is_none() {
+        if behind.is_none() && shadow.is_none() {
             painter.add(egui::Shape::line(arc, Stroke::new(1.0, outside)));
         }
     }
@@ -935,7 +979,7 @@ mod corner_tests {
         let rect = egui::Rect::from_min_size(egui::pos2(10.0, 10.0), egui::vec2(100.0, 80.0));
         let texture = egui::TextureId::User(7);
         let mesh_texture = |behind| {
-            let mut out = ctx.run_ui(egui::RawInput::default(), |ui| round_corners_over(ui.painter(), rect, 12.0, Color32::RED, behind));
+            let mut out = ctx.run_ui(egui::RawInput::default(), |ui| round_corners_over(ui.painter(), rect, 12.0, Color32::RED, behind, None));
             out.textures_delta.clear();
             out.shapes.iter().find_map(|c| match &c.shape {
                 egui::Shape::Mesh(m) => Some(m.texture_id),
@@ -944,5 +988,35 @@ mod corner_tests {
         };
         assert_eq!(mesh_texture(Some((texture, rect.expand(50.0)))), Some(texture));
         assert_ne!(mesh_texture(None), Some(texture));
+    }
+
+    /// A floating panel's shadow reaches into the corner shapes: they are darker with it than without,
+    /// and darkest where the corner shape meets the rounded outline.
+    #[test]
+    fn corners_carry_the_shadow_of_the_panel() {
+        let ctx = egui::Context::default();
+        let rect = egui::Rect::from_min_size(egui::pos2(10.0, 10.0), egui::vec2(100.0, 80.0));
+        let tokens = Tokens::light();
+        let corner_colours = |shadow: Option<&Tokens>| {
+            let mut out = ctx.run_ui(egui::RawInput::default(), |ui| round_corners_over(ui.painter(), rect, 12.0, Color32::WHITE, None, shadow));
+            out.textures_delta.clear();
+            out.shapes
+                .iter()
+                .find_map(|c| match &c.shape {
+                    egui::Shape::Mesh(m) => Some(m.vertices.iter().map(|v| (v.pos, v.color.r())).collect::<Vec<_>>()),
+                    _ => None,
+                })
+                .unwrap_or_default()
+        };
+        let plain = corner_colours(None);
+        let shaded = corner_colours(Some(&tokens));
+        assert!(plain.iter().all(|(_, r)| *r == 255), "without a shadow the corners are the colour behind");
+        assert!(shaded.iter().any(|(_, r)| *r < 255), "with one they are darkened");
+        // Near the arc, below the panel's bottom corner, the shadow is stronger than at the corner point.
+        let at = |x: f32, y: f32| shaded.iter().filter(|(p, _)| (p.x - x).abs() < 0.01 && (p.y - y).abs() < 0.01).map(|(_, r)| *r).min().unwrap();
+        assert!(
+            at(rect.max.x - 12.0 + 12.0 * std::f32::consts::FRAC_1_SQRT_2, rect.max.y - 12.0 + 12.0 * std::f32::consts::FRAC_1_SQRT_2)
+                < at(rect.max.x, rect.max.y)
+        );
     }
 }

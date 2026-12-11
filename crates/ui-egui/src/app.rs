@@ -382,7 +382,8 @@ impl FigApp {
         // The rounded workspace: an 8 pt gutter of the shell's colour around it (beside the rail
         // too). With the interface hidden the canvas takes the whole window.
         if !hidden {
-            shell_gutters(ui, t.chrome);
+            // The rail's own width includes the gutter on its side.
+            shell_gutters(ui, t.chrome, rail_shown && !self.session.prefs.nav_bar_auto_hide, mirrored);
         }
         let workspace = ui.available_rect_before_wrap();
         // The page's own background under the whole workspace: the floating panes hover over it,
@@ -426,7 +427,7 @@ impl FigApp {
                 };
                 a11y::region(&mut self.ui.nav, ui, a11y::Region::Layers, egui::accesskit::Role::Pane, label);
                 layers::left_panel(self, ui);
-                theme::round_corners_over(ui.painter(), surface, f32::from(theme::RADIUS_PANEL), page_bg, behind);
+                theme::round_corners_over(ui.painter(), surface, f32::from(theme::RADIUS_PANEL), page_bg, behind, Some(&t));
                 surfaces.push((surface, !mirrored));
             });
         }
@@ -446,7 +447,7 @@ impl FigApp {
                 let cur_sel = self.session.selection().to_vec();
                 widgets::update_selection_snapshot(ui.ctx(), doc_uid, cur_sel);
                 right::right_panel(self, ui);
-                theme::round_corners_over(ui.painter(), surface, f32::from(theme::RADIUS_PANEL), page_bg, behind);
+                theme::round_corners_over(ui.painter(), surface, f32::from(theme::RADIUS_PANEL), page_bg, behind, Some(&t));
                 surfaces.push((surface, mirrored));
             });
         }
@@ -582,12 +583,17 @@ fn float_panes(ui: &egui::Ui, surfaces: &[(egui::Rect, bool)], workspace: egui::
 /// There is none at the top: the tab capsules already leave 4 pt above and below them inside the
 /// bar, so a gutter there would put twice the space under the tabs than over them. They are empty
 /// panels, so the workspace's own panes, canvas and timeline lay out inside them.
-fn shell_gutters(ui: &mut egui::Ui, chrome: egui::Color32) {
+fn shell_gutters(ui: &mut egui::Ui, chrome: egui::Color32, rail_has_one: bool, mirrored: bool) {
     let size = theme::WORKSPACE_INSET;
     let gutter = || egui::Frame::NONE.fill(chrome);
     egui::Panel::bottom("shell_gutter_bottom").exact_size(size).resizable(false).show_separator_line(false).frame(gutter()).show(ui, |_| {});
-    egui::Panel::left("shell_gutter_left").exact_size(size).resizable(false).show_separator_line(false).frame(gutter()).show(ui, |_| {});
-    egui::Panel::right("shell_gutter_right").exact_size(size).resizable(false).show_separator_line(false).frame(gutter()).show(ui, |_| {});
+    // The icon rail is as wide as its icons and the gutter on its side together.
+    if !(rail_has_one && !mirrored) {
+        egui::Panel::left("shell_gutter_left").exact_size(size).resizable(false).show_separator_line(false).frame(gutter()).show(ui, |_| {});
+    }
+    if !(rail_has_one && mirrored) {
+        egui::Panel::right("shell_gutter_right").exact_size(size).resizable(false).show_separator_line(false).frame(gutter()).show(ui, |_| {});
+    }
 }
 
 /// A context panel's pane: no fill of its own (the page shows through) and the panel's surface

@@ -521,7 +521,7 @@ pub fn show(app: &mut FigApp, ui: &mut Ui, allowed: bool) {
         .show(ui, |ui| {
             let surface = crate::app::pane_surface(app, ui, &t);
             body(app, ui);
-            theme::round_corners_over(ui.painter(), surface, f32::from(theme::RADIUS_PANEL), page_bg, behind);
+            theme::round_corners_over(ui.painter(), surface, f32::from(theme::RADIUS_PANEL), page_bg, behind, Some(&t));
         })
         .response
         .rect;

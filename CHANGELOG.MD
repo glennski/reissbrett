@@ -33,7 +33,8 @@ on its way instead of looking empty.
 - **Glass panels float over the canvas in the browser and the server image.** The blurred canvas shows
   through the panels, the strips and rounded corners beside them show the canvas instead of a flat
   colour, and a panel's shadow follows its rounded corner. (RSB-172)
-- **The Home tab's icon sits on the centre line of the icon rail.**
+- **The icons of the left rail sit in the middle of what looks like the rail.** The rail and the strip between it and the first panel have the same colour, so the icons were 4 points left of the middle of that dark column. The rail now includes the strip, and the Home tab above it is as wide.
+- **A panel's shadow follows its rounded corner.** The shadow beside and below a panel stopped at the square of the corner and left a light wedge with straight edges there. The corner now carries the shadow, so it fades along the curve. (RSB-172)
 
 ### Known gaps
 - Export, import and save still report progress through their existing toasts and dialogs, not the

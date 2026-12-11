@@ -48,8 +48,10 @@ pub(crate) fn child_fill(t: &Tokens) -> Color32 {
 fn hover_fill(t: &Tokens) -> Color32 {
     t.border.gamma_multiply(0.3)
 }
-/// Width of the icon rail left of the side panel; the Home tab above it is as wide.
-pub const RAIL_WIDTH: f32 = 56.0;
+/// Width of the icon rail left of the side panel; the Home tab above it is as wide. It includes the
+/// gutter between the rail and the workspace ([`crate::theme::WORKSPACE_INSET`]), which has the
+/// rail's colour: the icons sit on the centre line of everything that looks like the rail.
+pub const RAIL_WIDTH: f32 = 56.0 + crate::theme::WORKSPACE_INSET;
 /// Size of the rail's tab icons: 20 pt, which `icons::paint` draws at 20 pt at 100 % and 200 %
 /// display scale.
 const RAIL_ICON: f32 = 20.0;

@@ -44,7 +44,7 @@ fn the_design_panel_is_on_the_left_and_the_layers_on_the_right() {
     let u = ui(true);
     let (left, right) = canvas(&u);
     assert_eq!(left, WORKSPACE_INSET + RIGHT_DEFAULT, "the Design panel after the shell's gutter, from the window's left edge");
-    assert_eq!(right, WINDOW_W - layers::RAIL_WIDTH - WORKSPACE_INSET - PANEL_DEFAULT, "the layers panel, the gutter and the rail on the right");
+    assert_eq!(right, WINDOW_W - layers::RAIL_WIDTH - PANEL_DEFAULT, "the layers panel and the rail (with its gutter) on the right");
     // The panel's visible surface is inset from its pane, except on the side facing the canvas.
     let design = u.app.ui.right_panel_rect.expect("the Design panel drew");
     assert_eq!((design.min.x, design.max.x), (2.0 * WORKSPACE_INSET, WORKSPACE_INSET + RIGHT_DEFAULT));
@@ -55,7 +55,7 @@ fn the_design_panel_is_on_the_left_and_the_layers_on_the_right() {
 fn an_english_window_is_as_it_was() {
     let u = ui(false);
     let (left, right) = canvas(&u);
-    assert_eq!((left, right), (layers::RAIL_WIDTH + WORKSPACE_INSET + PANEL_DEFAULT, WINDOW_W - WORKSPACE_INSET - RIGHT_DEFAULT));
+    assert_eq!((left, right), (layers::RAIL_WIDTH + PANEL_DEFAULT, WINDOW_W - WORKSPACE_INSET - RIGHT_DEFAULT));
     let design = u.app.ui.right_panel_rect.expect("the Design panel drew");
     assert_eq!((design.min.x, design.max.x), (WINDOW_W - RIGHT_DEFAULT - WORKSPACE_INSET, WINDOW_W - 2.0 * WORKSPACE_INSET));
     assert!(!u.ctx.global_style().right_to_left);
@@ -82,11 +82,7 @@ fn closing_the_layers_panel_gives_the_canvas_the_right_side() {
     let mut u = ui(true);
     u.app.ui.close_left_panel();
     u.frame(vec![]);
-    assert_eq!(
-        canvas(&u),
-        (WORKSPACE_INSET + RIGHT_DEFAULT, WINDOW_W - layers::RAIL_WIDTH - WORKSPACE_INSET),
-        "only the rail and the gutter are left on the right"
-    );
+    assert_eq!(canvas(&u), (WORKSPACE_INSET + RIGHT_DEFAULT, WINDOW_W - layers::RAIL_WIDTH), "only the rail and the gutter are left on the right");
 }
 
 #[test]
@@ -95,7 +91,7 @@ fn switching_back_unmirrors_the_window_and_egui() {
     u.app.ui.mirrored = false;
     u.frame(vec![]);
     u.frame(vec![]);
-    assert_eq!(canvas(&u), (layers::RAIL_WIDTH + WORKSPACE_INSET + PANEL_DEFAULT, WINDOW_W - WORKSPACE_INSET - RIGHT_DEFAULT));
+    assert_eq!(canvas(&u), (layers::RAIL_WIDTH + PANEL_DEFAULT, WINDOW_W - WORKSPACE_INSET - RIGHT_DEFAULT));
     assert!(!u.ctx.global_style().right_to_left);
 }
 

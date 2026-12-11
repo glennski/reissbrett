@@ -13,7 +13,7 @@ use serde_json::json;
 
 use crate::layers_drag_tests::Ui;
 use crate::panel_width_tests::control;
-use crate::{LeftTab, Services, layers};
+use crate::{LeftTab, Services, layers, theme};
 
 const WINDOW_W: f32 = 1440.0;
 const COMMAND: &str = "view.autoHideNavBar";
@@ -78,7 +78,8 @@ fn hiding_the_bar_widens_the_canvas_and_is_kept() {
     u.frame(vec![]);
     let hidden = canvas(&u);
     assert!(hidden.0 < shown.0 && hidden.1 == shown.1, "the canvas takes the bar's width: {shown:?} → {hidden:?}");
-    assert_eq!(shown.0 - hidden.0, layers::RAIL_WIDTH);
+    // The rail includes the gutter on its side, which the canvas has either way.
+    assert_eq!(shown.0 - hidden.0, layers::RAIL_WIDTH - theme::WORKSPACE_INSET);
     assert_eq!(reissbrett_engine::cmd::view::checked(&u.app.session, COMMAND), Some(true), "the View menu item is checked");
     assert_eq!(kept.lock().unwrap().last(), Some(&true), "kept at once");
     assert_eq!(u.app.inspect()["navBar"], json!({"autoHide": true, "out": false}));
