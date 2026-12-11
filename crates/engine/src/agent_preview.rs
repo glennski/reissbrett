@@ -18,8 +18,8 @@
 //! - An element's area is drawn in over [`DRAW`] seconds, then the layer shows, and the area fades
 //!   over [`FADE`] seconds. Elements start [`BASE_PER`] seconds apart, so a few areas are drawing at
 //!   once; a build of many elements is faster, so that none takes longer than [`SCREEN_CAP`].
-//! - A new text shows with its first token and then types on, token by token (a token is about a
-//!   syllable), over at most [`TYPE_MAX`] seconds; in a build that is sped up it types faster.
+//! - A new text shows with its first token and then types on, token by token (a token is a block of
+//!   3 to 5 characters), over at most [`TYPE_MAX`] seconds; in a build that is sped up it types faster.
 //! - Elements outside the visible part of the page build up as well: the preview does not know
 //!   who is looking.
 //! - Anything the preview did not make (the user's own edit, an undo, another file or page in front,
@@ -174,48 +174,15 @@ struct Typing {
     k: usize,
 }
 
-/// Where each token of `text` ends, in characters (cumulative): about a syllable, a word's end
-/// carrying the space after it. A vowel group ends a token, with a consonant after it when that
-/// ends the word or when two consonants follow (`Bei-spiel`, `Ti-tel`, `Kar-te`).
+/// Where each token of `text` ends, in characters (cumulative): blocks of 3 to 5 characters, like
+/// the tokens of a language model, whatever the words are.
 pub fn tokens(text: &str) -> Vec<usize> {
-    let c: Vec<char> = text.chars().collect();
-    let vowel = |ch: char| "aeiouyäöüAEIOUYÄÖÜ".contains(ch);
-    let letter = |i: usize| c.get(i).is_some_and(|ch| ch.is_alphabetic());
+    let n = text.chars().count();
     let mut ends = Vec::new();
-    let mut i = 0;
-    while i < c.len() {
-        if letter(i) {
-            while letter(i) && !vowel(c[i]) {
-                i += 1;
-            }
-            while letter(i) && vowel(c[i]) {
-                i += 1;
-            }
-            let mut j = i;
-            while letter(j) && !vowel(c[j]) {
-                j += 1;
-            }
-            // Consonants up to the next vowel (`j`), or up to the end of the word.
-            if !letter(j) {
-                i = j;
-            } else if j - i >= 2 {
-                i += 1;
-            }
-        } else {
-            while i < c.len() && !letter(i) && !c[i].is_whitespace() {
-                i += 1;
-            }
-        }
-        // Spaces belong to the token before them.
-        while i < c.len() && c[i].is_whitespace() {
-            i += 1;
-        }
-        // A token always moves on.
-        if ends.last().is_none_or(|e| *e < i) {
-            ends.push(i);
-        } else {
-            i += 1;
-        }
+    let mut at = 0;
+    while at < n {
+        at = (at + [4, 3, 5][ends.len() % 3]).min(n);
+        ends.push(at);
     }
     ends
 }

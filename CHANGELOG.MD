@@ -25,7 +25,7 @@ on its way instead of looking empty.
   short time; a screen with many elements is sped up so that one top-level frame never takes longer
   than 90 seconds (Preferences ▸ AI agents ▸ *Longest build-up per screen*, 5 to 600 s;
   `pref.agentPreviewSeconds`), and an agent that builds several screens is paced per screen, not for
-  the whole job. A new text shows its first syllable and types on token by token; in a sped-up build
+  the whole job. A new text shows its first few characters and types on in blocks of 3 to 5 characters; in a sped-up build
   it types faster. Layers that already existed and are changed flash their border once. Parts outside the
   visible area build up too. As soon as you click, move or edit, everything shows at once. The
   agent's client tells the server it is an agent (the word `agent-client` in its hello, optional, so
@@ -82,7 +82,7 @@ on its way instead of looking empty.
   branches) reads as loading. (RSB-184)
 - The loading indicators and the start screen are tested in the app's own tests; the browser start
   screen has not been checked in a real browser yet.
-- **Agent build-up.** The pace per element and the typing speed are fixed values; only the cap per top-level frame is a setting. Tokens are cut by a simple rule for syllables, so they are not always where a dictionary would put them.
+- **Agent build-up.** The pace per element and the typing speed are fixed values; only the cap per top-level frame is a setting. The typing blocks are fixed lengths (3 to 5 characters), not words or syllables.
 - **System notices.** Most short messages are still of the information kind, because the places that raise them do not say what kind they are yet; only the connection and file-changed cards use warning and error. Mode bars (version preview, focus view, branch, spotlight) keep their own look.
 
 ## [0.21.0] - 2026-12-09

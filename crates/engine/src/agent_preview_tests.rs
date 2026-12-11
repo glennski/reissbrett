@@ -246,26 +246,17 @@ fn the_cap_is_a_setting_with_limits() {
 }
 
 #[test]
-fn texts_are_cut_into_about_syllables() {
-    let cut = |s: &str| -> Vec<String> {
-        let c: Vec<char> = s.chars().collect();
-        let mut from = 0;
-        crate::agent_preview::tokens(s)
-            .into_iter()
-            .map(|e| {
-                let t: String = c[from..e].iter().collect();
-                from = e;
-                t
-            })
-            .collect()
-    };
-    assert_eq!(cut("Karte Titel"), ["Kar", "te ", "Ti", "tel"]);
-    assert_eq!(cut("A 12, ok"), ["A ", "12, ", "ok"]);
-    assert!(crate::agent_preview::tokens("").is_empty());
-    // Every token moves on and the last one reaches the end.
+fn texts_are_cut_into_blocks_of_three_to_five_characters() {
     let text = "Eine längere Beschreibung: schön, nicht wahr?! (ja)";
     let ends = crate::agent_preview::tokens(text);
-    assert!(ends.windows(2).all(|w| w[0] < w[1]) && ends.last() == Some(&text.chars().count()));
+    let mut from = 0;
+    for (i, e) in ends.iter().enumerate() {
+        let len = e - from;
+        assert!((3..=5).contains(&len) || (i + 1 == ends.len() && len >= 1), "block {i} is {len} long");
+        from = *e;
+    }
+    assert_eq!(from, text.chars().count(), "the last one reaches the end");
+    assert!(crate::agent_preview::tokens("").is_empty());
 }
 
 #[test]
