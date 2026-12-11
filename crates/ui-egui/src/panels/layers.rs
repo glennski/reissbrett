@@ -21,6 +21,8 @@ const LAYER_ROW: f32 = 36.0;
 const LAYER_GAP: f32 = 4.0;
 const LAYER_ICON: f32 = 16.0;
 const LAYER_FONT: f32 = 13.0;
+/// A panel section's title ("Pages", "Layers"): the list rows' size, in the semibold cut.
+const SECTION_FONT: f32 = 13.0;
 const LAYER_INDENT: f32 = 16.0;
 /// Where a row's content starts, inside the row: the 12 pt disclosure slot, 8 to the icon, 8 more
 /// to the name (so the icon and name are `ICON_AT` and `NAME_AT` from the disclosure's start).
@@ -542,7 +544,7 @@ fn pages(app: &mut FigApp, ui: &mut Ui) {
     let tresp = ui.interact(toggle, ui.scope_id().with("pages_toggle"), Sense::click());
     a11y::toggle(&tresp, tr("Pages"), app.ui.pages_open);
     let start = if rtl { Align2::RIGHT_CENTER } else { Align2::LEFT_CENTER };
-    ui.painter().text(pos2(fx(hr.min.x + 16.0), hr.center().y), start, tr("Pages"), semibold(11.0), t.text);
+    ui.painter().text(pos2(fx(hr.min.x + 16.0), hr.center().y), start, tr("Pages"), semibold(SECTION_FONT), t.text);
     if tresp.clicked() {
         app.ui.pages_open = !app.ui.pages_open;
     }
@@ -596,12 +598,13 @@ fn pages(app: &mut FigApp, ui: &mut Ui) {
     // A long list scrolls in its own area, so the layers keep their room below it.
     let max_h = pages_list_height(app.ui.pages_height, ui.available_height());
     let mut moved = egui::ScrollArea::vertical().id_salt("pages_list").max_height(max_h).show(ui, |ui| {
+        ui.spacing_mut().item_spacing.y = LAYER_GAP;
         for (k, (id, name, divider)) in pages.iter().cloned().enumerate() {
             if filtering && (divider || !name.to_lowercase().contains(&filter)) {
                 continue;
             }
             let sense = if filtering { Sense::click() } else { Sense::click_and_drag() };
-            let (r, resp) = ui.allocate_exact_size(vec2(w, 32.0), sense);
+            let (r, resp) = ui.allocate_exact_size(vec2(w, LAYER_ROW), sense);
             if dev && resp.drag_started() {
                 crate::menus::dev_mode_refuses(app, "page.move");
             }
@@ -639,7 +642,7 @@ fn pages(app: &mut FigApp, ui: &mut Ui) {
                 let tr = Rect::from_min_max(pos2(r.min.x + 8.0, r.min.y + 4.0), pos2(r.max.x - 4.0, r.max.y - 4.0));
                 let tr = crate::widgets::flip_rect(rtl, r, tr);
                 let start = ui.data_mut(|d| d.remove_temp::<bool>(page_rename_start_id())).unwrap_or(false);
-                let font = if id == cur { semibold(11.0) } else { regular(11.0) };
+                let font = regular(LAYER_FONT);
                 let (out, open) = crate::widgets::rename_field(ui, Id::unique(("pagename", id)), &name, tr, font, start);
                 if let Some(new) = out {
                     rename_done = Some((id, new));
@@ -649,7 +652,7 @@ fn pages(app: &mut FigApp, ui: &mut Ui) {
                     app.ui.rename_page = None;
                 }
             } else if !divider {
-                let font = if id == cur { semibold(11.0) } else { regular(11.0) };
+                let font = regular(LAYER_FONT);
                 let at = pos2(crate::widgets::flip_x(rtl, r, r.min.x + 10.0), r.center().y);
                 crate::bidi::paint_name_from(ui.painter(), at, rtl, &name, font, t.text, r.width() - 14.0);
             }
@@ -875,7 +878,7 @@ pub(crate) fn rows_for(ui: &Ui, doc: &Arc<Document>, page: NodeId, expanded: &BT
     }
     let rows = Arc::new(listed_rows(doc, page, expanded, filter));
     // Outside the context's data lock: laying out the names takes the context too.
-    let width = widest_row(ui, doc, page, &rows);
+    let width = widest_row(ui, doc, &rows);
     ui.data_mut(|d| {
         d.insert_temp(id, RowCache { doc: Some(doc.clone()), page: Some(page), expanded: ex, filter: filter.to_string(), rows: rows.clone(), width })
     });
@@ -898,10 +901,10 @@ fn row_name(n: &reissbrett_doc::Node) -> &str {
     if n.name.is_empty() { tr(n.kind.label()) } else { &n.name }
 }
 
-/// The font a row's name is drawn in: top-level frames and sections stand out.
-fn name_font(doc: &Document, page: NodeId, n: &reissbrett_doc::Node) -> egui::FontId {
-    let top_level = doc.node(n.parent.unwrap_or(page)).is_some_and(|p| p.is_page());
-    if top_level && (n.kind.is_frame_like() || matches!(n.kind, NodeKind::Section { .. })) { semibold(LAYER_FONT) } else { regular(LAYER_FONT) }
+/// The font a row's name is drawn in: one cut for every row, so no layer looks like a heading
+/// (a top-level frame is told apart by its icon and its place, not by weight or size).
+fn name_font() -> egui::FontId {
+    regular(LAYER_FONT)
 }
 
 /// Whether `name` in `font` fits `max_w` on a row, so it is not cut short and needs no tooltip.
@@ -917,7 +920,7 @@ fn name_fits(ui: &Ui, name: &str, font: &egui::FontId, max_w: f32) -> bool {
 /// under the widest found, so no name that could be the widest is skipped: a list with one long
 /// name lays out a handful, a list of names all alike lays them all out, through egui's galley
 /// cache. A name is laid out as it is painted: on one line, cut at [`NAME_ROOM`].
-fn widest_row(ui: &Ui, doc: &Document, page: NodeId, rows: &[Row]) -> f32 {
+fn widest_row(ui: &Ui, doc: &Document, rows: &[Row]) -> f32 {
     // What sits left of the name (the row's margin, the indent's start, the triangle and icon)
     // and right of it (the eye and padlock, the margin): see the row loop in `layers`.
     const AROUND: f32 = 8.0 + LAYER_PAD + NAME_AT + 56.0 + 8.0;
@@ -933,7 +936,7 @@ fn widest_row(ui: &Ui, doc: &Document, page: NodeId, rows: &[Row]) -> f32 {
             break;
         }
         let Some((r, n)) = rows.get(i).and_then(|r| doc.node(r.id).map(|n| (r, n))) else { continue };
-        let w = crate::bidi::name_galley(ui.painter(), row_name(n), name_font(doc, page, n), Color32::WHITE, NAME_ROOM).size().x;
+        let w = crate::bidi::name_galley(ui.painter(), row_name(n), name_font(), Color32::WHITE, NAME_ROOM).size().x;
         widest = widest.max(indent(r) + w);
     }
     widest + AROUND
@@ -1529,7 +1532,7 @@ fn layers(app: &mut FigApp, ui: &mut Ui) {
     let rtl = crate::widgets::rtl(ui);
     let fx = |x: f32| crate::widgets::flip_x(rtl, hr, x);
     let start = if rtl { Align2::RIGHT_CENTER } else { Align2::LEFT_CENTER };
-    ui.painter().text(pos2(fx(hr.min.x + 16.0), hr.center().y), start, tr("Layers"), semibold(11.0), t.text);
+    ui.painter().text(pos2(fx(hr.min.x + 16.0), hr.center().y), start, tr("Layers"), semibold(SECTION_FONT), t.text);
     let sr = Rect::from_center_size(pos2(fx(hr.max.x - 22.0), hr.center().y), vec2(24.0, 24.0));
     let sresp = ui.interact(sr, ui.scope_id().with("layer_search_btn"), Sense::click()).tip(tr("Search layers"));
     crate::anim::wash_on(ui, &sresp, app.ui.layer_search, sr, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
@@ -1699,7 +1702,7 @@ fn layers(app: &mut FigApp, ui: &mut Ui) {
                 }
             } else {
                 let col = row_color(&t, is_comp, shown, t.text, t.text_tertiary);
-                let font = name_font(&doc, page, n);
+                let font = name_font();
                 let name = row_name(n).to_string();
                 // Room before the lock and eye buttons (the row is wide enough for the whole
                 // name, up to `NAME_ROOM`: a row widened by a deeper name gives no more).

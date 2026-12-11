@@ -33,6 +33,10 @@ on its way instead of looking empty.
 ### Changed
 - **Text sizes follow one scale.** Every size in the interface snaps to 11, 12, 13, 14 or 16 points, so
   neighbouring texts no longer differ by half a point.
+- **Pages and layers look alike.** The pages list and the layers list used different sizes (11 and 13
+  points), and top-level frames were set in bold. Both lists now use 13 points in the regular cut, their
+  titles are 13 points semibold, and the page rows have the same height and gap as the layer rows. The
+  current page and a top-level frame are told apart by their fill and icon, not by weight.
 - **Branch menu while branches load.** In a file in a live session the server names the branches after
   the welcome, which for a large file comes late. Until then the menu shows a status line and
   placeholder lines and claims neither "no branches" nor a count; known branches stay listed. After
