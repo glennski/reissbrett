@@ -20,7 +20,7 @@ use serde_json::{Value, json};
 use crate::FigApp;
 
 /// The area's border (points): thick enough to read on any page.
-const BORDER: f32 = 2.5;
+const BORDER: f32 = 3.0;
 /// How much of the cursor's colour fills the area.
 const FILL: f32 = 0.14;
 /// An area smaller than this on the screen is drawn this big (points), round its centre.

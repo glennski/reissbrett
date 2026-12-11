@@ -3,7 +3,7 @@
 
 use reissbrett_doc::Document;
 
-use crate::message::{ClientMsg, Hello, ServerMsg, Signal, client_version, reads_signals};
+use crate::message::{AGENT_CLIENT, ClientMsg, Hello, ServerMsg, Signal, client_version, is_agent_client, reads_signals};
 use crate::{Client, Limits, Outgoing, Server};
 
 fn hello(version: &str) -> Hello {
@@ -120,4 +120,24 @@ fn signals_never_reach_the_document_or_the_log() {
     assert_eq!(after.snapshot, before.snapshot);
     assert_eq!(after.log, before.log);
     assert!(s.take_journal().is_empty(), "nothing for the store to keep");
+}
+
+#[test]
+fn an_agent_is_told_to_those_who_read_signals_and_to_a_newcomer_while_it_is_here() {
+    assert!(is_agent_client(&format!("{} {AGENT_CLIENT}", client_version())));
+    assert!(!is_agent_client(&client_version()), "an ordinary client is no agent");
+    let mut s = server();
+    let (person, _) = s.join(hello(&client_version())).unwrap();
+    let (agent, out) = s.join(hello(&format!("{} {AGENT_CLIENT}", client_version()))).unwrap();
+    assert_eq!(signals(&out, person), vec![(agent, Signal::agent())]);
+    assert!(!signals(&out, agent).iter().any(|(_, sig)| sig.kind == Signal::AGENT), "it is not told about itself");
+    let (late, out) = s.join(hello(&client_version())).unwrap();
+    assert!(signals(&out, late).contains(&(agent, Signal::agent())), "a newcomer learns who is an agent");
+    // Nobody makes themselves an agent by sending the signal; an older client is told nothing.
+    assert!(s.receive(person, ClientMsg::Signal(Signal::agent())).is_empty());
+    let (old, out) = s.join(hello("0.3.1")).unwrap();
+    assert!(signals(&out, old).is_empty());
+    s.leave(agent);
+    let (later, out) = s.join(hello(&client_version())).unwrap();
+    assert!(!signals(&out, later).iter().any(|(_, sig)| sig.kind == Signal::AGENT), "it left");
 }

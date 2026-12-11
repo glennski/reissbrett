@@ -231,3 +231,66 @@ fn the_setting_is_on_unless_the_user_turned_it_off() {
     assert!(!back.agent_preview, "the choice is kept");
     assert_eq!(s.execute("pref.agentPreview", &json!({})).unwrap(), json!({"on": true}), "no `on`: toggles");
 }
+
+/// An agent makes a frame with a card in it and a label in the card, in one command.
+fn agent_tree(s: &mut Session) -> (NodeId, NodeId, NodeId) {
+    let r = s
+        .execute_as(
+            Some("Claude"),
+            "node.create",
+            &json!({"type": "frame", "x": 0, "y": 0, "width": 300, "height": 200, "children": [
+                {"type": "frame", "x": 20, "y": 20, "width": 200, "height": 100, "children": [
+                    {"type": "rectangle", "x": 10, "y": 10, "width": 60, "height": 30}
+                ]}
+            ]}),
+        )
+        .unwrap();
+    let card = id(&r["children"][0]);
+    let label = id(&r["children"][0]["children"][0]);
+    (id(&r), card, label)
+}
+
+#[test]
+fn nested_new_layers_come_one_level_at_a_time_from_the_outside_in() {
+    let mut s = session();
+    let (frame, card, label) = agent_tree(&mut s);
+    let here = arrived(&s);
+    assert_eq!(s.agent_preview.pending(), 3, "one stage for each level");
+    let mut t = 0.0;
+    let mut order = Vec::new();
+    // Every stage is drawn as an area first, and the layer shows once its area was drawn.
+    while s.agent_preview.pending() > 0 && t < 20.0 {
+        tick(&mut s, t, &here, None);
+        for (name, layer) in [("frame", frame), ("card", card), ("label", label)] {
+            if on_canvas(&s, layer) && !order.contains(&name) {
+                order.push(name);
+            }
+        }
+        t += 0.05;
+    }
+    assert_eq!(order, ["frame", "card", "label"], "the outermost first, the innermost last");
+    assert!(on_canvas(&s, label) && s.ds().unwrap().doc.contains(label));
+}
+
+#[test]
+fn a_stage_draws_the_area_of_its_own_level_not_of_what_is_inside_it_or_around_it() {
+    let mut s = session();
+    let (frame, card, _label) = agent_tree(&mut s);
+    let page = s.ds().unwrap().page;
+    let here = arrived(&s);
+    tick(&mut s, 0.0, &here, None);
+    tick(&mut s, 0.1, &here, None);
+    let marks = s.agent_preview.marks(0.1 + MARK_IN, page);
+    let ds = s.ds().unwrap();
+    let outer = ds.doc.world_bounds(frame).unwrap();
+    assert_eq!(marks.len(), 1);
+    assert!((marks[0].rect.width() - outer.width()).abs() < 1.0, "the first area is the outer frame's");
+    assert!(ds.doc.world_bounds(card).unwrap().width() < marks[0].rect.width());
+}
+
+#[test]
+fn a_change_without_nesting_stays_one_stage() {
+    let mut s = session();
+    agent_rect(&mut s, 0);
+    assert_eq!(s.agent_preview.pending(), 1);
+}

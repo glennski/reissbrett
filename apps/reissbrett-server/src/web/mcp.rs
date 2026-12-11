@@ -287,6 +287,8 @@ fn run_session(inbox: &Receiver<Job>, env: &Env) {
     let Ok(roots) = roots else { return };
     let tools = AccountTools::new(env.account.clone(), env.files.clone(), env.local, env.hello.clone());
     let profile = if env.dev { Profile::DevRead } else { Profile::Full };
+    // The files this session joins are joined by an AI agent: people in them see it as one.
+    reissbrett_collab::message::set_agent_client(true);
     let mut server = Server::new(Box::new(Headless::new())).with_roots(Some(roots)).with_extension(Box::new(tools)).with_profile(profile);
     let name = json!({"command": "pref.userName", "params": {"name": env.agent.chars().take(64).collect::<String>()}});
     let _ = server.backend().call("engine.execute", name);

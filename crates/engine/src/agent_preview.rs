@@ -42,7 +42,9 @@ pub const MARK_IN: f64 = 0.3;
 pub const MARK_HOLD: f64 = 0.25;
 pub const MARK_OUT: f64 = 0.45;
 /// Most steps waiting before the later ones are merged into one.
-pub const MAX_STEPS: usize = 8;
+pub const MAX_STEPS: usize = 12;
+/// Most stages one change that made nested layers is cut into (see `stages`).
+pub const MAX_STAGES: usize = 5;
 /// A hold this old (seconds since its first waiting step was recorded) is ended: the canvas catches
 /// up to the current document.
 pub const MAX_LAG: f64 = 6.0;
@@ -172,10 +174,15 @@ fn find<'a>(a: &'a Document, b: &'a Document, id: NodeId) -> Option<&'a reissbre
 /// per page. Empty when too much changed to measure.
 pub fn places(before: &Document, after: &Document) -> Vec<(NodeId, Rect)> {
     let Some(ids) = after.changed_ids(before, MAX_CHANGED) else { return Vec::new() };
+    places_without(before, after, &ids, &BTreeSet::new())
+}
+
+/// [`places`] of the changed layers `ids`, leaving out those in `skip` (they are measured on their own).
+fn places_without(before: &Document, after: &Document, ids: &[NodeId], skip: &BTreeSet<NodeId>) -> Vec<(NodeId, Rect)> {
     // A parent whose child list changed is no place of its own.
     let parents: BTreeSet<NodeId> = ids.iter().filter_map(|i| find(after, before, *i)).filter_map(|n| n.parent).collect();
     let mut found: Vec<(NodeId, Rect)> = Vec::new();
-    for id in ids.iter().filter(|i| !parents.contains(*i)) {
+    for id in ids.iter().filter(|i| !parents.contains(*i) && !skip.contains(*i)) {
         let Some(n) = find(after, before, *id).filter(|n| !n.is_page()) else { continue };
         for doc in [after, before] {
             let (Some(page), Some(r)) = (doc.page_of(n.id), doc.world_bounds(n.id).and_then(tidy)) else { continue };
@@ -185,6 +192,55 @@ pub fn places(before: &Document, after: &Document) -> Vec<(NodeId, Rect)> {
         }
     }
     join(found)
+}
+
+/// One stage of a change that made new layers: the version to show and the areas drawn before it.
+type Stage = (Arc<Document>, Vec<(NodeId, Rect)>);
+
+/// A change that made new layers one inside the other, cut into stages by depth: first the
+/// outermost new layers (their whole area drawn, then shown without what is in them), then the
+/// ones inside them, and so on until the version after the change, which the last stage is.
+/// Changes to layers that were there before come with the first stage. `None` when nothing new
+/// holds anything new (one stage, as for any other change), or the change is too big to cut up.
+/// Deeper than [`MAX_STAGES`] levels share the last stage.
+fn stages(before: &Document, after: &Arc<Document>) -> Option<Vec<Stage>> {
+    let ids = after.changed_ids(before, MAX_CHANGED)?;
+    let fresh: BTreeSet<NodeId> = ids.iter().copied().filter(|i| !before.contains(*i) && after.node(*i).is_some_and(|n| !n.is_page())).collect();
+    // How many new layers a new layer is inside.
+    let depth = |id: NodeId| {
+        let mut d = 0;
+        let mut up = after.node(id).and_then(|n| n.parent);
+        while let Some(p) = up.filter(|p| fresh.contains(p)) {
+            d += 1;
+            up = after.node(p).and_then(|n| n.parent);
+        }
+        d
+    };
+    let levels: Vec<(NodeId, usize)> = fresh.iter().map(|i| (*i, depth(*i))).collect();
+    let last = levels.iter().map(|(_, d)| *d).max().filter(|d| *d > 0)?.min(MAX_STAGES - 1);
+    let mut out = Vec::new();
+    for k in 0..=last {
+        let doc = if k == last {
+            after.clone()
+        } else {
+            // The version without what is more than `k` levels deep: those layers go with what is in them.
+            let mut cut = (**after).clone();
+            for (id, _) in levels.iter().filter(|(_, d)| *d == k + 1) {
+                cut.remove(*id).ok()?;
+            }
+            Arc::new(cut)
+        };
+        let mut found: Vec<(NodeId, Rect)> = levels
+            .iter()
+            .filter(|(_, d)| (*d).min(last) == k)
+            .filter_map(|(id, _)| Some((after.page_of(*id)?, after.world_bounds(*id).and_then(tidy)?)))
+            .collect();
+        if k == 0 {
+            found.extend(places_without(before, after, &ids, &fresh));
+        }
+        out.push((doc, join(found)));
+    }
+    Some(out)
 }
 
 /// `places` with neighbouring areas of a page merged (unless that makes one much larger than the
@@ -285,7 +341,14 @@ impl Preview {
             self.shown = Some(before.clone());
             self.head = None;
         }
-        self.steps.push_back(Step { actor, regions, places: changed, doc: after.clone(), at: now });
+        match stages(before, after) {
+            Some(stages) => {
+                for (doc, places) in stages {
+                    self.steps.push_back(Step { actor, regions: regions.clone(), places, doc, at: now });
+                }
+            }
+            None => self.steps.push_back(Step { actor, regions, places: changed, doc: after.clone(), at: now }),
+        }
         self.compact();
     }
 

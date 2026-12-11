@@ -71,6 +71,13 @@ area is no layer. An edit of your own, an undo, another file or page, or a backl
 waiting changes are merged; after 6 s the canvas catches up) ends the hold. `ui.inspect` lists it
 (`live.agentPreview`: `{wanted, held, pending, marks}`).
 
+The same goes for an agent that works in a live session, for instance one that joined a file on the
+server over MCP-over-HTTP: its client says it is an agent when it joins, and the other people's
+canvases show what it makes in step with its cursors. What a person makes shows at once. New layers
+that hold new layers come one level at a time from the outside in: the area of the outermost layer
+is drawn, the layer shows without what is in it, then the area of the next level, and so on until the
+whole is there (at most 5 stages; deeper levels share the last one).
+
 Attached calls are never automatically replayed after a transport failure: the app may have
 applied the request before its reply was lost. The error reports that the operation may have
 completed; inspect the document before retrying an edit. The next explicit call reconnects.

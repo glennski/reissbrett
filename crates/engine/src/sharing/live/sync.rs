@@ -228,7 +228,7 @@ impl Session {
             self.live.send(id, out);
             let old = self.docs.iter().find(|d| d.uid == uid).map(|d| d.doc.clone());
             self.apply_remote(uid, doc.clone());
-            self.note_peers(id, uid, &doc, old.as_deref(), &heard);
+            self.note_peers(id, uid, &doc, old.as_ref(), &heard);
         }
     }
 
@@ -238,11 +238,13 @@ impl Session {
         &mut self,
         id: SessionId,
         uid: u64,
-        doc: &reissbrett_doc::Document,
-        old: Option<&reissbrett_doc::Document>,
+        doc: &Arc<reissbrett_doc::Document>,
+        old: Option<&Arc<reissbrett_doc::Document>>,
         heard: &[(u32, Vec<reissbrett_doc::NodeId>)],
     ) {
         let now = self.activity.now();
+        let agents = self.live.sessions.get(&id).map(|l| l.agents.clone()).unwrap_or_default();
+        let mut regions: Vec<u64> = Vec::new();
         for (author, ids) in heard {
             let info = self
                 .live
@@ -250,9 +252,17 @@ impl Session {
                 .get(&id)
                 .and_then(|l| l.peers.get(author))
                 .map_or_else(Default::default, |p| crate::activity::Actor { name: p.name.clone(), color: Some(p.color.clone()) });
-            let places = crate::activity::places(doc, ids, old);
-            self.activity.note_places(now, crate::activity::ActorKey::Peer(*author), info, uid, places);
+            let places = crate::activity::places(doc, ids, old.map(|o| &**o));
+            regions.extend(self.activity.note_places(now, crate::activity::ActorKey::Peer(*author), info, uid, places));
         }
+        // What agents built is shown in step with their cursors ([`crate::agent_preview`]); what a
+        // person made shows at once, so it is not held back with an agent's in the same batch.
+        let Some((first, _)) = heard.first().filter(|_| heard.iter().all(|(a, _)| agents.contains(a))) else { return };
+        let (Some(old), Some(page)) = (old, self.docs.iter().find(|d| d.uid == uid).map(|d| d.page)) else { return };
+        regions.sort_unstable();
+        regions.dedup();
+        let change = crate::agent_preview::Change { now, uid, page, actor: crate::activity::ActorKey::Peer(*first), regions };
+        self.agent_preview.push(change, old, doc);
     }
 
     /// Show the peer followed in session `id`: their viewport (and their page, in the session's

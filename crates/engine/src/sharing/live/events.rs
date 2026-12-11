@@ -22,6 +22,7 @@ fn reset_for_reconnect(live: &mut Live) {
     live.presence.clear();
     live.sent = None;
     live.signals = false;
+    live.agents.clear();
     live.shared_branches = false;
     live.chats.clear();
     live.chat.clear();
@@ -204,6 +205,7 @@ impl Session {
             Event::PeerLeft(peer) => {
                 live.presence.remove(&peer);
                 live.chats.remove(&peer);
+                live.agents.remove(&peer);
                 if live.spotlight == Some(peer) {
                     live.spotlight = None;
                 }
@@ -281,6 +283,9 @@ impl Session {
                 // Renamed while away, or before the session read signals: the host's hello had
                 // the old name.
                 self.live_send_name(id);
+            }
+            (Signal::AGENT, _) => {
+                live.agents.insert(peer);
             }
             (Signal::CHAT, Some(_)) if sig.text.is_empty() => {
                 live.chats.remove(&peer);

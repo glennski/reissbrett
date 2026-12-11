@@ -151,6 +151,9 @@ pub struct Live {
     pub chats: BTreeMap<u32, String>,
     /// Your cursor chat message (empty: none).
     pub chat: String,
+    /// The people here who joined as an AI agent (client ids): what they build is shown step by
+    /// step ([`crate::agent_preview`]); what a person makes shows at once.
+    pub agents: BTreeSet<u32>,
     /// Who spotlights (you follow them until you move your view).
     pub spotlight: Option<u32>,
     /// You spotlight: everyone follows you.

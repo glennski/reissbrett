@@ -17,6 +17,16 @@ on its way instead of looking empty.
   file by code shows the card until the file is there. After eight seconds it says the file takes
   longer and offers *Back to overview*; a failure shows the reason and *Try again*, which asks for the
   same file again. (RSB-183)
+- **Agents build in view of everyone.** An AI agent that works in a shared file (one it joined over
+  MCP on the server, or the app's own agent) is shown step by step: its cursor flies to the place, an
+  area in its colour with a 3 px border is drawn from one corner to the opposite one, and only then
+  the layer appears. What an agent makes of nested layers (a frame with a card with a label) comes
+  from the outside in: first the area of the frame, then the frame, then the area of the card, and so
+  on, up to 5 steps. Before, a design built on the server popped up first and the cursors flew there
+  afterwards. The agent's client tells the server it is an agent (the word `agent-client` in its
+  hello, optional, so older apps and servers keep working and show an agent's changes at once); a
+  person's edits are never held back. Preferences ▸ *Preview agent changes* and *Show agent cursors*
+  turn it off, and so does reduced motion.
 - **Start screen in the browser.** Before the app has loaded, the page shows the board mark and a
   status line, without an external font or image. (RSB-183)
 

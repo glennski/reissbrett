@@ -70,9 +70,35 @@ pub const MOTION: &str = "motion";
 /// plain [`client_version`] doesn't carry it).
 pub const CHUNKED_SNAPSHOT: &str = "chunked-snapshot";
 
-/// The `client_version` this build announces: its version, then what it reads beyond the protocol.
+/// The word a client puts in its [`Hello::client_version`] when it is an AI agent (it is not a
+/// capability: it says who joined). The server tells the others who read signals with
+/// [`Signal::AGENT`], so their canvas can show what an agent builds step by step; a person's edits
+/// are shown at once.
+pub const AGENT_CLIENT: &str = "agent-client";
+
+/// Whether this process joins sessions as an AI agent (the headless MCP entry points say so).
+// shortcut: one flag for the whole process, which is right for the processes that only run an
+// agent's sessions; a process that joins as a person and as an agent would need it per join.
+static AGENT_PROCESS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Say that every session this process joins from now on is joined by an AI agent.
+pub fn set_agent_client(on: bool) {
+    AGENT_PROCESS.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// A [`Hello::client_version`] that announces [`AGENT_CLIENT`].
+pub fn is_agent_client(client_version: &str) -> bool {
+    announces(client_version, AGENT_CLIENT)
+}
+
+/// The `client_version` this build announces: its version, then what it reads beyond the protocol
+/// (and [`AGENT_CLIENT`] in a process that [`set_agent_client`]).
 pub fn client_version() -> String {
-    format!("{} {SIGNALS} {HOSTING} {COMMENTS} {PACKED} {DESIGN_REVIEW} {BRANCHES} {DELTA_SNAPSHOT} {CONTEXT} {MOTION}", env!("CARGO_PKG_VERSION"))
+    let base = format!(
+        "{} {SIGNALS} {HOSTING} {COMMENTS} {PACKED} {DESIGN_REVIEW} {BRANCHES} {DELTA_SNAPSHOT} {CONTEXT} {MOTION}",
+        env!("CARGO_PKG_VERSION")
+    );
+    if AGENT_PROCESS.load(std::sync::atomic::Ordering::Relaxed) { format!("{base} {AGENT_CLIENT}") } else { base }
 }
 
 /// [`client_version`] and, beyond it, [`CHUNKED_SNAPSHOT`] with the chunk message size
@@ -310,6 +336,9 @@ impl Signal {
     pub const SPOTLIGHT: &str = "spotlight";
     /// From the server, about the client itself, right after its welcome: signals may be sent.
     pub const READY: &str = "ready";
+    /// From the server, about a client that joined as an AI agent ([`AGENT_CLIENT`]): sent to those
+    /// who read signals when it joins, and to a client who joins later, for each agent here.
+    pub const AGENT: &str = "agent";
     /// To the server: the client was renamed. The server keeps the new name and tells everyone,
     /// the client too, with its [`ServerMsg::PeerJoined`] (it isn't passed on as a signal).
     pub const NAME: &str = "name";
@@ -326,6 +355,10 @@ impl Signal {
 
     pub fn spotlight(on: bool) -> Signal {
         Signal { kind: Signal::SPOTLIGHT.into(), text: if on { "on".into() } else { String::new() } }
+    }
+
+    pub fn agent() -> Signal {
+        Signal { kind: Signal::AGENT.into(), text: String::new() }
     }
 
     pub fn ready() -> Signal {

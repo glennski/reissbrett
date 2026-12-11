@@ -429,3 +429,27 @@ fn shared_branch_preserves_and_syncs_edits_made_while_disconnected() {
     assert_eq!(room.s(1).doc().unwrap().node(r).unwrap().name, "EditedOffline");
     assert!(room.s(1).doc().unwrap().contains(online_shape));
 }
+
+/// What an agent builds in a live session reaches a canvas that wants the preview as steps; what a
+/// person builds does not.
+#[test]
+fn only_what_agents_build_in_a_session_is_held_back_for_the_preview() {
+    for agent in [false, true] {
+        let mut room = Room::new(base(), 2, 7);
+        let them = room.id(0);
+        room.s(1).agent_preview.set_enabled(true);
+        if agent {
+            room.s(1).live_mut().unwrap().agents.insert(them);
+        }
+        ok(
+            room.s(0),
+            "node.create",
+            json!({"type": "frame", "x": 2000, "y": 2000, "width": 300, "height": 200, "children": [
+                {"type": "rectangle", "x": 10, "y": 10, "width": 60, "height": 30}
+            ]}),
+        );
+        room.settle();
+        let held = room.s(1).agent_preview.pending();
+        assert_eq!(held > 0, agent, "agent {agent}: {held} steps wait");
+    }
+}

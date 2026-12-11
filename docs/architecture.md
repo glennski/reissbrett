@@ -87,7 +87,11 @@ agent works on one of the regions (at most 2 s), draws the area in the cursor's 
 then renders the change, the area fading after it. More than 8 waiting changes are merged, a hold older
 than 6 s catches up, and anything the preview did not make (the user's edit, undo, another file or
 page, the setting or the cursors turned off, reduced motion) ends it so the canvas shows the current
-document. Changes outside the visible part of the page show at once; the view never moves. Nothing
+document. A change that made nested new layers is cut into stages by depth (outermost first, at most 5), each with
+the area of its own level. In a live session the same is done for what an agent builds: the agent's
+client says so in its hello (`agent-client`), the server tells the others with an `agent` signal, and a
+change made by one of those peers is recorded like a local agent's; a person's change is not held
+back. Changes outside the visible part of the page show at once; the view never moves. Nothing
 here reaches the file, saving, exports, undo or live sync.
 
 ## Rendering
