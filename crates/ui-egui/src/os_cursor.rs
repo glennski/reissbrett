@@ -2,7 +2,7 @@
 //! operating-system cursors, in place of the system's own. egui asks for an icon (`CursorIcon`) as
 //! it always did; once a frame this module turns that icon into a bitmap cursor (`Context::
 //! set_cursor_image`). The icon stays as the fallback: where the integration takes no bitmap (the
-//! browser) or an icon has no drawing here, the system's cursor shows. Cursors drawn by the canvas
+//! browser, which takes the same bitmap as a CSS cursor, see [`css`]) or an icon has no drawing here, the system's cursor shows. Cursors drawn by the canvas
 //! itself (`canvas/cursors.rs`: pen, eyedropper, rotate...) ask for no icon and are not touched.
 
 use std::collections::HashMap;
@@ -104,6 +104,28 @@ pub fn image(icon: CursorIcon) -> Option<CustomCursorImage> {
     cache.entry(format!("{icon:?}")).or_insert_with(|| look(icon).and_then(|l| draw(&l))).clone()
 }
 
+/// The CSS `cursor` value for `icon` in a browser: the bitmap as a data URL with its hot spot, and
+/// the browser's own cursor as the fallback. A browser takes a bitmap cursor only from the page,
+/// so the web shell sets it on its canvas after each frame (eframe sets a named cursor first).
+pub fn css(icon: CursorIcon) -> Option<String> {
+    static CACHE: OnceLock<Mutex<HashMap<String, Option<String>>>> = OnceLock::new();
+    let mut cache = CACHE.get_or_init(Default::default).lock().ok()?;
+    cache
+        .entry(format!("{icon:?}"))
+        .or_insert_with(|| {
+            use base64::Engine as _;
+            use image::ImageEncoder as _;
+            let img = image(icon)?;
+            let mut png = Vec::new();
+            image::codecs::png::PngEncoder::new(&mut png)
+                .write_image(&img.rgba, u32::from(img.size[0]), u32::from(img.size[1]), image::ExtendedColorType::Rgba8)
+                .ok()?;
+            let data = base64::engine::general_purpose::STANDARD.encode(png);
+            Some(format!("url(data:image/png;base64,{data}) {} {}, auto", img.hotspot[0], img.hotspot[1]))
+        })
+        .clone()
+}
+
 /// Once a frame, after the UI has asked for its icon: show it as the bitmap.
 fn apply(ui: &mut egui::Ui) {
     let ctx = ui.ctx();
@@ -144,6 +166,9 @@ mod tests {
             assert!(img.hotspot[0] < SIZE && img.hotspot[1] < SIZE);
         }
         assert!(image(CursorIcon::None).is_none(), "a hidden cursor stays hidden");
+        assert!(css(CursorIcon::None).is_none());
+        let css = css(CursorIcon::Default).unwrap();
+        assert!(css.starts_with("url(data:image/png;base64,") && css.ends_with(", auto"), "a data URL, then the fallback");
     }
 
     /// The same icon is the same bitmap: the window system need not load it again.

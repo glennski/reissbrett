@@ -301,7 +301,7 @@ mod notices_tests;
 mod online_tests;
 #[cfg(test)]
 mod open_issues_tests;
-mod os_cursor;
+pub mod os_cursor;
 #[cfg(test)]
 mod padding_individual_tests;
 #[cfg(test)]

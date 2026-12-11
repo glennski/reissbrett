@@ -31,7 +31,7 @@ on its way instead of looking empty.
   agent's client tells the server it is an agent (the word `agent-client` in its hello, optional, so
   older apps and servers keep working and show an agent's changes at once). Preferences ▸ *Preview
   agent changes* and *Show agent cursors* turn it off, and so does reduced motion.
-- **Own mouse pointers.** The app now uses its own set of pointers (white edge, black body: arrow, hand, text, the resize arrows, grab, zoom and the rest) as the operating system's real cursors, instead of the system's. They are the same everywhere in the window and sit in `assets/cursor/`. The pen, eyedropper, comment, rotate and ink pointers on the canvas are still the ones the canvas draws itself.
+- **Own mouse pointers.** The app now uses its own set of pointers (white edge, black body: arrow, hand, text, the resize arrows, grab, zoom and the rest) as the operating system's real cursors, instead of the system's; in the browser they are set as the canvas's CSS cursor. They are the same everywhere in the window and sit in `assets/cursor/`. The pen, eyedropper, comment, rotate and ink pointers on the canvas are still the ones the canvas draws itself.
 - **Start screen in the browser.** Before the app has loaded, the page shows the board mark and a
   status line, without an external font or image. (RSB-183)
 
@@ -83,7 +83,7 @@ on its way instead of looking empty.
   branches) reads as loading. (RSB-184)
 - The loading indicators and the start screen are tested in the app's own tests; the browser start
   screen has not been checked in a real browser yet.
-- **Own mouse pointers.** The browser version keeps the system's pointers (the browser takes no bitmap cursor from the app yet). The pointers are drawn 32 px large on every screen, so on a high-resolution display they are not as sharp as they could be.
+- **Own mouse pointers.** The pointers are drawn 32 px large on every screen, so on a high-resolution display they are not as sharp as they could be. In the browser they are set after each frame; this is checked to compile for WebAssembly but not yet looked at in a real browser.
 - **Agent build-up.** The pace per element and the typing speed are fixed values; only the cap per top-level frame is a setting. The typing blocks are fixed lengths (3 to 5 characters), not words or syllables.
 - **System notices.** Most short messages are still of the information kind, because the places that raise them do not say what kind they are yet; only the connection and file-changed cards use warning and error. Mode bars (version preview, focus view, branch, spotlight) keep their own look.
 
