@@ -83,7 +83,7 @@ on its way instead of looking empty.
   branches) reads as loading. (RSB-184)
 - The loading indicators and the start screen are tested in the app's own tests; the browser start
   screen has not been checked in a real browser yet.
-- **Own mouse pointers.** The pointers are drawn 32 px large on every screen, so on a high-resolution display they are not as sharp as they could be. In the browser they are set after each frame; this is checked to compile for WebAssembly but not yet looked at in a real browser.
+- **Own mouse pointers.** The pointers are drawn 29 px large on every screen, so on a high-resolution display they are not as sharp as they could be. In the browser they are set after each frame; this is checked to compile for WebAssembly but not yet looked at in a real browser.
 - **Agent build-up.** The pace per element and the typing speed are fixed values; only the cap per top-level frame is a setting. The typing blocks are fixed lengths (3 to 5 characters), not words or syllables.
 - **System notices.** Most short messages are still of the information kind, because the places that raise them do not say what kind they are yet; only the connection and file-changed cards use warning and error. Mode bars (version preview, focus view, branch, spotlight) keep their own look.
 

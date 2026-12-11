@@ -10,9 +10,9 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use egui::{CursorIcon, CustomCursorImage};
 
-/// The side of a cursor in pixels: an operating system takes the bitmap as it is, 32 px being the
-/// size of its own large cursors.
-pub const SIZE: u16 = 32;
+/// The side of a cursor in pixels: an operating system takes the bitmap as it is. 29 is a tenth
+/// less than 32, the size of the systems' own large cursors.
+pub const SIZE: u16 = 29;
 
 /// The drawings run 256 units on a side.
 const VIEW: f64 = 256.0;
