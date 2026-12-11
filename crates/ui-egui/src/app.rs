@@ -239,6 +239,7 @@ impl FigApp {
     /// One frame of the window drawing now.
     pub(crate) fn frame(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
+        crate::os_cursor::install(&ctx);
         // Before anything reads the keys: the window's Escape, which the runtime routes to no
         // component while nothing has the keyboard, reaches Reißbrett's handlers through egui.
         crate::framework::return_window_escape(&ctx);

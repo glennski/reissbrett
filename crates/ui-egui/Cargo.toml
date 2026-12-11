@@ -23,6 +23,7 @@ reissbrett-doc = { workspace = true }
 reissbrett-text = { workspace = true }
 reissbrett-layout = { workspace = true }
 reissbrett-render = { workspace = true }
+reissbrett-svg = { workspace = true }
 reissbrett-pathops = { workspace = true }
 reissbrett-engine = { workspace = true }
 reissbrett-format = { workspace = true }

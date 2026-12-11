@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg id="pointer" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <defs>
+    <style>
+      .cls-1 {
+        fill: #fff;
+        stroke-linejoin: round;
+        stroke-width: 16px;
+      }
+
+      .cls-1, .cls-2 {
+        stroke: #fff;
+        stroke-linecap: round;
+      }
+
+      .cls-3 {
+        fill: #000;
+      }
+
+      .cls-2 {
+        fill: none;
+        opacity: .36;
+        stroke-width: 8px;
+      }
+    </style>
+  </defs>
+  <path id="pointer_outline_1" data-name="pointer / outline 1" class="cls-1" d="M90,136.8V54c0-18.8,28-18.8,28,0v54.8c0-17.6,26-17.6,26,0v8c0-15.2,24.8-15.2,24.8,0v8.8c0-13.6,23.2-13.6,23.2,1.6v39.2c-2.51,32-21.41,51.2-46.43,51.2h-23.55c-19.14,0-31.85-11.2-45.16-28l-32.85-43.2c-12-16.8,8-33.6,20.8-19.2l20,21.6c3.2,3.2,5.2.8,5.2-3.2v-8.8Z"/>
+  <path id="pointer_detail_2" data-name="pointer / detail 2" class="cls-3" d="M90,136.8V54c0-18.8,28-18.8,28,0v54.8c0-17.6,26-17.6,26,0v8c0-15.2,24.8-15.2,24.8,0v8.8c0-13.6,23.2-13.6,23.2,1.6v39.2c-2.51,32-21.41,51.2-46.43,51.2h-23.55c-19.14,0-31.85-11.2-45.16-28l-32.85-43.2c-12-16.8,8-33.6,20.8-19.2l20,21.6c3.2,3.2,5.2.8,5.2-3.2v-8.8Z"/>
+  <path class="cls-2" d="M118,108.8v35.2M144,116.8v32.8M168.8,125.6v28.8"/>
+</svg>

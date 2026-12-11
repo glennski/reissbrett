@@ -6321,6 +6321,7 @@ dependencies = [
  "reissbrett-layout",
  "reissbrett-pathops",
  "reissbrett-render",
+ "reissbrett-svg",
  "reissbrett-text",
  "serde",
  "serde_json",
