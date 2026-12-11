@@ -453,3 +453,35 @@ fn only_what_agents_build_in_a_session_is_held_back_for_the_preview() {
         assert_eq!(held > 0, agent, "agent {agent}: {held} steps wait");
     }
 }
+
+/// Following an agent, which has no viewport, goes to where it worked last and comes along when it
+/// works somewhere else; following a person with no viewport sent moves nothing.
+#[test]
+fn following_an_agent_goes_to_where_it_works() {
+    for agent in [false, true] {
+        let mut room = Room::new(base(), 2, 9);
+        let them = room.id(0);
+        {
+            let live = room.s(1).live_mut().unwrap();
+            live.peers.insert(them, reissbrett_collab::message::Peer { client_id: them, name: "Agent".into(), color: "#7c3aed".into() });
+            if agent {
+                live.agents.insert(them);
+            }
+        }
+        room.s(1).live_follow(them).unwrap();
+        let (cx0, cy0) = {
+            let v = &room.s(1).ds().unwrap().view;
+            (v.cx, v.cy)
+        };
+        for (x, y) in [(3000.0, 2000.0), (-4000.0, 500.0)] {
+            ok(room.s(0), "node.create", json!({"type": "rectangle", "x": x, "y": y, "width": 100, "height": 60}));
+            room.settle();
+            let v = &room.s(1).ds().unwrap().view;
+            if agent {
+                assert!((v.cx - (x + 50.0)).abs() < 1.0 && (v.cy - (y + 30.0)).abs() < 1.0, "the view is at their work: {:?}", (v.cx, v.cy));
+            } else {
+                assert_eq!((v.cx, v.cy), (cx0, cy0), "a person with no viewport sent moves nothing");
+            }
+        }
+    }
+}

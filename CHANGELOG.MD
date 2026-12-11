@@ -46,6 +46,13 @@ on its way instead of looking empty.
   Several at once do not overlap: a bar of a mode (version preview, focus view, spotlight) comes
   first, then the connection's card, then the changed file's, then the toast. A message without a
   button lets clicks through to what is under it.
+- **Follow an agent.** In the list of people in a shared file, clicking a connected AI agent follows it: the
+  view goes to where it worked last, to its page when that changes, and moves along as it works
+  somewhere else. An agent has no viewport of its own (its cursors are an effect of its changes), so
+  the view takes the area it changed, zoomed out only when that area is bigger than the screen; the
+  zoom you chose is kept otherwise. Moving the view yourself ends it, as with a person. Only
+  agents that announce themselves (MCP sessions of the server and of `reissbrett-cli mcp`) are
+  followed this way.
 - **Pages and layers look alike.** The pages list and the layers list used different sizes (11 and 13
   points), and top-level frames were set in bold. Both lists now use 13 points in the regular cut, their
   titles are 13 points semibold, and the page rows have the same height and gap as the layer rows. The
