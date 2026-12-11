@@ -548,17 +548,33 @@ fn file_loading(app: &mut FigApp, ui: &mut Ui, main: Rect, t: &Tokens) -> bool {
     };
     // The slow state turns on by the clock: ask for the frame it is due.
     ui.ctx().request_repaint_after(std::time::Duration::from_secs(1));
+    let can_retry = app.ui.live.home_join_retry.is_some();
     let card = Rect::from_center_size(main.center(), vec2(520.0, 480.0));
     let mut action = None;
     ui.scope_builder(egui::UiBuilder::new().max_rect(card), |ui| {
         ui.painter().rect_filled(card, CornerRadius::same(crate::theme::RADIUS_WORKSPACE), t.glass_panel);
         ui.add_space(32.0);
-        action = crate::loading::card(ui, state, None, detail.as_deref(), false);
+        action = crate::loading::card(ui, state, None, detail.as_deref(), can_retry);
     });
-    if action == Some(CardAction::Overview) {
-        app.run("collab.leave", json!({"session": id}));
-        app.ui.live.home_join = None;
-        app.ui.live.home_join_since = None;
+    match action {
+        Some(CardAction::Overview) => {
+            app.run("collab.leave", json!({"session": id}));
+            app.ui.live.home_join = None;
+            app.ui.live.home_join_since = None;
+            app.ui.live.home_join_retry = None;
+        }
+        // The same file again, from the start: its own clock, and the session it made is the one to wait for.
+        Some(CardAction::Retry) => {
+            app.run("collab.leave", json!({"session": id}));
+            app.ui.live.home_join_since = None;
+            if let Some((cmd, params)) = app.ui.live.home_join_retry.clone() {
+                match app.run(cmd, params) {
+                    Some(r) => app.ui.live.home_join = r["session"].as_u64(),
+                    None => app.ui.live.home_join = None,
+                }
+            }
+        }
+        None => {}
     }
     true
 }

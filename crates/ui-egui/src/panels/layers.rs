@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use egui::{Align2, Color32, CornerRadius, Id, Rect, Sense, Stroke, Ui, Vec2, pos2, vec2};
 use reissbrett_doc::{Document, NodeId, NodeKind};
+use reissbrett_engine::live::BranchList;
 use serde_json::json;
 
 use crate::a11y::{self, Region, RowInfo, Tip};
@@ -302,6 +303,7 @@ fn branch_header(app: &mut FigApp, ui: &mut Ui, head: Rect, rtl: bool) {
         CreateBranch(u64, bool),
         SaveVersion,
         ShowHistory,
+        Retry,
     }
 
     let t = Tokens::get(ui.ctx());
@@ -316,7 +318,13 @@ fn branch_header(app: &mut FigApp, ui: &mut Ui, head: Rect, rtl: bool) {
     let main_in_window = app.shows(main_uid);
     // The server has not yet said which branches the file has: what is listed is unfinished, so
     // neither "no branches" nor a count is claimed until it has (RSB-184).
-    let loading = app.session.branches_loading(main_uid);
+    let list = app.session.branch_list(main_uid);
+    let loading = list == BranchList::Loading;
+    let unavailable = list == BranchList::Unavailable;
+    let slow = loading && branches_slow(ui, main_uid);
+    if !loading {
+        branches_settled(ui, main_uid);
+    }
     let active_count = branches.iter().filter(|(_, _, s)| *s == BranchState::Active).count();
     let current_branch = current_branch_id.as_deref().and_then(|id| branches.iter().find(|(bid, _, _)| bid == id));
 
@@ -351,12 +359,15 @@ fn branch_header(app: &mut FigApp, ui: &mut Ui, head: Rect, rtl: bool) {
     let tip = match current_branch {
         Some(_) => trf("Branch of {file}", &[("file", &main_name)]),
         None if loading => tr("Loading branches …").to_string(),
+        None if unavailable => tr("Branches may be out of date").to_string(),
         None => tr("Branches and version history").to_string(),
     };
     let resp = ui.interact(pill, Id::unique("branch_menu_button"), Sense::click()).tip(&tip);
     let open = a11y::menu_open(&resp);
     let a11y_label = if loading {
         trf("{label}, loading branches", &[("label", &label)])
+    } else if unavailable {
+        trf("{label}, branches may be out of date", &[("label", &label)])
     } else {
         trf("{label}, branches and version history", &[("label", &label)])
     };
@@ -393,7 +404,11 @@ fn branch_header(app: &mut FigApp, ui: &mut Ui, head: Rect, rtl: bool) {
             ui.close();
         }
         if loading {
-            branches_loading_rows(ui, branches.is_empty());
+            branches_loading_rows(ui, branches.is_empty(), slow);
+        }
+        if unavailable && branches_unavailable_rows(ui) {
+            chosen = Some(MenuAction::Retry);
+            ui.close();
         }
         for (id, bname, st) in &branches {
             let is_cur = current_branch_id.as_deref() == Some(id.as_str());
@@ -458,6 +473,9 @@ fn branch_header(app: &mut FigApp, ui: &mut Ui, head: Rect, rtl: bool) {
             }
             crate::versions::start_branch(app);
         }
+        Some(MenuAction::Retry) => {
+            app.run("collab.reconnect", json!({}));
+        }
         Some(MenuAction::SaveVersion) => crate::versions::start_save(app),
         Some(MenuAction::ShowHistory) => {
             app.run("file.versionHistory", json!({}));
@@ -469,14 +487,40 @@ fn branch_header(app: &mut FigApp, ui: &mut Ui, head: Rect, rtl: bool) {
 /// The branch menu while the server has not said which branches there are: a status line that
 /// screen readers announce once, and, with none known yet, stable placeholder bars. Branches that
 /// are known stay listed below it (RSB-184).
-fn branches_loading_rows(ui: &mut Ui, none_known: bool) {
-    crate::loading::busy_line(ui, tr("Loading branches …"));
+fn branches_loading_rows(ui: &mut Ui, none_known: bool, slow: bool) {
+    crate::loading::busy_line(ui, if slow { tr("Still loading branches …") } else { tr("Loading branches …") });
     if none_known {
         for w in [0.7, 0.45, 0.6] {
             crate::loading::skeleton_line(ui, ui.available_width() * w, 8.0);
             ui.add_space(4.0);
         }
     }
+}
+
+/// How long the branch list may load before the menu says it takes longer than usual.
+const BRANCHES_SLOW_AFTER_S: f64 = 8.0;
+
+/// Whether the branch list of `uid` has been loading for [`BRANCHES_SLOW_AFTER_S`]. The start is
+/// kept per file in the egui memory and forgotten by [`branches_settled`].
+fn branches_slow(ui: &Ui, uid: u64) -> bool {
+    let now = ui.input(|i| i.time);
+    let since = ui.data_mut(|d| *d.get_temp_mut_or_insert_with(Id::unique("branches-loading-since").with(uid), || now));
+    now - since > BRANCHES_SLOW_AFTER_S
+}
+
+/// The branch list of `uid` is no longer loading: the next load counts from its own start.
+fn branches_settled(ui: &Ui, uid: u64) {
+    ui.data_mut(|d| d.remove::<f64>(Id::unique("branches-loading-since").with(uid)));
+}
+
+/// The branch menu when the connection to the session is lost for good: what is listed may be
+/// out of date, and a retry joins the session again. True when the retry was chosen.
+fn branches_unavailable_rows(ui: &mut Ui) -> bool {
+    let t = Tokens::get(ui.ctx());
+    ui.label(egui::RichText::new(tr("Branches may be out of date")).font(regular(12.0)).color(t.text_secondary));
+    let retry = crate::right::menu_item_beside_checks(ui, tr("Try again"), "");
+    ui.separator();
+    retry
 }
 
 /// Draw the page list with open/search/add controls, filtering, selection, rename,

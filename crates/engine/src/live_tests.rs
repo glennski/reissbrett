@@ -317,6 +317,21 @@ fn events_build_who_is_here() {
 }
 
 #[test]
+fn the_branch_list_is_unfinished_until_the_server_has_said_which_there_are() {
+    use crate::live::BranchList;
+    let (mut s, script) = session();
+    s.execute("collab.join", &json!({"link": "figcraft://join?host=a:1&file=f&token=t"})).unwrap();
+    let (_server, _, welcome) = serve(&crate::collab_tests::base());
+    push(&script, vec![Event::Welcome { info: info(Role::Guest, 2), peers: vec![] }, welcome]);
+    s.live_poll();
+    let uid = s.live().doc_uid.expect("the file is in the session");
+    assert_eq!(s.branch_list(uid), BranchList::Loading, "welcomed, but the branches come after it");
+    push(&script, vec![Event::Status(Status::Failed { reason: "Lost the connection".into() })]);
+    s.live_poll();
+    assert_eq!(s.branch_list(uid), BranchList::Unavailable, "lost for good: what is listed may be out of date");
+}
+
+#[test]
 fn presence_is_sent_when_it_changes_and_only_when_live() {
     let (mut s, script) = session();
     s.live_sync();

@@ -1,5 +1,48 @@
 # Changelog
 
+## [0.21.1] - unreleased
+
+Version 0.21.1 finishes the glass look in the browser and the server image, and gives waiting a clear
+face: one set of loading indicators for the whole app, and a branch list that says when it is still
+on its way instead of looking empty.
+
+### Added
+- **One set of loading indicators.** A board mark (three blocks, the light rests on one and moves on),
+  three dots for a line of text that is waiting, placeholder lines for text that has not arrived, a
+  bar of unknown length, a status line that screen readers announce once, and a loading card. There is
+  no invented percentage and nothing shimmers; with reduced motion switched on in the system the marks
+  stand still. They replace the spinners and bare "…" labels in the branch menu, the account and
+  server sections, the library list, the join dialogs and the agent connection settings. (RSB-183)
+- **Loading card for files opened from the home screen.** Opening one of your files, a team file or a
+  file by code shows the card until the file is there. After eight seconds it says the file takes
+  longer and offers *Back to overview*; a failure shows the reason and *Try again*, which asks for the
+  same file again. (RSB-183)
+- **Start screen in the browser.** Before the app has loaded, the page shows the board mark and a
+  status line, without an external font or image. (RSB-183)
+
+### Changed
+- **Text sizes follow one scale.** Every size in the interface snaps to 11, 12, 13, 14 or 16 points, so
+  neighbouring texts no longer differ by half a point.
+- **Branch menu while branches load.** In a file in a live session the server names the branches after
+  the welcome, which for a large file comes late. Until then the menu shows a status line and
+  placeholder lines and claims neither "no branches" nor a count; known branches stay listed. After
+  eight seconds it says it is still loading. If the connection is lost for good the menu says the list
+  may be out of date and offers *Try again*. (RSB-184)
+
+### Fixed
+- **Glass panels float over the canvas in the browser and the server image.** The blurred canvas shows
+  through the panels, the strips and rounded corners beside them show the canvas instead of a flat
+  colour, and a panel's shadow follows its rounded corner. (RSB-172)
+- **The Home tab's icon sits on the centre line of the icon rail.**
+
+### Known gaps
+- Export, import and save still report progress through their existing toasts and dialogs, not the
+  loading card. (RSB-183)
+- The branch list has no timeout of its own: a server that never sends it (one from before shared
+  branches) reads as loading. (RSB-184)
+- The loading indicators and the start screen are tested in the app's own tests; the browser start
+  screen has not been checked in a real browser yet.
+
 ## [0.21.0] - 2026-12-09
 
 Version 0.21.0 is the redesign of the whole interface plus the work that came with it. The shell is

@@ -99,7 +99,9 @@ impl LiveLink for Link {
     fn presence(&mut self, _: u64, _: &Presence) {}
     fn send(&mut self, _: u64, _: ClientMsg) {}
     fn poll(&mut self) -> Vec<(u64, LiveEvent)> {
-        std::mem::take(&mut self.0.lock().unwrap().answers).into_iter().map(|e| (0, e)).collect()
+        let mut s = self.0.lock().unwrap();
+        let session = s.session;
+        std::mem::take(&mut s.answers).into_iter().map(|e| (if matches!(e, LiveEvent::Net { .. }) { 0 } else { session }, e)).collect()
     }
 }
 
@@ -164,6 +166,19 @@ fn a_row_opens_its_file_as_a_session_of_the_account() {
     assert_eq!(script.lock().unwrap().joined, ["figcraft://join?server=wss://reissbrett.test/&file=f1&account=1"]);
     assert!(has_text(&shapes, "Loading file …") && h.app.ui.home, "still on the home screen while it joins, with the loading card");
     assert_eq!(h.app.session.live.iter().filter(|l| l.account.as_deref() == Some("f1")).count(), 1);
+}
+
+#[test]
+fn a_file_that_failed_to_open_can_be_tried_again_from_the_loading_card() {
+    let (mut h, script) = harness(vec![file("f1", "Mood board")]);
+    let shapes = h.frames(1);
+    click(&mut h, &shapes, "Mood board");
+    script.lock().unwrap().answers.push(LiveEvent::Status(reissbrett_engine::live::Status::Failed { reason: "Couldn't reach the server".into() }));
+    let shapes = h.frames(2);
+    assert!(has_text(&shapes, "We are stuck for the moment.") && has_text(&shapes, "Try again"), "{:?}", names(&shapes));
+    let shapes = click(&mut h, &shapes, "Try again");
+    assert_eq!(script.lock().unwrap().joined.len(), 2, "the same file is asked for again");
+    assert!(has_text(&shapes, "Loading file …"), "{:?}", names(&shapes));
 }
 
 #[test]

@@ -73,8 +73,13 @@ pub fn boardmark(ui: &mut Ui, size: f32) {
 
 /// Three small dots with the light moving along them, for a line of text that is waiting.
 pub fn inline_activity(ui: &mut Ui) {
-    let t = Tokens::get(ui.ctx());
     let (rect, _) = ui.allocate_exact_size(vec2(16.0, 12.0), Sense::hover());
+    paint_activity(ui, rect);
+}
+
+/// [`inline_activity`] in a place the caller made room for (the mark of a card, say).
+pub fn paint_activity(ui: &Ui, rect: egui::Rect) {
+    let t = Tokens::get(ui.ctx());
     let (levels, again) = levels_now(ui);
     for (i, level) in levels.iter().enumerate() {
         let c = pos2(rect.min.x + 2.5 + i as f32 * 5.5, rect.center().y);

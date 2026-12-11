@@ -134,6 +134,8 @@ pub struct LiveUi {
     /// The UI clock when that join was first waited for: after a while the loading card says the
     /// file is taking long and offers the way back.
     pub home_join_since: Option<f64>,
+    /// The command and parameters that started that join, to run again when it failed.
+    pub home_join_retry: Option<(&'static str, serde_json::Value)>,
     /// A join started from a join field, with what was typed for it: the Join dialog shows it
     /// from the click until its file is ready, or why it failed, to try again.
     pub joining: Option<(SessionId, String)>,
@@ -788,7 +790,7 @@ fn online_note(app: &mut FigApp, ui: &mut Ui, t: &Tokens, server: &str) {
     match app.ui.live.server_info.as_ref().filter(|(at, _)| at == server) {
         Some((_, info)) if info["open"] == true => hosting_lines(ui, t, info),
         Some(_) => widgets::label(ui, tr("This server takes files only with its key: see Advanced."), t.danger),
-        None if app.session.waiting_for(SERVER_INFO) => widgets::label(ui, tr("Asking the server…"), t.text_secondary),
+        None if app.session.waiting_for(SERVER_INFO) => crate::loading::busy_line(ui, tr("Asking the server…")),
         None => {
             let about = egui::Link::new(egui::RichText::new(tr("About this server")).font(regular(11.0)));
             if ui.add(about).on_hover_text(tr("Who runs it, its terms and how long it keeps files")).clicked() {
@@ -911,7 +913,7 @@ fn retry_join(app: &mut FigApp) {
 /// way, or why it failed.
 pub fn join_status(app: &FigApp, ui: &mut Ui, t: &Tokens, session: SessionId) {
     match app.session.live.get(session).map(|l| &l.status) {
-        Some(Status::Connecting) => widgets::label(ui, tr("Joining…"), t.text_secondary),
+        Some(Status::Connecting) => crate::loading::busy_line(ui, tr("Joining…")),
         Some(Status::Failed { reason }) => widgets::label(ui, &failure_text(reason), t.danger),
         _ => {}
     }
@@ -1074,7 +1076,7 @@ fn private_ui(app: &mut FigApp, ui: &mut Ui, t: &Tokens, share: &Share) {
         expiry_line(ui, t, h.expires);
     }
     if app.session.waiting_for(SHARE) {
-        widgets::label(ui, tr("Starting to share…"), t.text_secondary);
+        crate::loading::busy_line(ui, tr("Starting to share…"));
     } else if widgets::button(ui, tr("Start sharing"), true, true).clicked() {
         app.run_background(&ui.ctx().clone(), SHARE, json!({"via": "online"}), Box::new(|_, _, _| {}));
     }
@@ -1501,7 +1503,7 @@ pub fn publish_dialog(app: &mut FigApp, ctx: &egui::Context) {
             ask |= left;
             match &info {
                 _ if keyed => widgets::label(ui, tr("Publishing with the server's key."), t.text_secondary),
-                _ if asking => widgets::label(ui, tr("Asking the server…"), t.text_secondary),
+                _ if asking => crate::loading::busy_line(ui, tr("Asking the server…")),
                 Some(v) if open_server => {
                     widgets::label(ui, tr("This server is open to the public: no key needed."), t.success);
                     hosting_lines(ui, &t, v);

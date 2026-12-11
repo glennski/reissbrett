@@ -1708,7 +1708,7 @@ impl Chat {
         if self.running && !matches!(self.entries.last(), Some(Entry::Tool { state: ToolState::Running, .. })) {
             inset(ui, |ui| {
                 ui.horizontal(|ui| {
-                    ui.spinner();
+                    crate::loading::inline_activity(ui);
                     let resp = ui.label(RichText::new(tr("Working…")).font(regular(11.0)).color(t.text_secondary));
                     a11y::status(&resp, tr("Working…"), tr("The agent is working on the canvas"));
                 });
@@ -2135,7 +2135,7 @@ impl Chat {
                             }
                         }
                         (None, _) => {
-                            ui.spinner();
+                            crate::loading::inline_activity(ui);
                         }
                         _ => {
                             if ui.small_button(tr("Check again")).clicked() {
@@ -2173,7 +2173,7 @@ impl Chat {
                             ui.label(RichText::new(format!("✓ {}", tr("In use"))).font(semibold(10.5)).color(t.success));
                         } else if !open && !preset.needs_key() {
                             if trying {
-                                ui.spinner();
+                                crate::loading::inline_activity(ui);
                             } else if primary_button(ui, t, tr("Connect")) {
                                 *action = Some(Action::ConnectKey(i));
                             }
@@ -2200,7 +2200,7 @@ impl Chat {
                         }
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             if trying {
-                                ui.spinner();
+                                crate::loading::inline_activity(ui);
                                 ui.label(RichText::new(tr("Checking…")).font(regular(10.5)).color(t.text_secondary));
                             } else if primary_button(ui, t, tr("Connect")) {
                                 *action = Some(Action::ConnectKey(i));
@@ -2681,7 +2681,7 @@ fn result_card(ui: &mut Ui, t: &Tokens, start: usize, tools: &[Entry], changes: 
                 };
                 match state {
                     CardState::Working => {
-                        egui::Spinner::new().size(14.0).paint_at(ui, egui::Rect::from_center_size(mid, vec2(14.0, 14.0)));
+                        crate::loading::paint_activity(ui, egui::Rect::from_center_size(mid, vec2(16.0, 12.0)));
                     }
                     CardState::Done => {
                         ui.painter().circle_filled(mid, 9.0, mark_color.gamma_multiply(0.25));

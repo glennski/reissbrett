@@ -87,8 +87,12 @@ pub fn section(app: &mut FigApp, ui: &mut Ui) {
         (None, false, None) => tr("Not connected").to_string(),
     };
     let colour = if view.problem.is_some() && view.info.is_none() { t.danger } else { t.text_secondary };
-    let resp = ui.add(egui::Label::new(egui::RichText::new(&line).font(crate::theme::regular(11.0)).color(colour)).wrap());
-    a11y::live_status(&resp, &line);
+    if connecting && view.info.is_none() {
+        crate::loading::busy_line(ui, &line);
+    } else {
+        let resp = ui.add(egui::Label::new(egui::RichText::new(&line).font(crate::theme::regular(11.0)).color(colour)).wrap());
+        a11y::live_status(&resp, &line);
+    }
 
     if let Some(info) = &view.info {
         if info.plain_http {

@@ -139,6 +139,7 @@ fn open(app: &mut FigApp, id: &str) {
         app.ui.home = false;
     } else {
         app.ui.live.home_join = r["session"].as_u64();
+        app.ui.live.home_join_retry = Some((OPEN, json!({"id": id})));
     }
 }
 
@@ -222,8 +223,7 @@ pub fn section(app: &mut FigApp, ui: &mut Ui, main: Rect, t: &Tokens) {
 fn status(app: &mut FigApp, ui: &mut Ui, t: &Tokens) {
     let working = [(LIST, tr("Loading your files…")), (CREATE, tr("Making the file…")), (RENAME, tr("Renaming…")), (DELETE, tr("Deleting…"))];
     if let Some((_, text)) = working.iter().find(|(c, _)| app.session.waiting_for(c)) {
-        let resp = ui.label(RichText::new(*text).font(regular(12.0)).color(t.text_secondary));
-        return a11y::status(&resp, text, "");
+        return crate::loading::busy_line(ui, text);
     }
     // The desktop app can't reach the server: the list is the one kept, and what is done goes on.
     if let Some(a) = app.session.account().filter(|a| a.desktop && a.offline) {

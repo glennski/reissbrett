@@ -36,6 +36,15 @@ fn conflict_keys(s: &mut Session, id: &str) -> Vec<String> {
 }
 
 #[test]
+fn the_branch_list_is_final_once_the_server_has_sent_it() {
+    let mut room = Room::new(base(), 2, 7);
+    room.settle();
+    let s = room.s(0);
+    let uid = s.docs[crate::branches::file_tab(s)].uid;
+    assert_eq!(s.branch_list(uid), crate::live::BranchList::Ready);
+}
+
+#[test]
 fn a_branch_merges_into_the_session_as_one_synced_edit() {
     let mut room = Room::new(base(), 2, 7);
     let (f, r) = frame_and_rect(room.server.document());
