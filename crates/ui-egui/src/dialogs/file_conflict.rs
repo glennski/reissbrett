@@ -131,7 +131,6 @@ fn change_id(change: DiskChange) -> &'static str {
 /// happened and a Resolve button. It stays until the tab is settled; the canvas stays usable under it.
 pub fn banner(app: &mut FigApp, ctx: &Context, canvas: Rect) {
     let Some((uid, _, text)) = banner_of(app) else { return };
-    let Ok(ds) = app.session.ds() else { return };
     // Below the bar of a shown version or a focus view and a lost connection's notice.
     let below = (crate::notice_card::taken_above(ctx, Some(crate::notice_card::Slot::Conflict)) - canvas.min.y).max(0.0);
     let card = crate::notice_card::Card {
