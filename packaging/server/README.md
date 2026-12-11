@@ -76,22 +76,25 @@ proxy's address.
 
 ## Build the image without a release
 
-`scripts/docker-build.sh` builds the same image a release pushes, from the working tree, and packs
+`scripts/docker/build.sh` builds the same image a release pushes, from the working tree, and packs
 it for a Docker host (it starts no container). Docker must be running; give Docker Desktop 8 GiB of
 memory or more.
 
 ```sh
-scripts/docker-build.sh                      # linux/amd64, core fonts
-scripts/docker-build.sh --platform linux/arm64 --fonts all
+scripts/docker/build.sh                      # linux/amd64, core fonts
+scripts/docker/build.sh --platform linux/arm64 --fonts all
 ```
 
 It writes `dist/docker/` (git-ignored): `reissbrett-server-<version>-dev-<arch>.tar.gz` (the image,
 for `gunzip -c <file> | docker load` on the host) and the `docker-compose.yml` and zip of a release,
-pointing at the image `local/reissbrett-server:<version>-dev`. The build uses `scripts/Dockerfile.dev`,
+pointing at the image `local/reissbrett-server:<version>-dev`. The build uses `scripts/docker/Dockerfile.dev`,
 which keeps cargo's downloads and build output between builds, so only the first build is long;
 `--exact` builds `packaging/server/Dockerfile`, the release's own file, with no cache. Fonts come
 from `../craft-fonts` or, if that is missing, from the commit the release workflow uses, fetched
 into `.cache/craft-fonts`.
+
+Afterwards, in a terminal, it asks whether to free Docker's build cache and unused images
+(`scripts/clean/clean.sh --docker`); `--clean` does it without asking, `--no-clean` skips the question.
 
 ## Settings
 
