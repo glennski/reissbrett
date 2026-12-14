@@ -124,6 +124,11 @@ fn start_checking(cfg: &Config, recheck: Option<std::time::Duration>) -> Result<
 
 fn launch(cfg: &Config, recheck: Option<std::time::Duration>, agent_files: Option<Arc<dyn AccountFiles>>) -> Result<Running, String> {
     cfg.check()?;
+    // A server keeps far less cached than a desktop does: its memory is shared by every connection.
+    let memory = cfg.memory_bytes();
+    let cpus = std::thread::available_parallelism().map_or(1, |n| n.get());
+    reissbrett_doc::budgets::set(reissbrett_doc::budgets::Budget::server(memory, cpus));
+    log::info!("memory budget {} MiB for caches and history", memory >> 20);
     let mut store = Store::open(&cfg.data, cfg.store())?;
     for p in store.problems() {
         log::warn!("{p}");
@@ -148,7 +153,9 @@ fn launch(cfg: &Config, recheck: Option<std::time::Duration>, agent_files: Optio
         let store = SharedStore::new(store);
         let origin = Origin::new(cfg.public()?.map(|e| http_origin(&e)), http_origin(&public), addr);
         let files = agent_files.unwrap_or_else(|| Arc::new(StoreFiles::new(store.clone())));
-        let web = WebService::new(accounts, store.clone(), cfg.web_dir.clone(), public.secure).with_agents(origin, files, loopback(addr));
+        let web = WebService::new(accounts, store.clone(), cfg.web_dir.clone(), public.secure)
+            .with_agents(origin, files, loopback(addr))
+            .keeping(cfg.keep());
         let web = Arc::new(web);
         Hosting::serve_with_http(listener, store, cfg.net(), web.clone()).map(|h| (h, Some(web)))
     } else {

@@ -43,6 +43,30 @@ pub fn process() -> Option<Process> {
     parse_status(&std::fs::read_to_string("/proc/self/status").ok()?)
 }
 
+/// The first number of a cgroup limit file (`max` and unreadable values mean no limit).
+fn parse_limit(text: &str) -> Option<u64> {
+    text.trim().parse().ok()
+}
+
+/// `MemTotal` of `/proc/meminfo`, in bytes.
+fn parse_meminfo_total(text: &str) -> Option<u64> {
+    let line = text.lines().find(|l| l.starts_with("MemTotal:"))?;
+    line.split_whitespace().nth(1)?.parse::<u64>().ok()?.checked_mul(1024)
+}
+
+/// The memory this process may use: the container's limit when there is one (cgroup v2, then v1),
+/// else the machine's (Linux; `None` elsewhere).
+pub fn available_bytes() -> Option<u64> {
+    let machine = std::fs::read_to_string("/proc/meminfo").ok().and_then(|t| parse_meminfo_total(&t));
+    let cgroup = ["/sys/fs/cgroup/memory.max", "/sys/fs/cgroup/memory/memory.limit_in_bytes"]
+        .iter()
+        .find_map(|p| std::fs::read_to_string(p).ok().and_then(|t| parse_limit(&t)));
+    match (cgroup, machine) {
+        (Some(c), Some(m)) => Some(c.min(m)),
+        (c, m) => c.or(m),
+    }
+}
+
 /// When the next line is due.
 pub struct Watch {
     at: Instant,
@@ -147,5 +171,12 @@ mod tests {
         assert!(w.due(Some(300 << 20)), "a big jump is reported when it happens");
         assert!(!w.due(Some(301 << 20)), "and counts from there");
         assert!(w.due(Some(100 << 20)), "a big drop is reported too");
+    }
+
+    #[test]
+    fn a_container_limit_reads_as_a_number_and_unlimited_as_none() {
+        assert_eq!(parse_limit("3670016000\n"), Some(3_670_016_000));
+        assert_eq!(parse_limit("max\n"), None);
+        assert_eq!(parse_meminfo_total("MemTotal:       16318464 kB\nMemFree: 1 kB\n"), Some(16_318_464 << 10));
     }
 }

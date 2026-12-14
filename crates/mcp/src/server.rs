@@ -95,6 +95,10 @@ pub trait Extension {
         None
     }
 
+    /// Called by the host every little while between requests: where an extension lets go of what
+    /// it keeps open for an agent that has stopped using it.
+    fn housekeeping(&mut self, _backend: &mut dyn Backend) {}
+
     /// The engine `document` a tool's `file` names, opening the file when it isn't open yet.
     /// Only called when [`Extension::file_schema`] is `Some`.
     fn document_of(&mut self, _backend: &mut dyn Backend, _file: &str) -> Result<Value, String> {
@@ -226,6 +230,13 @@ impl Server {
 
     pub fn backend(&mut self) -> &mut dyn Backend {
         self.backend.as_mut()
+    }
+
+    /// Let the extension (if any) let go of what an idle agent left open; call it between requests.
+    pub fn housekeeping(&mut self) {
+        if let Some((x, _)) = self.extension.as_mut() {
+            x.housekeeping(self.backend.as_mut());
+        }
     }
 
     /// Whether the client has sent `notifications/initialized`.

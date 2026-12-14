@@ -14,6 +14,23 @@ use serde_json::{Value, json};
 use super::{AccountFiles, FileRef};
 use crate::accounts::Account;
 
+/// What a workspace keeps open for an agent. A file the agent stopped using only costs the server
+/// memory (its whole document sits in the server's room while the workspace is joined), and it
+/// costs the agent nothing to close it: the next call that names the file joins it again.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Keep {
+    /// Most files open at once; opening another closes the one used least recently.
+    pub max_open: usize,
+    /// A file not used for this long is closed.
+    pub leave_after: Duration,
+}
+
+impl Default for Keep {
+    fn default() -> Self {
+        Keep { max_open: 6, leave_after: Duration::from_secs(5 * 60) }
+    }
+}
+
 /// How long opening a file waits for the live session to be up.
 const JOIN: Duration = Duration::from_secs(20);
 /// Longest file name taken.
@@ -28,11 +45,71 @@ pub struct AccountTools {
     open: HashMap<String, u64>,
     /// How many of them, for the server's memory report (the map lives on the session's thread).
     open_count: Arc<AtomicUsize>,
+    /// When each was last used.
+    used: HashMap<String, Instant>,
+    keep: Keep,
 }
 
 impl AccountTools {
-    pub fn new(account: Account, files: Arc<dyn AccountFiles>, local: SocketAddr, hello: String, open_count: Arc<AtomicUsize>) -> AccountTools {
-        AccountTools { account, files, local, hello, open: HashMap::new(), open_count }
+    pub fn new(
+        account: Account,
+        files: Arc<dyn AccountFiles>,
+        local: SocketAddr,
+        hello: String,
+        open_count: Arc<AtomicUsize>,
+        keep: Keep,
+    ) -> AccountTools {
+        AccountTools { account, files, local, hello, open: HashMap::new(), open_count, used: HashMap::new(), keep }
+    }
+
+    /// Close the tab of `document` (the file stays on the server): the session leaves the file's
+    /// room, so the server can free what it held for it.
+    fn close_document(b: &mut dyn Backend, document: u64) -> Result<bool, String> {
+        let docs = run(b, "doc.list", json!({}))?;
+        let index = docs
+            .as_array()
+            .and_then(|d| d.iter().find(|x| x.get("id").and_then(Value::as_u64) == Some(document)))
+            .and_then(|x| x.get("index"))
+            .cloned();
+        let closed = index.is_some();
+        if let Some(i) = index {
+            run(b, "file.close", json!({"index": i, "force": true}))?;
+        }
+        Ok(closed)
+    }
+
+    /// Close the file `id` (open here) because the agent isn't using it.
+    fn let_go(&mut self, b: &mut dyn Backend, id: &str, why: &str) {
+        let Some(document) = self.open.remove(id) else { return };
+        self.used.remove(id);
+        self.counted();
+        match Self::close_document(b, document) {
+            Ok(_) => log::info!(
+                "MCP workspace of account {} closed file {}: {why}",
+                &self.account.id.get(..8).unwrap_or(&self.account.id),
+                id.get(..8).unwrap_or(id)
+            ),
+            Err(e) => log::warn!("MCP workspace couldn't close file {}: {e}", id.get(..8).unwrap_or(id)),
+        }
+    }
+
+    /// Close the files not used for [`Keep::leave_after`].
+    fn let_go_unused(&mut self, b: &mut dyn Backend) {
+        let now = Instant::now();
+        let stale: Vec<String> =
+            self.open.keys().filter(|id| self.used.get(*id).is_none_or(|at| now.duration_since(*at) >= self.keep.leave_after)).cloned().collect();
+        for id in stale {
+            self.let_go(b, &id, "unused for a while; the next call that names it joins it again");
+        }
+    }
+
+    /// Close the file used least recently while `max_open` or more are open (not `except`).
+    fn make_room(&mut self, b: &mut dyn Backend, except: &str) {
+        while self.open.len() >= self.keep.max_open.max(1) {
+            let oldest = self.open.keys().filter(|id| id.as_str() != except).min_by_key(|id| self.used.get(*id).copied()).cloned();
+            let Some(id) = oldest else { break };
+            self.let_go(b, &id, "the workspace keeps a few files open; the next call that names it joins it again");
+        }
     }
 
     /// Tell the memory report how many files are open now.
@@ -112,13 +189,16 @@ impl AccountTools {
         if let Some(&document) = self.open.get(&file.id) {
             let docs = run(b, "doc.list", json!({}))?;
             if docs.as_array().is_some_and(|d| d.iter().any(|x| x.get("id").and_then(Value::as_u64) == Some(document))) {
+                self.used.insert(file.id.clone(), Instant::now());
                 return Ok((document, true));
             }
             self.open.remove(&file.id);
             self.counted();
         }
+        self.make_room(b, &file.id);
         let document = self.join(b, file)?;
         self.open.insert(file.id.clone(), document);
+        self.used.insert(file.id.clone(), Instant::now());
         self.counted();
         Ok((document, false))
     }
@@ -156,17 +236,9 @@ impl AccountTools {
         let Some(document) = self.open.remove(&file.id) else {
             return Ok(ToolResult::json(&json!({"file": file_json(&file), "closed": false, "reason": "it wasn't open"})));
         };
+        self.used.remove(&file.id);
         self.counted();
-        let docs = run(b, "doc.list", json!({}))?;
-        let index = docs
-            .as_array()
-            .and_then(|d| d.iter().find(|x| x.get("id").and_then(Value::as_u64) == Some(document)))
-            .and_then(|x| x.get("index"))
-            .cloned();
-        let closed = index.is_some();
-        if let Some(i) = index {
-            run(b, "file.close", json!({"index": i, "force": true}))?;
-        }
+        let closed = Self::close_document(b, document)?;
         Ok(ToolResult::json(&json!({"file": file_json(&file), "closed": closed})))
     }
 
@@ -262,7 +334,7 @@ impl Extension for AccountTools {
             definition(
                 "workspace_status",
                 "Workspace status",
-                "Which account this is and which files this workspace has open ({account, open: [{file, name, document, live, front}]}). The workspace belongs to your app, not to one connection: it keeps its open files across calls and reconnects until it has been idle for half an hour, so a new connection finds them as you left them. Read this when a call says a file isn't open.",
+                "Which account this is and which files this workspace has open ({account, open: [{file, name, document, live, front}]}). The workspace belongs to your app, not to one connection: it keeps a few files open across calls and reconnects (the one you used longest ago is closed when another is opened, and a file you haven't used for five minutes is closed to spare the server), and a call that names a closed file joins it again, so nothing is lost: only the selection and the undo history of that file's tab go. The workspace itself ends after half an hour idle. Read this when a call says a file isn't open.",
                 json!({}),
                 &[],
                 true,
@@ -272,6 +344,10 @@ impl Extension for AccountTools {
 
     fn removed(&self) -> &[&'static str] {
         &["save_file", "sync_mappings"]
+    }
+
+    fn housekeeping(&mut self, backend: &mut dyn Backend) {
+        self.let_go_unused(backend);
     }
 
     /// What the read-only development profile (`/mcp/dev`) keeps of these: listing the files and

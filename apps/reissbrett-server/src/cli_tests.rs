@@ -120,6 +120,7 @@ fn the_environment_overrides_the_config_file_and_flags_override_it() {
             "REISSBRETT_SERVER_MAX_FILE_MB" => "8",
             "REISSBRETT_SERVER_OPEN_PUBLISH" => "true",
             "REISSBRETT_SERVER_IDLE_DAYS" => "0.5",
+            "REISSBRETT_SERVER_MEMORY_BUDGET_MB" => "1024",
             // Another program's variable with the same prefix is left alone.
             "REISSBRETT_SERVER_KEY" => "not a setting",
             _ => return None,
@@ -130,6 +131,7 @@ fn the_environment_overrides_the_config_file_and_flags_override_it() {
     assert_eq!((c.listen.as_str(), c.public_url.as_deref()), ("0.0.0.0:47900", Some("wss://env.example.com/")));
     assert_eq!((c.trusted_proxy.as_deref(), c.max_file_mb, c.open_publish), (Some("10.0.0.1"), Some(8), true));
     assert!(c.idle_days < 1.0);
+    assert_eq!(c.memory_bytes(), 1024 << 20, "a set budget is used as it is");
     assert_eq!(c.max_files, 5, "a key without its variable keeps the file's value");
     assert!(c.check().is_ok());
     let c = parse_env(&args(&["--config", file, "--listen", "127.0.0.1:2"]), env).unwrap().config;

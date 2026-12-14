@@ -27,9 +27,14 @@ reissbrett-plugin = { workspace = true }
 reissbrett-mcp = { workspace = true }
 reissbrett-engine = { workspace = true }
 # What the process-wide caches hold, for the memory report (memory.rs).
+reissbrett-doc = { workspace = true }
 reissbrett-render = { workspace = true }
 reissbrett-text = { workspace = true }
 log = { workspace = true }
+# The server's allocator. glibc's malloc keeps what a big document used in the heap after the
+# document is gone (small chunks pin the top), so a server that opens big files only grows; mimalloc
+# gives freed memory back to the system within milliseconds. MIT; the C source is built with the crate.
+mimalloc = { version = "0.1", default-features = false }
 # The week a library analytics count falls in.
 chrono = { workspace = true }
 serde = { workspace = true }
@@ -56,5 +61,4 @@ rustix = { version = "1", default-features = false, features = ["std", "fs"] }
 # Crafting hostile archives (zip bombs) in tests.
 zip = { workspace = true }
 wat = { workspace = true }
-reissbrett-doc = { workspace = true }
 tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }

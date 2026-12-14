@@ -104,6 +104,10 @@ impl Backend for Store {
         self.flush_all()
     }
 
+    fn housekeeping(&mut self) {
+        self.release_parked();
+    }
+
     fn room(&mut self, file: &str, server: &Server, bytes: usize) -> Result<(), String> {
         self.room_for(file, server, bytes as u64, false)
     }

@@ -71,6 +71,10 @@ impl Backend for SharedStore {
         self.with(|s| s.stop(open));
     }
 
+    fn housekeeping(&mut self) {
+        self.with(|s| s.housekeeping());
+    }
+
     fn manage(&mut self, key: &str) -> Result<(), String> {
         self.with(|s| s.manage(key))
     }

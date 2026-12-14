@@ -34,6 +34,7 @@ use reissbrett_mcp::{Headless, Profile, SUPPORTED_VERSIONS, Server};
 use serde_json::{Value, json};
 
 use self::tools::AccountTools;
+pub use self::tools::Keep;
 use super::{Ctx, Req};
 use crate::accounts::{Account, Accounts, Granted, random_id};
 use crate::store::{AccountError, AccountFile, SharedStore, hash, now};
@@ -125,6 +126,8 @@ const PER_ACCOUNT: usize = 4;
 const IN_ALL: usize = 64;
 /// A workspace with no request for this long ends.
 const IDLE: u64 = 30 * 60;
+/// How often a workspace looks for files its agent stopped using.
+const HOUSEKEEPING: Duration = Duration::from_secs(20);
 /// Longest a request waits for its answer.
 const ANSWER: Duration = Duration::from_secs(120);
 /// Requests one token may make in a minute.
@@ -171,11 +174,13 @@ pub struct Mcp {
     files: Arc<dyn AccountFiles>,
     /// Where the server listens, as this machine reaches it (`None`: no workspaces start).
     local: Option<SocketAddr>,
+    /// What a workspace keeps open for an agent.
+    keep: Keep,
 }
 
 impl Default for Mcp {
     fn default() -> Self {
-        Mcp { workspaces: Mutex::new(Vec::new()), rate: Mutex::new(HashMap::new()), files: Arc::new(NoFiles), local: None }
+        Mcp { workspaces: Mutex::new(Vec::new()), rate: Mutex::new(HashMap::new()), files: Arc::new(NoFiles), local: None, keep: Keep::default() }
     }
 }
 
@@ -188,6 +193,12 @@ impl Mcp {
     /// Act on `files`, joining them at `local`.
     pub fn serving(files: Arc<dyn AccountFiles>, local: SocketAddr) -> Mcp {
         Mcp { files, local: Some(local), ..Mcp::default() }
+    }
+
+    /// Keep this much open for an agent (see [`Keep`]).
+    pub fn keeping(mut self, keep: Keep) -> Mcp {
+        self.keep = keep;
+        self
     }
 
     /// End the workspaces `account` has through `client`.
@@ -292,6 +303,7 @@ impl Mcp {
             agent: format!("{display} (for {})", who.name),
             dev,
             open: open.clone(),
+            keep: self.keep,
         };
         std::thread::Builder::new().name("reissbrett-mcp-session".into()).spawn(move || run_session(&inbox, &env)).map_err(|e| {
             log::error!("can't start an MCP session: {e}");
@@ -324,6 +336,7 @@ struct Env {
     dev: bool,
     /// Where the session says how many files it has open.
     open: Arc<AtomicUsize>,
+    keep: Keep,
 }
 
 /// The session's thread: the engine session lives here and answers one request at a time until
@@ -331,15 +344,29 @@ struct Env {
 fn run_session(inbox: &Receiver<Job>, env: &Env) {
     let roots = Roots::new(&[], &[]).map(|r| r.with_allowed_servers(vec![format!("ws://{}/", env.local)]));
     let Ok(roots) = roots else { return };
-    let tools = AccountTools::new(env.account.clone(), env.files.clone(), env.local, env.hello.clone(), env.open.clone());
+    let tools = AccountTools::new(env.account.clone(), env.files.clone(), env.local, env.hello.clone(), env.open.clone(), env.keep);
     let profile = if env.dev { Profile::DevRead } else { Profile::Full };
     // The files this session joins are joined by an AI agent: people in them see it as one.
     reissbrett_collab::message::set_agent_client(true);
     let mut server = Server::new(Box::new(Headless::new())).with_roots(Some(roots)).with_extension(Box::new(tools)).with_profile(profile);
     let name = json!({"command": "pref.userName", "params": {"name": env.agent.chars().take(64).collect::<String>()}});
     let _ = server.backend().call("engine.execute", name);
-    while let Ok(job) = inbox.recv_timeout(Duration::from_secs(IDLE)) {
-        let _ = job.answer.send(server.handle_line(&job.line));
+    let mut last = std::time::Instant::now();
+    loop {
+        match inbox.recv_timeout(HOUSEKEEPING) {
+            Ok(job) => {
+                let _ = job.answer.send(server.handle_line(&job.line));
+                last = std::time::Instant::now();
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                if last.elapsed() >= Duration::from_secs(IDLE) {
+                    break;
+                }
+                // Files the agent stopped using are closed, so the server frees their rooms.
+                server.housekeeping();
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+        }
     }
 }
 

@@ -51,7 +51,8 @@ Options (also keys of the --config TOML file):
   --config FILE       settings: listen, data, public_url, max_files, max_file_mb, max_links,
                       max_account_files, max_connections, max_people, compact_after, compact_mb, max_log_mb,
                       snapshot_chunk_kib, shrink_batch_kib, max_snapshot_restarts,
-                      max_plugins, max_plugin_mb, max_plugins_mb, team_files, web_url, web_dir, accounts;
+                      max_plugins, max_plugin_mb, max_plugins_mb, team_files, web_url, web_dir, accounts,
+                      memory_budget_mb, max_open_files_per_workspace, workspace_idle_leave_secs;
                       for a public server: open_publish,
                       operator_contact, terms_url, trusted_proxy, idle_days, max_total_mb,
                       max_files_per_ip, max_mb_per_ip, max_connections_per_ip,

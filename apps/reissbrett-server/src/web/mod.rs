@@ -131,6 +131,12 @@ impl WebService {
         self
     }
 
+    /// How much an agent keeps open (see [`mcp::Keep`]).
+    pub fn keeping(mut self, keep: mcp::Keep) -> WebService {
+        self.cx.mcp = std::mem::take(&mut self.cx.mcp).keeping(keep);
+        self
+    }
+
     /// The agents' workspaces (for the memory report).
     pub fn mcp(&self) -> &mcp::Mcp {
         &self.cx.mcp

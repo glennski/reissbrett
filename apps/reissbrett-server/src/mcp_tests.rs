@@ -59,9 +59,13 @@ fn ids(cfg: &crate::config::Config) -> (String, String) {
 }
 
 fn start(tag: &str) -> (TempDir, crate::Running, crate::config::Config, Arc<Files>) {
+    start_tuned(tag, |_| {})
+}
+
+fn start_tuned(tag: &str, tune: impl FnOnce(&mut crate::config::Config)) -> (TempDir, crate::Running, crate::config::Config, Arc<Files>) {
     let dir = TempDir::new(tag);
     let files = Arc::new(Files::default());
-    let (server, cfg) = serve_with(&dir, files.clone());
+    let (server, cfg) = crate::oauth_tests::serve_tuned(&dir, files.clone(), tune);
     *files.server.lock().unwrap() = Some((server.addr(), cfg.data.clone()));
     (dir, server, cfg, files)
 }
@@ -267,6 +271,34 @@ fn a_call_without_a_session_header_reaches_the_workspace_and_a_file_named_in_it_
     // A tool that names a file and a document at once is refused, not guessed.
     let both = call("inspect_document", json!({"file": p.file, "document": 1}));
     assert_eq!(both["isError"], true, "{both}");
+}
+
+#[test]
+fn a_workspace_keeps_a_few_files_open_and_opens_a_closed_one_again_when_it_is_named() {
+    let (_dir, server, cfg, files) = start_tuned("mcp-keep", |c| c.max_open_files_per_workspace = 2);
+    let addr = server.addr();
+    let (ada, _) = ids(&cfg);
+    let mut human = session("Ada in the browser");
+    let published: Vec<_> = (0..3)
+        .map(|i| {
+            let p = publish(&mut human, &cfg.data, addr);
+            files.add(&ada, &format!("File {i}"), &p);
+            p
+        })
+        .collect();
+    let (t, _, _) = connect(addr, "files mcp");
+    let mut agent = Agent::start(addr, &access(&t));
+    for p in &published {
+        let r = agent.tool("open_file", json!({"file": p.file}));
+        assert_eq!(r["isError"], false, "{r}");
+    }
+    let open = open_files(&mut agent);
+    assert_eq!(open.len(), 2, "the third file made room by closing the one used least recently: {open:?}");
+    assert!(open.iter().all(|(f, _)| f != &published[0].file), "that was the first one");
+    // The agent never has to know: naming the closed file opens it again.
+    let seen = agent.tool("inspect_document", json!({"file": published[0].file}));
+    assert_eq!(seen["isError"], false, "{seen}");
+    assert!(open_files(&mut agent).iter().any(|(f, _)| f == &published[0].file));
 }
 
 #[test]

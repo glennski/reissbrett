@@ -132,6 +132,9 @@ impl Room {
     }
 }
 
+/// How often the backend gets to let go of what it keeps for a while ([`Backend::housekeeping`]).
+const HOUSEKEEPING: Duration = Duration::from_secs(10);
+
 /// What one open file holds in memory (for an operator's memory report).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RoomStat {
@@ -189,8 +192,10 @@ impl<B: Backend> Hub<B> {
     fn run(mut self, rx: &Receiver<HubIn>) {
         let every = self.backend.recheck_every();
         let mut next_check = every.map(|e| Instant::now() + e);
+        let mut next_housekeeping = Instant::now() + HOUSEKEEPING;
         'run: loop {
-            let due = earliest(self.rooms.values().flat_map(|r| r.throttles.values().map(Throttle::due)).chain([next_check]));
+            let due =
+                earliest(self.rooms.values().flat_map(|r| r.throttles.values().map(Throttle::due)).chain([next_check, Some(next_housekeeping)]));
             let first = match due {
                 Some(d) => match rx.recv_timeout(d.saturating_duration_since(Instant::now())) {
                     Ok(m) => Some(m),
@@ -214,6 +219,10 @@ impl<B: Backend> Hub<B> {
             }
             self.flush_due(Instant::now());
             self.send_out();
+            if Instant::now() >= next_housekeeping {
+                self.backend.housekeeping();
+                next_housekeeping = Instant::now() + HOUSEKEEPING;
+            }
             if let (Some(every), Some(at)) = (every, next_check)
                 && Instant::now() >= at
             {

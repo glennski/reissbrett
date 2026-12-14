@@ -152,7 +152,13 @@ pub(crate) fn serve(dir: &TempDir) -> (crate::Running, Config) {
 
 /// [`serve`] with `files` as the account files agents see.
 pub(crate) fn serve_with(dir: &TempDir, files: Arc<dyn AccountFiles>) -> (crate::Running, Config) {
-    let cfg = Config { accounts: true, data: dir.path().join("data"), ..config(dir.path()) };
+    serve_tuned(dir, files, |_| {})
+}
+
+/// Like [`serve_with`], with `tune` changing the settings first.
+pub(crate) fn serve_tuned(dir: &TempDir, files: Arc<dyn AccountFiles>, tune: impl FnOnce(&mut Config)) -> (crate::Running, Config) {
+    let mut cfg = Config { accounts: true, data: dir.path().join("data"), ..config(dir.path()) };
+    tune(&mut cfg);
     std::fs::create_dir_all(&cfg.data).unwrap();
     let accounts = Accounts::open(&cfg.data).unwrap();
     accounts.add("Ada", "ada@example.com", PASSWORD, true, crate::store::now()).unwrap();

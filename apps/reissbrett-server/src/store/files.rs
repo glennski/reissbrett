@@ -226,17 +226,24 @@ impl Store {
         Ok(())
     }
 
-    /// Delete the files published without the key that nobody opened for the idle time (not
-    /// those open now); their ids.
-    pub fn sweep(&mut self) -> Vec<String> {
-        let t = now();
-        self.next_sweep = t.saturating_add(SWEEP_EVERY);
-        // Files kept loaded after everyone left let go once their time is up.
+    /// Files kept loaded after everyone left let go once their time is up. The hub calls this every
+    /// few seconds ([`Backend::housekeeping`](reissbrett_collab_net::hub::Backend::housekeeping)): a
+    /// session that is no longer wanted holds its memory only until then, not until the next
+    /// connection.
+    pub fn release_parked(&mut self) {
         for e in self.files.values_mut() {
             if e.parked.as_ref().is_some_and(|p| p.at.elapsed() > PARK_FOR) {
                 e.parked = None;
             }
         }
+    }
+
+    /// Delete the files published without the key that nobody opened for the idle time (not
+    /// those open now); their ids.
+    pub fn sweep(&mut self) -> Vec<String> {
+        let t = now();
+        self.next_sweep = t.saturating_add(SWEEP_EVERY);
+        self.release_parked();
         let due: Vec<String> =
             self.files.iter().filter(|(_, e)| e.log.is_none() && self.expires(&e.meta).is_some_and(|x| x <= t)).map(|(id, _)| id.clone()).collect();
         for id in &due {
