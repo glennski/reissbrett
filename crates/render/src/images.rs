@@ -36,7 +36,9 @@ const MAX_SIDE: u32 = 16_384;
 const MAX_DECODED_BYTES: u64 = 512 << 20;
 /// The most bytes of pixels each decoded-image cache holds (one image larger than this is held
 /// alone).
-pub(crate) const MAX_CACHED_BYTES: u64 = 512 << 20;
+pub(crate) fn max_cached_bytes() -> u64 {
+    reissbrett_doc::budgets::image_cache()
+}
 /// The most entries each decoded-image cache holds. The byte budget is what bounds it: this only
 /// keeps finding the least recently used entry cheap. A page of a large file shows a few hundred
 /// images at once, each at a size or two, and a cap below that drops images the same render
@@ -92,10 +94,10 @@ impl PixmapCache {
         self.bytes = self.bytes.saturating_add(size);
     }
 
-    /// [`Self::insert`] within [`MAX_CACHED_BYTES`], marking `p` approximate when made for `from`
+    /// [`Self::insert`] within [`max_cached_bytes`], marking `p` approximate when made for `from`
     /// [`Reuse::AnyLarger`] (the canvas).
     fn insert_for(&mut self, key: Key, p: Arc<Pixmap>, from: Reuse) {
-        self.insert(key.clone(), p, MAX_CACHED_BYTES);
+        self.insert(key.clone(), p, max_cached_bytes());
         if from == Reuse::AnyLarger {
             self.approx.insert(key);
         }
@@ -518,7 +520,7 @@ fn get_from(hash: &str, data: Option<&ImageData>, filters: &ImageFilters, profil
     // A copy averages the finished pixels, as drawing the image smaller does: adjustments clamp,
     // and premultiplied colour keeps transparent pixels from darkening their neighbours.
     let p = Arc::new(image_stats::time(Step::Shrink, || shrink(p, max_side))?);
-    cache().lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(key, p.clone(), MAX_CACHED_BYTES);
+    cache().lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(key, p.clone(), max_cached_bytes());
     Some(p)
 }
 
@@ -552,7 +554,9 @@ pub const MAX_FRAMES: usize = 500;
 /// The most decoded bytes an animated GIF's frames take (frames past it don't play).
 pub const MAX_ANIMATION_BYTES: u64 = 128 << 20;
 /// The most decoded bytes the cached animations take together.
-const MAX_CACHED_ANIMATION_BYTES: u64 = 256 << 20;
+fn max_cached_animation_bytes() -> u64 {
+    reissbrett_doc::budgets::animation_cache()
+}
 
 /// An animated GIF's frames (whole, composited), filtered and in one colour space.
 pub struct Animation {
@@ -658,7 +662,7 @@ pub fn animation(hash: &str, data: Option<&ImageData>, filters: &ImageFilters, p
     });
     let mut c = anim_cache().lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let held: u64 = c.values().flatten().map(|a| a.bytes()).sum();
-    if held + a.as_ref().map_or(0, |a| a.bytes()) > MAX_CACHED_ANIMATION_BYTES || c.len() > 256 {
+    if held + a.as_ref().map_or(0, |a| a.bytes()) > max_cached_animation_bytes() || c.len() > 256 {
         c.clear();
     }
     c.insert(key, a.clone());

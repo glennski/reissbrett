@@ -8,7 +8,7 @@ use reissbrett_color::{ImageScaleMode, Paint};
 use reissbrett_doc::{Document, ImageData, NodeId, NodeKind};
 use tiny_skia::Pixmap;
 
-use crate::images::{self, MAX_CACHED_BYTES};
+use crate::images::{self, max_cached_bytes};
 use crate::{Options, View, render_view};
 
 const W: u32 = 6000;
@@ -110,7 +110,7 @@ fn the_copy_is_the_smallest_that_holds_what_shows() {
 fn two_16k_images_fit_the_cache_as_copies_but_not_in_full() {
     // 16 000 × 10 000 (#1483's size class): 640 MB each in full, 42 MB at 4096 and 168 MB at 8192.
     let bytes = |w: u64, h: u64| w * h * 4;
-    assert!(2 * bytes(16_000, 10_000) > MAX_CACHED_BYTES);
-    assert!(2 * bytes(8192, 5120) <= MAX_CACHED_BYTES);
-    assert!(2 * bytes(4096, 2560) <= MAX_CACHED_BYTES);
+    assert!(2 * bytes(16_000, 10_000) > max_cached_bytes());
+    assert!(2 * bytes(8192, 5120) <= max_cached_bytes());
+    assert!(2 * bytes(4096, 2560) <= max_cached_bytes());
 }

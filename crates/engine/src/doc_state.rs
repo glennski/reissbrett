@@ -182,7 +182,7 @@ impl DocState {
             doc,
             selection: Vec::new(),
             page,
-            history: History { limit: 1000, ..Default::default() },
+            history: History { limit: reissbrett_doc::budgets::history_steps(), ..Default::default() },
             path,
             revision: 1,
             view: ViewState::default(),

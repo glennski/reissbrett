@@ -16,7 +16,7 @@
 //!
 //! The shape's coverage, distances and normals depend only on the shape and the zoom. Once a
 //! later render asks for the same shape at the same zoom they are worked out for the whole shape,
-//! in its own pixel frame, and kept in a cache of at most [`MAX_CACHED_BYTES`]: moving or editing
+//! in its own pixel frame, and kept in a cache of at most [`max_cached_bytes`]: moving or editing
 //! what lies under the glass, dragging its sliders, panning and patching the canvas reuse them.
 //! Zooming doesn't (each zoom is new). The bend directions towards the core depend on the depth
 //! too: they are kept beside them for the last two depths asked for, so dragging the Depth slider
@@ -598,11 +598,11 @@ struct ShapeKey {
 const MAX_SHAPE_PX: u64 = 4 << 20;
 #[cfg(target_arch = "wasm32")]
 const MAX_SHAPE_PX: u64 = 1 << 20;
-/// Bytes the glass shape cache holds at most (less on the web, where memory never shrinks).
-#[cfg(not(target_arch = "wasm32"))]
-const MAX_CACHED_BYTES: u64 = 128 << 20;
-#[cfg(target_arch = "wasm32")]
-const MAX_CACHED_BYTES: u64 = 32 << 20;
+/// Bytes the glass shape cache holds at most (the process's budget: less on the web, where memory
+/// never shrinks, and on a server).
+fn max_cached_bytes() -> u64 {
+    reissbrett_doc::budgets::glass_cache()
+}
 
 /// A shape's fields once worked out; parallel bands wanting the same shape wait for one of them.
 type Slot = Arc<OnceLock<Option<Arc<EdgeFields>>>>;
@@ -671,7 +671,7 @@ pub fn cache_bytes() -> u64 {
 
 fn shape_cache() -> &'static Mutex<ShapeCache> {
     static C: OnceLock<Mutex<ShapeCache>> = OnceLock::new();
-    C.get_or_init(|| Mutex::new(ShapeCache::new(MAX_CACHED_BYTES)))
+    C.get_or_init(|| Mutex::new(ShapeCache::new(max_cached_bytes())))
 }
 
 /// Whether `shape` (through `xf`) fits [`MAX_SHAPE_PX`] whole with a margin `m` round it: the

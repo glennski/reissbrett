@@ -57,7 +57,9 @@ struct LayoutCache {
 
 /// Layouts kept before the cache starts over (a page of distinct texts stays cached while it
 /// renders, pans and zooms).
-const LAYOUT_CACHE_MAX: usize = 4_096;
+fn layout_cache_max() -> usize {
+    reissbrett_doc::budgets::text_layouts()
+}
 /// Entries per fingerprint (texts that compare unequal to themselves, e.g. NaN sizes, can't pile up).
 const BUCKET_MAX: usize = 8;
 
@@ -139,7 +141,7 @@ fn store_layout(
     if layout_generation() != started {
         return l;
     }
-    if c.len >= LAYOUT_CACHE_MAX {
+    if c.len >= layout_cache_max() {
         *c = LayoutCache::default();
     }
     let bucket = c.buckets.entry(key).or_default();

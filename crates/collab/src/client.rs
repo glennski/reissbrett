@@ -119,7 +119,7 @@ impl Client {
             undo: Vec::new(),
             redo: Vec::new(),
             next_step: 1,
-            history_limit: HISTORY_LIMIT,
+            history_limit: reissbrett_doc::budgets::history_steps().min(HISTORY_LIMIT),
             notices: Vec::new(),
             access,
         })

@@ -6,16 +6,18 @@
 use std::cell::Cell;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-/// Bytes the isolated layers being drawn on one thread may hold at once: two of the largest layer
-/// there is (16 384 px square).
-pub const BUDGET: u64 = 2 << 30;
+/// Bytes the isolated layers being drawn on one thread may hold at once: by default two of the
+/// largest layer there is (16 384 px square); the process's budget says ([`reissbrett_doc::budgets`]).
+fn budget() -> u64 {
+    reissbrett_doc::budgets::layer()
+}
 
 thread_local! {
     /// Bytes held now on this thread, the most held in this thread's life, and the budget
     /// (tests lower it).
     static HELD: Cell<u64> = const { Cell::new(0) };
     static PEAK: Cell<u64> = const { Cell::new(0) };
-    static LIMIT: Cell<u64> = const { Cell::new(BUDGET) };
+    static LIMIT: Cell<Option<u64>> = const { Cell::new(None) };
 }
 
 static WARNED: AtomicBool = AtomicBool::new(false);
@@ -29,9 +31,10 @@ impl Held {
         let bytes = u64::from(w) * u64::from(h) * 4 * count;
         let held = HELD.with(Cell::get);
         let total = held.saturating_add(bytes);
-        if total > LIMIT.with(Cell::get) {
+        let limit = LIMIT.with(Cell::get).unwrap_or_else(budget);
+        if total > limit {
             if !WARNED.swap(true, Ordering::Relaxed) {
-                log::warn!("render: nested layers need more than {} MB at once; the innermost are left out", LIMIT.with(Cell::get) >> 20);
+                log::warn!("render: nested layers need more than {} MB at once; the innermost are left out", limit >> 20);
             }
             return None;
         }
@@ -51,7 +54,7 @@ impl Drop for Held {
 /// it held at once.
 #[cfg(test)]
 pub(crate) fn within<T>(limit: u64, f: impl FnOnce() -> T) -> (T, u64) {
-    let was = LIMIT.with(|c| c.replace(limit));
+    let was = LIMIT.with(|c| c.replace(Some(limit)));
     PEAK.with(|c| c.set(HELD.with(Cell::get)));
     let out = f();
     LIMIT.with(|c| c.set(was));

@@ -231,8 +231,16 @@ pub const RENDER_STACK: usize = 8 << 20;
 #[cfg(not(target_arch = "wasm32"))]
 fn band_pool() -> Option<&'static rayon::ThreadPool> {
     static POOL: std::sync::OnceLock<Option<rayon::ThreadPool>> = std::sync::OnceLock::new();
-    POOL.get_or_init(|| rayon::ThreadPoolBuilder::new().thread_name(|i| format!("reissbrett-band-{i}")).stack_size(RENDER_STACK).build().ok())
-        .as_ref()
+    POOL.get_or_init(|| {
+        let mut pool = rayon::ThreadPoolBuilder::new().thread_name(|i| format!("reissbrett-band-{i}")).stack_size(RENDER_STACK);
+        // A server renders on a few threads (the process's budget); 0 is one for each processor.
+        match reissbrett_doc::budgets::render_threads() {
+            0 => {}
+            n => pool = pool.num_threads(n),
+        }
+        pool.build().ok()
+    })
+    .as_ref()
 }
 
 /// [`render_bands_with`] for backdrop radii up to the file's largest.
