@@ -16,8 +16,16 @@ services:
     # build:
     #   context: @GIT_URL@#v@VERSION@
     #   dockerfile: packaging/server/Dockerfile
+    # A ceiling for this container's memory, swap included. Over it the container is stopped and
+    # restarted (`restart:` below), not the host pushed into swap; the data is journaled, so only the
+    # open sessions' undo history is lost. Raise it for very large files (REISSBRETT_MEM_LIMIT=6g).
+    mem_limit: ${REISSBRETT_MEM_LIMIT:-3500m}
+    memswap_limit: ${REISSBRETT_MEM_LIMIT:-3500m}
     restart: unless-stopped
     environment:
+      # glibc keeps freed memory in one arena per thread, so a server that renders and syncs on many
+      # threads holds on to memory it no longer uses. Two arenas give most of it back.
+      MALLOC_ARENA_MAX: ${REISSBRETT_MALLOC_ARENA_MAX:-2}
       # How people reach it. With HTTPS: wss://<your host>/ (this also makes cookies Secure).
       # Empty counts as unset.
       REISSBRETT_SERVER_PUBLIC_URL: ${REISSBRETT_SERVER_PUBLIC_URL:-}
