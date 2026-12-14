@@ -11,6 +11,7 @@
 
 pub mod abuse;
 pub mod accounts;
+pub mod backup;
 pub mod cli;
 pub mod codes;
 pub mod config;
@@ -39,9 +40,15 @@ pub struct Running {
     /// The web service, when accounts are on (it holds the agents' workspaces).
     web: Option<Arc<WebService>>,
     memory: memory::Watch,
+    backups: backup::Schedule,
 }
 
 impl Running {
+    /// Start a backup when one is due (see [`backup`]); call it now and then.
+    pub fn back_up(&mut self) {
+        self.backups.tick();
+    }
+
     /// Write the memory report to the log when one is due (see [`memory`]); call it now and then.
     pub fn log_memory(&mut self) {
         if !self.memory.due(memory::process().map(|p| p.rss)) {
@@ -173,7 +180,7 @@ fn launch(cfg: &Config, recheck: Option<std::time::Duration>, agent_files: Optio
     if addr.ip().is_loopback() && cfg.public_url.is_none() {
         log::info!("only this machine can connect: listen on 0.0.0.0:{} (or behind a reverse proxy) to share", addr.port());
     }
-    Ok(Running { hosting, web, memory: memory::Watch::default() })
+    Ok(Running { hosting, web, memory: memory::Watch::default(), backups: backup::Schedule::new(cfg.backup_plan()) })
 }
 
 #[cfg(test)]

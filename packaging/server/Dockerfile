@@ -48,7 +48,7 @@ COPY . .
 COPY --from=craft-fonts / /craft-fonts
 ENV CRAFT_FONTS_DIR=/craft-fonts
 RUN cargo build --release --locked -p reissbrett-server -p reissbrett-cli \
- && mkdir -p /out/data \
+ && mkdir -p /out/data /out/backups \
  && printf 'listen = "0.0.0.0:47900"\ndata = "/data"\nweb_dir = "/srv/reissbrett-web"\n' > /out/server.toml
 
 # --- the image --------------------------------------------------------------------------------
@@ -59,8 +59,10 @@ COPY --from=build /src/target/release/reissbrett-cli /usr/local/bin/reissbrett-c
 COPY --from=build /out/server.toml /etc/reissbrett-server/server.toml
 COPY --from=web /src/dist/web /srv/reissbrett-web
 COPY --from=build --chown=nonroot:nonroot /out/data /data
+COPY --from=build --chown=nonroot:nonroot /out/backups /backups
 USER nonroot
 VOLUME /data
+VOLUME /backups
 EXPOSE 47900
 STOPSIGNAL SIGTERM
 ENTRYPOINT ["/usr/local/bin/reissbrett-server", "--config", "/etc/reissbrett-server/server.toml"]

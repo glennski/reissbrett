@@ -458,6 +458,9 @@ are errors):
 | `memory_budget_mb` | 0 (auto) | The memory the server may use, in MiB. It sizes the caches (decoded images, text layouts, glass blur, undo history) a server keeps; a tenth to a third of what a desktop keeps. 0: the container's limit (cgroup) or the machine's memory, read at start |
 | `max_open_files_per_workspace` | 6 | Agent (MCP) workspaces: files one workspace keeps open at once. Opening another closes the one used least recently; a later call that names it opens it again, so an agent never notices |
 | `workspace_idle_leave_secs` | 300 | Agent workspaces: a file not used for this long is closed (the workspace itself ends after 30 idle minutes) |
+| `backup_every_hours` | 0 (off) | A copy of the data directory into `backup_dir` every this many hours, taken while the server runs ([Backups](#backups)). The Docker compose files set 24 |
+| `backup_keep` | 7 | Backups kept; the oldest are removed after a new one is finished |
+| `backup_dir` | (none) | Where the server's backups go: a folder outside the data directory, ideally on another disk. Needed when `backup_every_hours` is set (the Docker image uses `/backups`) |
 
 Each key can also come from the environment, as `REISSBRETT_SERVER_` and the key in capitals
 (`public_url` is `REISSBRETT_SERVER_PUBLIC_URL`, `max_file_mb` is `REISSBRETT_SERVER_MAX_FILE_MB`):
@@ -538,6 +541,16 @@ takes, keeps `/var/backups/reissbrett-server/reissbrett-YYYY-MM-DD.tar.gz` (read
 7 days and starts it again. Copy that folder off the machine too. The archives hold every file,
 the addresses files came from, the reports and the **server key**: keep them, and any copy, as
 private as the server itself.
+
+**The server's own backups.** With `backup_every_hours` and `backup_dir` set (the Docker compose files do
+this, every 24 hours into the `/backups` volume, seven kept), the server copies its data directory while it
+runs into `reissbrett-YYYYMMDD-HHMMSS` folders (UTC) and removes the oldest beyond `backup_keep`. A copy is
+built under a `.partial-` name and renamed when whole, so a folder with the prefix is complete; it is not
+started when the disk lacks the data's size plus a tenth, and a failure is logged (`event=backup failed`;
+a good one is `event=backup ok`). Such a copy has the limit of any copy of a running directory (below):
+it restores, but may miss a file's changes since its last compaction. It does not protect against losing
+the disk: put `backup_dir` on another one and copy it off the machine. To restore, stop the server and
+copy a backup folder's content back into the data directory.
 
 Copy the data directory (the plugin directory, `plugins/`, included) while the server is stopped,
 or take an atomic snapshot of the filesystem it lives on (ZFS, Btrfs, LVM, a VSS shadow copy). A plain copy of a running server's

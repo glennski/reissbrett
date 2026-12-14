@@ -31,7 +31,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/usr/local/cargo/git \
     --mount=type=cache,target=/src/target,id=reissbrett-server-target \
     cargo build --release --locked -p reissbrett-server -p reissbrett-cli \
- && mkdir -p /out/data \
+ && mkdir -p /out/data /out/backups \
  && cp target/release/reissbrett-server target/release/reissbrett-cli /out/ \
  && printf 'listen = "0.0.0.0:47900"\ndata = "/data"\nweb_dir = "/srv/reissbrett-web"\n' > /out/server.toml
 
@@ -42,8 +42,10 @@ COPY --from=build /out/reissbrett-cli /usr/local/bin/reissbrett-cli
 COPY --from=build /out/server.toml /etc/reissbrett-server/server.toml
 COPY --from=web /src/dist/web /srv/reissbrett-web
 COPY --from=build --chown=nonroot:nonroot /out/data /data
+COPY --from=build --chown=nonroot:nonroot /out/backups /backups
 USER nonroot
 VOLUME /data
+VOLUME /backups
 EXPOSE 47900
 STOPSIGNAL SIGTERM
 ENTRYPOINT ["/usr/local/bin/reissbrett-server", "--config", "/etc/reissbrett-server/server.toml"]

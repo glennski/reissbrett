@@ -28,12 +28,20 @@ services:
       MALLOC_ARENA_MAX: ${REISSBRETT_MALLOC_ARENA_MAX:-2}
       # How people reach it. With HTTPS: wss://<your host>/ (this also makes cookies Secure).
       # Empty counts as unset.
+      # A copy of the data every REISSBRETT_BACKUP_HOURS (0: none) into /backups, the newest
+      # REISSBRETT_BACKUP_KEEP kept. Taken while it runs; see "Backups" in docs/server.md.
+      REISSBRETT_SERVER_BACKUP_DIR: /backups
+      REISSBRETT_SERVER_BACKUP_EVERY_HOURS: ${REISSBRETT_BACKUP_HOURS:-24}
+      REISSBRETT_SERVER_BACKUP_KEEP: ${REISSBRETT_BACKUP_KEEP:-7}
       REISSBRETT_SERVER_PUBLIC_URL: ${REISSBRETT_SERVER_PUBLIC_URL:-}
       # The proxy in front of it: only its X-Forwarded-For is believed. The default is Docker's
       # private address ranges, which is where the caddy service connects from.
       REISSBRETT_SERVER_TRUSTED_PROXY: ${REISSBRETT_SERVER_TRUSTED_PROXY:-172.16.0.0/12}
     volumes:
       - reissbrett-data:/data
+      # The server's own copies of the data (below), a folder of their own: point it at another disk
+      # (`./backups:/backups`, owned by uid 65532) to keep them when the data volume is lost.
+      - reissbrett-backups:/backups
     # Loopback only: ports Docker publishes bypass a host firewall. Caddy (below) is the way in.
     ports:
       - "127.0.0.1:47900:47900"
@@ -59,5 +67,6 @@ services:
 
 volumes:
   reissbrett-data:
+  reissbrett-backups:
   caddy-data:
   caddy-config:

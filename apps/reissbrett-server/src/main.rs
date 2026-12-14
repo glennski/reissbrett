@@ -53,6 +53,7 @@ fn main() -> ExitCode {
     // Between stop signals, now and then write what the process holds to the log (memory.rs).
     loop {
         running.log_memory();
+        running.back_up();
         match stopped.recv_timeout(std::time::Duration::from_secs(30)) {
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
             _ => break,

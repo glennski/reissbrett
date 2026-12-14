@@ -10,7 +10,7 @@ use reissbrett_engine::live::Published;
 use serde_json::{Value, json};
 
 use crate::accounts::Account;
-use crate::oauth_tests::{Resp, connect, connect_as, request, serve_with};
+use crate::oauth_tests::{Resp, connect, connect_as, request};
 use crate::test_util::{TempDir, publish, pump, session};
 use crate::web::mcp::{AccountFiles, FileRef};
 

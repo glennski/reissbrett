@@ -121,6 +121,13 @@ pub struct Config {
     pub max_open_files_per_workspace: usize,
     /// An agent workspace leaves a file it has not used for this many seconds.
     pub workspace_idle_leave_secs: u64,
+    /// Back up the data directory while the server runs, every this many hours (0, the default:
+    /// never; the systemd install and the Docker compose file turn it on). Needs `backup_dir`.
+    pub backup_every_hours: u64,
+    /// How many backups are kept; the oldest go first.
+    pub backup_keep: usize,
+    /// Where the backups go: a folder outside the data directory, ideally on another disk.
+    pub backup_dir: Option<PathBuf>,
 }
 
 impl Default for Config {
@@ -163,6 +170,9 @@ impl Default for Config {
             memory_budget_mb: 0,
             max_open_files_per_workspace: 6,
             workspace_idle_leave_secs: 300,
+            backup_every_hours: 0,
+            backup_keep: 7,
+            backup_dir: None,
         }
     }
 }
@@ -226,6 +236,9 @@ impl Config {
             memory_budget_mb,
             max_open_files_per_workspace,
             workspace_idle_leave_secs,
+            backup_every_hours,
+            backup_keep,
+            backup_dir,
         );
         Ok(())
     }
@@ -391,6 +404,7 @@ impl Config {
             ("max_plugins_mb", self.max_plugins_mb),
             ("max_open_files_per_workspace", self.max_open_files_per_workspace as u64),
             ("workspace_idle_leave_secs", self.workspace_idle_leave_secs),
+            ("backup_keep", self.backup_keep as u64),
         ] {
             if v == 0 {
                 return Err(format!("`{name}` must be at least 1"));
@@ -406,6 +420,12 @@ impl Config {
         if self.shrink_batch_kib > MAX_SHRINK_BATCH_KIB {
             return Err(format!("`shrink_batch_kib` is at most {MAX_SHRINK_BATCH_KIB} (0 turns it off)"));
         }
+        if self.backup_every_hours > 0 {
+            let Some(dir) = &self.backup_dir else { return Err("`backup_every_hours` needs `backup_dir`".into()) };
+            if dir.starts_with(&self.data) || self.data.starts_with(dir) {
+                return Err("`backup_dir` must be a folder of its own, outside the data directory (and not holding it)".into());
+            }
+        }
         // A bundle travels in one message (at most 64 MiB) next to its entry.
         if self.max_plugin_mb > 32 {
             return Err("`max_plugin_mb` is at most 32".into());
@@ -417,6 +437,17 @@ impl Config {
     }
 
     /// The store's part.
+    /// The backup schedule, when backups are on.
+    pub fn backup_plan(&self) -> Option<crate::backup::Plan> {
+        let dir = self.backup_dir.clone().filter(|_| self.backup_every_hours > 0)?;
+        Some(crate::backup::Plan {
+            data: self.data.clone(),
+            dir,
+            every: std::time::Duration::from_secs(self.backup_every_hours * 3600),
+            keep: self.backup_keep,
+        })
+    }
+
     pub fn keep(&self) -> crate::web::mcp::Keep {
         crate::web::mcp::Keep {
             max_open: self.max_open_files_per_workspace,
