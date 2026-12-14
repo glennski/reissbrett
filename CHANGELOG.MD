@@ -1,5 +1,67 @@
 # Changelog
 
+## [0.21.2] - unreleased
+
+Version 0.21.2 stops the server from filling its memory. Opening one 180 MB file took 2.4 GB of RAM,
+and the memory stayed taken after everyone had left; agents that build designs opened more files
+and never let go of them. It now takes about a fifth of that, gives it back, and the server keeps
+backups of its own data.
+
+### Fixed
+- **A big file no longer needs ten times its size in server memory.** A saved file holds one value per
+  property of every node; read into parsed values they took about ten times their text, and the server
+  held that while it opened the file and again when it saved it. The values now stay the JSON text
+  they were written as and are parsed when a change is applied or merged. Measured on a 34,000-layer
+  file of 181 MB: opening it peaked at 2.4 GB before and 0.45 GB now; the wire format is unchanged, so
+  apps and servers of other versions still work together.
+- **The memory comes back.** The server's allocator is now mimalloc and returns freed memory at once
+  (the image and the systemd unit set `MIMALLOC_PURGE_DELAY=0`); a file everyone left is dropped from
+  memory after a minute by a timer, not only when someone connects next; restoring a file builds it
+  once instead of twice.
+- **Agents do not pile up open files.** An agent workspace (MCP) keeps at most
+  `max_open_files_per_workspace` (6) files open and closes the one used least recently to open
+  another; a file not used for `workspace_idle_leave_secs` (300) is closed. The next call that names a
+  closed file opens it again, so an agent notices nothing.
+- **Near its limit the server sheds load.** From 80% of the memory it may use, the server ends the
+  agent workspace nobody has asked anything of for the longest, every 30 seconds, and answers new
+  workspaces with a 503 until it is below 65% again. It tells in the log (`event=memory_level`).
+
+### Added
+- **A server memory report.** Every five minutes, and whenever the resident size moves by 128 MiB, the
+  log gets an `event=memory` line (process size, connections and their queues, open files and
+  backlogs, agent workspaces, and what the image, text and blur caches hold), plus
+  `event=memory_room` and `event=memory_workspace` lines for the largest.
+- **Memory settings.** `memory_budget_mb` (0: the container's limit or the machine's memory) sizes what
+  a server caches; a server keeps far less than a desktop (decoded images 16 to 128 MiB, 200 undo
+  steps, at most four render threads). `max_open_files_per_workspace` and `workspace_idle_leave_secs`
+  as above. The packaged compose files cap the container at 3500m (`REISSBRETT_MEM_LIMIT`).
+- **Server backups.** `backup_every_hours`, `backup_keep` and `backup_dir` make the server copy its
+  data directory while it runs, into `reissbrett-YYYYMMDD-HHMMSS` folders, keeping the newest few. The
+  Docker compose files turn it on: every 24 hours into a `/backups` volume, seven kept. A copy
+  of a running server restores but may miss a file's changes since its last compaction (see *Backups*
+  in `docs/server.md`), and it does not replace a copy on another disk.
+- **Files nobody shows leave their live session.** A shared file in a tab that is in the background
+  for two minutes is left (`collab.pause`); the server then holds nothing for it. Showing the tab
+  joins again (`collab.reconnect`, now with an optional `session`), and a notice at the top says the
+  file is being updated while what changed meanwhile arrives. The tab keeps the file as it was and
+  shows no "connection lost"; your own changes made in between go on top, as after a lost connection.
+- **The desktop app sizes its caches to the computer.** The image cache and the undo history grow with
+  the installed memory (128 MiB to 1 GiB of images), instead of one fixed size for every machine.
+
+### Known gaps
+- **Joining again after a pause downloads the file again.** It takes the whole file as it is now, not
+  only what changed; a cache of the file in the browser (so a pause costs only the difference) is not
+  built yet. For a file of several hundred MB expect a wait, with the notice shown.
+- **Only sessions of files a tab joined are paused.** A file you host yourself is never paused, and a
+  tab shown in a second window counts as shown.
+- **The memory limit guard ends agent workspaces only.** People's open files and their connections are
+  never ended by it.
+- **The command line (`reissbrett-cli`) keeps the desktop cache sizes.** Only the server and the
+  desktop app size them.
+- **macOS and FreeBSD memory detection is not tried here.** The app reads the installed memory with
+  the system's own call on Windows, Linux and macOS, and `sysctl` on FreeBSD; if it can't, the fixed
+  defaults stay. Only the Windows and Linux readings were built and run for this version.
+
 ## [0.21.1] - unreleased
 
 Version 0.21.1 finishes the glass look in the browser and the server image, and gives waiting a clear

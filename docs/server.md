@@ -52,7 +52,17 @@ Releases also ship it ready-built for Linux (`reissbrett-server-<version>-linux-
   out. Below it come `event=memory_room` (the files with the largest backlogs) and
   `event=memory_workspace` lines (the agent sessions with the most open files). To see a leak, compare
   the lines over a day against the number of workspaces and open files. The packaged compose files
-  also cap the container's memory (`REISSBRETT_MEM_LIMIT`, 3500m) and set `MALLOC_ARENA_MAX=2`.
+  also cap the container's memory (`REISSBRETT_MEM_LIMIT`, 3500m).
+- What keeps the memory down: a property value of a file is held as the text it was saved as and
+  parsed only when a change is applied (opening a file takes a few times its size, not ten);
+  the allocator (mimalloc, with `MIMALLOC_PURGE_DELAY=0` in the image and the systemd unit) gives
+  freed memory back at once; a file everyone left is dropped after a minute; the caches (images,
+  text layouts, undo history) are sized to `memory_budget_mb`; an agent workspace keeps at most
+  `max_open_files_per_workspace` files open and leaves ones idle for `workspace_idle_leave_secs`;
+  and an app's tab that is in the background for two minutes leaves its live session (the tab keeps
+  the file and joins again when shown). From 80% of the memory limit the server ends the idlest
+  agent workspace every 30 seconds and starts no new one (`event=memory_level level=Short`, and a
+  503 "the server is short of memory" to the agent) until it is below 65% again.
 - `GET /healthz` on the same port answers `200 ok` (on any path ending in `/healthz`), for uptime
   checks; nothing else listens.
 - Stop it like any service (Ctrl+C, `systemctl stop`, `docker stop`, `kill`): on SIGTERM, SIGINT
