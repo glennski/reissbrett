@@ -455,6 +455,9 @@ are errors):
 | `web_url` | (none) | Where your browser build is served (`https://reissbrett.example.com/app/`): the team list's browser links point there |
 | `web_dir` | (none) | The web client's files (a folder with `index.html`), served to signed-in people; turns [accounts](#accounts-and-the-web-client) on |
 | `accounts` | false | Accounts, sign-in and first-run setup (on too whenever `web_dir` is set) |
+| `memory_budget_mb` | 0 (auto) | The memory the server may use, in MiB. It sizes the caches (decoded images, text layouts, glass blur, undo history) a server keeps; a tenth to a third of what a desktop keeps. 0: the container's limit (cgroup) or the machine's memory, read at start |
+| `max_open_files_per_workspace` | 6 | Agent (MCP) workspaces: files one workspace keeps open at once. Opening another closes the one used least recently; a later call that names it opens it again, so an agent never notices |
+| `workspace_idle_leave_secs` | 300 | Agent workspaces: a file not used for this long is closed (the workspace itself ends after 30 idle minutes) |
 
 Each key can also come from the environment, as `REISSBRETT_SERVER_` and the key in capitals
 (`public_url` is `REISSBRETT_SERVER_PUBLIC_URL`, `max_file_mb` is `REISSBRETT_SERVER_MAX_FILE_MB`):
