@@ -5954,6 +5954,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "reissbrett-agent",
  "reissbrett-collab-net",
+ "reissbrett-doc",
  "reissbrett-engine",
  "reissbrett-format",
  "reissbrett-text",
