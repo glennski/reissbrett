@@ -23,6 +23,7 @@ mod tools;
 
 use std::collections::HashMap;
 use std::net::SocketAddr;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -148,6 +149,19 @@ struct Entry {
     last: u64,
     /// The read-only development profile (`/mcp/dev`), kept apart from the app's editing workspace.
     dev: bool,
+    /// How many files the session has open (kept by its thread, read by the memory report).
+    open: Arc<AtomicUsize>,
+}
+
+/// What the memory report says about one workspace.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WorkspaceStat {
+    /// The first characters of its account's id.
+    pub account: String,
+    pub dev: bool,
+    pub open_files: usize,
+    /// Seconds since its last request.
+    pub idle_secs: u64,
 }
 
 /// The workspaces, the files they act on and how often each token asks.
@@ -198,6 +212,19 @@ impl Mcp {
     /// Workspaces open now.
     pub fn open_sessions(&self) -> usize {
         self.workspaces.lock().unwrap_or_else(PoisonError::into_inner).len()
+    }
+
+    /// Each workspace's open files and idle time, at second `at`.
+    pub fn workspaces(&self, at: u64) -> Vec<WorkspaceStat> {
+        let g = self.workspaces.lock().unwrap_or_else(PoisonError::into_inner);
+        g.iter()
+            .map(|e| WorkspaceStat {
+                account: short(&e.account).to_string(),
+                dev: e.dev,
+                open_files: e.open.load(Ordering::Relaxed),
+                idle_secs: at.saturating_sub(e.last),
+            })
+            .collect()
     }
 
     /// Whether the token `key` (a hash) may make another request this minute.
@@ -256,13 +283,30 @@ impl Mcp {
             log::error!("can't make a hello token: {e}");
             HttpResponse::text(500, "can't start a session\n")
         })?;
-        let env = Env { account: who.clone(), files: self.files.clone(), local, hello, agent: format!("{display} (for {})", who.name), dev };
+        let open = Arc::new(AtomicUsize::new(0));
+        let env = Env {
+            account: who.clone(),
+            files: self.files.clone(),
+            local,
+            hello,
+            agent: format!("{display} (for {})", who.name),
+            dev,
+            open: open.clone(),
+        };
         std::thread::Builder::new().name("reissbrett-mcp-session".into()).spawn(move || run_session(&inbox, &env)).map_err(|e| {
             log::error!("can't start an MCP session: {e}");
             HttpResponse::text(500, "can't start a session\n")
         })?;
         log::info!("MCP workspace started for account {} (app {})", short(&who.id), short(&granted.client));
-        g.push(Entry { account: who.id.clone(), client: granted.client.clone(), origin: granted.family.clone(), jobs: jobs.clone(), last: at, dev });
+        g.push(Entry {
+            account: who.id.clone(),
+            client: granted.client.clone(),
+            origin: granted.family.clone(),
+            jobs: jobs.clone(),
+            last: at,
+            dev,
+            open,
+        });
         Ok((jobs, true))
     }
 }
@@ -278,6 +322,8 @@ struct Env {
     agent: String,
     /// The read-only development profile.
     dev: bool,
+    /// Where the session says how many files it has open.
+    open: Arc<AtomicUsize>,
 }
 
 /// The session's thread: the engine session lives here and answers one request at a time until
@@ -285,7 +331,7 @@ struct Env {
 fn run_session(inbox: &Receiver<Job>, env: &Env) {
     let roots = Roots::new(&[], &[]).map(|r| r.with_allowed_servers(vec![format!("ws://{}/", env.local)]));
     let Ok(roots) = roots else { return };
-    let tools = AccountTools::new(env.account.clone(), env.files.clone(), env.local, env.hello.clone());
+    let tools = AccountTools::new(env.account.clone(), env.files.clone(), env.local, env.hello.clone(), env.open.clone());
     let profile = if env.dev { Profile::DevRead } else { Profile::Full };
     // The files this session joins are joined by an AI agent: people in them see it as one.
     reissbrett_collab::message::set_agent_client(true);

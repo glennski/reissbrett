@@ -43,6 +43,16 @@ Releases also ship it ready-built for Linux (`reissbrett-server-<version>-linux-
   never keys, tokens or what files contain; what the operator watches for comes as `key=value`
   lines (`event=published file=… bytes=… ip=… by=public`, `event=refused ip=… reason=…`,
   `event=report`, `event=expired`, `event=blocked`).
+- Memory: at start, every five minutes and whenever the resident size moves by 128 MiB, the log
+  gets an `event=memory` line: `rss_mb`, `peak_mb` and `swap_mb` of the process (Linux only), then what
+  the server itself keeps (`conns`, `queued_mb`, `rooms` and `room_log_mb` for open files and their
+  backlogs, `workspaces` and `workspace_files` for agents' MCP sessions), and what the process-wide
+  caches hold (`img_decoded_mb`, `img_padded_mb`, `img_anim_mb`, `glass_mb`, `text_layouts`, `fonts`,
+  `font_heap_mb`). The caches and loaded fonts only give memory back when new entries push old ones
+  out. Below it come `event=memory_room` (the files with the largest backlogs) and
+  `event=memory_workspace` lines (the agent sessions with the most open files). To see a leak, compare
+  the lines over a day against the number of workspaces and open files. The packaged compose files
+  also cap the container's memory (`REISSBRETT_MEM_LIMIT`, 3500m) and set `MALLOC_ARENA_MAX=2`.
 - `GET /healthz` on the same port answers `200 ok` (on any path ending in `/healthz`), for uptime
   checks; nothing else listens.
 - Stop it like any service (Ctrl+C, `systemctl stop`, `docker stop`, `kill`): on SIGTERM, SIGINT

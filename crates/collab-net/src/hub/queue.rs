@@ -221,6 +221,8 @@ pub(super) enum HubIn {
     LocalMsg(ClientMsg),
     /// The person hosting removes client `id` from their file (app sessions).
     Remove(u32),
+    /// What each open file holds ([`RoomStat`](super::RoomStat)), sent back on the channel.
+    Stats(std::sync::mpsc::Sender<Vec<super::RoomStat>>),
     /// Cut every connection without a word (tests: a network failure).
     #[cfg(test)]
     Cut,

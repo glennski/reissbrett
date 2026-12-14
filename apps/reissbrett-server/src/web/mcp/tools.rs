@@ -5,6 +5,7 @@
 use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use reissbrett_mcp::{Backend, Extension, ToolResult};
@@ -25,11 +26,18 @@ pub struct AccountTools {
     hello: String,
     /// The account's files this workspace has open: file id → the engine's document id.
     open: HashMap<String, u64>,
+    /// How many of them, for the server's memory report (the map lives on the session's thread).
+    open_count: Arc<AtomicUsize>,
 }
 
 impl AccountTools {
-    pub fn new(account: Account, files: Arc<dyn AccountFiles>, local: SocketAddr, hello: String) -> AccountTools {
-        AccountTools { account, files, local, hello, open: HashMap::new() }
+    pub fn new(account: Account, files: Arc<dyn AccountFiles>, local: SocketAddr, hello: String, open_count: Arc<AtomicUsize>) -> AccountTools {
+        AccountTools { account, files, local, hello, open: HashMap::new(), open_count }
+    }
+
+    /// Tell the memory report how many files are open now.
+    fn counted(&self) {
+        self.open_count.store(self.open.len(), Ordering::Relaxed);
     }
 
     fn mine(&self) -> Result<Vec<FileRef>, String> {
@@ -107,9 +115,11 @@ impl AccountTools {
                 return Ok((document, true));
             }
             self.open.remove(&file.id);
+            self.counted();
         }
         let document = self.join(b, file)?;
         self.open.insert(file.id.clone(), document);
+        self.counted();
         Ok((document, false))
     }
 
@@ -146,6 +156,7 @@ impl AccountTools {
         let Some(document) = self.open.remove(&file.id) else {
             return Ok(ToolResult::json(&json!({"file": file_json(&file), "closed": false, "reason": "it wasn't open"})));
         };
+        self.counted();
         let docs = run(b, "doc.list", json!({}))?;
         let index = docs
             .as_array()
@@ -165,6 +176,7 @@ impl AccountTools {
         let docs = docs.as_array().cloned().unwrap_or_default();
         // A file whose tab is gone is no longer open.
         self.open.retain(|_, d| docs.iter().any(|x| x.get("id").and_then(Value::as_u64) == Some(*d)));
+        self.counted();
         let names: HashMap<String, String> = self.mine()?.into_iter().map(|f| (f.id, f.name)).collect();
         let mut open: Vec<Value> = self
             .open

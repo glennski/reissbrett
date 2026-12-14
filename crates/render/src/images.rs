@@ -621,6 +621,21 @@ fn anim_cache() -> &'static Mutex<AnimCache> {
     C.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
+/// Bytes the process-wide image caches hold now (for an operator's memory report).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CacheBytes {
+    pub decoded: u64,
+    pub padded: u64,
+    pub animations: u64,
+}
+
+/// What the image caches hold now. They never shrink by themselves: only new entries push old ones out.
+pub fn cache_bytes() -> CacheBytes {
+    let pixmaps = |c: &Mutex<PixmapCache>| c.lock().unwrap_or_else(std::sync::PoisonError::into_inner).bytes;
+    let animations = anim_cache().lock().unwrap_or_else(std::sync::PoisonError::into_inner).values().flatten().map(|a| a.bytes()).sum();
+    CacheBytes { decoded: pixmaps(cache()), padded: pixmaps(padded_cache()), animations }
+}
+
 /// The animated GIF `hash`'s frames for `filters` and `profile`, decoded on first use and cached;
 /// `None` for anything that doesn't move.
 pub fn animation(hash: &str, data: Option<&ImageData>, filters: &ImageFilters, profile: ColorProfile) -> Option<Arc<Animation>> {

@@ -664,6 +664,11 @@ impl ShapeCache {
     }
 }
 
+/// Bytes the glass shape cache holds now.
+pub fn cache_bytes() -> u64 {
+    shape_cache().lock().unwrap_or_else(std::sync::PoisonError::into_inner).held
+}
+
 fn shape_cache() -> &'static Mutex<ShapeCache> {
     static C: OnceLock<Mutex<ShapeCache>> = OnceLock::new();
     C.get_or_init(|| Mutex::new(ShapeCache::new(MAX_CACHED_BYTES)))

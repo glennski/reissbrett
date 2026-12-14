@@ -132,6 +132,19 @@ impl Room {
     }
 }
 
+/// What one open file holds in memory (for an operator's memory report).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RoomStat {
+    pub file: String,
+    pub people: usize,
+    /// Changes accepted so far.
+    pub seq: u64,
+    /// The recent batches kept for clients that were away ([`Server::log_bytes`]; an estimate).
+    pub log_bytes: usize,
+    pub nodes: usize,
+    pub images: usize,
+}
+
 /// Why a client of another protocol version is refused.
 fn unsupported(protocol: u32) -> String {
     format!("protocol {protocol} isn't supported (this server speaks {PROTOCOL})")
@@ -272,6 +285,20 @@ impl<B: Backend> Hub<B> {
                 {
                     log::info!("live session: couldn't remove client {id}: {why}");
                 }
+            }
+            HubIn::Stats(tx) => {
+                let rooms = self.rooms.iter().map(|(file, r)| {
+                    let doc = r.server.document();
+                    RoomStat {
+                        file: file.clone(),
+                        people: r.server.peers().count(),
+                        seq: r.server.seq(),
+                        log_bytes: r.server.log_bytes(),
+                        nodes: doc.node_count(),
+                        images: doc.images.len(),
+                    }
+                });
+                let _ = tx.send(rooms.collect());
             }
             #[cfg(test)]
             HubIn::Cut => {
@@ -866,6 +893,8 @@ mod queue_tests;
 
 #[cfg(test)]
 mod barred_tests;
+#[cfg(test)]
+mod stats_tests;
 
 #[cfg(test)]
 mod preauth_tests;

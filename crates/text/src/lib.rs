@@ -66,6 +66,23 @@ fn layout_cache() -> &'static std::sync::Mutex<LayoutCache> {
     C.get_or_init(Default::default)
 }
 
+/// What the text engine keeps in memory (for an operator's memory report).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Memory {
+    /// Layouts in the cache.
+    pub layouts: usize,
+    /// Faces in the font database, and the heap bytes of their files.
+    pub faces: usize,
+    pub font_bytes: u64,
+}
+
+/// What the text engine keeps now.
+pub fn memory() -> Memory {
+    let layouts = layout_cache().lock().unwrap_or_else(std::sync::PoisonError::into_inner).len;
+    let (faces, font_bytes) = fontdb::loaded_faces();
+    Memory { layouts, faces, font_bytes }
+}
+
 static LAYOUT_GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// Forget cached layouts (after fonts were added). Bumps [`layout_generation`].

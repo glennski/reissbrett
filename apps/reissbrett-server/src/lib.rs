@@ -16,6 +16,7 @@ pub mod codes;
 pub mod config;
 pub mod directory;
 pub mod disk;
+pub mod memory;
 pub mod store;
 pub mod web;
 
@@ -35,9 +36,22 @@ use crate::web::oauth::{Origin, http_origin};
 /// restarting (their apps reconnect once it is back).
 pub struct Running {
     hosting: Hosting,
+    /// The web service, when accounts are on (it holds the agents' workspaces).
+    web: Option<Arc<WebService>>,
+    memory: memory::Watch,
 }
 
 impl Running {
+    /// Write the memory report to the log when one is due (see [`memory`]); call it now and then.
+    pub fn log_memory(&mut self) {
+        if !self.memory.due(memory::process().map(|p| p.rss)) {
+            return;
+        }
+        for line in memory::lines(&self.hosting, self.web.as_ref().map(|w| w.mcp()), store::now()) {
+            log::info!("{line}");
+        }
+    }
+
     /// Where it listens.
     pub fn addr(&self) -> SocketAddr {
         self.hosting.addr()
@@ -135,11 +149,13 @@ fn launch(cfg: &Config, recheck: Option<std::time::Duration>, agent_files: Optio
         let origin = Origin::new(cfg.public()?.map(|e| http_origin(&e)), http_origin(&public), addr);
         let files = agent_files.unwrap_or_else(|| Arc::new(StoreFiles::new(store.clone())));
         let web = WebService::new(accounts, store.clone(), cfg.web_dir.clone(), public.secure).with_agents(origin, files, loopback(addr));
-        Hosting::serve_with_http(listener, store, cfg.net(), Arc::new(web))
+        let web = Arc::new(web);
+        Hosting::serve_with_http(listener, store, cfg.net(), web.clone()).map(|h| (h, Some(web)))
     } else {
-        Hosting::serve(listener, store, cfg.net())
+        Hosting::serve(listener, store, cfg.net()).map(|h| (h, None))
     }
     .map_err(|e| format!("can't start serving: {e}"))?;
+    let (hosting, web) = hosting;
     log::info!(
         "reissbrett-server {}: {files} file{} in {}; listening on {addr}; links name {}",
         env!("CARGO_PKG_VERSION"),
@@ -150,7 +166,7 @@ fn launch(cfg: &Config, recheck: Option<std::time::Duration>, agent_files: Optio
     if addr.ip().is_loopback() && cfg.public_url.is_none() {
         log::info!("only this machine can connect: listen on 0.0.0.0:{} (or behind a reverse proxy) to share", addr.port());
     }
-    Ok(Running { hosting })
+    Ok(Running { hosting, web, memory: memory::Watch::default() })
 }
 
 #[cfg(test)]

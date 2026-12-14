@@ -26,6 +26,9 @@ reissbrett-plugin = { workspace = true }
 # The agents MCP over HTTP serves: a headless engine session per MCP session (docs/server-accounts.md).
 reissbrett-mcp = { workspace = true }
 reissbrett-engine = { workspace = true }
+# What the process-wide caches hold, for the memory report (memory.rs).
+reissbrett-render = { workspace = true }
+reissbrett-text = { workspace = true }
 log = { workspace = true }
 # The week a library analytics count falls in.
 chrono = { workspace = true }

@@ -737,6 +737,24 @@ pub fn db() -> &'static RwLock<FontDb> {
     raw_db()
 }
 
+/// Faces the shared database holds and the heap bytes of their font files (files built into the
+/// program and shared files counted once), without starting the database: `(0, 0)` before first use.
+/// A face is never dropped, so this only grows.
+pub fn loaded_faces() -> (usize, u64) {
+    let Some(db) = DB.get() else { return (0, 0) };
+    let db = db.read().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut seen = std::collections::HashSet::new();
+    let heap = db
+        .faces
+        .iter()
+        .filter_map(|f| match &f.bytes {
+            FontBytes::Shared(b) if seen.insert(Arc::as_ptr(b)) => Some(b.len() as u64),
+            _ => None,
+        })
+        .sum();
+    (db.faces.len(), heap)
+}
+
 /// Initialize and return the shared database, loading valid embedded faces exactly once.
 fn raw_db() -> &'static RwLock<FontDb> {
     DB.get_or_init(|| {

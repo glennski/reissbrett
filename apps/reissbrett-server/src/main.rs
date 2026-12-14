@@ -46,7 +46,14 @@ fn main() -> ExitCode {
             std::thread::park();
         }
     }
-    let _ = stopped.recv();
+    // Between stop signals, now and then write what the process holds to the log (memory.rs).
+    loop {
+        running.log_memory();
+        match stopped.recv_timeout(std::time::Duration::from_secs(30)) {
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+            _ => break,
+        }
+    }
     log::info!("stopping: saving open files and telling everyone the server is restarting");
     running.stop();
     log::info!("stopped");
