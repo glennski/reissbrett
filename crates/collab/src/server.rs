@@ -181,10 +181,15 @@ impl Server {
     /// client id space already used in the document (by layers, styles, variables, collections,
     /// modes or comments), so ids from earlier sessions are never handed out again.
     pub fn new(doc: Document, token: impl Into<String>, limits: Limits) -> Server {
-        let next_client = doc.highest_id_space().saturating_add(1);
+        Server::around(Replica::new(doc), token, limits)
+    }
+
+    /// A session around a replica that is already built (so a restored file isn't built twice).
+    fn around(state: Replica, token: impl Into<String>, limits: Limits) -> Server {
+        let next_client = state.document().highest_id_space().saturating_add(1);
         Server {
             session: new_session_id(),
-            state: Replica::new(doc),
+            state,
             seq: 0,
             token: token.into(),
             limits,
@@ -236,8 +241,7 @@ impl Server {
     /// (clients then catch up with a snapshot).
     pub fn restore(state: SessionState, token: impl Into<String>, limits: Limits) -> Result<Server, Error> {
         let (replica, left_out, review_clamped) = Replica::from_snapshot_leaving_out(state.snapshot)?;
-        let mut server = Server::new(replica.document().clone(), token, limits);
-        server.state = replica;
+        let mut server = Server::around(replica, token, limits);
         server.session = state.session;
         server.seq = state.seq;
         // A counter stuck at the top (saved while an out-of-range id in the document blocked
