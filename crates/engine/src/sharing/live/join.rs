@@ -80,6 +80,17 @@ fn reconnect(s: &mut Session, _: &Value) -> Result<Value> {
     Ok(json!({"status": s.live().status.id()}))
 }
 
+/// Leave a session whose file nobody looks at (the app does it for tabs in the background).
+fn pause(s: &mut Session, p: &Value) -> Result<Value> {
+    const CMD: &str = "collab.pause";
+    let id = match get(p, "session") {
+        Some(v) => v.as_u64().ok_or_else(|| bad(CMD, "`session` must be a session id (`collab.peers` lists them)"))?,
+        None => s.live.shown(s.tab()).ok_or_else(|| bad(CMD, "this file has no live session to pause"))?,
+    };
+    s.live_pause(CMD, id)?;
+    Ok(json!({"status": "paused"}))
+}
+
 fn stop(s: &mut Session, p: &Value) -> Result<Value> {
     // A file shared online stays its owner's on the server: stopping takes the others' links (and
     // their codes) away, which disconnects whoever joined with them, and the owner stays in the
@@ -231,6 +242,13 @@ pub fn specs() -> Vec<CommandSpec> {
             "{} → {status}: for the open file's session when it is disconnected: a reconnect that is waiting tries now, and a session that couldn't go on (`failed`, the file open in its tab) is joined again there, what you changed since going on top (your whole version opening beside it when some of it can't). Refused when nothing was lost",
             false,
             reconnect
+        ),
+        spec!(
+            "collab.pause",
+            "Pause live session",
+            "{session? (a session's id from `collab.peers`'s `sessions`; default: the open file's session)} → {status: \"paused\"}: leave the session while nobody looks at its file. The tab keeps the file as it is and the server lets go of what it held for it; `collab.reconnect` (the app does it when the tab is shown again) joins it again, and what others changed meanwhile arrives then, with your own changes on top. Refused while your last changes are still being sent, and for a session that isn't one this app joined",
+            false,
+            pause
         ),
         spec!(
             "collab.leave",

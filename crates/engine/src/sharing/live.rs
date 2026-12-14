@@ -172,6 +172,9 @@ pub struct Live {
     last_batch: Option<u64>,
     /// You were in this session and aren't now: what joining it again takes (`collab.reconnect`).
     stranded: Option<Stranded>,
+    /// The session is being joined again after a pause (`collab.pause`): what the tab shows is the
+    /// file as it was, and the changes made meanwhile are on their way.
+    pub resuming: bool,
     /// The id of the file of your account this session is (`account.files.open`): it is saved on
     /// the server as you edit, so it has nothing to save, and it has no invite link to share.
     pub account: Option<String>,
@@ -253,7 +256,12 @@ impl Live {
     /// You were in this session and aren't now: the connection dropped and it is trying again, or
     /// it can't go on by itself. What you do in its tab isn't reaching anyone.
     pub fn disconnected(&self) -> bool {
-        matches!(self.status, Status::Reconnecting { .. }) || self.stranded.is_some()
+        matches!(self.status, Status::Reconnecting { .. }) || (self.stranded.is_some() && self.status != Status::Paused)
+    }
+
+    /// The session was left on purpose and is joined again by showing the file (`collab.pause`).
+    pub fn paused(&self) -> bool {
+        self.status == Status::Paused && self.stranded.is_some()
     }
 
     /// The session can be joined again in its tab (`collab.reconnect`).

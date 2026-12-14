@@ -409,6 +409,56 @@ fn a_session_that_cant_go_on_stays_on_its_tab_and_merges_when_it_joins_again() {
 }
 
 #[test]
+fn a_session_nobody_looks_at_leaves_the_server_and_catches_up_when_shown_again() {
+    let mut room = Room::new(base(), 2, 7);
+    let (f, r) = frame_and_rect(room.server.document());
+    let uid = room.s(0).ds().unwrap().uid;
+    let tabs = room.s(0).docs.len();
+    let left = room.people[0].script.lock().unwrap().left;
+    // What is still on its way goes first: pausing then would leave it unconfirmed.
+    room.s(0).execute("node.set", &json!({"id": r, "props": {"name": "Mine"}})).unwrap();
+    assert!(room.s(0).execute("collab.pause", &json!({})).is_err(), "the edit is not confirmed yet");
+    assert_eq!(room.s(0).live().status, Status::Live);
+    room.settle();
+    assert_eq!(room.s(0).execute("collab.pause", &json!({})).unwrap()["status"], "paused");
+    assert_eq!(room.people[0].script.lock().unwrap().left, left + 1, "the link let go of the session");
+    // The tab keeps the file and says nothing is wrong: it is not a lost connection.
+    let live = room.s(0).live();
+    assert!(live.paused() && live.rejoinable() && !live.disconnected() && live.doc_uid == Some(uid));
+    assert_eq!(room.s(0).docs.len(), tabs);
+    assert_eq!(room.s(0).docs.iter().find(|d| d.uid == uid).unwrap().doc.node(r).unwrap().name, "Mine");
+    let gone = room.server.leave(room.people[0].id);
+    room.route(gone);
+    room.people[0].online = false;
+    // Others carry on without it.
+    room.s(1).execute("transform.move", &json!({"ids": [f], "dx": 5, "dy": 5})).unwrap();
+    room.settle();
+    let moved = room.server.document().node(f).unwrap().transform;
+    // Showing the file again joins it, as the same client, and asks for the file as it is now.
+    assert_eq!(room.s(0).execute("collab.reconnect", &json!({})).unwrap()["status"], "connecting");
+    assert!(room.s(0).live().resuming);
+    let resumed = room.people[0].script.lock().unwrap().resumed.expect("as who you were");
+    assert_eq!((resumed.client_id, resumed.seq), (room.people[0].id, u64::MAX));
+    room.welcome_as(0, Some(resumed));
+    room.settle();
+    room.check();
+    let s = room.s(0);
+    assert_eq!(s.live().status, Status::Live);
+    assert!(!s.live().resuming && !s.live().paused());
+    assert_eq!(s.docs.len(), tabs, "no copy: nothing changed here meanwhile");
+    assert_eq!(s.docs.iter().find(|d| d.uid == uid).unwrap().doc.node(f).unwrap().transform, moved, "what the others did meanwhile is in");
+}
+
+#[test]
+fn only_a_live_session_that_was_joined_can_be_paused() {
+    let mut room = Room::new(base(), 1, 7);
+    room.disconnect(0);
+    assert!(room.s(0).execute("collab.pause", &json!({})).is_err(), "a lost connection is not a pause");
+    let mut alone = Session::new();
+    assert!(alone.execute("collab.pause", &json!({})).is_err(), "a file with no session has nothing to pause");
+}
+
+#[test]
 fn the_same_thing_changed_both_ways_keeps_the_others_and_opens_your_version_beside_it() {
     let mut room = Room::new(base(), 2, 7);
     let (f, r) = frame_and_rect(room.server.document());
