@@ -41,12 +41,37 @@ pub struct Running {
     web: Option<Arc<WebService>>,
     memory: memory::Watch,
     backups: backup::Schedule,
+    /// The memory the server may use, in bytes, and how it stands against it.
+    limit: u64,
+    level: memory::Level,
 }
 
 impl Running {
     /// Start a backup when one is due (see [`backup`]); call it now and then.
     pub fn back_up(&mut self) {
         self.backups.tick();
+    }
+
+    /// Near the memory limit, free what can be freed: the agent workspace nobody asked anything of
+    /// for the longest ends, and no new one starts until memory is back below the limit. Call it now
+    /// and then, with the process's own size.
+    pub fn guard_memory(&mut self) {
+        if let Some(p) = memory::process() {
+            self.guard_memory_at(p.rss);
+        }
+    }
+
+    fn guard_memory_at(&mut self, rss: u64) {
+        let now = memory::level(rss, self.limit, self.level);
+        if now != self.level {
+            log::warn!("event=memory_level level={now:?} rss_mb={} limit_mb={}", rss >> 20, self.limit >> 20);
+        }
+        self.level = now;
+        let Some(mcp) = self.web.as_ref().map(|w| w.mcp()) else { return };
+        mcp.set_short_of_memory(now == memory::Level::Short);
+        if now == memory::Level::Short {
+            mcp.shed_idlest();
+        }
     }
 
     /// Write the memory report to the log when one is due (see [`memory`]); call it now and then.
@@ -182,7 +207,14 @@ fn launch(cfg: &Config, recheck: Option<std::time::Duration>, agent_files: Optio
     if addr.ip().is_loopback() && cfg.public_url.is_none() {
         log::info!("only this machine can connect: listen on 0.0.0.0:{} (or behind a reverse proxy) to share", addr.port());
     }
-    Ok(Running { hosting, web, memory: memory::Watch::default(), backups: backup::Schedule::new(cfg.backup_plan()) })
+    Ok(Running {
+        hosting,
+        web,
+        memory: memory::Watch::default(),
+        backups: backup::Schedule::new(cfg.backup_plan()),
+        limit: memory,
+        level: memory::Level::Fine,
+    })
 }
 
 #[cfg(test)]

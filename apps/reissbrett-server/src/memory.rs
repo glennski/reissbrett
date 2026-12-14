@@ -43,6 +43,26 @@ pub fn process() -> Option<Process> {
     parse_status(&std::fs::read_to_string("/proc/self/status").ok()?)
 }
 
+/// How the resident size stands against the memory the server may use.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Level {
+    #[default]
+    Fine,
+    /// Close to the limit: the server frees what it can and starts no new agent workspace.
+    Short,
+}
+
+/// The level at resident size `rss` of `limit` bytes, given the one before: from 80% of the limit
+/// the server is short of memory, and it is fine again below 65% (so it doesn't flap).
+pub fn level(rss: u64, limit: u64, was: Level) -> Level {
+    let percent = |p: u64| limit / 100 * p;
+    match was {
+        Level::Fine if rss >= percent(80) => Level::Short,
+        Level::Short if rss < percent(65) => Level::Fine,
+        was => was,
+    }
+}
+
 /// The first number of a cgroup limit file (`max` and unreadable values mean no limit).
 fn parse_limit(text: &str) -> Option<u64> {
     text.trim().parse().ok()
@@ -171,6 +191,18 @@ mod tests {
         assert!(w.due(Some(300 << 20)), "a big jump is reported when it happens");
         assert!(!w.due(Some(301 << 20)), "and counts from there");
         assert!(w.due(Some(100 << 20)), "a big drop is reported too");
+    }
+
+    #[test]
+    fn the_server_is_short_of_memory_near_its_limit_and_fine_again_well_below_it() {
+        let gib = 1u64 << 30;
+        assert_eq!(level(gib, 4 * gib, Level::Fine), Level::Fine);
+        assert_eq!(level(7 * gib / 2, 4 * gib, Level::Fine), Level::Short);
+        assert_eq!(level(3 * gib, 4 * gib, Level::Fine), Level::Fine, "75% is not yet short");
+        // In between, it stays as it was: no flapping around one value.
+        assert_eq!(level(3 * gib, 4 * gib, Level::Short), Level::Short);
+        assert_eq!(level(11 * gib / 4, 4 * gib, Level::Fine), Level::Fine);
+        assert_eq!(level(2 * gib, 4 * gib, Level::Short), Level::Fine);
     }
 
     #[test]

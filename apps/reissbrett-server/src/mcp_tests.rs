@@ -302,6 +302,24 @@ fn a_workspace_keeps_a_few_files_open_and_opens_a_closed_one_again_when_it_is_na
 }
 
 #[test]
+fn a_server_short_of_memory_starts_no_new_workspace_until_it_has_room_again() {
+    let (_dir, mut server, _cfg, _files) = start("mcp-short");
+    let addr = server.addr();
+    let (t, _, _) = connect(addr, "files mcp");
+    let token = access(&t);
+    let init = json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "a", "version": "1"}}});
+    let limit = server.limit;
+    let mut first = Agent::start(addr, &token);
+    assert_eq!(first.tool("workspace_status", json!({}))["isError"], false, "a workspace exists");
+    server.guard_memory_at(limit / 100 * 90);
+    // The idlest workspace was ended to give its memory back; asking again starts one, which now waits.
+    let refused = post(addr, &token, None, &json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "workspace_status", "arguments": {}}}));
+    assert_eq!(refused.status, 503, "{}", refused.text());
+    server.guard_memory_at(limit / 100 * 10);
+    assert_eq!(post(addr, &token, None, &init).status, 200, "with room again it starts");
+}
+
+#[test]
 fn what_one_app_has_open_is_not_another_apps() {
     let (_dir, server, cfg, files) = start("mcp-apps");
     let addr = server.addr();

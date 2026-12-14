@@ -23,7 +23,7 @@ mod tools;
 
 use std::collections::HashMap;
 use std::net::SocketAddr;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -176,11 +176,20 @@ pub struct Mcp {
     local: Option<SocketAddr>,
     /// What a workspace keeps open for an agent.
     keep: Keep,
+    /// The server is short of memory (see [`crate::memory::Level`]): no new workspace starts.
+    short_of_memory: AtomicBool,
 }
 
 impl Default for Mcp {
     fn default() -> Self {
-        Mcp { workspaces: Mutex::new(Vec::new()), rate: Mutex::new(HashMap::new()), files: Arc::new(NoFiles), local: None, keep: Keep::default() }
+        Mcp {
+            workspaces: Mutex::new(Vec::new()),
+            rate: Mutex::new(HashMap::new()),
+            files: Arc::new(NoFiles),
+            local: None,
+            keep: Keep::default(),
+            short_of_memory: AtomicBool::new(false),
+        }
     }
 }
 
@@ -199,6 +208,21 @@ impl Mcp {
     pub fn keeping(mut self, keep: Keep) -> Mcp {
         self.keep = keep;
         self
+    }
+
+    /// The server is short of memory (`on`): no new workspace starts until it isn't.
+    pub fn set_short_of_memory(&self, on: bool) {
+        self.short_of_memory.store(on, Ordering::Relaxed);
+    }
+
+    /// End the workspace nobody has asked anything of for the longest, to give its memory back (its
+    /// agent's next call starts a new one and opens its files again). Returns whether there was one.
+    pub fn shed_idlest(&self) -> bool {
+        let mut g = self.workspaces.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(i) = g.iter().enumerate().min_by_key(|(_, e)| e.last).map(|(i, _)| i) else { return false };
+        log::warn!("MCP workspace of account {} ended: the server is short of memory", short(&g[i].account));
+        g.remove(i);
+        true
     }
 
     /// End the workspaces `account` has through `client`.
@@ -284,6 +308,9 @@ impl Mcp {
             let Some(oldest) = g.iter().enumerate().filter(|(_, e)| e.account == who.id).min_by_key(|(_, e)| e.last).map(|(i, _)| i) else { break };
             log::info!("MCP workspace of account {} ended: the account's limit of {PER_ACCOUNT}", short(&who.id));
             g.remove(oldest);
+        }
+        if self.short_of_memory.load(Ordering::Relaxed) {
+            return Err(HttpResponse::text(503, "the server is short of memory; try again in a minute\n"));
         }
         if g.len() >= IN_ALL {
             return Err(HttpResponse::text(503, "too many MCP workspaces on this server; try again later\n"));
