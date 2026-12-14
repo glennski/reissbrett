@@ -56,7 +56,9 @@ impl Budget {
             image_cache,
             animation_cache: image_cache / 2,
             glass_cache: (ram / 128).clamp(32 * MIB, 256 * MIB),
-            layer: (ram / 16).clamp(256 * MIB, 2 * GIB),
+            // Never below the largest single layer there is (16 384 px square, 1 GiB): a smaller budget
+            // would leave nested layers of a big export out.
+            layer: (ram / 8).clamp(GIB, 2 * GIB),
             ..Budget::DEFAULT
         }
     }

@@ -313,7 +313,12 @@ fn a_server_short_of_memory_starts_no_new_workspace_until_it_has_room_again() {
     assert_eq!(first.tool("workspace_status", json!({}))["isError"], false, "a workspace exists");
     server.guard_memory_at(limit / 100 * 90);
     // The idlest workspace was ended to give its memory back; asking again starts one, which now waits.
-    let refused = post(addr, &token, None, &json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "workspace_status", "arguments": {}}}));
+    let refused = post(
+        addr,
+        &token,
+        None,
+        &json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "workspace_status", "arguments": {}}}),
+    );
     assert_eq!(refused.status, 503, "{}", refused.text());
     server.guard_memory_at(limit / 100 * 10);
     assert_eq!(post(addr, &token, None, &init).status, 200, "with room again it starts");

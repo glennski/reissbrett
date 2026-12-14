@@ -86,7 +86,7 @@ impl AccountTools {
         match Self::close_document(b, document) {
             Ok(_) => log::info!(
                 "MCP workspace of account {} closed file {}: {why}",
-                &self.account.id.get(..8).unwrap_or(&self.account.id),
+                self.account.id.get(..8).unwrap_or(&self.account.id),
                 id.get(..8).unwrap_or(id)
             ),
             Err(e) => log::warn!("MCP workspace couldn't close file {}: {e}", id.get(..8).unwrap_or(id)),
@@ -96,8 +96,15 @@ impl AccountTools {
     /// Close the files not used for [`Keep::leave_after`].
     fn let_go_unused(&mut self, b: &mut dyn Backend) {
         let now = Instant::now();
-        let stale: Vec<String> =
-            self.open.keys().filter(|id| self.used.get(*id).is_none_or(|at| now.duration_since(*at) >= self.keep.leave_after)).cloned().collect();
+        // The file used last stays: a call that names no file acts on it.
+        let latest = self.open.keys().max_by_key(|id| self.used.get(*id).copied()).cloned();
+        let stale: Vec<String> = self
+            .open
+            .keys()
+            .filter(|id| Some(*id) != latest.as_ref())
+            .filter(|id| self.used.get(*id).is_none_or(|at| now.duration_since(*at) >= self.keep.leave_after))
+            .cloned()
+            .collect();
         for id in stale {
             self.let_go(b, &id, "unused for a while; the next call that names it joins it again");
         }

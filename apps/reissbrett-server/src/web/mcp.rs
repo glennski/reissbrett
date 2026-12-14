@@ -303,14 +303,15 @@ impl Mcp {
             let (account, client) = (e.account.clone(), e.client.clone());
             g.retain(|e| !(e.account == account && e.client == client));
         }
+        // Short of memory: nothing new starts (and no workspace ends to make room for it).
+        if self.short_of_memory.load(Ordering::Relaxed) {
+            return Err(HttpResponse::text(503, "the server is short of memory; try again in a minute\n"));
+        }
         // The account's least recently used workspace makes room for a new one.
         while g.iter().filter(|e| e.account == who.id).count() >= PER_ACCOUNT {
             let Some(oldest) = g.iter().enumerate().filter(|(_, e)| e.account == who.id).min_by_key(|(_, e)| e.last).map(|(i, _)| i) else { break };
             log::info!("MCP workspace of account {} ended: the account's limit of {PER_ACCOUNT}", short(&who.id));
             g.remove(oldest);
-        }
-        if self.short_of_memory.load(Ordering::Relaxed) {
-            return Err(HttpResponse::text(503, "the server is short of memory; try again in a minute\n"));
         }
         if g.len() >= IN_ALL {
             return Err(HttpResponse::text(503, "too many MCP workspaces on this server; try again later\n"));

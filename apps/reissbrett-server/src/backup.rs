@@ -21,6 +21,8 @@ const PARTIAL: &str = ".partial-";
 const STAMP: &str = "%Y%m%d-%H%M%S";
 /// The free space a copy needs beyond the data's size, as a share of it (so a full disk isn't filled).
 const HEADROOM_PERCENT: u64 = 10;
+/// How long after a failed copy the next is tried.
+const RETRY: Duration = Duration::from_secs(3600);
 
 /// When and where to back up.
 #[derive(Clone, Debug)]
@@ -146,11 +148,13 @@ pub struct Schedule {
     job: Option<JoinHandle<()>>,
     /// When the last one was started by this process; before that, the newest folder's own time.
     last: Option<Instant>,
+    /// The last copy failed (set by its thread): it is tried again after [`RETRY`], not after a whole interval.
+    failed: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl Schedule {
     pub fn new(plan: Option<Plan>) -> Schedule {
-        Schedule { plan, job: None, last: None }
+        Schedule { plan, job: None, last: None, failed: Default::default() }
     }
 
     /// Whether a backup is due at `now` given the newest one's time.
@@ -170,12 +174,17 @@ impl Schedule {
         }
         self.job = None;
         let Some(plan) = self.plan.clone() else { return };
+        if self.failed.swap(false, std::sync::atomic::Ordering::Relaxed) {
+            // As if the last one had been made `RETRY` before it is due.
+            self.last = Instant::now().checked_sub(plan.every.saturating_sub(RETRY));
+        }
         let newest = backups(&plan.dir).last().and_then(|n| time_of(n));
         let now = Utc::now();
         if !self.due(newest, now) {
             return;
         }
         self.last = Some(Instant::now());
+        let failed = self.failed.clone();
         self.job = Some(std::thread::spawn(move || {
             let began = Instant::now();
             match run(&plan, now) {
@@ -187,7 +196,10 @@ impl Schedule {
                     began.elapsed().as_secs_f32(),
                     plan.dir.display()
                 ),
-                Err(e) => log::error!("event=backup failed: {e}"),
+                Err(e) => {
+                    log::error!("event=backup failed: {e}");
+                    failed.store(true, std::sync::atomic::Ordering::Relaxed);
+                }
             }
         }));
     }

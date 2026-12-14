@@ -504,6 +504,19 @@ impl Session {
     /// Join session `id` again in its tab (see [`Live::strand`]): nothing is needed from the
     /// connection that was lost.
     pub(super) fn live_rejoin(&mut self, cmd: &str, id: SessionId) -> Result<()> {
+        let was_paused = self.live.sessions.get(&id).is_some_and(Live::paused);
+        let joined = self.live_rejoin_now(cmd, id);
+        // A paused session that can't be joined again says so (and offers to try again) instead of
+        // waiting for ever.
+        if let (Err(e), true) = (&joined, was_paused)
+            && let Some(live) = self.live.sessions.get_mut(&id)
+        {
+            live.status = Status::Failed { reason: e.to_string() };
+        }
+        joined
+    }
+
+    fn live_rejoin_now(&mut self, cmd: &str, id: SessionId) -> Result<()> {
         let name = display_name(&self.prefs);
         let Some((link, resume)) = self.live.sessions.get(&id).and_then(|l| l.stranded.as_ref()).map(|s| (s.link.clone(), s.resume)) else {
             return Err(crate::bad(cmd, "this file has no live session to join again"));
@@ -531,8 +544,7 @@ impl Session {
     /// session isn't one this app joined.
     pub(super) fn live_pause(&mut self, cmd: &str, id: SessionId) -> Result<()> {
         let Some(live) = self.live.sessions.get(&id) else { return Err(crate::bad(cmd, "there is no such live session")) };
-        let joined = live.role() == Some(Role::Guest) && live.info.as_ref().is_some_and(|i| !i.link.is_empty());
-        if live.status != Status::Live || !joined || live.client.is_none() {
+        if live.status != Status::Live || !live.pausable() || live.client.is_none() {
             return Err(crate::bad(cmd, "only a live session this app joined can be paused"));
         }
         let Some(uid) = live.doc_uid else { return Err(crate::bad(cmd, "this session has no file open")) };

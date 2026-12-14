@@ -259,6 +259,12 @@ impl Live {
         matches!(self.status, Status::Reconnecting { .. }) || (self.stranded.is_some() && self.status != Status::Paused)
     }
 
+    /// A session this app joined (not one it hosts): the kind `collab.pause` can leave and
+    /// `collab.reconnect` can join again.
+    pub fn pausable(&self) -> bool {
+        self.role() == Some(Role::Guest) && self.info.as_ref().is_some_and(|i| !i.link.is_empty())
+    }
+
     /// The session was left on purpose and is joined again by showing the file (`collab.pause`).
     pub fn paused(&self) -> bool {
         self.status == Status::Paused && self.stranded.is_some()

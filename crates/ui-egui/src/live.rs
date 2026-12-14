@@ -483,7 +483,7 @@ pub fn pause_background_files(app: &mut FigApp, ctx: &egui::Context) {
         .iter()
         .map(|d| {
             let live = app.session.live_of(d.uid);
-            (d.uid, live.id, live.status == Status::Live, live.paused())
+            (d.uid, live.id, live.status == Status::Live && live.pausable(), live.paused())
         })
         .collect();
     app.ui.live.inactive.retain(|uid, _| files.iter().any(|f| f.0 == *uid) && !shown.contains(uid));
@@ -519,7 +519,7 @@ pub fn pause_background_files(app: &mut FigApp, ctx: &egui::Context) {
 pub fn connection_banner(app: &mut FigApp, ctx: &egui::Context, canvas: Rect) -> f32 {
     use crate::notice_card::Kind;
     let live = app.session.live();
-    let catching_up = live.paused() || live.resuming;
+    let catching_up = live.paused() || (live.resuming && live.status == Status::Connecting);
     if !catching_up && !app.session.docs.get(app.session.active).is_some_and(|d| crate::tabs::live_lost(app, d.uid)) {
         return 0.0;
     }
