@@ -82,6 +82,8 @@ impl Running {
     /// Stop (see the type's docs).
     pub fn stop(&mut self) {
         self.hosting.stop();
+        // The web service holds the store (and its lock on the data directory).
+        self.web = None;
     }
 }
 

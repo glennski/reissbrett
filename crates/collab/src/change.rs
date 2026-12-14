@@ -10,28 +10,87 @@ use crate::Error;
 /// A property value. Messages carry it as JSON: the JSON form of a message shows it as is, the
 /// binary form as compact JSON text (the document types use tagged and flattened serde
 /// representations that only self-describing formats can read back).
-#[derive(Clone, Debug, PartialEq)]
-pub struct Json(pub serde_json::Value);
+///
+/// A value that came off the wire or off the disk stays that text until somebody reads it: a
+/// parsed [`serde_json::Value`] takes about ten times the memory of its text (every key is an
+/// allocation of its own), and a saved file holds one per property of every node, so a big file
+/// read whole as values filled the server's memory several times over.
+#[derive(Clone, Debug)]
+pub struct Json(Repr);
+
+#[derive(Clone, Debug)]
+enum Repr {
+    Value(serde_json::Value),
+    /// Compact JSON text that was checked when it was made.
+    Text(Box<str>),
+}
+
+impl PartialEq for Json {
+    fn eq(&self, other: &Json) -> bool {
+        match (&self.0, &other.0) {
+            (Repr::Text(a), Repr::Text(b)) if a == b => true,
+            _ => self.value() == other.value(),
+        }
+    }
+}
 
 impl Json {
     /// The JSON value of `v`.
     pub fn of<T: Serialize + ?Sized>(v: &T) -> Result<Json, Error> {
-        serde_json::to_value(v).map(Json).map_err(|e| Error::Encode(e.to_string()))
+        // Through a value, so the text is the same one the value would have been written as (keys
+        // in order); only the text is kept.
+        let text = serde_json::to_value(v).and_then(|v| serde_json::to_string(&v)).map_err(|e| Error::Encode(e.to_string()))?;
+        Ok(Json(Repr::Text(text.into())))
+    }
+
+    /// A value already parsed.
+    pub fn from_value(v: serde_json::Value) -> Json {
+        Json(Repr::Value(v))
+    }
+
+    /// The value, parsed when it is still text (so reading it costs a parse; keep the result when
+    /// it is needed more than once).
+    pub fn value(&self) -> std::borrow::Cow<'_, serde_json::Value> {
+        match &self.0 {
+            Repr::Value(v) => std::borrow::Cow::Borrowed(v),
+            // The text was checked when it was made.
+            Repr::Text(t) => std::borrow::Cow::Owned(serde_json::from_str(t).unwrap_or(serde_json::Value::Null)),
+        }
     }
 
     /// Read the value as a `T` (what [`apply`](crate::Replica::apply) does to check a value's type).
     pub fn read<'a, T: Deserialize<'a>>(&'a self, what: &str) -> Result<T, Error> {
-        T::deserialize(&self.0).map_err(|e| Error::Invalid(format!("{what}: {e}")))
+        let read = match &self.0 {
+            Repr::Value(v) => T::deserialize(v).map_err(|e| e.to_string()),
+            Repr::Text(t) => T::deserialize(&mut serde_json::Deserializer::from_str(t)).map_err(|e| e.to_string()),
+        };
+        read.map_err(|e| Error::Invalid(format!("{what}: {e}")))
+    }
+
+    /// About how many bytes the value takes as text.
+    pub fn weight(&self) -> usize {
+        fn of(v: &serde_json::Value) -> usize {
+            match v {
+                serde_json::Value::String(s) => s.len() + 2,
+                serde_json::Value::Array(a) => a.iter().map(of).fold(2, usize::saturating_add),
+                serde_json::Value::Object(o) => o.iter().map(|(k, v)| k.len() + 3 + of(v)).fold(2, usize::saturating_add),
+                _ => 8,
+            }
+        }
+        match &self.0 {
+            Repr::Value(v) => of(v),
+            Repr::Text(t) => t.len(),
+        }
     }
 }
 
 impl Serialize for Json {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        if s.is_human_readable() {
-            self.0.serialize(s)
-        } else {
-            let text = serde_json::to_string(&self.0).map_err(serde::ser::Error::custom)?;
-            s.serialize_str(&text)
+        match &self.0 {
+            Repr::Text(t) if !s.is_human_readable() => s.serialize_str(t),
+            Repr::Value(v) if s.is_human_readable() => v.serialize(s),
+            Repr::Value(v) => s.serialize_str(&serde_json::to_string(v).map_err(serde::ser::Error::custom)?),
+            Repr::Text(_) => self.value().serialize(s),
         }
     }
 }
@@ -48,11 +107,13 @@ impl<'de> Deserialize<'de> for Json {
                 // A full snapshot holds one of these per property: while one is read, on the web
                 // the heap grows in large steps ([`crate::heap`]).
                 crate::heap::keep_ahead();
-                // serde_json caps nesting depth, so hostile input can't overflow the stack.
-                serde_json::from_str(v).map(Json).map_err(E::custom)
+                // Checked now (serde_json caps nesting depth when it builds a value, so hostile
+                // input can't overflow the stack), kept as text: the parsed shape is dropped at once.
+                serde_json::from_str::<serde_json::Value>(v).map_err(E::custom)?;
+                Ok(Json(Repr::Text(v.into())))
             }
         }
-        if d.is_human_readable() { serde_json::Value::deserialize(d).map(Json) } else { d.deserialize_str(Text) }
+        if d.is_human_readable() { serde_json::Value::deserialize(d).map(Json::from_value) } else { d.deserialize_str(Text) }
     }
 }
 

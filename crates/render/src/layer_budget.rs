@@ -22,6 +22,10 @@ thread_local! {
 
 static WARNED: AtomicBool = AtomicBool::new(false);
 
+/// Tests: the budget a render may hold on one thread, two of the largest layer there is.
+#[cfg(test)]
+pub(crate) const BUDGET: u64 = 2 * 16_384 * 16_384 * 4;
+
 /// A share of the budget, given back when dropped (on unwinding too).
 pub(crate) struct Held(u64);
 
