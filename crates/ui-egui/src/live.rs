@@ -98,6 +98,9 @@ pub struct ChatBox {
 /// UI-only live session state.
 #[derive(Default)]
 pub struct LiveUi {
+    /// When (the UI clock) each file in a live session stopped being shown in any window: after
+    /// [`PAUSE_AFTER`] its session is paused (`collab.pause`).
+    inactive: BTreeMap<u64, f64>,
     /// The session this window showed at its last frame (0: none): what belongs to one session
     /// (cursors, chats, the pointer handed over, your chat box, a report) goes when another shows.
     session: SessionId,
@@ -453,17 +456,77 @@ pub fn chat_box(app: &mut FigApp, ctx: &egui::Context) {
     app.ui.live.chat = Some(chat);
 }
 
+/// Seconds a live file may be in the background (a tab nobody shows) before its session is left, so
+/// the server holds nothing for files nobody looks at. The tab keeps the file, and showing it again
+/// joins the session again.
+pub const PAUSE_AFTER: f64 = 120.0;
+
+/// Seconds before a pause the server wasn't ready for (edits still on their way) is tried again.
+const PAUSE_RETRY: f64 = 3.0;
+
+/// The files some window shows now.
+fn shown_files(app: &FigApp) -> std::collections::BTreeSet<u64> {
+    let windows = &app.windows;
+    std::iter::once(0).chain(windows.list.iter().map(|w| w.id)).filter_map(|id| windows.active_doc(&app.session, id)).collect()
+}
+
+/// Once per frame: leave the live sessions of files nobody shows for a while, and join again the
+/// session of a file that is shown. Only a session this app joined is paused, and only when what
+/// was changed here has reached the server; the commands (`collab.pause`, `collab.reconnect`) do
+/// the work, so a script drives the same thing.
+pub fn pause_background_files(app: &mut FigApp, ctx: &egui::Context) {
+    let now = ctx.input(|i| i.time);
+    let shown = shown_files(app);
+    let files: Vec<(u64, u64, bool, bool)> = app
+        .session
+        .docs
+        .iter()
+        .map(|d| {
+            let live = app.session.live_of(d.uid);
+            (d.uid, live.id, live.status == Status::Live, live.paused())
+        })
+        .collect();
+    app.ui.live.inactive.retain(|uid, _| files.iter().any(|f| f.0 == *uid) && !shown.contains(uid));
+    let mut waiting = false;
+    for (uid, session, live, paused) in files {
+        if shown.contains(&uid) {
+            if paused {
+                // Back in front: the session is joined again, the file as it was stays on screen
+                // until what changed meanwhile arrives.
+                drop(app.session.execute("collab.reconnect", &json!({"session": session})));
+            }
+        } else if live {
+            let since = *app.ui.live.inactive.entry(uid).or_insert(now);
+            waiting = true;
+            if now - since >= PAUSE_AFTER {
+                if app.session.execute("collab.pause", &json!({"session": session})).is_ok() {
+                    app.ui.live.inactive.remove(&uid);
+                } else {
+                    // Edits are still on their way: try again shortly.
+                    app.ui.live.inactive.insert(uid, now - PAUSE_AFTER + PAUSE_RETRY);
+                }
+            }
+        }
+    }
+    if waiting {
+        ctx.request_repaint_after(std::time::Duration::from_secs(PAUSE_RETRY as u64));
+    }
+}
+
 /// While the active document's live session is disconnected: a system notice at the top centre of
 /// the canvas that says so, with what can be done about it ([`crate::notice_card`]). It floats over
 /// the canvas, so it takes none of its room: the height returned is 0.
 pub fn connection_banner(app: &mut FigApp, ctx: &egui::Context, canvas: Rect) -> f32 {
     use crate::notice_card::Kind;
     let live = app.session.live();
-    if !app.session.docs.get(app.session.active).is_some_and(|d| crate::tabs::live_lost(app, d.uid)) {
+    let catching_up = live.paused() || live.resuming;
+    if !catching_up && !app.session.docs.get(app.session.active).is_some_and(|d| crate::tabs::live_lost(app, d.uid)) {
         return 0.0;
     }
     let account = live.account.is_some();
     let (text, kind, retry, gone) = match &live.status {
+        // A file that was in the background: shown as it was, with what happened meanwhile on its way.
+        _ if catching_up => (tr("Updating this file with the changes made while it was in the background…").to_string(), Kind::Progress, None, false),
         Status::Failed { reason } if account => (
             trf(
                 "Not connected: {reason}. Your work is in this tab and kept on this computer: it is sent when you open the file again.",

@@ -60,6 +60,10 @@ COPY --from=build /out/server.toml /etc/reissbrett-server/server.toml
 COPY --from=web /src/dist/web /srv/reissbrett-web
 COPY --from=build --chown=nonroot:nonroot /out/data /data
 COPY --from=build --chown=nonroot:nonroot /out/backups /backups
+# The server's allocator (mimalloc) hands freed memory back to the system at once; by default it
+# waits for a later allocation, which an idle server may not make for a long time (measured: a
+# 180 MB file's memory stayed resident for minutes after everyone left).
+ENV MIMALLOC_PURGE_DELAY=0
 USER nonroot
 VOLUME /data
 VOLUME /backups
