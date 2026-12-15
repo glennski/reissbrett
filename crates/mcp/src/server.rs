@@ -69,7 +69,7 @@ Resources: figcraft://document, figcraft://node/{id}, figcraft://command/{id}, f
 figcraft://context, figcraft://context/{id}, figcraft://context/node/{id}. \
 A layer link the user copied (Copy link to selection, Cmd/Ctrl+L: figcraft://node/{id}) works wherever a layer id \
 goes, and as that layer's resource. \
-prompts/list has workflows, including fix_comments, design_review and implement_design (build the selected design in a codebase).";
+To build a design in code, use dev_overview, then dev_tokens, dev_component and dev_screen: they hand a screen over as facts, code in the framework and styling you choose (react with tailwind by default) and a picture, in pieces a client can read; design_context is the raw tree. prompts/list has workflows, including fix_comments, design_review and implement_design (build the selected design in a codebase).";
 
 /// What a host adds to the standard tools: its own tools, replacing the standard ones of the same
 /// name, and the standard ones that mean nothing there (a server with no file system has no

@@ -120,28 +120,39 @@ pub const PROMPTS: &[PromptDef] = &[
     PromptDef {
         name: "implement_design",
         title: "Implement the selected design",
-        description: "Build the design selected in Reißbrett in this codebase from its stated values, real assets and connected components, then check the result against the design.",
-        args: &[PromptArg {
-            name: "destination",
-            description: "Where it goes in the code, e.g. a route or a component (default: ask if it isn't clear)",
-            required: false,
-        }],
-        template: r#"Implement the design selected in Reißbrett in this codebase. Destination: {destination}.
+        description: "Build the design selected in Reißbrett in this codebase: the screen as code in the project's framework and styling, its components, tokens and assets, then check the result against the design.",
+        args: &[
+            PromptArg {
+                name: "destination",
+                description: "Where it goes in the code, e.g. a route or a component (default: ask if it isn't clear)",
+                required: false,
+            },
+            PromptArg {
+                name: "framework",
+                description: "The framework to write: react, html, vue, svelte, angular, leptos, swiftui, compose, flutter, arkui or uno (default: the one the project uses)",
+                required: false,
+            },
+            PromptArg {
+                name: "styling",
+                description: "How it is styled: tailwind, css, css-modules or scss-modules (default: what the project uses)",
+                required: false,
+            },
+        ],
+        template: r#"Implement the design selected in Reißbrett in this codebase. Destination: {destination}. Framework: {framework}. Styling: {styling}.
 
 Paths you pass are absolute, or relative to where the Reißbrett MCP server runs, which may not be this project; they must be inside its automation roots when it has them.
 
-1. Read the design with design_context {}. Check `target` first: if its `source` is `page`, nothing was selected and you have the whole page, so ask the designer which frame to build unless the whole page is meant. Where the tree stops, a layer has `childCount` instead of `children`; if the result has `truncated`, call design_context again with the `ids` of the parts you need.
-2. Learn the project before writing code: its components, styling, tokens and where files go.
-3. Reuse code that exists. A layer with `code` is connected to a code component: write its `code` snippet with its `importPath`, follow its `notes`, and don't build its children. component_mappings {"unmapped": true} lists the design's components with no code component yet: search the project for each before creating one. If the project has a reissbrett.connect.json with mappings component_mappings doesn't show, ask the designer before running sync_mappings {"direction": "import", "path": "<the project's reissbrett.connect.json>"}: it changes the design (one undo step). Pass the `path`: without it, the tool reads the file where the server runs.
-4. Use tokens over literal values. A layer's `tokens` name the variables and shared styles it uses: for a variable, use its `codeSyntax` from `variables` when it has one, else the project's matching token; for a style, the project's style of that `name`. Fall back to the resolved value only when the project has neither.
-5. Treat `explicit` values as the specification. `derived` values are what layout worked out at this size: build the layout that produces them with the platform's own layout (flex or grid on the web, stacks natively), filling and hugging as the design does, instead of hard-coding them.
-6. Bring in the real assets: export_assets {"ids": <the ids in target>, "dir": "<the project's asset folder>"} writes them as files and lists each one. Use those files, never screenshots or redrawn stand-ins. An asset whose `source` is `rendered` isn't the original image, each entry in its `adjustments` still has to be applied in code, and `skipped` says what couldn't be handed over. If the result has `truncated`, call export_assets again with the `ids` of the parts it left out. Fonts aren't exported: `fonts` lists them, and the project has to provide each one and check its licence.
-7. For each `unsupported` entry, get as close as the platform allows and list it in your report. Never drop one silently.
-8. Read what the design leaves open: `missing`, and the designer's annotations from run_command {"command": "annotation.list", "params": {"page": <the id of the page in document>}}, keeping those whose `id` is a layer in the tree: the rest belong to other designs. Don't invent behaviour the design doesn't state: ask, or report what you assumed.
-9. For other screen sizes, follow `responsive`: its `versions` group the designs of one screen at each size, and its `rules` are the designer's instructions. Read the other sizes' `frames` with design_context {"ids": [...]} before building them. When its `explicit` is false the file states no breakpoints: keep to what constraints, sizing and annotations say, and say so instead of inventing breakpoints.
-10. If a browser tool is available and the app runs, check the result. Size the browser to the frame's width and height in CSS pixels, capture the page to a file inside the project, and call compare_design {"id": <the frame's id>, "image": "<the capture>"}, one frame at a time; each result repeats the size as `viewport`. Fix the layers in `differences` and repeat. An empty list means no layer differs on 2% or more of its pixels, not that every pixel matches. Delete the captures afterwards. Without a browser tool, say the result wasn't checked against the design.
-11. Finish with a report: the files you changed, the components you reused and created, what you approximated, what you assumed, what the design left missing, and whether the result was compared with the design."#,
-        defaults: &[("destination", "ask if it isn't clear")],
+1. Learn the project before writing code: its framework and styling (when the framework or styling above say to use the project's, take what the project uses; when it has none, ask), its components, tokens and where files go.
+2. Find what to build with dev_overview {}: the screens with their ids and sizes, the components and how often screens use them, the flows, the tokens and the output formats. The selected frame is the `target` of design_context {}; when its `source` is `page`, nothing was selected, so ask which screen to build unless the whole page is meant. If dev_overview says a format is `approximate`, tell the designer before you rely on it.
+3. Tokens first, once: dev_tokens {"format": "css" | "scss" | "tailwind" | "dtcg" | "json" | "dart"} gives the variables in every mode. Merge them into the project's own token file, or reuse the project's tokens that already hold the same values; the code of the screens uses these names.
+4. Components next: for every component the screen uses, dev_component {"id": <the component>, "framework": ..., "styling": ...}. A component with `connectedToCode` is already in the codebase: write its `code` with its `importPath`, follow its `notes`, and never rebuild its layers. component_mappings {"unmapped": true} lists the design's components with no code component yet: search the project for each before creating one. If the project has a reissbrett.connect.json with mappings component_mappings doesn't show, ask the designer before running sync_mappings {"direction": "import", "path": "<the project's reissbrett.connect.json>"}: it changes the design (one undo step).
+5. The screen: dev_screen {"id": <the frame>, "framework": ..., "styling": ...} gives `facts` (size, responsive context, notes, fonts, prototype links and flows, assets), the code as `files` and a picture of the design. Write the files into the project the way it is organised, and use the components from step 4 where the code inlines an instance. When the answer has `parts` instead of files, the screen is too big for one answer: call dev_screen for each part by its `id`, build them in order and put them together. The code is a reference for layout and values, read its `notes`: where it differs from the project's conventions, follow the project and keep the design's values.
+6. Bring in the real assets: export_assets {"ids": <the layers in the facts' `assets`>, "dir": "<the project's asset folder>"} writes them as files and lists each one; point the code at those files, never at screenshots or redrawn stand-ins. An asset whose `source` is `rendered` isn't the original image: apply each entry in its `adjustments` in code. Fonts aren't exported: the facts list them, and the project has to provide each one and check its licence.
+7. Do what the facts state about behaviour: `prototype` lists what a layer does on click or hover and which screen it goes to (build it with the project's router), and `flows` name the start screens. Don't invent behaviour the design doesn't state: read the designer's annotations (the facts' `notes`, or run_command {"command": "annotation.list", "params": {"page": <the id of the page>}}), ask, or report what you assumed. A value a block calls `missing` was not set: don't make one up.
+8. For other screen sizes, follow `responsive`: its `versions` group the designs of one screen at each size, and its `rules` are the designer's instructions. With `responsive` on, Tailwind code is built mobile-first from the marked mobile frame; otherwise read the other sizes with dev_screen of their frames. When no breakpoints are stated, keep to what constraints, sizing and annotations say and say so instead of inventing them.
+9. Check the result when you can. If a browser tool is available and the app runs, size the browser to the frame's width and height in CSS pixels, capture the page to a file inside the project, and call compare_design {"id": <the frame's id>, "image": "<the capture>"}, one frame at a time; fix the layers in `differences` and repeat (an empty list means no layer differs on 2% or more of its pixels, not that every pixel matches). Delete the captures afterwards. Without a browser tool, compare with the picture of dev_screen, and say the result wasn't checked pixel by pixel.
+10. Finish with a report: the files you changed, the components you reused and created, what you approximated, what you assumed, what the design left missing, and whether the result was compared with the design."#,
+        defaults: &[("destination", "ask if it isn't clear"), ("framework", "the project's"), ("styling", "the project's")],
     },
 ];
 

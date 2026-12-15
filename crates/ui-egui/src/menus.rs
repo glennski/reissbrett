@@ -45,6 +45,7 @@ pub const UI_COMMANDS: &[&str] = &[
     "edit.copyAsSvg",
     "edit.copyAsPng",
     "edit.copyLink",
+    "edit.copyForAgent",
     // Context menu rows (no catalog entry): the layer's id on the clipboard, and every locked
     // layer of the page unlocked through `object.toggleLock`.
     "edit.copyLayerId",
@@ -82,6 +83,19 @@ pub fn record_recent(app: &mut FigApp, key: &str) {
 pub(crate) fn copy_link(app: &mut FigApp, id: reissbrett_doc::NodeId) {
     app.clipboard_set_text(&id.link());
     app.toast(tr("Link copied"));
+}
+
+/// What `edit.copyForAgent` puts on the clipboard: the words that send a coding agent to the
+/// Reißbrett tools with this layer, in the order the handover tools want to be used.
+pub(crate) fn agent_prompt(name: &str, id: reissbrett_doc::NodeId) -> String {
+    format!(
+        "Build the Reißbrett design \"{name}\" ({link}) in this project. Use the Reißbrett MCP server: dev_overview first, then dev_tokens, \
+dev_component for each component it uses and dev_screen {{\"id\": {id}}} for the screen, in the framework and styling this project uses \
+(or the implement_design prompt). Treat the code it returns as a reference, read its notes, and compare the result with the picture it \
+comes with.",
+        link = id.link(),
+        id = id.0,
+    )
 }
 
 /// Every locked layer of the current page (the layers themselves, and those inside them).
@@ -206,6 +220,13 @@ pub fn invoke(app: &mut FigApp, id: &str) {
                 app.toast(tr("Link copied: it opens the file in the browser"));
             } else if let Some(id) = app.session.selection().first().copied().or_else(|| app.session.page().ok()) {
                 copy_link(app, id);
+            }
+        }
+        "edit.copyForAgent" => {
+            if let Some(id) = app.session.selection().first().copied().or_else(|| app.session.page().ok()) {
+                let name = app.session.doc().ok().and_then(|d| d.node(id).map(|n| n.name.clone())).unwrap_or_default();
+                app.clipboard_set_text(&agent_prompt(&name, id));
+                app.toast(tr("Prompt for a coding agent copied"));
             }
         }
         "edit.copyLayerId" => {
@@ -622,6 +643,7 @@ pub fn popups(app: &mut FigApp, ctx: &egui::Context) {
                 });
                 let crop = images && sel.len() == 1;
                 let copy_link = i18n::command("edit.copyLink", "Copy link to selection");
+                let copy_agent = i18n::command("edit.copyForAgent", "Copy prompt for a coding agent");
                 let mut entries: Vec<(&str, &str)> = if has_sel {
                     vec![
                         (tr("Copy"), "edit.copy"),
@@ -723,6 +745,7 @@ pub fn popups(app: &mut FigApp, ctx: &egui::Context) {
                             (tr("Copy as SVG"), "edit.copyAsSvg"),
                             (tr("Copy as PNG"), "edit.copyAsPng"),
                             (&*copy_link, "edit.copyLink"),
+                            (&*copy_agent, "edit.copyForAgent"),
                         ];
                         let picked = submenu(ui, COPY_AS, label, &t, |ui| {
                             let mut picked = None;
