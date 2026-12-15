@@ -182,7 +182,7 @@ mod tests {
     #[test]
     fn a_pass_ends_with_the_bitmap_of_the_icon_it_asked_for() {
         let ctx = egui::Context::default();
-        let mut pass = |icon: CursorIcon| {
+        let pass = |icon: CursorIcon| {
             let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
                 install(ui.ctx());
                 ui.ctx().set_cursor_icon(icon);
