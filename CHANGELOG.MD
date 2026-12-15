@@ -1,5 +1,57 @@
 # Changelog
 
+## [0.22.0] - unreleased
+
+Version 0.22.0 makes a coding agent build a design the way it was drawn. Until now an agent that was
+given a Reißbrett design read a layer tree too big for its client, got CSS that turned grids into
+rows, and guessed the rest. It now asks what there is to build, picks the framework and styling, and
+gets one screen at a time as facts, code and a picture.
+
+### Added
+- **Hand a design over in pieces.** Four tools, the same in the full MCP profile and in the read-only
+  development profile: `dev_overview` (screens, components with their use, flows, tokens, output
+  formats), `dev_tokens` (the variables as CSS, SCSS, Tailwind, DTCG, JSON or Dart), `dev_component`
+  (properties, variants, use, code) and `dev_screen` (facts, code as files, and a picture of the
+  screen). They are the commands `dev.overview`, `dev.tokens`, `dev.component` and `dev.screen`, so the
+  CLI and the control channel run them too. Answers stay near 60,000 bytes (`maxBytes`); a screen
+  that is bigger comes as `parts` (the frames it is made of) instead of a tree cut from the top.
+- **Choose the output.** `framework` and `styling` select the code: React with Tailwind (the
+  default), CSS, CSS modules or SCSS modules; HTML and Vue with CSS or Tailwind; Svelte, Angular and
+  Leptos; and SwiftUI, Compose, Flutter, ArkUI and Uno as approximate starting points. `dev_overview`
+  says how far each goes.
+- **Facts the file states.** Per screen: size, responsive context (a React and Tailwind screen is
+  built mobile-first from the frame marked as its mobile version), annotations, components with
+  their code connection, fonts, assets, and the prototype: what a layer does on click or hover, which
+  screen it reaches, and the flows. `dev.spec` has the same as a `prototype` block per layer.
+- **Copy prompt for a coding agent.** Edit ▸ Copy as, and the canvas context menu, put words on the
+  clipboard that send an agent to these tools with the selected layer's link (`edit.copyForAgent`; it
+  needs the clipboard, so it has no headless form).
+- **`implement_design` takes `framework` and `styling`** and walks through tokens, components, screen,
+  assets and behaviour with the new tools.
+
+### Changed
+- **The read-only development profile may render a picture.** `ui.render` without a `path` is allowed
+  there, so `dev_screen` can attach a PNG; writing a file or capturing a window is still refused.
+- **`design_context` points at the new tools** in its description, and names the page the layers are
+  on instead of the page the workspace shows.
+
+### Fixed
+- **Grid frames were written as rows.** A frame with a grid layout is now a CSS grid with its tracks
+  and gaps (and `grid-cols-[…]` in Tailwind); children keep their cell and span.
+- **A layer that fills took a fixed size too.** It now states no width or height of its own along the
+  axis it fills, so it follows its parent; children placed by hand get a `position: relative` parent.
+- **Repeated siblings were written out every time.** Three or more identical siblings in Tailwind are
+  one list.
+- **Variable names.** A variable a design uses keeps its plain name and the primitive it points at
+  takes the suffix, instead of `space-20-2`; image fills point at the exported asset files.
+
+### Known gaps
+- Svelte and Angular output is the static markup of a screen, without state or handlers; the native
+  frameworks (SwiftUI, Compose, Flutter, ArkUI, Uno) are approximate.
+- The picture of `dev_screen` is drawn with the file's own fonts; a server without them draws
+  substitutes (the answer lists the fonts).
+- The knowledge graph (`graphify-out/`) was not refreshed for this version.
+
 ## [0.21.2] - unreleased
 
 Version 0.21.2 stops the server from filling its memory. Opening one 180 MB file took 2.4 GB of RAM,

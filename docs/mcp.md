@@ -891,11 +891,53 @@ difference to the layer under it.
 ### Building from a design
 
 The `implement_design` prompt takes an agent through building the selected design in a codebase with
-these tools: `design_context` for what the designer set, `component_mappings` and `sync_mappings` to
-reuse connected components, `export_assets` for the files, the annotations and `responsive` for what
-the design states beyond its size, and `compare_design` to check the result. It tells the agent to
-ask when nothing is selected and before changing the design, and to report what it approximated,
-assumed or couldn't check instead of presenting it as done.
+the handover tools below, `component_mappings` and `sync_mappings` to reuse connected components,
+`export_assets` for the files, the annotations and `responsive` for what the design states beyond its
+size, and `compare_design` to check the result. It takes the `framework` and `styling` the project
+uses (default: ask the project). It tells the agent to ask when nothing is selected and before
+changing the design, and to report what it approximated, assumed or couldn't check instead of
+presenting it as done.
+
+### Handing a design over to code
+
+Four tools hand a design over in pieces a client can read, in the full profile (`/mcp`) and in the
+read-only profile (`/mcp/dev`) alike, under the same names. They are the commands `dev.overview`,
+`dev.screen`, `dev.component` and `dev.tokens` (read-only; the CLI and the control channel run them
+too). `design_context` stays the raw layer tree; a screen of a few hundred layers is more than an
+agent client reads in one answer (Claude Code stops at about 25,000 tokens), so these tools size
+their answers to about 60,000 bytes (`maxBytes`) and never cut a tree from the top.
+
+| Tool | What it gives |
+|---|---|
+| `dev_overview` | The pages and their screens (id, size, viewport, layers, links), the components with how often screens use them, the flows (start screen and what it reaches), the variables and styles, and the output formats with how far each goes. A few KB, whatever the file's size. |
+| `dev_tokens` | The variables as `css` (custom properties), `scss` (variables plus the `:root` block), `tailwind` (`@theme`), `dtcg`, `json` or `dart`, in every mode. Ask once, keep it: the code of the screens uses these names. |
+| `dev_component` | A component, its set or an instance: properties, variants, where screens use it, the code connection and the code for it. |
+| `dev_screen` | One frame: `facts` (size, responsive context, annotations, components with their code connection, fonts, prototype links and flows, assets to export), the code as `files`, and a PNG of the screen to compare with (`image: false` leaves it out). A screen over `maxBytes` comes as `parts`, the frames it is made of with their size; ask for each by its `id`. Without a `framework` it returns the layer outline only. |
+
+The code is chosen with `framework` and `styling`:
+
+| framework | styling | state |
+|---|---|---|
+| `react` | `tailwind` (default), `css`, `css-modules`, `scss-modules` | checked |
+| `html`, `vue` | `css` (default), `tailwind` | checked |
+| `svelte`, `angular` | `css` | static markup of the screen, without the framework's logic |
+| `leptos` | `css` | checked |
+| `swiftui`, `compose`, `flutter`, `arkui`, `uno` | their own | approximate: a starting point |
+
+Some details an agent can rely on: a frame with a grid layout is written as a CSS grid with its
+tracks; a layer that fills its parent takes its size from the parent and states no width of its own;
+a layer with a positioned child gets `position: relative`; three or more identical siblings in
+Tailwind are one list (`Array.from`); image fills point at `./assets/<hash>.<ext>`, the files
+`export_assets` writes; a variable the design uses keeps its plain name, the primitive it points at
+takes a suffix. With `responsive` (default) a React and Tailwind screen is built mobile-first from
+the frame the designer marked as its mobile version. Every answer carries `notes` telling the agent
+the code is a reference to adapt to the project. `dev_screen`'s picture needs a backend that can
+render; where it can't, the answer says `image: not attached` and the code and facts stand. In the
+read-only profile the only rendering it allows is a PNG that comes back as data, never a file.
+
+In the app, Edit ▸ Copy as ▸ Copy prompt for a coding agent (`edit.copyForAgent`, also in the
+canvas context menu) puts words on the clipboard that send an agent to these tools with the
+selected layer's link.
 
 ### Compact layer trees
 
@@ -3036,7 +3078,7 @@ A name a tool or command doesn't take (`run_command {args}` for `params`, a step
 | `prototype_flow` | `screens` (comma-separated), `transition` |
 | `fix_comments` | `page` (default "all"), `auto_resolve` (default "yes"), `author` (default "AI") |
 | `watch_comments` | `minutes` (default 5) |
-| `implement_design` | `destination`: where it goes in the code (default: ask if it isn't clear) |
+| `implement_design` | `destination`: where it goes in the code (default: ask if it isn't clear); `framework`, `styling`: what to write (default: what the project uses) |
 
 Each returns a step-by-step plan naming the exact tools and commands to use and how to verify.
 
