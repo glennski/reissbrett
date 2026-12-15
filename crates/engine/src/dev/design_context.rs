@@ -445,14 +445,16 @@ fn design_context(s: &mut Session, p: &Value) -> Result<Value> {
     let styles = styles_json(doc, &used.styles, &mut missing);
     let components = components_json(doc, &used.components);
     let fonts = fonts(&used.fonts);
-    let page = doc.node(s.page()?).map(|n| n.name.clone());
+    // The page the layers are on (the first of them), not the page the workspace shows.
+    let page_id = ids.first().and_then(|i| doc.page_of(*i)).map_or_else(|| s.page(), Ok)?;
+    let page = doc.node(page_id).map(|n| n.name.clone());
     // The assets of the layers returned: a smaller tree means a smaller list.
     let found = crate::devinspect::assets(doc, &ids);
     let assets: Vec<&crate::devinspect::Asset> = found.iter().filter(|a| used.placed.contains(&a.id)).collect();
     let assets_left_out = found.len() - assets.len();
     let mut out = json!({
         "version": VERSION,
-        "document": {"name": doc.name, "page": {"id": s.page()?, "name": page}, "colorProfile": doc.color_profile.id()},
+        "document": {"name": doc.name, "page": {"id": page_id, "name": page}, "colorProfile": doc.color_profile.id()},
         "target": {"source": source, "ids": ids, "layers": used.nodes},
         "nodes": nodes,
         "variables": variables,
