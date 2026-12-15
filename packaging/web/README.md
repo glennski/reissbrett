@@ -18,6 +18,25 @@ The editor runs entirely on the visitor's device. The web build starts with one 
 there is no desktop TCP control server, and native file dialogs aren't wired up yet. A browser
 with WebGPU or WebGL2 and WebAssembly SIMD is required (any current browser; Safari 16.4 or later).
 
+## Development preview
+
+After [`web-preview.yml`](../../.github/workflows/web-preview.yml) is on the default branch, run it
+against a version branch with `gh workflow run web-preview.yml --ref X.Y.Z` or through **Actions →
+Web preview → Run workflow**. The build reuses the Docker web stage and uploads the static site as
+`reissbrett-web-<commit>`. Extract it and run this command from inside the extracted directory:
+
+```sh
+python -m http.server 8767 --bind 127.0.0.1
+```
+
+Open `http://127.0.0.1:8767/`. The run summary and `commit.txt` identify the revision. For a fixed
+online URL, upload the same files to a dedicated static preview site using the hosting settings
+below. Compare the build step times across two runs and check `commit.txt` on the preview URL.
+
+For a local browser build use `trunk build --release` in `apps/reissbrett-web`. To test server
+accounts, saving and live sessions together, use the existing
+[server Docker build](../../scripts/README.md) with a separate test data directory.
+
 ## File and image formats
 
 Sketch import and Penpot import/export require the desktop app. To use those documents in the

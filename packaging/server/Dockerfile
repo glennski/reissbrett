@@ -22,16 +22,20 @@ FROM scratch AS craft-fonts
 
 # --- the web client ---------------------------------------------------------------------------
 FROM rust:1-bookworm AS web
-# Pin with --build-arg TRUNK_VERSION=x.y.z; trunk fetches wasm-bindgen and wasm-opt itself.
-ARG TRUNK_VERSION=
+COPY packaging/web/install-trunk.sh /tmp/install-trunk.sh
 RUN rustup target add wasm32-unknown-unknown \
- && cargo install trunk --locked ${TRUNK_VERSION:+--version "$TRUNK_VERSION"}
+ && sh /tmp/install-trunk.sh \
+ && rm /tmp/install-trunk.sh
 WORKDIR /src
 COPY . .
 COPY --from=craft-fonts / /craft-fonts
 ENV CRAFT_FONTS_DIR=/craft-fonts
 # Writes /src/dist/web (Trunk.toml: dist = "../../dist/web").
 RUN cd apps/reissbrett-web && trunk build --release
+
+# Export only the static browser build for Web preview.
+FROM scratch AS web-dist
+COPY --from=web /src/dist/web/ /
 
 # --- the server and the command line ----------------------------------------------------------
 FROM rust:1-bookworm AS build
