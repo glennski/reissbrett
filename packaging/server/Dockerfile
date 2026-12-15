@@ -33,6 +33,10 @@ ENV CRAFT_FONTS_DIR=/craft-fonts
 # Writes /src/dist/web (Trunk.toml: dist = "../../dist/web").
 RUN cd apps/reissbrett-web && trunk build --release
 
+# Export only the static browser build for Web preview.
+FROM scratch AS web-dist
+COPY --from=web /src/dist/web/ /
+
 # --- the server and the command line ----------------------------------------------------------
 FROM rust:1-bookworm AS build
 # Which fonts the server and the CLI embed: `core` (the default: Inter, the UI languages' fonts and
