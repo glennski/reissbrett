@@ -41,7 +41,8 @@ impl Theme {
         }
         let mut taken: std::collections::HashSet<String> = std::collections::HashSet::new();
         let mut next: HashMap<String, usize> = HashMap::new();
-        for (v, s) in vars.iter().zip(&short) {
+        for i in crate::codegen::naming_order(vars) {
+            let (v, s) = (&vars[i], &short[i]);
             let base = if count.get(s.as_str()).copied().unwrap_or(0) > 1 { t.candidate(v, true) } else { s.clone() };
             let mut name = base.clone();
             if taken.contains(&name) {

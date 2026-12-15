@@ -32,6 +32,7 @@ pub(crate) use css::Tokens;
 #[cfg(test)]
 pub(crate) use css::css_decls;
 pub use css::{CssNames, css_var_name, css_var_of};
+pub(crate) use css::naming_order;
 use css::{css, tok};
 pub(crate) use flutter::{FLUTTER_IMPORT, Place, flutter, flutter_indent};
 use html::html;

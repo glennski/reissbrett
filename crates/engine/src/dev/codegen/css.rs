@@ -69,6 +69,16 @@ pub fn css_var_of(v: &Variable) -> String {
     if valid { inner.chars().take(80).collect() } else { css_var_name(inner) }
 }
 
+/// The order variables get their names in: those that read another variable (the ones layers
+/// use, "color/background" → "palette/background") before the values they point at, so a name two
+/// variables share stays on the one a design uses and the plain value takes the suffix.
+pub(crate) fn naming_order(vars: &[Variable]) -> Vec<usize> {
+    let alias = |v: &Variable| v.values.values().any(|x| matches!(x, reissbrett_doc::VariableValue::Alias(_)));
+    let mut order: Vec<usize> = (0..vars.len()).collect();
+    order.sort_by_key(|i| !alias(&vars[*i]));
+    order
+}
+
 /// The file's variables' CSS custom properties, unique in the file: [`css_var_of`], and where an
 /// earlier variable already has that name, the name with a numeric suffix (`--brand-primary-2`).
 pub struct CssNames {
@@ -85,7 +95,8 @@ impl CssNames {
         let mut taken: HashSet<String> = HashSet::with_capacity(vars.len());
         let all: HashSet<&str> = plain.iter().map(String::as_str).collect();
         let mut next: HashMap<&str, usize> = HashMap::new();
-        for (v, base) in vars.iter().zip(&plain) {
+        for i in naming_order(vars) {
+            let (v, base) = (&vars[i], &plain[i]);
             let mut name = base.clone();
             if !taken.insert(name.clone()) {
                 let k = next.entry(base.as_str()).or_insert(1);
