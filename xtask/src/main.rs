@@ -246,6 +246,7 @@ fn parity() -> bool {
         "edit.copyAsSvg",
         "edit.copyAsPng",
         "edit.copyLink",
+        "edit.copyForAgent",
     ];
     let (done, total, missing) = reissbrett_engine::catalog::parity(&extra);
     let pct = done as f64 * 100.0 / total.max(1) as f64;
