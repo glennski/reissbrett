@@ -9,6 +9,7 @@ pub mod dev_resources;
 pub mod devcompare;
 pub mod devinspect;
 pub mod handoff;
+pub mod handover;
 pub mod responsive;
 pub mod tailwind;
 pub mod visual_compare;

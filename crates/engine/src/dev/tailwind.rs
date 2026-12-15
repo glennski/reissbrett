@@ -487,14 +487,33 @@ pub(crate) fn merge(mobile: Option<&[(String, String)]>, desktop: &[(String, Str
 
 /// The markup walk for `id` in Tailwind mode: (markup, rules by path).
 fn walk(doc: &Document, id: NodeId) -> (String, Vec<(String, String, String)>) {
+    walk_in(doc, id, CodeLang::React)
+}
+
+/// [`walk`] for the markup of `lang` (React, HTML or Vue).
+fn walk_in(doc: &Document, id: NodeId, lang: CodeLang) -> (String, Vec<(String, String, String)>) {
     let ctx = Ctx::new(doc, id);
-    let mut m = Markup::new(&ctx, CodeLang::React);
+    let mut m = Markup::new(&ctx, lang);
     m.inline = true;
     m.fluid = true;
     m.fluid_leaves = 0.5;
     m.tokens.tailwind = true;
     m.node(id, None, 2, "");
     (m.markup, m.rules)
+}
+
+/// The Tailwind markup of `id` alone, without a component around it: elements with utility
+/// classes in `class`, as HTML or a Vue template (`lang`: HTML or Vue).
+pub fn markup(doc: &Document, id: NodeId, lang: CodeLang) -> String {
+    let (mut markup, rules) = walk_in(doc, id, lang);
+    let mut rules = rules;
+    // Longest class names first, so "card" never rewrites inside "card-2"'s attribute.
+    rules.sort_by_key(|(_, c, _)| std::cmp::Reverse(c.len()));
+    for (_, class, decls) in &rules {
+        let list: Vec<String> = classes(decls).into_iter().map(|(_, c)| c).collect();
+        markup = markup.replace(&format!("class=\"{class}\""), &format!("class=\"{}\"", list.join(" ")));
+    }
+    collapse_repeats(&markup)
 }
 
 /// React + Tailwind for `id` (with `mobile`, mobile first with desktop classes behind `lg:`).
