@@ -404,7 +404,9 @@ impl<'c, 'a> Markup<'c, 'a> {
         let mut own = css_decls_for_markup(doc, n, &mut self.tokens, hug);
         let page = self.ctx.doc.node(self.ctx.root).map_or(f64::INFINITY, |r| r.width);
         // A page follows the window at its root; a layer in a flow keeps the size the designer fixed.
-        if self.fluid && !in_flow && (n.layout.is_some() || matches!(n.kind, NodeKind::Text(_)) || (!root && n.width >= page * self.fluid_leaves)) {
+        // A cell of a grid keeps the size its track gives it: capping it to the page would shrink a 48px slot.
+        let in_grid = parent.and_then(|p| p.layout.as_ref()).is_some_and(|l| l.mode == LayoutMode::Grid);
+        if self.fluid && !in_grid && (n.layout.is_some() || matches!(n.kind, NodeKind::Text(_)) || (!root && n.width >= page * self.fluid_leaves)) {
             // Full width, or sized by the flex row (`flex: 1`): no cap needed.
             own = fluid(&own, n.width >= page - 0.5 || decls.contains("flex: 1 1 0;"), n.layout.is_some());
         }

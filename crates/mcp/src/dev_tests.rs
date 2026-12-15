@@ -102,3 +102,56 @@ fn a_branch_that_is_not_there_is_not_replaced_by_the_main_file() {
     assert_eq!(r["result"]["isError"], true);
     assert!(r["result"]["content"][0]["text"].as_str().unwrap_or_default().contains("branch"));
 }
+
+/// A screen with a text in it, made through the backend.
+fn screen_in(s: &mut Server) -> u64 {
+    let f = s.backend().call("engine.execute", json!({"command": "frame.create", "params": {"x": 0, "y": 0, "width": 300, "height": 200, "name": "Home"}})).unwrap();
+    let id = f["id"].as_u64().unwrap();
+    s.backend().call("engine.execute", json!({"command": "text.create", "params": {"text": "Hello", "x": 0, "y": 0, "parent": id}})).unwrap();
+    id
+}
+
+#[test]
+fn the_handover_tools_give_code_and_a_picture_in_the_dev_profile() {
+    let mut s = dev_server();
+    let id = screen_in(&mut s);
+    let docs = text(&tool(&mut s, "dev_read", json!({"command": "doc.list"})));
+    let document = docs[0]["id"].clone();
+    let overview = text(&tool(&mut s, "dev_overview", json!({"document": document})));
+    assert!(overview.to_string().contains("Home"), "{overview}");
+    let shot = tool(&mut s, "dev_screen", json!({"document": document, "id": id, "framework": "html"}));
+    let blocks = shot["result"]["content"].as_array().cloned().unwrap_or_default();
+    assert!(blocks.iter().any(|b| b["type"] == "image"), "a picture comes with the code: {shot}");
+    assert!(blocks.iter().any(|b| b["text"].as_str().is_some_and(|t| t.contains("\"files\""))), "{shot}");
+    let by_link = tool(&mut s, "dev_screen", json!({"document": document, "id": format!("figcraft://node/{id}"), "image": false}));
+    assert!(by_link["result"]["isError"] != true, "a layer link works as an id: {by_link}");
+    assert!(by_link["result"]["content"].as_array().is_some_and(|c| c.iter().all(|b| b["type"] != "image")), "{by_link}");
+    let unnamed = tool(&mut s, "dev_screen", json!({"id": id}));
+    assert_eq!(unnamed["result"]["isError"], true, "the profile names its file in every call");
+}
+
+#[test]
+fn the_full_profile_has_the_same_handover_tools() {
+    let mut s = Server::headless();
+    let id = screen_in(&mut s);
+    let listed = rpc(&mut s, "tools/list", json!({}));
+    let names: Vec<&str> = listed["result"]["tools"].as_array().into_iter().flatten().filter_map(|t| t["name"].as_str()).collect();
+    for want in HANDOVER_TOOLS {
+        assert!(names.contains(want), "{want} is offered: {names:?}");
+    }
+    let tokens = text(&tool(&mut s, "dev_tokens", json!({"format": "scss"})));
+    assert_eq!(tokens["format"], "scss", "{tokens}");
+    let out = tool(&mut s, "dev_screen", json!({"id": id, "framework": "react", "styling": "tailwind"}));
+    assert!(out["result"]["isError"] != true, "{out}");
+    assert!(out["result"]["content"].to_string().contains("export"), "{out}");
+}
+
+#[test]
+fn a_picture_is_all_the_read_only_profile_may_render() {
+    let mut s = dev_server();
+    let id = screen_in(&mut s);
+    let mut ro = ReadOnly::new(s.backend(), None);
+    assert!(ro.render_png(&[id], 1.0).is_ok(), "a picture comes back as data");
+    assert!(ro.call("ui.render", json!({"ids": [id], "path": "x.png"})).is_err(), "a file is not written");
+    assert!(ro.screenshot_png().is_err(), "a window is not captured");
+}
