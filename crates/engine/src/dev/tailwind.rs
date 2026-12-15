@@ -648,8 +648,13 @@ fn collapse_siblings(lines: &[&str]) -> Vec<String> {
 
 /// `line`'s first tag with a `key={i}` attribute.
 fn keyed(line: &str) -> String {
-    match line.find(' ') {
-        Some(at) if line.trim_start().starts_with('<') => format!("{} key={{i}}{}", &line[..at], &line[at..]),
+    let body = line.trim_start();
+    let indent = line.len() - body.len();
+    // The tag name ends at the first space after the `<`; a tag with no attribute has none to put it before.
+    match body.find([' ', '>']) {
+        Some(at) if body.starts_with('<') && !body.starts_with("</") => {
+            format!("{}{} key={{i}}{}", &line[..indent], &body[..at], &body[at..])
+        }
         _ => line.to_string(),
     }
 }

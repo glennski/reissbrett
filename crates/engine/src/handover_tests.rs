@@ -50,6 +50,7 @@ fn repeated_siblings_fold_into_one_list_in_tailwind() {
     let tw = code(&mut s, f, "tailwind");
     let first = tw.matches("Slot").count();
     assert!(tw.contains("Array.from"), "six identical slots are a list: {tw}");
+    assert!(tw.contains("<div key={i} className="), "the key sits on the element, inside its tag: {tw}");
     assert!(first < 6, "the slot is written once, not six times: {tw}");
 }
 
@@ -100,6 +101,7 @@ fn a_screen_without_a_framework_is_an_outline_with_the_facts() {
     let out = ex(&mut s, "dev.screen", json!({"id": home}));
     assert!(out["outline"].as_str().is_some_and(|o| o.contains("Title")), "{out}");
     assert_eq!(out["facts"]["size"]["width"], 390.0, "{out}");
+    assert!(out["facts"].get("assets").is_some(), "the assets the screen needs are listed, even when there are none: {out}");
 }
 
 #[test]

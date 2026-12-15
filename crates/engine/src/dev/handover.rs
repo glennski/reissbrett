@@ -828,7 +828,7 @@ fn facts(s: &mut Session, id: NodeId) -> Result<Value> {
         facts.insert("prototype".into(), json!({"outgoing": outgoing, "incoming": incoming, "flows": flows}));
     }
     // Pictures and vectors: the files file.exportAssets writes for this screen.
-    if let Ok(assets) = s.execute("file.exportAssets", &json!({"ids": [id], "dryRun": true})) {
+    if let Ok(assets) = s.execute("file.exportAssets", &json!({"ids": [id]})) {
         facts.insert("assets".into(), assets);
     }
     Ok(Value::Object(facts))
