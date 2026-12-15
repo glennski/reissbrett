@@ -50,7 +50,6 @@ gets one screen at a time as facts, code and a picture.
   frameworks (SwiftUI, Compose, Flutter, ArkUI, Uno) are approximate.
 - The picture of `dev_screen` is drawn with the file's own fonts; a server without them draws
   substitutes (the answer lists the fonts).
-- The knowledge graph (`graphify-out/`) was not refreshed for this version.
 
 ## [0.21.2] - unreleased
 
