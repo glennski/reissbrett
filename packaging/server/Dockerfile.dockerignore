@@ -7,3 +7,11 @@ plan
 plans
 corpus
 log
+
+# Local tooling and generated files are not build inputs.
+.bin
+.cache
+.claude
+graphify-out
+craft-fonts
+craft-i18n
