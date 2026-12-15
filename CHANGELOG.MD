@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.21.1] - unreleased
+## [0.21.1] - 2026-12-15
 
 Version 0.21.1 finishes the glass look in the browser and the server image, and gives waiting a clear
 face: one set of loading indicators for the whole app, and a branch list that says when it is still
