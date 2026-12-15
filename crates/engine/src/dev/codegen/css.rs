@@ -4,7 +4,7 @@ use reissbrett_doc::VariableId;
 
 use super::{
     ContentAlign, CrossAlign, Document, EffectKind, LayoutMode, LetterSpacing, LineHeight, MainAlign, Node, NodeId, NodeKind, PADDING, PaintKind,
-    TextAlignH, TextCase, TextDecoration, Variable, css_borders, num,
+    Sizing, TextAlignH, TextCase, TextDecoration, Variable, css_borders, num,
 };
 
 // ------------------------------------------------------------------ CSS
@@ -190,7 +190,7 @@ fn css_decls_impl(doc: &Document, n: &Node, t: &mut Tokens, hug: (bool, bool), v
                         put("color", "transparent".into());
                     }
                 }
-                PaintKind::Image(_) => put("background", "url(image.png) center / cover".into()),
+                PaintKind::Image(img) => put("background", format!("url({}) center / cover", image_url(doc, img))),
                 PaintKind::Pattern(_) => put("background", "url(pattern.png) repeat".into()),
             }
         }
@@ -221,7 +221,7 @@ fn css_decls_impl(doc: &Document, n: &Node, t: &mut Tokens, hug: (bool, bool), v
                     }
                 }
                 PaintKind::Gradient(g) => css_gradient(g, n.width, n.height, p.opacity),
-                PaintKind::Image(_) => "url(image.png) center / cover".into(),
+                PaintKind::Image(img) => format!("url({}) center / cover", image_url(doc, img)),
                 PaintKind::Pattern(_) => "url(pattern.png) repeat".into(),
             })
             .collect();
@@ -239,9 +239,87 @@ fn css_decls_impl(doc: &Document, n: &Node, t: &mut Tokens, hug: (bool, bool), v
     out
 }
 
+/// Where a picture fill's file is: the name `file.exportAssets` gives it, in an `assets` folder
+/// next to the code (`./assets/<hash>.<ext>`); the placeholder `image.png` when the file doesn't
+/// hold the picture.
+pub(super) fn image_url(doc: &Document, img: &reissbrett_color::ImagePaint) -> String {
+    let (stem, ext) = super::image_asset(doc, img);
+    if stem == "image" { "image.png".to_string() } else { format!("./assets/{stem}.{ext}") }
+}
+
+/// The CSS value of the tracks of a grid: `repeat(n, 48px)` when they are alike, else each one. A
+/// missing track is `1fr`, a hugging one `auto`; `count` tracks in all.
+fn grid_tracks(tracks: &[reissbrett_doc::GridTrack], count: usize, hug: bool) -> String {
+    let one = |i: usize| -> String {
+        match tracks.get(i) {
+            Some(t) => match t.sizing {
+                Sizing::Fixed => format!("{}px", num(t.value)),
+                Sizing::Fill => format!("{}fr", num(if t.value > 0.0 { t.value } else { 1.0 })),
+                Sizing::Hug => "auto".into(),
+            },
+            None if hug => "auto".into(),
+            None => "1fr".into(),
+        }
+    };
+    let list: Vec<String> = (0..count).map(one).collect();
+    match list.first() {
+        Some(first) if list.len() > 1 && list.iter().all(|x| x == first) => format!("repeat({}, {first})", list.len()),
+        _ => list.join(" "),
+    }
+}
+
+/// The grid declarations of auto layout `l` (grid mode) on `n`: tracks, gaps, padding and the
+/// alignment inside a cell.
+fn grid_decls(doc: &Document, n: &Node, l: &reissbrett_doc::AutoLayout, t: &mut Tokens, put: &mut impl FnMut(&str, String)) {
+    let px = |v: f64| format!("{}px", num(v));
+    put("display", "grid".into());
+    let columns = (l.grid_columns as usize).clamp(1, 64);
+    put("grid-template-columns", grid_tracks(&l.column_tracks, columns, n.child_layout.sizing_h == Sizing::Hug));
+    // Rows grow to fit the children: the rows the file names, else as many as the frame says.
+    let rows = (l.grid_rows as usize).max(l.row_tracks.len()).clamp(1, 256);
+    if !l.row_tracks.is_empty() || n.child_layout.sizing_v != Sizing::Hug {
+        put("grid-template-rows", grid_tracks(&l.row_tracks, rows, n.child_layout.sizing_v == Sizing::Hug));
+    }
+    let (row_gap, column_gap) = (l.cross_gap, l.gap);
+    if (row_gap - column_gap).abs() < 1e-9 {
+        put("gap", tok(doc, n, &["gap"], px(column_gap), t));
+    } else {
+        put("row-gap", tok(doc, n, &["crossGap"], px(row_gap), t));
+        put("column-gap", tok(doc, n, &["gap"], px(column_gap), t));
+    }
+    let [pt, pr, pb, pl] = l.padding;
+    let sides = [
+        tok(doc, n, &PADDING[0], px(pt), t),
+        tok(doc, n, &PADDING[1], px(pr), t),
+        tok(doc, n, &PADDING[2], px(pb), t),
+        tok(doc, n, &PADDING[3], px(pl), t),
+    ];
+    put("padding", sides.join(" "));
+    // A child keeps its own size in its cell, placed as the frame says (a Fill child stretches itself).
+    let across = |a: MainAlign| match a {
+        MainAlign::Center => "center",
+        MainAlign::Max => "end",
+        _ => "start",
+    };
+    put("justify-items", across(l.main_align).into());
+    put(
+        "align-items",
+        match l.cross_align {
+            CrossAlign::Center => "center",
+            CrossAlign::Max => "end",
+            _ => "start",
+        }
+        .into(),
+    );
+}
+
 /// The flex declarations of auto layout `l` on `n`.
 fn layout_decls(doc: &Document, n: &Node, l: &reissbrett_doc::AutoLayout, t: &mut Tokens, put: &mut impl FnMut(&str, String)) {
     let px = |v: f64| format!("{}px", num(v));
+    if l.mode == LayoutMode::Grid {
+        grid_decls(doc, n, l, t, put);
+        return;
+    }
     put("display", "flex".into());
     put("flex-direction", if l.mode == LayoutMode::Vertical { "column" } else { "row" }.into());
     if l.wrap {

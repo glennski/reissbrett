@@ -176,6 +176,23 @@ fn placement_decls(n: &Node, parent: Option<&Node>, root: bool, in_flow: bool) -
     let mut decls = String::new();
     if root {
         decls.push_str("position: relative;\n");
+    } else if in_flow && parent.and_then(|p| p.layout.as_ref()).is_some_and(|l| l.mode == LayoutMode::Grid) {
+        // A cell of a grid: a Fill child stretches over it, a placed or spanning one names its cells.
+        let cl = &n.child_layout;
+        if cl.sizing_h == Sizing::Fill {
+            decls.push_str("justify-self: stretch;\n");
+        }
+        if cl.sizing_v == Sizing::Fill {
+            decls.push_str("align-self: stretch;\n");
+        }
+        if cl.grid_column.is_some() || cl.column_span() > 1 {
+            let start = cl.grid_column.map_or_else(|| "auto".to_string(), |c| (c + 1).to_string());
+            decls.push_str(&format!("grid-column: {start} / span {};\n", cl.column_span()));
+        }
+        if cl.grid_row.is_some() || cl.row_span() > 1 {
+            let start = cl.grid_row.map_or_else(|| "auto".to_string(), |r| (r + 1).to_string());
+            decls.push_str(&format!("grid-row: {start} / span {};\n", cl.row_span()));
+        }
     } else if in_flow {
         let vertical = parent.and_then(|p| p.layout.as_ref()).is_some_and(|l| l.mode == LayoutMode::Vertical);
         let (main, cross) =
@@ -377,14 +394,24 @@ impl<'c, 'a> Markup<'c, 'a> {
             return;
         }
         let hugs = n.layout.is_some() || matches!(n.kind, NodeKind::Text(_));
-        let hug = (hugs && n.child_layout.sizing_h == Sizing::Hug, hugs && n.child_layout.sizing_v == Sizing::Hug);
+        // A layer that fills its parent along an axis takes that size from the parent (`flex: 1`,
+        // `align-self: stretch`): its own width or height is not written, it would win over them.
+        let fills = in_flow && !root;
+        let hug = (
+            (hugs && n.child_layout.sizing_h == Sizing::Hug) || (fills && n.child_layout.sizing_h == Sizing::Fill),
+            (hugs && n.child_layout.sizing_v == Sizing::Hug) || (fills && n.child_layout.sizing_v == Sizing::Fill),
+        );
         let mut own = css_decls_for_markup(doc, n, &mut self.tokens, hug);
         let page = self.ctx.doc.node(self.ctx.root).map_or(f64::INFINITY, |r| r.width);
-        if self.fluid && (n.layout.is_some() || matches!(n.kind, NodeKind::Text(_)) || (!root && n.width >= page * self.fluid_leaves)) {
+        // A page follows the window at its root; a layer in a flow keeps the size the designer fixed.
+        if self.fluid && !in_flow && (n.layout.is_some() || matches!(n.kind, NodeKind::Text(_)) || (!root && n.width >= page * self.fluid_leaves)) {
             // Full width, or sized by the flex row (`flex: 1`): no cap needed.
             own = fluid(&own, n.width >= page - 0.5 || decls.contains("flex: 1 1 0;"), n.layout.is_some());
         }
-        if n.layout.is_none() && !n.children.is_empty() && !root && in_flow {
+        // Children placed at their position (no auto layout, or taken out of it) need this layer to
+        // be their reference.
+        let places_kids = if n.layout.is_none() { !n.children.is_empty() } else { n.children.iter().any(|c| doc.node(*c).is_some_and(|k| k.child_layout.absolute)) };
+        if places_kids && !root && in_flow {
             own.push_str("position: relative;\n");
         }
         vector_wrapper_decls(n, in_flow, &mut own);

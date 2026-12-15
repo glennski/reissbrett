@@ -259,6 +259,13 @@ fn decl(key: &str, value: &str) -> Vec<(String, String)> {
     match (key, value) {
         ("display", "flex") => kw("flex"),
         ("display", "block") => kw("block"),
+        ("display", "grid") => kw("grid"),
+        ("grid-template-columns", v) => one(format!("grid-cols-{}", arb(v))),
+        ("grid-template-rows", v) => one(format!("grid-rows-{}", arb(v))),
+        ("row-gap", v) => one(spacing("gap-y", v)),
+        ("column-gap", v) => one(spacing("gap-x", v)),
+        ("justify-items", v) => one(format!("justify-items-{v}")),
+        ("justify-self", "stretch") => kw("justify-self-stretch"),
         ("flex-direction", "column") => kw("flex-col"),
         ("flex-direction", _) => kw("flex-row"),
         ("flex-wrap", "wrap") => kw("flex-wrap"),
@@ -534,6 +541,7 @@ pub fn code(doc: &Document, id: NodeId, mobile: Option<NodeId>) -> String {
         }
     }
     let imports = if imports.is_empty() { String::new() } else { format!("{}\n\n", imports.join("\n")) };
+    let markup = collapse_repeats(&markup);
     let name = component_type_name(&n.name);
     let mut mode = if small.is_some() { format!(", mobile first; desktop from {BREAKPOINT}") } else { String::new() };
     if !only_mobile.is_empty() {
@@ -541,6 +549,89 @@ pub fn code(doc: &Document, id: NodeId, mobile: Option<NodeId>) -> String {
     }
     let header = comment_safe(&format!("{} as React + Tailwind CSS v4{mode}. Theme: variable.export {{format: \"tailwind\"}}.", n.name));
     format!("// {header}\n{imports}export function {name}() {{\n  return (\n{markup}  );\n}}\n")
+}
+
+/// Neighbours that are written exactly alike (a grid of slots, the rows of a list) become one
+/// element in `Array.from`, so the code says "36 of these" instead of repeating them. Three or
+/// more in a row; `markup` is the indented JSX of [`walk`], one tag per line.
+fn collapse_repeats(markup: &str) -> String {
+    let lines: Vec<&str> = markup.lines().collect();
+    let mut out = collapse_siblings(&lines).join("\n");
+    out.push('\n');
+    out
+}
+
+fn indent_of(line: &str) -> usize {
+    line.len() - line.trim_start().len()
+}
+
+/// The sibling blocks of `lines`, which all start at the indentation of the first line.
+fn blocks<'a>(lines: &[&'a str]) -> Vec<Vec<&'a str>> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < lines.len() {
+        let first = lines[i];
+        let t = first.trim();
+        let opens = t.starts_with('<') && !t.starts_with("</") && !t.ends_with("/>") && !t.contains("</") && t.ends_with('>');
+        let mut end = i;
+        if opens {
+            let base = indent_of(first);
+            if let Some(j) = (i + 1..lines.len()).find(|j| indent_of(lines[*j]) == base && lines[*j].trim().starts_with("</")) {
+                end = j;
+            }
+        }
+        out.push(lines[i..=end].to_vec());
+        i = end + 1;
+    }
+    out
+}
+
+fn collapse_siblings(lines: &[&str]) -> Vec<String> {
+    // Each block with its own children collapsed first.
+    let rendered: Vec<Vec<String>> = blocks(lines)
+        .into_iter()
+        .map(|b| {
+            if b.len() <= 2 {
+                return b.iter().map(|l| (*l).to_string()).collect();
+            }
+            let mut v = vec![b[0].to_string()];
+            v.extend(collapse_siblings(&b[1..b.len() - 1]));
+            v.push(b[b.len() - 1].to_string());
+            v
+        })
+        .collect();
+    let mut out: Vec<String> = Vec::new();
+    let mut i = 0;
+    while i < rendered.len() {
+        let mut j = i + 1;
+        while j < rendered.len() && rendered[j] == rendered[i] {
+            j += 1;
+        }
+        let count = j - i;
+        if count >= 3 && rendered[i].first().is_some_and(|l| l.trim().starts_with('<')) {
+            let pad = " ".repeat(indent_of(&rendered[i][0]));
+            out.push(format!("{pad}{{Array.from({{ length: {count} }}, (_, i) => ("));
+            for (k, line) in rendered[i].iter().enumerate() {
+                let line = if k == 0 { keyed(line) } else { line.clone() };
+                out.push(format!("  {line}"));
+            }
+            out.push(format!("{pad})) }}"));
+        } else {
+            for block in &rendered[i..j] {
+                out.extend(block.iter().cloned());
+            }
+        }
+        i = j;
+    }
+    out
+}
+
+/// `line`'s first tag with a `key={i}` attribute.
+fn keyed(line: &str) -> String {
+    match line.find(' ') {
+        Some(at) if line.trim_start().starts_with('<') => format!("{} key={{i}}{}", &line[..at], &line[at..]),
+        _ => line.to_string(),
+    }
 }
 
 /// `text` for one `//` comment line: every JS line terminator (control characters, U+2028,
