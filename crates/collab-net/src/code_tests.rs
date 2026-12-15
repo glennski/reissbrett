@@ -216,8 +216,12 @@ fn a_share_on_every_interface_names_an_address_others_reach() {
         let way = way.as_str().unwrap_or_default();
         assert!(way.contains(&address) && !way.contains("0.0.0.0"), "{way}");
     }
-    viewer.execute("collab.join", &json!({"code": shared["code"]})).unwrap();
-    editor.execute("collab.join", &json!({"link": shared["share"]["editLink"]})).unwrap();
+    // The guests join over loopback, so the test stays on this machine: a firewall or VPN may
+    // block connections to the machine's own network address (the codes and links name it above).
+    let local = |l: Local| Local { ip: Ipv4Addr::LOCALHOST, ..l };
+    let edit_link = Local::from_link(shared["share"]["editLink"].as_str().unwrap()).map(local).unwrap().link();
+    viewer.execute("collab.join", &json!({"code": local(viewing).code()})).unwrap();
+    editor.execute("collab.join", &json!({"link": edit_link})).unwrap();
     pump(&mut [&mut host, &mut viewer, &mut editor], "the joins", |s| live(s[1]) && live(s[2]) && s[0].live().peers.len() == 2);
     assert_eq!((&viewer.live_summary()["access"], &editor.live_summary()["access"]), (&json!("view"), &json!("edit")));
     assert_eq!(host.execute("collab.stop", &json!({})).unwrap()["ended"], true);
@@ -229,12 +233,18 @@ fn a_share_on_every_interface_names_an_address_others_reach() {
 #[test]
 fn a_network_host_serves_tls_its_links_pin_and_edits_sync() {
     let (mut host, mut guest, mut plain) = (session("Hana"), session("Ada"), session("Bo"));
-    let hosted = host.execute("collab.host", &json!({"bind": "0.0.0.0"})).unwrap();
+    let hosted = host.execute("collab.host", &json!({"bind": "0.0.0.0", "port": 0})).unwrap();
     let (link, url) = (hosted["link"].as_str().unwrap().to_string(), hosted["url"].as_str().unwrap().to_string());
     let invite = Invite::parse(&link).unwrap();
     assert!(invite.server.secure && invite.server.cert.is_some(), "{link}");
     assert_eq!(Invite::parse(&url).unwrap(), invite, "the link and the URL name the same pin");
-    guest.execute("collab.join", &json!({"link": link})).unwrap();
+    // The guests reach the host over loopback, so the test stays on this machine: a firewall or VPN
+    // may block connections to the machine's own network address (the link names it).
+    let loopback = |text: &str| match lan_ip() {
+        Some(lan) => text.replace(&lan.to_string(), "127.0.0.1"),
+        None => text.to_string(),
+    };
+    guest.execute("collab.join", &json!({"link": loopback(&link)})).unwrap();
     pump(&mut [&mut host, &mut guest], "the join", |s| live(s[1]) && s[0].live().peers.len() == 1);
     let before = layers(&host);
     host.execute("shape.rectangle", &json!({"x": 10, "y": 10, "width": 40, "height": 30})).unwrap();
@@ -243,7 +253,7 @@ fn a_network_host_serves_tls_its_links_pin_and_edits_sync() {
     pump(&mut [&mut host, &mut guest], "the guest's edit", |s| layers(s[0]) == before + 2);
     // Without TLS the host doesn't answer.
     let unpinned = Invite::new(invite.server.host.clone(), invite.file.clone(), invite.token.clone());
-    plain.execute("collab.join", &json!({"link": unpinned.link()})).unwrap();
+    plain.execute("collab.join", &json!({"link": loopback(&unpinned.link())})).unwrap();
     pump(&mut [&mut host, &mut guest, &mut plain], "the plain join's failure", |s| matches!(s[2].live().status, Status::Failed { .. }));
     assert_eq!(host.live().peers.len(), 1);
     assert_eq!(host.execute("collab.stop", &json!({})).unwrap()["ended"], true);

@@ -1,8 +1,8 @@
-# The server image for local builds (scripts/docker-build.sh). The same three stages as
+# The server image for local builds (scripts/docker/build.sh). The same three stages as
 # packaging/server/Dockerfile, and the same image, but cargo's registry and target directory are
 # build caches (they outlive a changed source file), so a rebuild after a small change compiles only
 # what changed. Keep the two files alike: the release builds packaging/server/Dockerfile, and
-# `scripts/docker-build.sh --exact` builds that one here too.
+# `scripts/docker/build.sh --exact` builds that one here too.
 FROM scratch AS craft-fonts
 
 # --- the web client ---------------------------------------------------------------------------

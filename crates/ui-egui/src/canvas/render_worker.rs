@@ -883,6 +883,10 @@ pub struct Inline {
     renders: Renders,
     /// See [`Self::texture_holds`].
     holds: Option<u64>,
+    /// The image around the view for the side panels' glass, and the job of the last finished
+    /// render with the time it finished, whose surround is still to be drawn ([`Self::surround`]).
+    around: Surround,
+    around_due: Option<(Job, Instant)>,
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -905,6 +909,8 @@ impl Inline {
             wait: settle,
             renders: Renders::default(),
             holds: None,
+            around: Surround::default(),
+            around_due: None,
         }
     }
     /// Previewing when renders from scratch take at least `ms` (tests: 0, whatever the machine).
@@ -923,10 +929,23 @@ impl Inline {
     pub fn in_flight(&self) -> bool {
         self.pending.is_some()
     }
-    /// shortcut: the browser renders on the page's own thread, so it keeps no image around the view
-    /// (one would hold the page up); draw one there once the canvas renders on a wasm thread (#1500).
+    /// The image around the view ([`Surround`]) of the last finished render, drawn once the view
+    /// has been still for the settle time: the browser draws it on the page's own thread, so a
+    /// drag or a zoom in motion never waits for it. Without it the side panels have no glass.
+    /// shortcut: not on a wasm thread, so a far pan or an edit holds the page up once while it is
+    /// drawn; move it there with the canvas render (#1500).
     pub fn surround(&mut self) -> Option<Done> {
-        None
+        if self.pending.is_some() {
+            return None;
+        }
+        let (_, at) = self.around_due.as_ref()?;
+        let waited = Instant::now().saturating_duration_since(*at);
+        if waited < self.settle {
+            self.ctx.request_repaint_after(self.settle - waited);
+            return None;
+        }
+        let (job, _) = self.around_due.take()?;
+        self.around.render(&job)
     }
     /// Tell the worker which of its images the canvas's texture holds ([`Done::frame`]; `None`:
     /// none of them, or not for sure). The next image comes as patches of that one when that is
@@ -960,7 +979,8 @@ impl Inline {
         let job = self.pending.as_ref()?;
         match self.renders.refine_for(job, STEP_MS, self.holds) {
             Refined::Done(d) => {
-                self.pending = None;
+                self.around_due = self.pending.take().map(|job| (job, Instant::now()));
+                self.ctx.request_repaint_after(self.settle);
                 d.map(|d| answering(d, self.submitted))
             }
             Refined::More => {

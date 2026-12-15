@@ -9,16 +9,20 @@
 # The image is also loaded into the local Docker as local/reissbrett-server:<version>-dev (and
 # :dev). `dist/` is ignored by git.
 #
-# Usage: scripts/docker-build.sh [--platform linux/amd64|linux/arm64] [--fonts core|all]
-#                                [--exact] [--no-archive] [--no-fonts-checkout]
+# Usage: scripts/docker/build.sh [--platform linux/amd64|linux/arm64] [--fonts core|all]
+#                                [--exact] [--no-archive] [--no-fonts-checkout] [--clean | --no-clean]
 #   --platform  default linux/amd64 (the other one is emulated here and slow)
 #   --fonts     which font families the server and CLI embed (docs/fonts.md); default core
 #   --exact     build packaging/server/Dockerfile, the release's file, with no build cache
-#               (slow; to check that the release will build). The default is scripts/Dockerfile.dev,
+#               (slow; to check that the release will build). The default is scripts/docker/Dockerfile.dev,
 #               which keeps cargo's registry and target directory between builds.
 #   --no-archive    only load the image into the local Docker
 #   --no-fonts-checkout   don't fetch craft-fonts when ../craft-fonts is missing: the web editor
 #                   then can't draw text (the image carries only egui's own fonts)
+#   --clean     afterwards free the Docker build cache and unused images without asking
+#   --no-clean  afterwards leave them alone, and don't ask
+#               Without either, a terminal gets the question (scripts/clean/clean.sh --docker);
+#               a script or CI run never cleans on its own.
 #
 # After the first build a rebuild after a small change takes minutes, not an hour. Docker Desktop
 # needs enough memory for a release build of the workspace (8 GiB or more).
@@ -27,11 +31,11 @@
 #               then `docker compose up -d` with the docker-compose.yml from here.
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
 die() { echo "error: $*" >&2; exit 1; }
 
-PLATFORM=linux/amd64 FONTS=core EXACT=0 ARCHIVE=1 FETCH_FONTS=1
+PLATFORM=linux/amd64 FONTS=core EXACT=0 ARCHIVE=1 FETCH_FONTS=1 CLEAN=ask
 while [[ $# -gt 0 ]]; do
   case "$1" in
     -h | --help) sed -n '2,/^set -euo/p' "$0" | sed '$d'; exit 0 ;;
@@ -40,6 +44,8 @@ while [[ $# -gt 0 ]]; do
     --exact) EXACT=1; shift ;;
     --no-archive) ARCHIVE=0; shift ;;
     --no-fonts-checkout) FETCH_FONTS=0; shift ;;
+    --clean) CLEAN=yes; shift ;;
+    --no-clean) CLEAN=no; shift ;;
     *) die "unknown option: $1 (see --help)" ;;
   esac
 done
@@ -77,7 +83,7 @@ else
   echo "warning: no craft-fonts: the web editor will not be able to draw text" >&2
 fi
 
-if [[ $EXACT -eq 1 ]]; then FILE=packaging/server/Dockerfile; CACHE=(--no-cache); else FILE=scripts/Dockerfile.dev; CACHE=(); fi
+if [[ $EXACT -eq 1 ]]; then FILE=packaging/server/Dockerfile; CACHE=(--no-cache); else FILE=scripts/docker/Dockerfile.dev; CACHE=(); fi
 CTX=()
 [[ -n "$FONTS_DIR" ]] && CTX=(--build-context "craft-fonts=$FONTS_DIR")
 
@@ -107,3 +113,10 @@ if [[ $ARCHIVE -eq 1 ]]; then
   echo
   echo "on the host: gunzip -c $(basename "$OUT") | docker load, then docker compose up -d"
 fi
+
+# The build cache grows with every build (cargo's registry and target directory are cache mounts):
+# offer to free it, with the sizes in front of the question.
+case "$CLEAN" in
+  yes) "$ROOT/scripts/clean/clean.sh" --docker --yes ;;
+  ask) if [[ -t 0 && -t 1 ]]; then "$ROOT/scripts/clean/clean.sh" --docker; fi ;;
+esac

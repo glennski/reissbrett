@@ -64,12 +64,16 @@ pub struct Activity {
     epoch: Instant,
     regions: Vec<Region>,
     actors: BTreeMap<ActorKey, Actor>,
+    /// Where each actor changed something last (file, page, the area): kept after the regions
+    /// are pruned, so one can be followed to where it worked last.
+    // shortcut: one entry per actor ever seen, never pruned; fine for the few peers of a session.
+    lasts: BTreeMap<ActorKey, (u64, NodeId, Rect)>,
     next: u64,
 }
 
 impl Default for Activity {
     fn default() -> Self {
-        Self { epoch: Instant::now(), regions: Vec::new(), actors: BTreeMap::new(), next: 1 }
+        Self { epoch: Instant::now(), regions: Vec::new(), actors: BTreeMap::new(), lasts: BTreeMap::new(), next: 1 }
     }
 }
 
@@ -99,8 +103,10 @@ impl Activity {
         self.prune(now);
         let mut seqs: Vec<u64> = Vec::new();
         let mut any = false;
+        let mut area: Option<Rect> = None;
         for rect in rects.into_iter().filter_map(tidy).take(MAX_PER_CALL) {
             any = true;
+            area = Some(area.map_or(rect, |a| a.union(rect)));
             let near = rect.inflate(GAP, GAP);
             let host = self.regions.iter_mut().find(|r| {
                 let same = (r.actor, r.doc, r.page) == (actor, doc, page);
@@ -126,6 +132,9 @@ impl Activity {
         }
         if any {
             self.actors.insert(actor, info);
+        }
+        if let Some(area) = area {
+            self.lasts.insert(actor, (doc, page, area));
         }
         let over = self.regions.len().saturating_sub(MAX_REGIONS);
         if over > 0 {
@@ -166,6 +175,11 @@ impl Activity {
     /// The regions of page `page` of file `doc` that are still on the list at `now`, oldest first.
     pub fn regions(&self, now: f64, doc: u64, page: NodeId) -> Vec<Region> {
         self.regions.iter().filter(|r| r.doc == doc && r.page == page && now - r.at < TTL).cloned().collect()
+    }
+
+    /// The page of file `doc` and the area where `actor` changed something last, however long ago.
+    pub fn last_place(&self, actor: ActorKey, doc: u64) -> Option<(NodeId, Rect)> {
+        self.lasts.get(&actor).filter(|(d, _, _)| *d == doc).map(|(_, p, r)| (*p, *r))
     }
 
     /// How `actor` is shown.

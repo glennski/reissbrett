@@ -131,6 +131,11 @@ pub struct LiveUi {
     /// The join started from the home screen: what it is doing shows under the field, and its
     /// file's tab shows when it opens.
     pub home_join: Option<SessionId>,
+    /// The UI clock when that join was first waited for: after a while the loading card says the
+    /// file is taking long and offers the way back.
+    pub home_join_since: Option<f64>,
+    /// The command and parameters that started that join, to run again when it failed.
+    pub home_join_retry: Option<(&'static str, serde_json::Value)>,
     /// A join started from a join field, with what was typed for it: the Join dialog shows it
     /// from the click until its file is ready, or why it failed, to try again.
     pub joining: Option<(SessionId, String)>,
@@ -448,78 +453,59 @@ pub fn chat_box(app: &mut FigApp, ctx: &egui::Context) {
     app.ui.live.chat = Some(chat);
 }
 
-/// While the active document's live session is disconnected: a thin strip across the top of the
-/// canvas that says so, with what can be done about it. Returns how much of the canvas it takes.
+/// While the active document's live session is disconnected: a system notice at the top centre of
+/// the canvas that says so, with what can be done about it ([`crate::notice_card`]). It floats over
+/// the canvas, so it takes none of its room: the height returned is 0.
 pub fn connection_banner(app: &mut FigApp, ctx: &egui::Context, canvas: Rect) -> f32 {
-    const H: f32 = 30.0;
+    use crate::notice_card::Kind;
     let live = app.session.live();
     if !app.session.docs.get(app.session.active).is_some_and(|d| crate::tabs::live_lost(app, d.uid)) {
         return 0.0;
     }
     let account = live.account.is_some();
-    let (text, retry, gone) = match &live.status {
+    let (text, kind, retry, gone) = match &live.status {
         Status::Failed { reason } if account => (
             trf(
                 "Not connected: {reason}. Your work is in this tab and kept on this computer: it is sent when you open the file again.",
                 &[("reason", &failure_text(reason))],
             ),
+            Kind::Error,
             Some(tr("Try again")),
             false,
         ),
         // A file of your account keeps working from its copy here until the server is back.
-        Status::Reconnecting { .. } if account => (crate::unified::offline_text().to_string(), Some(tr("Retry now")), false),
-        Status::Failed { reason } => {
-            (trf("Not connected: {reason}. Your work is still in this tab.", &[("reason", &failure_text(reason))]), Some(tr("Try again")), true)
-        }
-        Status::Reconnecting { .. } => {
-            (tr("Disconnected. Your edits stay here and sync when the connection returns. Reconnecting…").to_string(), Some(tr("Retry now")), false)
-        }
-        _ => (tr("Disconnected. Reconnecting…").to_string(), None, false),
+        Status::Reconnecting { .. } if account => (crate::unified::offline_text().to_string(), Kind::Warning, Some(tr("Retry now")), false),
+        Status::Failed { reason } => (
+            trf("Not connected: {reason}. Your work is still in this tab.", &[("reason", &failure_text(reason))]),
+            Kind::Error,
+            Some(tr("Try again")),
+            true,
+        ),
+        Status::Reconnecting { .. } => (
+            tr("Disconnected. Your edits stay here and sync when the connection returns. Reconnecting…").to_string(),
+            Kind::Progress,
+            Some(tr("Retry now")),
+            false,
+        ),
+        _ => (tr("Disconnected. Reconnecting…").to_string(), Kind::Progress, None, false),
     };
-    let t = Tokens::get(ctx);
-    let ink = text_on(t.danger);
-    let (mut try_now, mut save, mut dismiss) = (false, false, false);
-    let strip = Rect::from_min_size(canvas.min, vec2(canvas.width(), H));
-    egui::Area::new(egui::Id::unique("live_connection_banner")).order(egui::Order::Foreground).fixed_pos(strip.min).show(ctx, |ui| {
-        ui.set_min_size(strip.size());
-        ui.set_max_size(strip.size());
-        ui.painter().rect_filled(strip, egui::CornerRadius::ZERO, t.danger);
-        let button = |ui: &mut Ui, label: &str| {
-            ui.add(
-                egui::Button::new(egui::RichText::new(label).font(regular(11.0)).color(ink))
-                    .fill(Color32::TRANSPARENT)
-                    .stroke(Stroke::new(1.0, ink))
-                    .corner_radius(egui::CornerRadius::same(4)),
-            )
-            .clicked()
-        };
-        let inner = strip.shrink2(vec2(12.0, 0.0));
-        ui.scope_builder(egui::UiBuilder::new().max_rect(inner).layout(egui::Layout::right_to_left(egui::Align::Center)), |ui| {
-            ui.spacing_mut().item_spacing.x = 8.0;
-            if gone {
-                dismiss = button(ui, tr("Dismiss"));
-                save = button(ui, tr("Save a copy…"));
-            }
-            if let Some(label) = retry {
-                try_now = button(ui, label);
-            }
-            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                // Read out when it appears or changes, wherever the keyboard is.
-                let resp = ui.add(egui::Label::new(egui::RichText::new(&text).font(regular(11.0)).color(ink)).truncate());
-                a11y::live_status(&resp, &text);
-            });
-        });
-    });
-    if try_now {
-        app.run("collab.reconnect", json!({}));
+    // The buttons in the order they are offered: retry first (the main one), then the way out.
+    let mut labels: Vec<&str> = retry.into_iter().collect();
+    if gone {
+        labels.push(tr("Save a copy…"));
+        labels.push(tr("Dismiss"));
     }
-    if save {
-        app.save_as_dialog();
+    let card = crate::notice_card::Card { kind, title: &text, body: "", actions: &labels, left: None, motion: !app.reduce_motion() };
+    let below = (crate::notice_card::taken_above(ctx, Some(crate::notice_card::Slot::Connection)) - canvas.min.y).max(0.0);
+    let reply = crate::notice_card::show(ctx, egui::Id::unique("live_connection_banner"), canvas, below, &card, 0.0);
+    crate::notice_card::note(ctx, crate::notice_card::Slot::Connection, reply.bottom + 8.0);
+    match reply.action.map(|i| labels[i]) {
+        Some(l) if l == tr("Save a copy…") => app.save_as_dialog(),
+        Some(l) if l == tr("Dismiss") => drop(app.run("collab.leave", json!({}))),
+        Some(_) => drop(app.run("collab.reconnect", json!({}))),
+        None => {}
     }
-    if dismiss {
-        app.run("collab.leave", json!({}));
-    }
-    H
+    0.0
 }
 
 /// While you spotlight, or someone does and you stopped following them: a banner on the canvas to
@@ -785,7 +771,7 @@ fn online_note(app: &mut FigApp, ui: &mut Ui, t: &Tokens, server: &str) {
     match app.ui.live.server_info.as_ref().filter(|(at, _)| at == server) {
         Some((_, info)) if info["open"] == true => hosting_lines(ui, t, info),
         Some(_) => widgets::label(ui, tr("This server takes files only with its key: see Advanced."), t.danger),
-        None if app.session.waiting_for(SERVER_INFO) => widgets::label(ui, tr("Asking the server…"), t.text_secondary),
+        None if app.session.waiting_for(SERVER_INFO) => crate::loading::busy_line(ui, tr("Asking the server…")),
         None => {
             let about = egui::Link::new(egui::RichText::new(tr("About this server")).font(regular(11.0)));
             if ui.add(about).on_hover_text(tr("Who runs it, its terms and how long it keeps files")).clicked() {
@@ -878,12 +864,7 @@ fn joining_dialog(app: &mut FigApp, ctx: &egui::Context) -> bool {
         |ui| {
             ui.set_width(380.0);
             match &failed {
-                None => {
-                    ui.horizontal(|ui| {
-                        ui.add(egui::Spinner::new().size(14.0));
-                        widgets::label(ui, tr("Joining live session…"), t.text);
-                    });
-                }
+                None => crate::loading::busy_line(ui, tr("Joining live session…")),
                 Some(reason) => widgets::label(ui, reason, t.danger),
             }
             ui.horizontal(|ui| {
@@ -913,7 +894,7 @@ fn retry_join(app: &mut FigApp) {
 /// way, or why it failed.
 pub fn join_status(app: &FigApp, ui: &mut Ui, t: &Tokens, session: SessionId) {
     match app.session.live.get(session).map(|l| &l.status) {
-        Some(Status::Connecting) => widgets::label(ui, tr("Joining…"), t.text_secondary),
+        Some(Status::Connecting) => crate::loading::busy_line(ui, tr("Joining…")),
         Some(Status::Failed { reason }) => widgets::label(ui, &failure_text(reason), t.danger),
         _ => {}
     }
@@ -1076,7 +1057,7 @@ fn private_ui(app: &mut FigApp, ui: &mut Ui, t: &Tokens, share: &Share) {
         expiry_line(ui, t, h.expires);
     }
     if app.session.waiting_for(SHARE) {
-        widgets::label(ui, tr("Starting to share…"), t.text_secondary);
+        crate::loading::busy_line(ui, tr("Starting to share…"));
     } else if widgets::button(ui, tr("Start sharing"), true, true).clicked() {
         app.run_background(&ui.ctx().clone(), SHARE, json!({"via": "online"}), Box::new(|_, _, _| {}));
     }
@@ -1503,7 +1484,7 @@ pub fn publish_dialog(app: &mut FigApp, ctx: &egui::Context) {
             ask |= left;
             match &info {
                 _ if keyed => widgets::label(ui, tr("Publishing with the server's key."), t.text_secondary),
-                _ if asking => widgets::label(ui, tr("Asking the server…"), t.text_secondary),
+                _ if asking => crate::loading::busy_line(ui, tr("Asking the server…")),
                 Some(v) if open_server => {
                     widgets::label(ui, tr("This server is open to the public: no key needed."), t.success);
                     hosting_lines(ui, &t, v);

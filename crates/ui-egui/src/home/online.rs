@@ -91,6 +91,7 @@ pub(crate) fn open(app: &mut FigApp, f: &OnlineFile) {
         app.ui.home = false;
     } else {
         app.ui.live.home_join = r["session"].as_u64();
+        app.ui.live.home_join_retry = Some(("collab.openFile", json!({"server": f.server, "file": f.file})));
     }
 }
 
@@ -295,8 +296,10 @@ pub(crate) fn activity(updated: u64, people: u64) -> String {
 
 /// Join file `f` of the team list on `server`; its tab shows once the file arrives.
 fn open_team(app: &mut FigApp, server: &str, f: &TeamFile) {
-    if let Some(session) = app.run("collab.join", json!({"link": team_link(server, &f.file)})).and_then(|r| r["session"].as_u64()) {
+    let params = json!({"link": team_link(server, &f.file)});
+    if let Some(session) = app.run("collab.join", params.clone()).and_then(|r| r["session"].as_u64()) {
         app.ui.live.home_join = Some(session);
+        app.ui.live.home_join_retry = Some(("collab.join", params));
     }
 }
 

@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use egui::{Align2, Color32, CornerRadius, Id, Rect, Sense, Stroke, Ui, Vec2, pos2, vec2};
 use reissbrett_doc::{Document, NodeId, NodeKind};
+use reissbrett_engine::live::BranchList;
 use serde_json::json;
 
 use crate::a11y::{self, Region, RowInfo, Tip};
@@ -14,12 +15,15 @@ use crate::theme::{Tokens, regular, semibold};
 use crate::{FigApp, LeftTab};
 
 pub const ROW: f32 = 32.0;
-/// A layer row's height and the gap between two rows (the design's 36 + 4), the type icon and
+/// A layer row's height and the gap between two rows (32 + 4), the type icon and
 /// the name's size, and the step of one level of nesting.
-const LAYER_ROW: f32 = 36.0;
+const LAYER_ROW: f32 = 32.0;
 const LAYER_GAP: f32 = 4.0;
 const LAYER_ICON: f32 = 16.0;
-const LAYER_FONT: f32 = 13.0;
+const LAYER_FONT: f32 = crate::widgets::CONTROL_FONT;
+/// A panel section's title ("Pages", "Layers"): the right panel's section header size
+/// ([`crate::widgets::section_header`]), semibold; the rows are in its regular cut.
+const SECTION_FONT: f32 = crate::widgets::CONTROL_FONT;
 const LAYER_INDENT: f32 = 16.0;
 /// Where a row's content starts, inside the row: the 12 pt disclosure slot, 8 to the icon, 8 more
 /// to the name (so the icon and name are `ICON_AT` and `NAME_AT` from the disclosure's start).
@@ -47,8 +51,10 @@ pub(crate) fn child_fill(t: &Tokens) -> Color32 {
 fn hover_fill(t: &Tokens) -> Color32 {
     t.border.gamma_multiply(0.3)
 }
-/// Width of the icon rail left of the side panel; the Home tab above it is as wide.
-pub const RAIL_WIDTH: f32 = 56.0;
+/// Width of the icon rail left of the side panel; the Home tab above it is as wide. It includes the
+/// gutter between the rail and the workspace ([`crate::theme::WORKSPACE_INSET`]), which has the
+/// rail's colour: the icons sit on the centre line of everything that looks like the rail.
+pub const RAIL_WIDTH: f32 = 56.0 + crate::theme::WORKSPACE_INSET;
 /// Size of the rail's tab icons: 20 pt, which `icons::paint` draws at 20 pt at 100 % and 200 %
 /// display scale.
 const RAIL_ICON: f32 = 20.0;
@@ -302,6 +308,7 @@ fn branch_header(app: &mut FigApp, ui: &mut Ui, head: Rect, rtl: bool) {
         CreateBranch(u64, bool),
         SaveVersion,
         ShowHistory,
+        Retry,
     }
 
     let t = Tokens::get(ui.ctx());
@@ -314,6 +321,15 @@ fn branch_header(app: &mut FigApp, ui: &mut Ui, head: Rect, rtl: bool) {
         .map(|m| (m.uid, m.doc.name.clone(), m.branches.iter().map(|b| (b.id.clone(), b.name.clone(), b.state)).collect()))
         .unwrap_or_default();
     let main_in_window = app.shows(main_uid);
+    // The server has not yet said which branches the file has: what is listed is unfinished, so
+    // neither "no branches" nor a count is claimed until it has (RSB-184).
+    let list = app.session.branch_list(main_uid);
+    let loading = list == BranchList::Loading;
+    let unavailable = list == BranchList::Unavailable;
+    let slow = loading && branches_slow(ui, main_uid);
+    if !loading {
+        branches_settled(ui, main_uid);
+    }
     let active_count = branches.iter().filter(|(_, _, s)| *s == BranchState::Active).count();
     let current_branch = current_branch_id.as_deref().and_then(|id| branches.iter().find(|(bid, _, _)| bid == id));
 
@@ -324,6 +340,7 @@ fn branch_header(app: &mut FigApp, ui: &mut Ui, head: Rect, rtl: bool) {
     };
 
     let (label, on_active_branch, font, text_col, icon_col) = match current_branch {
+        None if loading => (tr("Main").to_string(), false, regular(11.0), t.text_secondary, t.icon_secondary),
         Some((_, bname, BranchState::Active)) => (bname.clone(), true, semibold(11.0), t.accent_text, t.accent_text),
         Some((_, bname, st)) => (format!("{bname} · {}", state_label(*st)), false, regular(11.0), t.text_secondary, t.icon_secondary),
         None if active_count > 0 => {
@@ -346,11 +363,19 @@ fn branch_header(app: &mut FigApp, ui: &mut Ui, head: Rect, rtl: bool) {
 
     let tip = match current_branch {
         Some(_) => trf("Branch of {file}", &[("file", &main_name)]),
+        None if loading => tr("Loading branches …").to_string(),
+        None if unavailable => tr("Branches may be out of date").to_string(),
         None => tr("Branches and version history").to_string(),
     };
     let resp = ui.interact(pill, Id::unique("branch_menu_button"), Sense::click()).tip(&tip);
     let open = a11y::menu_open(&resp);
-    let a11y_label = trf("{label}, branches and version history", &[("label", &label)]);
+    let a11y_label = if loading {
+        trf("{label}, loading branches", &[("label", &label)])
+    } else if unavailable {
+        trf("{label}, branches may be out of date", &[("label", &label)])
+    } else {
+        trf("{label}, branches and version history", &[("label", &label)])
+    };
     a11y::menu_button(&resp, &a11y_label, open);
     a11y::ring_around(ui, pill, &resp);
 
@@ -381,6 +406,13 @@ fn branch_header(app: &mut FigApp, ui: &mut Ui, head: Rect, rtl: bool) {
             if current_branch_id.is_some() {
                 chosen = Some(MenuAction::SwitchMain(main_uid));
             }
+            ui.close();
+        }
+        if loading {
+            branches_loading_rows(ui, branches.is_empty(), slow);
+        }
+        if unavailable && branches_unavailable_rows(ui) {
+            chosen = Some(MenuAction::Retry);
             ui.close();
         }
         for (id, bname, st) in &branches {
@@ -446,12 +478,54 @@ fn branch_header(app: &mut FigApp, ui: &mut Ui, head: Rect, rtl: bool) {
             }
             crate::versions::start_branch(app);
         }
+        Some(MenuAction::Retry) => {
+            app.run("collab.reconnect", json!({}));
+        }
         Some(MenuAction::SaveVersion) => crate::versions::start_save(app),
         Some(MenuAction::ShowHistory) => {
             app.run("file.versionHistory", json!({}));
         }
         None => {}
     }
+}
+
+/// The branch menu while the server has not said which branches there are: a status line that
+/// screen readers announce once, and, with none known yet, stable placeholder bars. Branches that
+/// are known stay listed below it (RSB-184).
+fn branches_loading_rows(ui: &mut Ui, none_known: bool, slow: bool) {
+    crate::loading::busy_line(ui, if slow { tr("Still loading branches …") } else { tr("Loading branches …") });
+    if none_known {
+        for w in [0.7, 0.45, 0.6] {
+            crate::loading::skeleton_line(ui, ui.available_width() * w, 8.0);
+            ui.add_space(4.0);
+        }
+    }
+}
+
+/// How long the branch list may load before the menu says it takes longer than usual.
+const BRANCHES_SLOW_AFTER_S: f64 = 8.0;
+
+/// Whether the branch list of `uid` has been loading for [`BRANCHES_SLOW_AFTER_S`]. The start is
+/// kept per file in the egui memory and forgotten by [`branches_settled`].
+fn branches_slow(ui: &Ui, uid: u64) -> bool {
+    let now = ui.input(|i| i.time);
+    let since = ui.data_mut(|d| *d.get_temp_mut_or_insert_with(Id::unique("branches-loading-since").with(uid), || now));
+    now - since > BRANCHES_SLOW_AFTER_S
+}
+
+/// The branch list of `uid` is no longer loading: the next load counts from its own start.
+fn branches_settled(ui: &Ui, uid: u64) {
+    ui.data_mut(|d| d.remove::<f64>(Id::unique("branches-loading-since").with(uid)));
+}
+
+/// The branch menu when the connection to the session is lost for good: what is listed may be
+/// out of date, and a retry joins the session again. True when the retry was chosen.
+fn branches_unavailable_rows(ui: &mut Ui) -> bool {
+    let t = Tokens::get(ui.ctx());
+    ui.label(egui::RichText::new(tr("Branches may be out of date")).font(regular(12.0)).color(t.text_secondary));
+    let retry = crate::right::menu_item_beside_checks(ui, tr("Try again"), "");
+    ui.separator();
+    retry
 }
 
 /// Draw the page list with open/search/add controls, filtering, selection, rename,
@@ -471,7 +545,7 @@ fn pages(app: &mut FigApp, ui: &mut Ui) {
     let tresp = ui.interact(toggle, ui.scope_id().with("pages_toggle"), Sense::click());
     a11y::toggle(&tresp, tr("Pages"), app.ui.pages_open);
     let start = if rtl { Align2::RIGHT_CENTER } else { Align2::LEFT_CENTER };
-    ui.painter().text(pos2(fx(hr.min.x + 16.0), hr.center().y), start, tr("Pages"), semibold(11.0), t.text);
+    ui.painter().text(pos2(fx(hr.min.x + 16.0), hr.center().y), start, tr("Pages"), semibold(SECTION_FONT), t.text);
     if tresp.clicked() {
         app.ui.pages_open = !app.ui.pages_open;
     }
@@ -525,12 +599,13 @@ fn pages(app: &mut FigApp, ui: &mut Ui) {
     // A long list scrolls in its own area, so the layers keep their room below it.
     let max_h = pages_list_height(app.ui.pages_height, ui.available_height());
     let mut moved = egui::ScrollArea::vertical().id_salt("pages_list").max_height(max_h).show(ui, |ui| {
+        ui.spacing_mut().item_spacing.y = LAYER_GAP;
         for (k, (id, name, divider)) in pages.iter().cloned().enumerate() {
             if filtering && (divider || !name.to_lowercase().contains(&filter)) {
                 continue;
             }
             let sense = if filtering { Sense::click() } else { Sense::click_and_drag() };
-            let (r, resp) = ui.allocate_exact_size(vec2(w, 32.0), sense);
+            let (r, resp) = ui.allocate_exact_size(vec2(w, LAYER_ROW), sense);
             if dev && resp.drag_started() {
                 crate::menus::dev_mode_refuses(app, "page.move");
             }
@@ -568,7 +643,7 @@ fn pages(app: &mut FigApp, ui: &mut Ui) {
                 let tr = Rect::from_min_max(pos2(r.min.x + 8.0, r.min.y + 4.0), pos2(r.max.x - 4.0, r.max.y - 4.0));
                 let tr = crate::widgets::flip_rect(rtl, r, tr);
                 let start = ui.data_mut(|d| d.remove_temp::<bool>(page_rename_start_id())).unwrap_or(false);
-                let font = if id == cur { semibold(11.0) } else { regular(11.0) };
+                let font = regular(LAYER_FONT);
                 let (out, open) = crate::widgets::rename_field(ui, Id::unique(("pagename", id)), &name, tr, font, start);
                 if let Some(new) = out {
                     rename_done = Some((id, new));
@@ -578,7 +653,7 @@ fn pages(app: &mut FigApp, ui: &mut Ui) {
                     app.ui.rename_page = None;
                 }
             } else if !divider {
-                let font = if id == cur { semibold(11.0) } else { regular(11.0) };
+                let font = regular(LAYER_FONT);
                 let at = pos2(crate::widgets::flip_x(rtl, r, r.min.x + 10.0), r.center().y);
                 crate::bidi::paint_name_from(ui.painter(), at, rtl, &name, font, t.text, r.width() - 14.0);
             }
@@ -804,7 +879,7 @@ pub(crate) fn rows_for(ui: &Ui, doc: &Arc<Document>, page: NodeId, expanded: &BT
     }
     let rows = Arc::new(listed_rows(doc, page, expanded, filter));
     // Outside the context's data lock: laying out the names takes the context too.
-    let width = widest_row(ui, doc, page, &rows);
+    let width = widest_row(ui, doc, &rows);
     ui.data_mut(|d| {
         d.insert_temp(id, RowCache { doc: Some(doc.clone()), page: Some(page), expanded: ex, filter: filter.to_string(), rows: rows.clone(), width })
     });
@@ -827,10 +902,10 @@ fn row_name(n: &reissbrett_doc::Node) -> &str {
     if n.name.is_empty() { tr(n.kind.label()) } else { &n.name }
 }
 
-/// The font a row's name is drawn in: top-level frames and sections stand out.
-fn name_font(doc: &Document, page: NodeId, n: &reissbrett_doc::Node) -> egui::FontId {
-    let top_level = doc.node(n.parent.unwrap_or(page)).is_some_and(|p| p.is_page());
-    if top_level && (n.kind.is_frame_like() || matches!(n.kind, NodeKind::Section { .. })) { semibold(LAYER_FONT) } else { regular(LAYER_FONT) }
+/// The font a row's name is drawn in: one cut for every row, so no layer looks like a heading
+/// (a top-level frame is told apart by its icon and its place, not by weight or size).
+fn name_font() -> egui::FontId {
+    regular(LAYER_FONT)
 }
 
 /// Whether `name` in `font` fits `max_w` on a row, so it is not cut short and needs no tooltip.
@@ -846,7 +921,7 @@ fn name_fits(ui: &Ui, name: &str, font: &egui::FontId, max_w: f32) -> bool {
 /// under the widest found, so no name that could be the widest is skipped: a list with one long
 /// name lays out a handful, a list of names all alike lays them all out, through egui's galley
 /// cache. A name is laid out as it is painted: on one line, cut at [`NAME_ROOM`].
-fn widest_row(ui: &Ui, doc: &Document, page: NodeId, rows: &[Row]) -> f32 {
+fn widest_row(ui: &Ui, doc: &Document, rows: &[Row]) -> f32 {
     // What sits left of the name (the row's margin, the indent's start, the triangle and icon)
     // and right of it (the eye and padlock, the margin): see the row loop in `layers`.
     const AROUND: f32 = 8.0 + LAYER_PAD + NAME_AT + 56.0 + 8.0;
@@ -862,7 +937,7 @@ fn widest_row(ui: &Ui, doc: &Document, page: NodeId, rows: &[Row]) -> f32 {
             break;
         }
         let Some((r, n)) = rows.get(i).and_then(|r| doc.node(r.id).map(|n| (r, n))) else { continue };
-        let w = crate::bidi::name_galley(ui.painter(), row_name(n), name_font(doc, page, n), Color32::WHITE, NAME_ROOM).size().x;
+        let w = crate::bidi::name_galley(ui.painter(), row_name(n), name_font(), Color32::WHITE, NAME_ROOM).size().x;
         widest = widest.max(indent(r) + w);
     }
     widest + AROUND
@@ -1458,7 +1533,7 @@ fn layers(app: &mut FigApp, ui: &mut Ui) {
     let rtl = crate::widgets::rtl(ui);
     let fx = |x: f32| crate::widgets::flip_x(rtl, hr, x);
     let start = if rtl { Align2::RIGHT_CENTER } else { Align2::LEFT_CENTER };
-    ui.painter().text(pos2(fx(hr.min.x + 16.0), hr.center().y), start, tr("Layers"), semibold(11.0), t.text);
+    ui.painter().text(pos2(fx(hr.min.x + 16.0), hr.center().y), start, tr("Layers"), semibold(SECTION_FONT), t.text);
     let sr = Rect::from_center_size(pos2(fx(hr.max.x - 22.0), hr.center().y), vec2(24.0, 24.0));
     let sresp = ui.interact(sr, ui.scope_id().with("layer_search_btn"), Sense::click()).tip(tr("Search layers"));
     crate::anim::wash_on(ui, &sresp, app.ui.layer_search, sr, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
@@ -1628,7 +1703,7 @@ fn layers(app: &mut FigApp, ui: &mut Ui) {
                 }
             } else {
                 let col = row_color(&t, is_comp, shown, t.text, t.text_tertiary);
-                let font = name_font(&doc, page, n);
+                let font = name_font();
                 let name = row_name(n).to_string();
                 // Room before the lock and eye buttons (the row is wide enough for the whole
                 // name, up to `NAME_ROOM`: a row widened by a deeper name gives no more).

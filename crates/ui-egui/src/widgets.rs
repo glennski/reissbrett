@@ -1404,7 +1404,7 @@ pub fn icon_button(ui: &mut Ui, icon: Icon, tip: &str) -> bool {
 /// `add` lays out its contents in a row.
 pub fn canvas_banner<R>(ctx: &egui::Context, id: Id, canvas: Rect, add: impl FnOnce(&mut Ui) -> R) -> R {
     let t = Tokens::get(ctx);
-    egui::Area::new(id)
+    let shown = egui::Area::new(id)
         .order(egui::Order::Foreground)
         .pivot(Align2::CENTER_TOP)
         .fixed_pos(pos2(canvas.center().x, canvas.min.y + 12.0))
@@ -1423,8 +1423,10 @@ pub fn canvas_banner<R>(ctx: &egui::Context, id: Id, canvas: Rect, add: impl FnO
                     .inner
                 })
                 .inner
-        })
-        .inner
+        });
+    // A system notice that comes while it shows sits below it.
+    crate::notice_card::note(ctx, crate::notice_card::Slot::Bar, shown.response.rect.max.y + 8.0);
+    shown.inner
 }
 
 /// Where a dragged row will land: an accent line across `x0..x1` at `y`.

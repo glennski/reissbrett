@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg id="text" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <defs>
+    <style>
+      .cls-1 {
+        fill: #fff;
+        stroke: #fff;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+        stroke-width: 16px;
+      }
+
+      .cls-2 {
+        fill: #000;
+      }
+    </style>
+  </defs>
+  <path id="text_outline_1" data-name="text / outline 1" class="cls-1" d="M92,40c0-2.67,1.33-4,4-4h64c2.67,0,4,1.33,4,4v12c0,2.67-1.33,4-4,4h-18c-2.67,0-4,1.33-4,4v136c0,2.67,1.33,4,4,4h18c2.67,0,4,1.33,4,4v12c0,2.67-1.33,4-4,4h-64c-2.67,0-4-1.33-4-4v-12c0-2.67,1.33-4,4-4h18c2.67,0,4-1.33,4-4V60c0-2.67-1.33-4-4-4h-18c-2.67,0-4-1.33-4-4v-12Z"/>
+  <path id="text_detail_2" data-name="text / detail 2" class="cls-2" d="M92,40c0-2.67,1.33-4,4-4h64c2.67,0,4,1.33,4,4v12c0,2.67-1.33,4-4,4h-18c-2.67,0-4,1.33-4,4v136c0,2.67,1.33,4,4,4h18c2.67,0,4,1.33,4,4v12c0,2.67-1.33,4-4,4h-64c-2.67,0-4-1.33-4-4v-12c0-2.67,1.33-4,4-4h18c2.67,0,4-1.33,4-4V60c0-2.67-1.33-4-4-4h-18c-2.67,0-4-1.33-4-4v-12Z"/>
+</svg>

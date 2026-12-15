@@ -267,6 +267,22 @@ fn query_param(key: &str) -> Option<String> {
     web_sys::UrlSearchParams::new_with_str(&query()).ok()?.get(key)
 }
 
+/// The app's own pointer on the canvas (`reissbrett_ui_egui::os_cursor`): a browser takes a bitmap
+/// cursor as CSS, and eframe sets a named one on the canvas as it ends the frame, so this runs
+/// just after it (a microtask: it waits for the frame's callback to return).
+fn show_pointer(ctx: &egui::Context) {
+    let Some(css) = reissbrett_ui_egui::os_cursor::css(ctx.output(|o| o.cursor_icon)) else { return };
+    wasm_bindgen_futures::spawn_local(async move {
+        let canvas = web_sys::window()
+            .and_then(|w| w.document())
+            .and_then(|d| d.get_element_by_id(CANVAS_ID))
+            .and_then(|e| e.dyn_into::<web_sys::HtmlCanvasElement>().ok());
+        if let Some(canvas) = canvas {
+            canvas.style().set_property("cursor", &css).ok();
+        }
+    });
+}
+
 struct WebShell {
     fig: FigApp,
     /// The host bridge, when the page hosts the app (`?host=parent` or `data-host="page"`).
@@ -310,6 +326,7 @@ impl eframe::App for WebShell {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.fig.control_queue.extend(crate::api::take_requests());
         self.fig.ui(ui);
+        show_pointer(ui.ctx());
         // The fonts on this computer that text asked for this frame are read; once one is in,
         // auto-sizing text measured in a fallback fits it.
         crate::local_fonts::load_wanted(ui.ctx());

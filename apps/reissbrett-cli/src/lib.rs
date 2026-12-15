@@ -251,7 +251,11 @@ fn mcp(plan: McpPlan, dev: bool, listen: Option<u16>, io: &mut Io) -> CliResult<
             };
             (Box::new(b), None)
         }
-        McpPlan::Headless(roots) => (Box::new(reissbrett_mcp::Headless::new()), Some(roots)),
+        McpPlan::Headless(roots) => {
+            // The files this process joins are joined by an AI agent: people in them see it as one.
+            reissbrett_engine::reissbrett_collab::message::set_agent_client(true);
+            (Box::new(reissbrett_mcp::Headless::new()), Some(roots))
+        }
         // Each route confines itself: the window by the app's own roots, a headless session by its folders.
         McpPlan::Live(options) => (Box::new(live::LiveBackend::new(options)), None),
         McpPlan::Server => return account::mcp_bridge(io),

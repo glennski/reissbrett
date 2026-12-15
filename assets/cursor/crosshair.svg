@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg id="crosshair" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <defs>
+    <style>
+      .cls-1 {
+        fill: #fff;
+        stroke: #fff;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+        stroke-width: 16px;
+      }
+
+      .cls-2 {
+        fill: #000;
+      }
+    </style>
+  </defs>
+  <path id="crosshair_outline_1" data-name="crosshair / outline 1" class="cls-1" d="M120,38.8c0-5.08,2.52-10.8,7.6-10.8h.8c5.08,0,7.6,5.72,7.6,10.8v31.2c0,5.08-2.52,10-7.6,10h-.8c-5.08,0-7.6-4.92-7.6-10v-31.2Z"/>
+  <path id="crosshair_outline_2" data-name="crosshair / outline 2" class="cls-1" d="M120,186c0-5.08,2.52-10,7.6-10h.8c5.08,0,7.6,4.92,7.6,10v31.2c0,5.08-2.52,10.8-7.6,10.8h-.8c-5.08,0-7.6-5.72-7.6-10.8v-31.2Z"/>
+  <path id="crosshair_outline_3" data-name="crosshair / outline 3" class="cls-1" d="M28,127.6c0-5.08,5.72-7.6,10.8-7.6h31.2c5.08,0,10,2.52,10,7.6v.8c0,5.08-4.92,7.6-10,7.6h-31.2c-5.08,0-10.8-2.52-10.8-7.6v-.8Z"/>
+  <path id="crosshair_outline_4" data-name="crosshair / outline 4" class="cls-1" d="M176,127.6c0-5.08,4.92-7.6,10-7.6h31.2c5.08,0,10.8,2.52,10.8,7.6v.8c0,5.08-5.72,7.6-10.8,7.6h-31.2c-5.08,0-10-2.52-10-7.6v-.8Z"/>
+  <circle id="crosshair_outline_5" data-name="crosshair / outline 5" class="cls-1" cx="128" cy="128" r="6"/>
+  <path id="crosshair_detail_6" data-name="crosshair / detail 6" class="cls-2" d="M120,38.8c0-5.08,2.52-10.8,7.6-10.8h.8c5.08,0,7.6,5.72,7.6,10.8v31.2c0,5.08-2.52,10-7.6,10h-.8c-5.08,0-7.6-4.92-7.6-10v-31.2Z"/>
+  <path id="crosshair_detail_7" data-name="crosshair / detail 7" class="cls-2" d="M120,186c0-5.08,2.52-10,7.6-10h.8c5.08,0,7.6,4.92,7.6,10v31.2c0,5.08-2.52,10.8-7.6,10.8h-.8c-5.08,0-7.6-5.72-7.6-10.8v-31.2Z"/>
+  <path id="crosshair_detail_8" data-name="crosshair / detail 8" class="cls-2" d="M28,127.6c0-5.08,5.72-7.6,10.8-7.6h31.2c5.08,0,10,2.52,10,7.6v.8c0,5.08-4.92,7.6-10,7.6h-31.2c-5.08,0-10.8-2.52-10.8-7.6v-.8Z"/>
+  <path id="crosshair_detail_9" data-name="crosshair / detail 9" class="cls-2" d="M176,127.6c0-5.08,4.92-7.6,10-7.6h31.2c5.08,0,10.8,2.52,10.8,7.6v.8c0,5.08-5.72,7.6-10.8,7.6h-31.2c-5.08,0-10-2.52-10-7.6v-.8Z"/>
+  <circle id="crosshair_detail_10" data-name="crosshair / detail 10" class="cls-2" cx="128" cy="128" r="6"/>
+</svg>

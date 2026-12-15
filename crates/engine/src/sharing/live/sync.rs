@@ -228,7 +228,7 @@ impl Session {
             self.live.send(id, out);
             let old = self.docs.iter().find(|d| d.uid == uid).map(|d| d.doc.clone());
             self.apply_remote(uid, doc.clone());
-            self.note_peers(id, uid, &doc, old.as_deref(), &heard);
+            self.note_peers(id, uid, &doc, old.as_ref(), &heard);
         }
     }
 
@@ -238,11 +238,13 @@ impl Session {
         &mut self,
         id: SessionId,
         uid: u64,
-        doc: &reissbrett_doc::Document,
-        old: Option<&reissbrett_doc::Document>,
+        doc: &Arc<reissbrett_doc::Document>,
+        old: Option<&Arc<reissbrett_doc::Document>>,
         heard: &[(u32, Vec<reissbrett_doc::NodeId>)],
     ) {
         let now = self.activity.now();
+        let agents = self.live.sessions.get(&id).map(|l| l.agents.clone()).unwrap_or_default();
+        let mut regions: Vec<u64> = Vec::new();
         for (author, ids) in heard {
             let info = self
                 .live
@@ -250,9 +252,21 @@ impl Session {
                 .get(&id)
                 .and_then(|l| l.peers.get(author))
                 .map_or_else(Default::default, |p| crate::activity::Actor { name: p.name.clone(), color: Some(p.color.clone()) });
-            let places = crate::activity::places(doc, ids, old);
-            self.activity.note_places(now, crate::activity::ActorKey::Peer(*author), info, uid, places);
+            let places = crate::activity::places(doc, ids, old.map(|o| &**o));
+            regions.extend(self.activity.note_places(now, crate::activity::ActorKey::Peer(*author), info, uid, places));
         }
+        // What agents built is shown in step with their cursors ([`crate::agent_preview`]); what a
+        // person made shows at once, so it is not held back with an agent's in the same batch.
+        // Whoever follows an agent goes where it worked.
+        if heard.iter().any(|(a, _)| self.live.sessions.get(&id).is_some_and(|l| l.follow == Some(*a))) {
+            self.live_follow_apply(id);
+        }
+        let Some((first, _)) = heard.first().filter(|_| heard.iter().all(|(a, _)| agents.contains(a))) else { return };
+        let (Some(old), Some(page)) = (old, self.docs.iter().find(|d| d.uid == uid).map(|d| d.page)) else { return };
+        regions.sort_unstable();
+        regions.dedup();
+        let change = crate::agent_preview::Change { now, uid, page, actor: crate::activity::ActorKey::Peer(*first), regions };
+        self.agent_preview.push(change, old, doc);
     }
 
     /// Show the peer followed in session `id`: their viewport (and their page, in the session's
@@ -262,6 +276,31 @@ impl Session {
         let Some(peer) = live.follow else { return };
         if !live.peers.contains_key(&peer) {
             live.unfollow();
+            return;
+        }
+        // An agent has no viewport of its own: its view is where it worked last (its cursors fly
+        // there), so following it goes there, and to its page when it changes.
+        if live.agents.contains(&peer) {
+            let Some(ds) = self.docs.iter_mut().find(|d| Some(d.uid) == live.tab) else { return };
+            let Some((page, area)) = self.activity.last_place(crate::activity::ActorKey::Peer(peer), ds.uid) else { return };
+            if live.syncing() && page != ds.page && ds.doc.pages.contains(&page) {
+                ds.page = page;
+                ds.selection.clear();
+                ds.text_edit = None;
+            }
+            if page != ds.page || !(area.width().is_finite() && area.height().is_finite()) {
+                return;
+            }
+            ds.view.cx = (area.x0 + area.x1) / 2.0;
+            ds.view.cy = (area.y0 + area.y1) / 2.0;
+            // Zoom out to take in a big area, never in: the person keeps the zoom they chose.
+            let room = 0.7;
+            let fit = (ds.view.vw * room / area.width().max(1.0)).min(ds.view.vh * room / area.height().max(1.0));
+            if fit.is_finite() && fit < ds.view.zoom {
+                ds.view.zoom = fit.clamp(ViewState::MIN_ZOOM, ViewState::MAX_ZOOM);
+            }
+            ds.revision += 1;
+            live.followed = Some(FollowedView { page: ds.page, cx: ds.view.cx, cy: ds.view.cy, zoom: ds.view.zoom });
             return;
         }
         let Some((page, x, y, w, h)) = live.presence.get(&peer).and_then(|p| p.viewport) else { return };

@@ -9,8 +9,8 @@ use serde::{Deserialize, Serialize};
 use crate::change::{Change, Entry, Family, Prop, Target};
 use crate::message::{
     Accepted, Access, BranchEvent, BranchReq, BranchStatus, CatchUp, ClientMsg, Hello, MAX_SHARED_BRANCHES, PROTOCOL, Peer, Presence, Processed,
-    Resume, ServerMsg, SharedBranch, Signal, chunk_limit, reads_branches, reads_comments, reads_context, reads_delta_snapshot, reads_design_review,
-    reads_motion, reads_packed, reads_signals,
+    Resume, ServerMsg, SharedBranch, Signal, chunk_limit, is_agent_client, reads_branches, reads_comments, reads_context, reads_delta_snapshot,
+    reads_design_review, reads_motion, reads_packed, reads_signals,
 };
 use crate::replica::{Mode, Replica, create_change};
 use crate::snapshot::Transfer;
@@ -116,6 +116,8 @@ pub struct Server {
     journal: Option<Vec<Journal>>,
     /// The connected clients that read signals (cursor chat, spotlight).
     signals: BTreeSet<u32>,
+    /// The connected clients that joined as an AI agent.
+    agents: BTreeSet<u32>,
     /// The connected clients that read shared branches.
     branches_capable: BTreeSet<u32>,
     /// Shared branches kept by this session, oldest first.
@@ -200,6 +202,7 @@ impl Server {
             limited: BTreeMap::new(),
             journal: None,
             signals: BTreeSet::new(),
+            agents: BTreeSet::new(),
             branches_capable: BTreeSet::new(),
             branches: Vec::new(),
             design_review: BTreeSet::new(),
@@ -505,9 +508,25 @@ impl Server {
         let mut outs = vec![Outgoing::To(id, welcome)];
         outs.extend(chunks);
         outs.push(Outgoing::Others(id, ServerMsg::PeerJoined(peer)));
+        let agent = is_agent_client(&hello.client_version);
+        if agent {
+            self.agents.insert(id);
+        } else {
+            self.agents.remove(&id);
+        }
+        // Those who read signals learn who is an agent: the others about this client, this one
+        // about the agents that are here.
+        if agent {
+            outs.extend(
+                self.signals.iter().filter(|p| **p != id).map(|p| Outgoing::To(*p, ServerMsg::Signal { client_id: id, signal: Signal::agent() })),
+            );
+        }
         if signals {
             self.signals.insert(id);
             outs.push(Outgoing::To(id, ServerMsg::Signal { client_id: id, signal: Signal::ready() }));
+            outs.extend(
+                self.agents.iter().filter(|p| **p != id).map(|p| Outgoing::To(id, ServerMsg::Signal { client_id: *p, signal: Signal::agent() })),
+            );
             if let Some(p) = self.spotlight.filter(|p| *p != id) {
                 outs.push(Outgoing::To(id, ServerMsg::Signal { client_id: p, signal: Signal::spotlight(true) }));
             }
@@ -571,6 +590,7 @@ impl Server {
         self.limited.remove(&id);
         self.transfers.remove(&id);
         self.signals.remove(&id);
+        self.agents.remove(&id);
         self.branches_capable.remove(&id);
         self.design_review.remove(&id);
         self.context.remove(&id);
@@ -630,7 +650,7 @@ impl Server {
             // Checked and cleaned, then passed on to those who read signals; never stored but the
             // current spotlight.
             ClientMsg::Signal(sig) => {
-                let Some(sig) = sig.clean().filter(|s| s.kind != Signal::READY) else { return Vec::new() };
+                let Some(sig) = sig.clean().filter(|s| s.kind != Signal::READY && s.kind != Signal::AGENT) else { return Vec::new() };
                 if sig.kind == Signal::NAME {
                     return self.rename(from, sig.text);
                 }

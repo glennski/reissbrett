@@ -31,7 +31,7 @@ file wins: they run bundled, after the development, not per change.
 2. **Develop the code for all tickets** and **commit locally**. While developing, compile only
    (`cargo fmt`, `cargo check -p <crate>`) and run just the targeted tests of the code you write.
    No full test suite, no workspace clippy, no review per change. Nothing is pushed and no release is cut.
-3. **Then test once, bundled:** `cargo fmt --check`, `cargo xtask layers`, `cargo xtask parity`,
+3. **Then test once, bundled** (`scripts/test/run.sh` runs all of it and reports each stage; see [`scripts/README.md`](../scripts/README.md)): `cargo fmt --check`, `cargo xtask layers`, `cargo xtask parity`,
    `cargo xtask assets`, `cargo clippy --workspace --all-targets`, `cargo test --workspace`, an
    independent review of the changes and, for UI work, a real run of the app with screenshots and
    the accessibility tree.

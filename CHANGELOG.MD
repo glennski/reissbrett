@@ -1,6 +1,93 @@
 # Changelog
 
-## [0.21.0] - unreleased
+## [0.21.1] - 2026-12-15
+
+Version 0.21.1 finishes the glass look in the browser and the server image, and gives waiting a clear
+face: one set of loading indicators for the whole app, and a branch list that says when it is still
+on its way instead of looking empty.
+
+### Added
+- **One set of loading indicators.** A board mark (three blocks, the light rests on one and moves on),
+  three dots for a line of text that is waiting, placeholder lines for text that has not arrived, a
+  bar of unknown length, a status line that screen readers announce once, and a loading card. There is
+  no invented percentage and nothing shimmers; with reduced motion switched on in the system the marks
+  stand still. They replace the spinners and bare "…" labels in the branch menu, the account and
+  server sections, the library list, the join dialogs and the agent connection settings. (RSB-183)
+- **Loading card for files opened from the home screen.** Opening one of your files, a team file or a
+  file by code shows the card until the file is there. After eight seconds it says the file takes
+  longer and offers *Back to overview*; a failure shows the reason and *Try again*, which asks for the
+  same file again. (RSB-183)
+- **Agents build in view of everyone.** An AI agent that works in a shared file (one it joined over
+  MCP on the server, or the app's own agent) is shown building: the design is already complete in the
+  document, but on screen it appears element by element, from the outside in (a frame, then what is
+  in it, then what is in that). Each element gets its own cursor and a 2 px box in the agent's
+  colour that grows over it, and the element shows when its box is drawn. Every element takes a
+  short time; a screen with many elements is sped up so that one top-level frame never takes longer
+  than 90 seconds (Preferences ▸ AI agents ▸ *Longest build-up per screen*, 5 to 600 s;
+  `pref.agentPreviewSeconds`), and an agent that builds several screens is paced per screen, not for
+  the whole job. A new text shows its first few characters and types on in blocks of 3 to 5 characters; in a sped-up build
+  it types faster. Layers that already existed and are changed flash their border once. Parts outside the
+  visible area build up too. As soon as you click, move or edit, everything shows at once. The
+  agent's client tells the server it is an agent (the word `agent-client` in its hello, optional, so
+  older apps and servers keep working and show an agent's changes at once). Preferences ▸ *Preview
+  agent changes* and *Show agent cursors* turn it off, and so does reduced motion.
+- **Own mouse pointers.** The app now uses its own set of pointers (white edge, black body: arrow, hand, text, the resize arrows, grab, zoom and the rest) as the operating system's real cursors, instead of the system's; in the browser they are set as the canvas's CSS cursor. They are the same everywhere in the window and sit in `assets/cursor/`. The pen, eyedropper, comment, rotate and ink pointers on the canvas are still the ones the canvas draws itself.
+- **Start screen in the browser.** Before the app has loaded, the page shows the board mark and a
+  status line, without an external font or image. (RSB-183)
+
+### Changed
+- **Text sizes follow one scale.** Every size in the interface snaps to 11, 12, 13, 14 or 16 points, so
+  neighbouring texts no longer differ by half a point.
+- **One system notice for every message.** Short messages (saved, copied, a failed open), the lost
+  connection and a file that changed on disk now share one card from the design (*System notices*): a
+  compact rounded card (13 and 12 points) with an icon, a title, an optional second line and buttons, at the top centre of the
+  canvas, 16 points from the edge, over the canvas and clear of the panels. There are six kinds
+  (information, warning, error, success, progress, critical); a warning or an error tints the card,
+  a critical one is solid. A card slides in from above. A message that goes by itself shows a ring
+  round its icon that runs down with the time it has left, and slides out at the end; warnings and
+  errors stay twice as long as a confirmation. A card that stays (a lost connection, a changed file)
+  has no ring. Under *Reduce motion* it just appears, with no ring. The thin red strip across the
+  canvas for a lost connection is gone, so the canvas no longer jumps when the connection drops.
+  Several at once do not overlap: a bar of a mode (version preview, focus view, spotlight) comes
+  first, then the connection's card, then the changed file's, then the toast. A message without a
+  button lets clicks through to what is under it.
+- **Follow an agent.** In the list of people in a shared file, clicking a connected AI agent follows it: the
+  view goes to where it worked last, to its page when that changes, and moves along as it works
+  somewhere else. An agent has no viewport of its own (its cursors are an effect of its changes), so
+  the view takes the area it changed, zoomed out only when that area is bigger than the screen; the
+  zoom you chose is kept otherwise. Moving the view yourself ends it, as with a person. Only
+  agents that announce themselves (MCP sessions of the server and of `reissbrett-cli mcp`) are
+  followed this way.
+- **Pages and layers look like the right panel.** The pages list and the layers list used different sizes (11 and 13
+  points), and top-level frames were set in bold. Both lists now use the right panel's sizes: 12 points
+  regular for the rows and 12 points semibold for the titles, as the inspector's section headers and
+  controls do, and the page rows have the same height (32) and gap (4) as the layer rows. The current
+  page and a top-level frame are told apart by their fill and icon, not by weight.
+- **Branch menu while branches load.** In a file in a live session the server names the branches after
+  the welcome, which for a large file comes late. Until then the menu shows a status line and
+  placeholder lines and claims neither "no branches" nor a count; known branches stay listed. After
+  eight seconds it says it is still loading. If the connection is lost for good the menu says the list
+  may be out of date and offers *Try again*. (RSB-184)
+
+### Fixed
+- **Glass panels float over the canvas in the browser and the server image.** The blurred canvas shows
+  through the panels, the strips and rounded corners beside them show the canvas instead of a flat
+  colour, and a panel's shadow follows its rounded corner. (RSB-172)
+- **The icons of the left rail sit in the middle of what looks like the rail.** The rail and the strip between it and the first panel have the same colour, so the icons were 4 points left of the middle of that dark column. The rail now includes the strip, and the Home tab above it is as wide.
+- **A panel's shadow follows its rounded corner.** The shadow beside and below a panel stopped at the square of the corner and left a light wedge with straight edges there. The corner now carries the shadow, so it fades along the curve. (RSB-172)
+
+### Known gaps
+- Export, import and save still report progress through their existing toasts and dialogs, not the
+  loading card. (RSB-183)
+- The branch list has no timeout of its own: a server that never sends it (one from before shared
+  branches) reads as loading. (RSB-184)
+- The loading indicators and the start screen are tested in the app's own tests; the browser start
+  screen has not been checked in a real browser yet.
+- **Own mouse pointers.** The pointers are drawn 29 px large on every screen, so on a high-resolution display they are not as sharp as they could be. In the browser they are set after each frame; this is checked to compile for WebAssembly but not yet looked at in a real browser.
+- **Agent build-up.** The pace per element and the typing speed are fixed values; only the cap per top-level frame is a setting. The typing blocks are fixed lengths (3 to 5 characters), not words or syllables.
+- **System notices.** Most short messages are still of the information kind, because the places that raise them do not say what kind they are yet; only the connection and file-changed cards use warning and error. Mode bars (version preview, focus view, branch, spotlight) keep their own look.
+
+## [0.21.0] - 2026-12-09
 
 Version 0.21.0 is the redesign of the whole interface plus the work that came with it. The shell is
 neutral (Zinc greys, no cyan outside the canvas) with floating glass panels over a blurred copy of the
@@ -66,8 +153,8 @@ set up through commands.
 - **Agent models and connections.** An OpenRouter model catalog and picker (search, capability filters,
   favourites, recent, details, prices per million tokens, checks before a request), the Agent chat with
   readable history, composer and running states, agent connections configured through `agent.*`
-  commands, and *Preview agent changes*: the canvas shows an agent's change after its cursor has come
-  and its area was drawn (Preferences ▸ AI agents, `pref.agentPreview`). (RSB-129, RSB-150, RSB-151)
+  commands, and *Preview agent changes*: the canvas builds an agent's change up element by
+  element, each in a box in the agent's colour (Preferences ▸ AI agents, `pref.agentPreview`). (RSB-129, RSB-150, RSB-151)
 - **Read-only development MCP.** `reissbrett-cli mcp --dev` and the server's `/mcp/dev` endpoint give
   an AI app a read-only profile with explicit file and branch targets, and Dev Mode hands over a
   structured target, spec, preview and list of changes (`dev.target`, `dev.spec`, `dev.preview`,

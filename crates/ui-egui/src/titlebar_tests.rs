@@ -153,7 +153,7 @@ fn tabs_and_new_tab_keep_their_clicks() {
     assert!(!u.app.ui.home);
     // The `+` right of it opens a new file (found by clicking along the bar past the tab).
     let mut opened = false;
-    for x in (180..320).step_by(4) {
+    for x in (196..340).step_by(4) {
         u.time += 1.0;
         assert!(u.click(pos2(x as f32, 20.0)).is_empty(), "{x}");
         if u.app.session.docs.len() > 1 {
@@ -188,7 +188,7 @@ fn close_button_on_inactive_tab_closes_it_without_switching() {
     u.app.session.execute("file.new", &json!({})).unwrap();
     let active_uid = u.app.session.docs[u.app.session.active].uid;
     let inactive_uid = u.app.session.docs[1].uid;
-    let close_button = pos2(270.0, 20.0);
+    let close_button = pos2(278.0, 20.0);
     u.frame(vec![Event::PointerMoved(close_button)]);
     u.click(close_button);
     assert!(

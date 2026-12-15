@@ -16,7 +16,6 @@ use egui::epaint::Mesh;
 use egui::{Align2, Color32, CornerRadius, Painter, Pos2, Rect, Sense, Shape, Stroke, Ui, pos2, vec2};
 use reissbrett_doc::NodeId;
 use reissbrett_engine::activity::{ActorKey, Region};
-use reissbrett_engine::agent_preview::CursorAt;
 use reissbrett_engine::swarm::{Phase, Swarm, View};
 use serde_json::{Value, json};
 
@@ -27,6 +26,9 @@ use crate::theme::{AGENT, Tokens, semibold};
 
 /// Fixed so a run is the same every time.
 const SEED: u64 = 0x00A6_E27C;
+/// The number of a region that is an element being drawn in (the change preview), apart from the
+/// regions of the activity list.
+const DRAWING: u64 = 1 << 62;
 /// A cursor this far (points) inside the canvas edge shows as itself; further out as a badge.
 const EDGE: f32 = 6.0;
 /// How far the badge sits from the canvas edge.
@@ -83,6 +85,7 @@ pub(crate) fn frame(app: &mut FigApp, now: f64, reduce: bool) -> Vec<Placed> {
     }
     // Someone with a pointer of their own is shown by it.
     let live = app.session.live_of(uid);
+    let drawing = app.session.agent_preview.drawing(now);
     let regions: Vec<Region> = app
         .session
         .activity
@@ -92,6 +95,18 @@ pub(crate) fn frame(app: &mut FigApp, now: f64, reduce: bool) -> Vec<Placed> {
             ActorKey::Agent => true,
             ActorKey::Peer(id) => live.presence.get(&id).is_none_or(|p| p.cursor.is_none()),
         })
+        // An actor whose layers are drawn in one after the other goes to the one being drawn.
+        .filter(|r| !drawing.iter().any(|d| d.actor == r.actor))
+        .chain(drawing.iter().map(|d| Region {
+            seq: DRAWING | d.layer.0,
+            actor: d.actor,
+            doc: uid,
+            page,
+            rect: d.rect,
+            first: d.since,
+            at: d.since,
+            hits: 1,
+        }))
         .collect();
     let swarm = &mut app.ui.live.swarm;
     swarm.swarm.step(now, &regions, reduce);
@@ -111,13 +126,6 @@ pub(crate) fn actor_color(app: &FigApp, actor: ActorKey) -> Color32 {
         (ActorKey::Agent, None) => AGENT,
         (ActorKey::Peer(id), None) => crate::live::people(id as usize),
     }
-}
-
-/// The cursors that have arrived and work on a region, as drawn last frame: the change preview
-/// shows a change once one of its actor's has arrived at the place it is in.
-pub(crate) fn working(app: &FigApp) -> Vec<CursorAt> {
-    let arrived = |p: &&Placed| p.view.phase == Phase::Working;
-    app.ui.live.swarm.placed.iter().filter(arrived).map(|p| CursorAt { actor: p.view.actor, region: p.view.target }).collect()
 }
 
 /// `v` on the screen, with its name and colour.

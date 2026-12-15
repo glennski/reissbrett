@@ -10,7 +10,7 @@ use reissbrett_doc::NodeId;
 use serde_json::{Value, json};
 
 use crate::i18n::{tr, trf, trn};
-use crate::theme::{Tokens, semibold};
+use crate::theme::semibold;
 use crate::{FigApp, ReadFuture, RepaintWaker};
 
 /// A dropped file waiting to be opened (`file.open`, a document of its own) or imported
@@ -185,7 +185,6 @@ pub fn pending_opens(app: &mut FigApp, ctx: &egui::Context) {
         }
         _ => trn("Opening {n} files as new files", app.ui.pending_opens.len(), &[]),
     };
-    let t = Tokens::get(ctx);
     let pending = &app.ui.pending_opens;
     // Shown at once: the frame after this one may block the window while the file opens.
     crate::dialogs::window("", ctx).id(egui::Id::unique("pending_open")).title_bar(false).movable(false).interactable(false).fade_in(false).show(
@@ -195,16 +194,12 @@ pub fn pending_opens(app: &mut FigApp, ctx: &egui::Context) {
             ui.label(egui::RichText::new(title).font(semibold(13.0)));
             ui.add_space(12.0);
             for p in pending {
-                ui.horizontal(|ui| {
-                    ui.add(egui::Spinner::new().size(16.0));
-                    ui.label(p.label.as_str());
-                });
+                crate::loading::busy_line(ui, p.label.as_str());
             }
             ui.add_space(16.0);
-            ui.horizontal(|ui| {
-                ui.add(egui::Spinner::new().size(12.0));
-                ui.label(egui::RichText::new(tr("Opening the file…")).color(t.text_secondary));
-            });
+            crate::loading::progress_indeterminate(ui, ui.available_width());
+            ui.add_space(8.0);
+            crate::loading::busy_line(ui, tr("Opening the file…"));
         },
     );
 }

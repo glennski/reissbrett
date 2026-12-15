@@ -207,7 +207,7 @@ pub(crate) fn panel(chat: &mut Chat, ui: &mut Ui, t: &Tokens) {
         let line = status_line(status, age, error.as_deref(), fits, images);
         ui.horizontal_wrapped(|ui| {
             if matches!(status, Status::Loading | Status::Refreshing) {
-                ui.spinner();
+                crate::loading::inline_activity(ui);
             }
             let resp = ui.add(egui::Label::new(RichText::new(&line).font(regular(10.0)).color(t.text_secondary)).wrap());
             a11y::live_status(&resp, &line);
@@ -784,7 +784,7 @@ fn list(ui: &mut Ui, t: &Tokens, p: &mut Picker, i: &Inputs, r: &Rows, out: &mut
             }
             _ => {
                 ui.horizontal(|ui| {
-                    ui.spinner();
+                    crate::loading::inline_activity(ui);
                     ui.label(RichText::new(tr("Reading the catalog from OpenRouter…")).font(regular(11.0)).color(t.text_secondary));
                 });
             }

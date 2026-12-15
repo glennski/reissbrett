@@ -502,6 +502,23 @@ pub fn specs() -> Vec<CommandSpec> {
             false,
             |s, p| pref(s, p, |x| &mut x.agent_preview)
         ),
+        spec!(
+            "pref.agentPreviewSeconds",
+            "Agent build-up time per screen",
+            "{seconds? (5 to 600, default 90; outside it stops at the nearest end; omit: just read it)} → {seconds}: the longest one top-level frame of an agent's work takes to build up on the canvas (`pref.agentPreview`); a frame with many elements is sped up to stay within it, a small one is quicker anyway. A view setting only",
+            false,
+            |s, p| {
+                if get(p, "seconds").is_some() {
+                    let v = req_num("pref.agentPreviewSeconds", p, "seconds")?;
+                    if !v.is_finite() {
+                        return Err(bad("pref.agentPreviewSeconds", "`seconds` must be a finite number"));
+                    }
+                    let (lo, hi) = (crate::MIN_AGENT_PREVIEW_SECONDS, crate::MAX_AGENT_PREVIEW_SECONDS);
+                    s.prefs.agent_preview_seconds = v.round().clamp(lo as f64, hi as f64) as u32;
+                }
+                Ok(json!({"seconds": s.prefs.agent_preview_seconds}))
+            }
+        ),
         spec!("pref.numberKeysOpacity", "Use number keys for opacity", "{on?}", false, |s, p| pref(s, p, |x| &mut x.number_keys_opacity)),
         spec!(
             "pref.scrollWheelZoom",

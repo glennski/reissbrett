@@ -75,6 +75,7 @@ mod unified;
 pub use access::{MAX_INVITES, ROLES, split_emails, valid_email};
 pub(crate) use account::page_status;
 pub use account::{Signed, specs as account_specs};
+pub use branches::BranchList;
 pub use cover::{
     COVER_PX, CoverRender, MAX_COVER_BYTES, MAX_COVER_SIDE, answer_from_json as cover_answer_from_json, cover_area, png_size as cover_png_size,
     render as render_cover, request_body as cover_request_body, version_from_json as cover_version_from_json,
@@ -150,6 +151,9 @@ pub struct Live {
     pub chats: BTreeMap<u32, String>,
     /// Your cursor chat message (empty: none).
     pub chat: String,
+    /// The people here who joined as an AI agent (client ids): what they build is shown step by
+    /// step ([`crate::agent_preview`]); what a person makes shows at once.
+    pub agents: BTreeSet<u32>,
     /// Who spotlights (you follow them until you move your view).
     pub spotlight: Option<u32>,
     /// You spotlight: everyone follows you.

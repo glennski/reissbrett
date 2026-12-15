@@ -288,7 +288,7 @@ fn a_row_opens_its_file_as_owner_and_its_tab_shows_when_it_arrives() {
     let shapes = open(&mut h);
     let shapes = click(&mut h, &shapes, "File a");
     assert_eq!(script.lock().unwrap().joined, [edit_link(SERVER, "a")]);
-    assert!(has_text(&shapes, "Joining…") && h.app.ui.home, "still on the home screen while it joins");
+    assert!(has_text(&shapes, "Loading file …") && h.app.ui.home, "still on the home screen while it joins, with the loading card");
     // The owner's welcome and the document.
     use reissbrett_engine::reissbrett_collab::message::ServerMsg;
     use reissbrett_engine::reissbrett_collab::{Client, Limits, Outgoing, Server};

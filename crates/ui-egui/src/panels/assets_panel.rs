@@ -678,7 +678,7 @@ pub fn show(app: &mut FigApp, ui: &mut Ui) {
                 continue;
             }
             if sec.doc.is_none() {
-                hint(ui, tr("Reading the library…"));
+                crate::loading::busy_line(ui, tr("Reading the library…"));
                 continue;
             }
             let src = Source::Library(sec.id.clone());

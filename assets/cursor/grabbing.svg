@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg id="grabbing" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <defs>
+    <style>
+      .cls-1 {
+        fill: #fff;
+        stroke-linejoin: round;
+        stroke-width: 16px;
+      }
+
+      .cls-1, .cls-2 {
+        stroke: #fff;
+        stroke-linecap: round;
+      }
+
+      .cls-3 {
+        fill: #000;
+      }
+
+      .cls-2 {
+        fill: none;
+        opacity: .38;
+        stroke-width: 8px;
+      }
+    </style>
+  </defs>
+  <path id="grabbing_outline_1" data-name="grabbing / outline 1" class="cls-1" d="M77.6,104v-17.6c0-19.2,28-19.2,28,0v9.6-20c0-19.2,28.8-19.2,28.8,0v17.6-14.4c0-18.4,28-18.4,28,0v20-10.4c0-16.8,26.4-16.8,26.4,0v50.4c0,32-18.73,52.8-43.51,52.8h-25.56c-24.78,0-45.14-14.4-52.54-39.2l-6.4-23.2c-3.2-12,4-24,16.8-25.6Z"/>
+  <path id="grabbing_detail_2" data-name="grabbing / detail 2" class="cls-3" d="M77.6,104v-17.6c0-19.2,28-19.2,28,0v9.6-20c0-19.2,28.8-19.2,28.8,0v17.6-14.4c0-18.4,28-18.4,28,0v20-10.4c0-16.8,26.4-16.8,26.4,0v50.4c0,32-18.73,52.8-43.51,52.8h-25.56c-24.78,0-45.14-14.4-52.54-39.2l-6.4-23.2c-3.2-12,4-24,16.8-25.6Z"/>
+  <path class="cls-2" d="M105.6,86.4v29.6M134.4,79.2v34.4M162.4,88.8v29.6M68,115.2c15.2-7.2,38.4,2.4,45.6,20.8"/>
+</svg>

@@ -61,15 +61,22 @@ with the other View toggles) turns it off. Still display only: no undo step, not
 sent, nothing changes in what an agent may do. `ui.inspect` lists the cursors drawn
 (`live.agentCursors`).
 
-With the cursors on, the app also shows an attached agent's change in step with its cursor: the
-canvas keeps the earlier version, the cursor arrives, the changed area is drawn in the cursor's
-colour, and then the change appears (`pref.agentPreview {on?}`, Preferences ▸ Preview agent
+With the cursors on, the app also shows an attached agent's change being built: the document has it
+at once, but the canvas draws it element by element from the outside in, each element with its own
+cursor and a 2 px box in the agent's colour (`pref.agentPreview {on?}`, Preferences ▸ Preview agent
 changes, on by default; it is off with the cursors off and with reduced motion, and the change then
-shows at once). This is only what the canvas draws: the command's result, the file, saving,
-exports, undo and live sessions have the change immediately and never wait for it, and the
-area is no layer. An edit of your own, an undo, another file or page, or a backlog (more than 8
-waiting changes are merged; after 6 s the canvas catches up) ends the hold. `ui.inspect` lists it
+shows at once). The pace is per top-level frame, at most about 90 s each. This is only what the
+canvas draws: the command's result, the file, saving, exports, undo and live sessions have the change
+immediately and never wait for it, and the boxes are no layer. An edit of your own, an undo or another
+file or page ends the build and shows everything. `ui.inspect` lists it
 (`live.agentPreview`: `{wanted, held, pending, marks}`).
+
+The same goes for an agent that works in a live session, for instance one that joined a file on the
+server over MCP-over-HTTP: its client says it is an agent when it joins, and the other people's
+canvases show what it makes in step with its cursors. What a person makes shows at once. New layers
+that hold new layers come one level at a time from the outside in: the area of the outermost layer
+is drawn, the layer shows without what is in it, then the area of the next level, and so on until the
+whole is there (at most 5 stages; deeper levels share the last one).
 
 Attached calls are never automatically replayed after a transport failure: the app may have
 applied the request before its reply was lost. The error reports that the operation may have
@@ -1263,9 +1270,12 @@ on; `key` resolves keys the way the canvas does. Commands behind keys:
   the wheel (#286).
 - `pref.reduceMotion {on?}`: reduced motion (the interface's own animations off; the system's
   accessibility setting turns it on too). Prototype transitions still play.
-- `pref.agentPreview {on?}`: show an attached agent's changes on the canvas only after its cursor
-  has arrived and the changed area was drawn (on by default; needs `view.agentCursors`, off with
-  reduced motion). A view setting: results, the file, saving and exports never wait.
+- `pref.agentPreviewSeconds {seconds?}`: the longest one top-level frame of an agent's work takes to
+  build up on the canvas (5 to 600, default 90; omit `seconds` to read it) → `{seconds}`. A view
+  setting. New texts type on token by token while they build.
+- `pref.agentPreview {on?}`: show an attached agent's changes on the canvas as they are built, element
+  by element with a box and cursor each (on by default; needs `view.agentCursors`, off with reduced
+  motion). A view setting: results, the file, saving and exports never wait.
 - `pref.uiScale {scale?}`: how large the whole interface is drawn, relative to the system's display
   scale: 1 (the default) is the system's own size on every screen, 1.25 means 125 %, not 125; from
   0.75 to 3 (outside the range it stops at the nearest end; `"auto"` is 1). Omit `scale` to read it.
