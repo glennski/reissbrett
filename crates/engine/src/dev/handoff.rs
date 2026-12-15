@@ -476,6 +476,16 @@ fn states_block(doc: &Document, n: &reissbrett_doc::Node) -> Value {
     block(PRESENT, "file variants", json!({"property": key, "values": values, "variants": variants}))
 }
 
+/// The prototype block: what the layer does when the viewer clicks, hovers or presses it, and
+/// which screen it goes to. A layer with no interaction has nothing to build.
+fn prototype_block(doc: &Document, n: &reissbrett_doc::Node) -> Value {
+    let list = crate::handover::interactions_on(doc, n.id);
+    if list.is_empty() {
+        return nothing(NOT_APPLICABLE, "no interaction starts on this layer");
+    }
+    block(PRESENT, "prototype interactions", json!({"interactions": list}))
+}
+
 /// The notes block: annotations, dev resources and the handoff status.
 fn notes_block(doc: &Document, n: &reissbrett_doc::Node) -> Value {
     let annotations: Vec<Value> = n.annotations.iter().enumerate().map(|(i, a)| crate::annotations::annotation_json(doc, n.id, i, a)).collect();
@@ -557,6 +567,7 @@ fn layer(doc: &Document, id: NodeId, depth: usize, cap: usize, used: &mut Used) 
     out.insert("tokens".into(), tokens_block(doc, n, used));
     out.insert("component".into(), component_block(doc, n, used));
     out.insert("states".into(), states_block(doc, n));
+    out.insert("prototype".into(), prototype_block(doc, n));
     out.insert("notes".into(), notes_block(doc, n));
     out.insert("motion".into(), motion_block(doc, id));
     if n.children.is_empty() {

@@ -439,32 +439,40 @@ fn components_overview(doc: &Document) -> Vec<Value> {
 fn interactions_of(doc: &Document, id: NodeId) -> Vec<Value> {
     let mut out = Vec::new();
     for n in doc.subtree(id) {
-        let Some(node) = doc.node(n) else { continue };
-        for i in &node.interactions {
-            let actions: Vec<Value> = reissbrett_doc::proto::walk(&i.actions)
-                .into_iter()
-                .filter(|a| !matches!(a, reissbrett_doc::proto::Action::Conditional { .. }))
-                .map(|a| {
-                    let mut v = json!({"action": a.label()});
-                    if let Some(d) = a.dest()
-                        && let Some(target) = doc.node(d)
-                    {
-                        v["to"] = json!({"id": d, "name": target.name, "screen": screen_of(doc, d)});
-                    }
-                    if let reissbrett_doc::proto::Action::OpenUrl { url, .. } = a {
-                        v["url"] = json!(url);
-                    }
-                    v
-                })
-                .collect();
-            if actions.is_empty() {
-                continue;
-            }
-            out.push(json!({"layer": {"id": n, "name": node.name}, "trigger": i.trigger.label(), "do": actions, "transition": serde_json::to_value(i.transition).ok().and_then(|t| t.get("type").cloned()).unwrap_or(Value::Null)}));
-            if out.len() >= 200 {
-                return out;
-            }
+        out.extend(interactions_on(doc, n));
+        if out.len() >= 200 {
+            out.truncate(200);
+            break;
         }
+    }
+    out
+}
+
+/// What one layer does when the viewer triggers it (its own interactions, not its children's).
+pub(crate) fn interactions_on(doc: &Document, n: NodeId) -> Vec<Value> {
+    let Some(node) = doc.node(n) else { return Vec::new() };
+    let mut out = Vec::new();
+    for i in &node.interactions {
+        let actions: Vec<Value> = reissbrett_doc::proto::walk(&i.actions)
+            .into_iter()
+            .filter(|a| !matches!(a, reissbrett_doc::proto::Action::Conditional { .. }))
+            .map(|a| {
+                let mut v = json!({"action": a.label()});
+                if let Some(d) = a.dest()
+                    && let Some(target) = doc.node(d)
+                {
+                    v["to"] = json!({"id": d, "name": target.name, "screen": screen_of(doc, d)});
+                }
+                if let reissbrett_doc::proto::Action::OpenUrl { url, .. } = a {
+                    v["url"] = json!(url);
+                }
+                v
+            })
+            .collect();
+        if actions.is_empty() {
+            continue;
+        }
+        out.push(json!({"layer": {"id": n, "name": node.name}, "trigger": i.trigger.label(), "do": actions, "transition": serde_json::to_value(i.transition).ok().and_then(|t| t.get("type").cloned()).unwrap_or(Value::Null)}));
     }
     out
 }
