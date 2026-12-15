@@ -25,8 +25,18 @@ use crate::tools::ToolResult;
 
 /// The tools of the profile. `dev_commands` and `dev_read` of `doc.list` are the only ones that
 /// need no file.
-pub const DEV_TOOLS: &[&str] =
-    &["dev_overview", "dev_screen", "dev_component", "dev_tokens", "dev_target", "dev_spec", "dev_preview", "dev_changes", "dev_read", "dev_commands"];
+pub const DEV_TOOLS: &[&str] = &[
+    "dev_overview",
+    "dev_screen",
+    "dev_component",
+    "dev_tokens",
+    "dev_target",
+    "dev_spec",
+    "dev_preview",
+    "dev_changes",
+    "dev_read",
+    "dev_commands",
+];
 
 /// The tools that hand a design over to be built: the same four, with the same names, in the
 /// development profile and in the full one, so an agent works the same on either route.
@@ -182,9 +192,22 @@ fn text(description: &str) -> Value {
 
 fn framework_props() -> Vec<(&'static str, Value)> {
     vec![
-        ("framework", text("The framework to write the code in: react (default), html, vue, svelte, angular, leptos, swiftui, compose, flutter, arkui or uno. dev_overview lists them with how far each one goes")),
-        ("styling", text("How it is styled: for react tailwind (default), css, css-modules or scss-modules; for html and vue css (default) or tailwind. The other frameworks have one way")),
-        ("maxBytes", json!({"type": "integer", "minimum": 1000, "maximum": 8000000, "description": "The most bytes of code in one answer (default 60000, about 15000 tokens: what an agent client reads in one go). More comes as `parts`"})),
+        (
+            "framework",
+            text(
+                "The framework to write the code in: react (default), html, vue, svelte, angular, leptos, swiftui, compose, flutter, arkui or uno. dev_overview lists them with how far each one goes",
+            ),
+        ),
+        (
+            "styling",
+            text(
+                "How it is styled: for react tailwind (default), css, css-modules or scss-modules; for html and vue css (default) or tailwind. The other frameworks have one way",
+            ),
+        ),
+        (
+            "maxBytes",
+            json!({"type": "integer", "minimum": 1000, "maximum": 8000000, "description": "The most bytes of code in one answer (default 60000, about 15000 tokens: what an agent client reads in one go). More comes as `parts`"}),
+        ),
     ]
 }
 
@@ -192,10 +215,19 @@ fn framework_props() -> Vec<(&'static str, Value)> {
 /// to its own list; both name the file the same way.
 pub fn handover_definitions() -> Vec<Value> {
     let mut screen = vec![
-        ("id", json!({"type": ["integer", "string"], "description": "The screen: a frame (id or figcraft://node/ link). A `part` of an earlier answer is a frame too"})),
+        (
+            "id",
+            json!({"type": ["integer", "string"], "description": "The screen: a frame (id or figcraft://node/ link). A `part` of an earlier answer is a frame too"}),
+        ),
         ("outline", json!({"type": "boolean", "description": "Only the layer outline with ids, no code (the default when you name no framework)"})),
-        ("responsive", json!({"type": "boolean", "description": "react with tailwind: build the screen mobile-first from the frame the designer marked as its mobile version (default true when there is one)"})),
-        ("image", json!({"type": "boolean", "description": "Attach a picture of the screen to compare with (default true; the rendering stays in the file's own fonts)"})),
+        (
+            "responsive",
+            json!({"type": "boolean", "description": "react with tailwind: build the screen mobile-first from the frame the designer marked as its mobile version (default true when there is one)"}),
+        ),
+        (
+            "image",
+            json!({"type": "boolean", "description": "Attach a picture of the screen to compare with (default true; the rendering stays in the file's own fonts)"}),
+        ),
     ];
     screen.extend(framework_props());
     let mut component = vec![("id", json!({"type": ["integer", "string"], "description": "The component, its set or an instance"}))];
@@ -228,8 +260,14 @@ pub fn handover_definitions() -> Vec<Value> {
             "The variables of the file as CSS custom properties, SCSS variables, a Tailwind theme, DTCG tokens (JSON), plain JSON or Dart constants, in every mode they have. Ask for it once and keep it: the code of the screens uses these names.",
             props(vec![
                 ("format", text("css (default), scss, tailwind, dtcg, json or dart")),
-                ("collections", json!({"type": "array", "items": {"type": ["integer", "string"]}, "description": "Only these variable collections (names or ids)"})),
-                ("maxBytes", json!({"type": "integer", "minimum": 1000, "maximum": 8000000, "description": "The most bytes in one answer (default 60000)"})),
+                (
+                    "collections",
+                    json!({"type": "array", "items": {"type": ["integer", "string"]}, "description": "Only these variable collections (names or ids)"}),
+                ),
+                (
+                    "maxBytes",
+                    json!({"type": "integer", "minimum": 1000, "maximum": 8000000, "description": "The most bytes in one answer (default 60000)"}),
+                ),
             ]),
             &[],
         ),
@@ -412,7 +450,11 @@ pub fn handover(b: &mut dyn Backend, name: &str, a: &Map<String, Value>) -> Resu
         // A picture is a help: when the backend can't draw one, the code and facts still stand.
         match b.render_png(&[id], 1.0) {
             Ok(png) => {
-                let mut with = ToolResult::image(&png, "image/png", &json!({"source": "screen", "id": id, "note": "the design as drawn: compare the result with it"}));
+                let mut with = ToolResult::image(
+                    &png,
+                    "image/png",
+                    &json!({"source": "screen", "id": id, "note": "the design as drawn: compare the result with it"}),
+                );
                 with.content.extend(out.content);
                 out = with;
             }

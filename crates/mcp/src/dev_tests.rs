@@ -105,7 +105,10 @@ fn a_branch_that_is_not_there_is_not_replaced_by_the_main_file() {
 
 /// A screen with a text in it, made through the backend.
 fn screen_in(s: &mut Server) -> u64 {
-    let f = s.backend().call("engine.execute", json!({"command": "frame.create", "params": {"x": 0, "y": 0, "width": 300, "height": 200, "name": "Home"}})).unwrap();
+    let f = s
+        .backend()
+        .call("engine.execute", json!({"command": "frame.create", "params": {"x": 0, "y": 0, "width": 300, "height": 200, "name": "Home"}}))
+        .unwrap();
     let id = f["id"].as_u64().unwrap();
     s.backend().call("engine.execute", json!({"command": "text.create", "params": {"text": "Hello", "x": 0, "y": 0, "parent": id}})).unwrap();
     id

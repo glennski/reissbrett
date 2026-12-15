@@ -412,7 +412,11 @@ impl<'c, 'a> Markup<'c, 'a> {
         }
         // Children placed at their position (no auto layout, or taken out of it) need this layer to
         // be their reference.
-        let places_kids = if n.layout.is_none() { !n.children.is_empty() } else { n.children.iter().any(|c| doc.node(*c).is_some_and(|k| k.child_layout.absolute)) };
+        let places_kids = if n.layout.is_none() {
+            !n.children.is_empty()
+        } else {
+            n.children.iter().any(|c| doc.node(*c).is_some_and(|k| k.child_layout.absolute))
+        };
         if places_kids && !root && in_flow {
             own.push_str("position: relative;\n");
         }

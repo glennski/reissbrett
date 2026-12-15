@@ -379,7 +379,12 @@ pub const HEADLESS: &[(&str, &str, &str, &str)] = &[
     ("edit.copyAsCss", "partial", "os", "`inspect.code` with `language: css` returns the same CSS; the clipboard is the OS's"),
     ("edit.copyAsText", "no", "os", "puts the selected layers' text on the OS clipboard"),
     ("edit.copyLink", "no", "os", "puts a `figcraft://` link on the OS clipboard"),
-    ("edit.copyForAgent", "no", "os", "puts a prompt for a coding agent on the OS clipboard; `dev.overview` and `dev.screen` return what it points at"),
+    (
+        "edit.copyForAgent",
+        "no",
+        "os",
+        "puts a prompt for a coding agent on the OS clipboard; `dev.overview` and `dev.screen` return what it points at",
+    ),
 ];
 
 /// One counted catalog item's RFC-0052 value.

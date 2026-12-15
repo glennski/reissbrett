@@ -60,12 +60,7 @@ const FRAMEWORKS: &[Framework] = &[
     Framework {
         id: "react",
         label: "React (TSX)",
-        stylings: &[
-            ("tailwind", Maturity::Checked),
-            ("css", Maturity::Checked),
-            ("css-modules", Maturity::Ready),
-            ("scss-modules", Maturity::Ready),
-        ],
+        stylings: &[("tailwind", Maturity::Checked), ("css", Maturity::Checked), ("css-modules", Maturity::Ready), ("scss-modules", Maturity::Ready)],
         output: "a function component; with css, css-modules and scss-modules also its stylesheet as a second file",
     },
     Framework {
@@ -141,9 +136,10 @@ fn pick_format(cmd: &str, p: &Value) -> Result<Option<(&'static Framework, &'sta
         other => other,
     }
     .to_string();
-    let f = FRAMEWORKS.iter().find(|f| f.id == wanted).ok_or_else(|| {
-        bad(cmd, format!("framework: one of {}", FRAMEWORKS.iter().map(|f| f.id).collect::<Vec<_>>().join(", ")))
-    })?;
+    let f = FRAMEWORKS
+        .iter()
+        .find(|f| f.id == wanted)
+        .ok_or_else(|| bad(cmd, format!("framework: one of {}", FRAMEWORKS.iter().map(|f| f.id).collect::<Vec<_>>().join(", "))))?;
     let styling = match string(p, "styling") {
         None => f.stylings[0].0,
         Some(s) => {
@@ -312,7 +308,9 @@ fn generate(doc: &Document, id: NodeId, framework: &Framework, styling: &str, mo
             files.push(File { path: file_name(doc, id, "vue"), language: "vue", content: format!("<template>\n{markup}</template>\n") });
             notes.push("Theme: dev_tokens {format: \"tailwind\"} writes the @theme block these utility names read.".into());
         }
-        ("vue", _) => files.push(File { path: file_name(doc, id, "vue"), language: "vue", content: crate::codegen::code_for(doc, id, CodeLang::Vue) }),
+        ("vue", _) => {
+            files.push(File { path: file_name(doc, id, "vue"), language: "vue", content: crate::codegen::code_for(doc, id, CodeLang::Vue) })
+        }
         ("svelte", _) => {
             let html = crate::codegen::code_for(doc, id, CodeLang::Html);
             let (markup, css) = split_html(&html);
@@ -332,7 +330,11 @@ fn generate(doc: &Document, id: NodeId, framework: &Framework, styling: &str, mo
             files.push(File { path: format!("{}.component.ts", selector.trim_start_matches("app-")), language: "ts", content });
             notes.push("Static markup: layer text is written as it is, without inputs or state. Make what changes into @Input()s.".into());
         }
-        ("leptos", _) => files.push(File { path: file_name(doc, id, "rs").replace(&name, &name.to_lowercase()), language: "rust", content: crate::codegen::code_for(doc, id, CodeLang::Leptos) }),
+        ("leptos", _) => files.push(File {
+            path: file_name(doc, id, "rs").replace(&name, &name.to_lowercase()),
+            language: "rust",
+            content: crate::codegen::code_for(doc, id, CodeLang::Leptos),
+        }),
         (native, _) => {
             let (lang, ext, language) = match native {
                 "swiftui" => (CodeLang::SwiftUi, "swift", "swift"),
@@ -342,7 +344,9 @@ fn generate(doc: &Document, id: NodeId, framework: &Framework, styling: &str, mo
                 _ => (CodeLang::Uno, "cs", "csharp"),
             };
             files.push(File { path: file_name(doc, id, ext), language, content: crate::codegen::code_for(doc, id, lang) });
-            notes.push("Native code is a start: layout and style are written, but it is not a pixel-exact translation. Compare it with the picture.".into());
+            notes.push(
+                "Native code is a start: layout and style are written, but it is not a pixel-exact translation. Compare it with the picture.".into(),
+            );
         }
     }
     Generated { files, notes, responsive }
@@ -402,7 +406,11 @@ fn components_overview(doc: &Document) -> Vec<Value> {
     let mut uses: BTreeMap<NodeId, usize> = BTreeMap::new();
     for n in doc.nodes() {
         if let NodeKind::Instance { component, .. } = &n.kind {
-            let key = doc.node(*component).and_then(|c| c.parent).filter(|p| doc.node(*p).is_some_and(|p| matches!(p.kind, NodeKind::ComponentSet { .. }))).unwrap_or(*component);
+            let key = doc
+                .node(*component)
+                .and_then(|c| c.parent)
+                .filter(|p| doc.node(*p).is_some_and(|p| matches!(p.kind, NodeKind::ComponentSet { .. })))
+                .unwrap_or(*component);
             *uses.entry(key).or_default() += 1;
         }
     }
@@ -416,7 +424,8 @@ fn components_overview(doc: &Document) -> Vec<Value> {
         if !top {
             continue;
         }
-        let mut v = json!({"id": n.id, "name": n.name, "type": n.kind.type_name(), "used": uses.get(&n.id).copied().unwrap_or(0), "page": doc.page_of(n.id)});
+        let mut v =
+            json!({"id": n.id, "name": n.name, "type": n.kind.type_name(), "used": uses.get(&n.id).copied().unwrap_or(0), "page": doc.page_of(n.id)});
         let props = crate::cmd::component::describe_props(doc, n.id);
         if let Some(p) = props.get("properties").filter(|p| p.as_array().is_some_and(|a| !a.is_empty())) {
             v["properties"] = p.clone();
@@ -568,7 +577,12 @@ fn overview(s: &mut Session, p: &Value) -> Result<Value> {
     let doc = s.doc()?;
     let only_page = match get(p, "page") {
         None | Some(Value::Null) => None,
-        Some(v) => Some(id_of(v).filter(|id| doc.pages.contains(id)).or_else(|| v.as_str().and_then(|n| doc.pages.iter().copied().find(|id| doc.node(*id).is_some_and(|p| p.name == n)))).ok_or_else(|| bad("dev.overview", "page: the id or name of a page"))?),
+        Some(v) => Some(
+            id_of(v)
+                .filter(|id| doc.pages.contains(id))
+                .or_else(|| v.as_str().and_then(|n| doc.pages.iter().copied().find(|id| doc.node(*id).is_some_and(|p| p.name == n))))
+                .ok_or_else(|| bad("dev.overview", "page: the id or name of a page"))?,
+        ),
     };
     let mut pages = Vec::new();
     let mut listed = 0usize;
@@ -600,7 +614,9 @@ fn overview(s: &mut Session, p: &Value) -> Result<Value> {
             .children
             .iter()
             .filter_map(|c| doc.node(*c))
-            .filter(|c| !is_screen(&c.kind) && !matches!(c.kind, NodeKind::Section { .. } | NodeKind::Component { .. } | NodeKind::ComponentSet { .. }))
+            .filter(|c| {
+                !is_screen(&c.kind) && !matches!(c.kind, NodeKind::Section { .. } | NodeKind::Component { .. } | NodeKind::ComponentSet { .. })
+            })
             .take(20)
             .map(|c| json!({"id": c.id, "name": c.name, "type": c.kind.type_name()}))
             .collect();
@@ -642,7 +658,9 @@ fn overview(s: &mut Session, p: &Value) -> Result<Value> {
 
 /// The layer a call names: `id`, or the first of `ids`. Never the selection.
 fn named(cmd: &str, doc: &Document, p: &Value) -> Result<NodeId> {
-    let v = get(p, "id").or_else(|| get(p, "ids").and_then(|l| l.as_array()).and_then(|l| l.first())).ok_or_else(|| bad(cmd, "`id`: the layer to hand over (a frame or a component)"))?;
+    let v = get(p, "id")
+        .or_else(|| get(p, "ids").and_then(|l| l.as_array()).and_then(|l| l.first()))
+        .ok_or_else(|| bad(cmd, "`id`: the layer to hand over (a frame or a component)"))?;
     let id = id_of(v).ok_or_else(|| bad(cmd, "`id` must be a layer id"))?;
     if !doc.contains(id) {
         return Err(bad(cmd, "no such layer in this file state"));
@@ -653,7 +671,11 @@ fn named(cmd: &str, doc: &Document, p: &Value) -> Result<NodeId> {
 fn budget_of(cmd: &str, p: &Value) -> Result<usize> {
     match get(p, "maxBytes") {
         None | Some(Value::Null) => Ok(DEFAULT_BYTES),
-        Some(v) => v.as_u64().filter(|n| (1_000..=8_000_000).contains(n)).map(|n| n as usize).ok_or_else(|| bad(cmd, "`maxBytes`: a whole number from 1000 to 8000000")),
+        Some(v) => v
+            .as_u64()
+            .filter(|n| (1_000..=8_000_000).contains(n))
+            .map(|n| n as usize)
+            .ok_or_else(|| bad(cmd, "`maxBytes`: a whole number from 1000 to 8000000")),
     }
 }
 
@@ -673,7 +695,15 @@ fn outline(doc: &Document, id: NodeId, max_lines: usize, max_depth: usize) -> (S
             break;
         }
         lines += 1;
-        let mut line = format!("{}- {} #{} {} {}x{}", "  ".repeat(depth), n.name.replace('\n', " "), cur, n.kind.type_name().to_lowercase(), n.width.round(), n.height.round());
+        let mut line = format!(
+            "{}- {} #{} {} {}x{}",
+            "  ".repeat(depth),
+            n.name.replace('\n', " "),
+            cur,
+            n.kind.type_name().to_lowercase(),
+            n.width.round(),
+            n.height.round()
+        );
         if let Some(l) = &n.layout {
             let mode = match l.mode {
                 reissbrett_doc::LayoutMode::Horizontal => "row".to_string(),
@@ -747,7 +777,11 @@ fn facts(s: &mut Session, id: NodeId) -> Result<Value> {
         let Some(node) = doc.node(*n) else { continue };
         match &node.kind {
             NodeKind::Instance { component, .. } => {
-                let set = doc.node(*component).and_then(|c| c.parent).filter(|p| doc.node(*p).is_some_and(|p| matches!(p.kind, NodeKind::ComponentSet { .. }))).unwrap_or(*component);
+                let set = doc
+                    .node(*component)
+                    .and_then(|c| c.parent)
+                    .filter(|p| doc.node(*p).is_some_and(|p| matches!(p.kind, NodeKind::ComponentSet { .. })))
+                    .unwrap_or(*component);
                 let name = doc.node(set).map(|c| c.name.clone()).unwrap_or_default();
                 used.entry(set).or_insert((0, name)).0 += 1;
             }
@@ -760,7 +794,10 @@ fn facts(s: &mut Session, id: NodeId) -> Result<Value> {
         }
     }
     if !used.is_empty() {
-        facts.insert("components".into(), json!(used.iter().map(|(id, (count, name))| json!({"id": id, "name": name, "instances": count})).collect::<Vec<_>>()));
+        facts.insert(
+            "components".into(),
+            json!(used.iter().map(|(id, (count, name))| json!({"id": id, "name": name, "instances": count})).collect::<Vec<_>>()),
+        );
     }
     if !fonts.is_empty() {
         facts.insert("fonts".into(), json!(fonts.iter().map(|(f, st)| json!({"family": f, "styles": st})).collect::<Vec<_>>()));
@@ -850,7 +887,8 @@ fn screen(s: &mut Session, p: &Value) -> Result<Value> {
     if let Some((f, styling)) = format {
         let mobile = if responsive && f.id == "react" && styling == "tailwind" { mobile_version(doc, id) } else { None };
         let code = generate(doc, id, f, styling, mobile);
-        out["format"] = json!({"framework": f.id, "styling": styling, "maturity": f.stylings.iter().find(|(s, _)| *s == styling).map(|(_, m)| m.id())});
+        out["format"] =
+            json!({"framework": f.id, "styling": styling, "maturity": f.stylings.iter().find(|(s, _)| *s == styling).map(|(_, m)| m.id())});
         let mut notes = code.notes.clone();
         notes.push("Reference code: adapt it to the project's own components, tokens and conventions. Layers of the design you reuse as components (see `facts.components`) should be imports in the project, not rebuilt here.".into());
         if code.responsive {
@@ -896,7 +934,9 @@ fn component(s: &mut Session, p: &Value) -> Result<Value> {
         _ => id,
     };
     let set = match doc.node(comp) {
-        Some(n) if matches!(n.kind, NodeKind::Component { .. }) => n.parent.filter(|p| doc.node(*p).is_some_and(|p| matches!(p.kind, NodeKind::ComponentSet { .. }))).unwrap_or(comp),
+        Some(n) if matches!(n.kind, NodeKind::Component { .. }) => {
+            n.parent.filter(|p| doc.node(*p).is_some_and(|p| matches!(p.kind, NodeKind::ComponentSet { .. }))).unwrap_or(comp)
+        }
         Some(n) if matches!(n.kind, NodeKind::ComponentSet { .. }) => comp,
         _ => return Err(bad(cmd, "`id` must be a component, a component set or an instance")),
     };
@@ -904,7 +944,13 @@ fn component(s: &mut Session, p: &Value) -> Result<Value> {
     let mut out = json!({"version": 1, "component": {"id": set, "name": node.name, "type": node.kind.type_name()}});
     out["properties"] = crate::cmd::component::describe_props(doc, set).get("properties").cloned().unwrap_or(Value::Null);
     let variants: Vec<NodeId> = if matches!(node.kind, NodeKind::ComponentSet { .. }) { node.children.clone() } else { vec![set] };
-    out["variants"] = json!(variants.iter().filter_map(|v| doc.node(*v)).map(|v| json!({"id": v.id, "name": v.name, "width": v.width, "height": v.height})).collect::<Vec<_>>());
+    out["variants"] = json!(
+        variants
+            .iter()
+            .filter_map(|v| doc.node(*v))
+            .map(|v| json!({"id": v.id, "name": v.name, "width": v.width, "height": v.height}))
+            .collect::<Vec<_>>()
+    );
     // Where it is used.
     let mut screens: BTreeMap<String, usize> = BTreeMap::new();
     let mut total = 0usize;
@@ -917,15 +963,20 @@ fn component(s: &mut Session, p: &Value) -> Result<Value> {
             *screens.entry(name).or_default() += 1;
         }
     }
-    out["usedBy"] = json!({"instances": total, "screens": screens.iter().take(50).map(|(n, c)| json!({"screen": n, "instances": c})).collect::<Vec<_>>()});
+    out["usedBy"] =
+        json!({"instances": total, "screens": screens.iter().take(50).map(|(n, c)| json!({"screen": n, "instances": c})).collect::<Vec<_>>()});
     if !node.code_links.is_empty() {
         out["connectedToCode"] = json!(node.code_links.iter().map(crate::code_connect::link_fields).collect::<Vec<_>>());
     }
     if let Some((f, styling)) = format {
-        let parametric = matches!((f.id, styling), ("react", "css" | "css-modules" | "scss-modules") | ("vue", "css") | ("leptos", _) | ("swiftui" | "compose" | "flutter" | "arkui", _));
+        let parametric = matches!(
+            (f.id, styling),
+            ("react", "css" | "css-modules" | "scss-modules") | ("vue", "css") | ("leptos", _) | ("swiftui" | "compose" | "flutter" | "arkui", _)
+        );
         let target = if parametric { set } else { crate::components::default_variant(doc, set).unwrap_or(set) };
         let code = generate(doc, target, f, styling, None);
-        out["format"] = json!({"framework": f.id, "styling": styling, "maturity": f.stylings.iter().find(|(s, _)| *s == styling).map(|(_, m)| m.id())});
+        out["format"] =
+            json!({"framework": f.id, "styling": styling, "maturity": f.stylings.iter().find(|(s, _)| *s == styling).map(|(_, m)| m.id())});
         let mut notes = code.notes.clone();
         if !parametric {
             notes.push("This format writes the default variant as it looks: it has no props. Make the component's `properties` into props, and write the other `variants` as the differences from this one (read each with dev_screen {id: <variant>}).".into());
@@ -934,7 +985,10 @@ fn component(s: &mut Session, p: &Value) -> Result<Value> {
             out["files"] = Value::Array(code.files.iter().map(File::json).collect());
         } else {
             out["files"] = Value::Null;
-            notes.push(format!("The code is {} bytes, more than the {budget} you can read in one answer: raise `maxBytes`, or read the variants one by one.", bytes_of(&code)));
+            notes.push(format!(
+                "The code is {} bytes, more than the {budget} you can read in one answer: raise `maxBytes`, or read the variants one by one.",
+                bytes_of(&code)
+            ));
         }
         out["notes"] = json!(notes);
     }
