@@ -463,7 +463,6 @@ pub(crate) fn interactions_on(doc: &Document, n: NodeId) -> Vec<Value> {
     let mut out = Vec::new();
     for i in &node.interactions {
         let actions: Vec<Value> = reissbrett_doc::proto::walk(&i.actions)
-            .into_iter()
             .filter(|a| !matches!(a, reissbrett_doc::proto::Action::Conditional { .. }))
             .map(|a| {
                 let mut v = json!({"action": a.label()});
