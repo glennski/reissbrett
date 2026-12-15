@@ -25,13 +25,25 @@ use crate::tools::ToolResult;
 
 /// The tools of the profile. `dev_commands` and `dev_read` of `doc.list` are the only ones that
 /// need no file.
-pub const DEV_TOOLS: &[&str] = &["dev_target", "dev_spec", "dev_preview", "dev_changes", "dev_read", "dev_commands"];
+pub const DEV_TOOLS: &[&str] =
+    &["dev_overview", "dev_screen", "dev_component", "dev_tokens", "dev_target", "dev_spec", "dev_preview", "dev_changes", "dev_read", "dev_commands"];
+
+/// The tools that hand a design over to be built: the same four, with the same names, in the
+/// development profile and in the full one, so an agent works the same on either route.
+pub const HANDOVER_TOOLS: &[&str] = &["dev_overview", "dev_screen", "dev_component", "dev_tokens"];
 
 /// What `initialize` tells an agent of this profile.
 pub const INSTRUCTIONS: &str = "This is Reißbrett's read-only development profile: you read a design to build it in code, and \
 you cannot change it (no tool edits, saves, opens or deletes anything). Name your target in EVERY call: the file (`file` on a server, \
 `document` otherwise: an id from list_files or from dev_read {command: \"doc.list\"}), a `branch` (its name or id, when you read a \
-branch) and the layers (`ids`) or a `page`. Nothing follows the tab in front or the selection. dev_target says which of the layers \
+branch) and the layers (`ids`) or a `page`. Nothing follows the tab in front or the selection. TO BUILD A DESIGN: \
+dev_overview first (the screens with their sizes, the components, the flows, the tokens and the output formats), ask the user for the \
+framework and styling if they did not say (react with tailwind is the default; css, css-modules, scss-modules, html, vue, svelte, angular, \
+leptos and the native frameworks exist), then dev_tokens once (the variables as CSS, SCSS, Tailwind, DTCG, JSON or Dart), dev_component \
+for every component the screen uses, and dev_screen per screen: it returns the layer facts (size, responsive context, notes, fonts, the \
+prototype links and flows, assets), the code as files, and a picture to compare with. A screen that is too big comes as `parts`: ask for \
+each part by its `id`. Treat the code as a reference, not as the final text: read its `notes`. Give the picture and the code the same \
+weight, and do not invent what a block calls `missing`. dev_target says which of the layers \
 you named exist and which file state (branch, revision) answers. dev_spec returns, per layer, blocks for layout, typography, \
 appearance, tokens (the alias chain and the value in every mode), component with its code mapping, states, notes and motion: each \
 block has a `status` of present, missing (the file says nothing: do not invent it), unknown, unsupported (the file format cannot say \
@@ -80,7 +92,8 @@ fn integer(description: &str) -> Value {
 
 /// The tool definitions of the profile, as `tools/list` has them.
 pub fn tool_definitions() -> Vec<Value> {
-    vec![
+    let mut tools = handover_definitions();
+    tools.extend(vec![
         definition(
             "dev_target",
             "Resolve target",
@@ -146,6 +159,80 @@ pub fn tool_definitions() -> Vec<Value> {
             "inputSchema": {"type": "object", "properties": {"filter": {"type": "string", "description": "Only commands whose id or label contains this"}}, "additionalProperties": false},
             "annotations": {"title": "Reading commands", "readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
         }),
+    ]);
+    tools
+}
+
+/// The handover tools for the full profile: the same, naming the file with `document` (added by
+/// the host) and without a branch.
+pub fn handover_definitions_full() -> Vec<Value> {
+    let mut tools = handover_definitions();
+    for t in &mut tools {
+        if let Some(p) = t.pointer_mut("/inputSchema/properties").and_then(Value::as_object_mut) {
+            p.remove("branch");
+            p.remove("document");
+        }
+    }
+    tools
+}
+
+fn text(description: &str) -> Value {
+    json!({"type": "string", "description": description})
+}
+
+fn framework_props() -> Vec<(&'static str, Value)> {
+    vec![
+        ("framework", text("The framework to write the code in: react (default), html, vue, svelte, angular, leptos, swiftui, compose, flutter, arkui or uno. dev_overview lists them with how far each one goes")),
+        ("styling", text("How it is styled: for react tailwind (default), css, css-modules or scss-modules; for html and vue css (default) or tailwind. The other frameworks have one way")),
+        ("maxBytes", json!({"type": "integer", "minimum": 1000, "maximum": 8000000, "description": "The most bytes of code in one answer (default 60000, about 15000 tokens: what an agent client reads in one go). More comes as `parts`"})),
+    ]
+}
+
+/// The four tools that hand a design over, as `tools/list` has them. The full profile adds them
+/// to its own list; both name the file the same way.
+pub fn handover_definitions() -> Vec<Value> {
+    let mut screen = vec![
+        ("id", json!({"type": ["integer", "string"], "description": "The screen: a frame (id or figcraft://node/ link). A `part` of an earlier answer is a frame too"})),
+        ("outline", json!({"type": "boolean", "description": "Only the layer outline with ids, no code (the default when you name no framework)"})),
+        ("responsive", json!({"type": "boolean", "description": "react with tailwind: build the screen mobile-first from the frame the designer marked as its mobile version (default true when there is one)"})),
+        ("image", json!({"type": "boolean", "description": "Attach a picture of the screen to compare with (default true; the rendering stays in the file's own fonts)"})),
+    ];
+    screen.extend(framework_props());
+    let mut component = vec![("id", json!({"type": ["integer", "string"], "description": "The component, its set or an instance"}))];
+    component.extend(framework_props());
+    vec![
+        definition(
+            "dev_overview",
+            "Overview for building",
+            "Start here. What there is to build: the pages and their screens (id, size, viewport, layers, links), the components with how often screens use them, the flows (a start screen and what it reaches), the variables and styles, and the output formats (framework and styling, with how far each one goes). Small by design (a few KB), whatever the size of the file.",
+            props(vec![("page", page_schema())]),
+            &[],
+        ),
+        definition(
+            "dev_screen",
+            "Hand over a screen",
+            "One screen ready to build: the facts the file states about it (size, responsive context, notes, components with their code connection, fonts, prototype links and flows, assets to export), the code in the framework and styling asked for as files, and a picture. Code that is too big comes as `parts` (frames of the screen): ask for each one by its `id` and put them together. The code is a reference for layout and values; the notes say what it can't know.",
+            props(screen),
+            &["id"],
+        ),
+        definition(
+            "dev_component",
+            "Hand over a component",
+            "One component ready to build: its properties and variants, where screens use it, the code connection if there is one, and the code in the framework and styling asked for (the variants as props). Build it once, then use it for every instance a screen places.",
+            props(component),
+            &["id"],
+        ),
+        definition(
+            "dev_tokens",
+            "Hand over the tokens",
+            "The variables of the file as CSS custom properties, SCSS variables, a Tailwind theme, DTCG tokens (JSON), plain JSON or Dart constants, in every mode they have. Ask for it once and keep it: the code of the screens uses these names.",
+            props(vec![
+                ("format", text("css (default), scss, tailwind, dtcg, json or dart")),
+                ("collections", json!({"type": "array", "items": {"type": ["integer", "string"]}, "description": "Only these variable collections (names or ids)"})),
+                ("maxBytes", json!({"type": "integer", "minimum": 1000, "maximum": 8000000, "description": "The most bytes in one answer (default 60000)"})),
+            ]),
+            &[],
+        ),
     ]
 }
 
@@ -155,6 +242,8 @@ pub fn tool_definitions() -> Vec<Value> {
 pub fn guard(method: &str, params: &Value) -> Result<(), String> {
     match method {
         "engine.commands" | "document.inspect" | "node.get" => Ok(()),
+        // A picture comes back as data: a call that names a `path` would write a file.
+        "ui.render" if params.get("path").is_none_or(Value::is_null) => Ok(()),
         "engine.execute" => {
             let command = params.get("command").and_then(Value::as_str).ok_or("engine.execute: `command` is required")?;
             let inner = params.get("params").cloned().unwrap_or(Value::Null);
@@ -181,7 +270,7 @@ impl<'a> ReadOnly<'a> {
     }
 }
 
-const NO_WINDOW: &str = "the read-only development profile doesn't take pictures or drive a window";
+const NO_WINDOW: &str = "the read-only development profile doesn't take pictures of a window or drive one";
 
 impl Backend for ReadOnly<'_> {
     fn call(&mut self, method: &str, mut params: Value) -> Result<Value, String> {
@@ -198,10 +287,6 @@ impl Backend for ReadOnly<'_> {
 
     fn describe(&self) -> String {
         self.inner.describe()
-    }
-
-    fn render_png(&mut self, _: &[u64], _: f64) -> Result<Vec<u8>, String> {
-        Err(NO_WINDOW.into())
     }
 
     fn screenshot_png(&mut self) -> Result<Vec<u8>, String> {
@@ -296,6 +381,55 @@ fn dev_command(b: &mut dyn Backend, command: &str, a: &Map<String, Value>) -> Re
     }
 }
 
+/// A layer id as a number: a number, a numeric string or a `figcraft://node/{id}` link.
+fn layer_id(v: &Value) -> Option<u64> {
+    match v {
+        Value::Number(n) => n.as_u64(),
+        Value::String(s) => {
+            let t = s.trim();
+            t.rsplit('/').next().and_then(|last| last.split(['?', '#']).next()).and_then(|n| n.parse().ok())
+        }
+        _ => None,
+    }
+}
+
+/// `dev_overview`, `dev_screen`, `dev_component` and `dev_tokens`: the command of the same name
+/// without the `_` (`dev.screen`), the answer cut to what a client reads, and for a screen a
+/// picture to compare with.
+pub fn handover(b: &mut dyn Backend, name: &str, a: &Map<String, Value>) -> Result<ToolResult, String> {
+    let command = name.replacen('_', ".", 1);
+    let mut params = a.clone();
+    for k in ["document", "branch", "image"] {
+        params.remove(k);
+    }
+    if let Some(v) = params.get("id").cloned() {
+        params.insert("id".into(), json!(layer_id(&v).ok_or("`id` is a layer id or a figcraft://node/{id} link")?));
+    }
+    let value = exec(b, &command, Value::Object(params))?;
+    let mut out = ToolResult::json(&value);
+    let wants_image = name == "dev_screen" && !matches!(a.get("image"), Some(Value::Bool(false))) && value.get("files").is_some();
+    if wants_image && let Some(id) = a.get("id").and_then(layer_id) {
+        // A picture is a help: when the backend can't draw one, the code and facts still stand.
+        match b.render_png(&[id], 1.0) {
+            Ok(png) => {
+                let mut with = ToolResult::image(&png, "image/png", &json!({"source": "screen", "id": id, "note": "the design as drawn: compare the result with it"}));
+                with.content.extend(out.content);
+                out = with;
+            }
+            Err(why) => {
+                out.content.push(json!({"type": "text", "text": json!({"image": "not attached", "why": why}).to_string()}));
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// A handover tool of the development profile: on the file (and branch) it names, read-only.
+fn handover_in_file(b: &mut dyn Backend, name: &str, a: &Map<String, Value>) -> Result<ToolResult, String> {
+    let document = target_document(b, a)?;
+    handover(&mut ReadOnly::new(b, Some(document)), name, a)
+}
+
 fn dev_read(b: &mut dyn Backend, a: &Map<String, Value>) -> Result<ToolResult, String> {
     let command = a.get("command").and_then(Value::as_str).ok_or("`command` is required (a string)")?;
     let params = match a.get("params") {
@@ -360,6 +494,7 @@ pub fn call_tool(b: &mut dyn Backend, name: &str, args: &Value) -> ToolResult {
         return ToolResult::error(e);
     }
     let r = match name {
+        "dev_overview" | "dev_screen" | "dev_component" | "dev_tokens" => handover_in_file(b, name, &a),
         "dev_target" => dev_command(b, "dev.target", &a),
         "dev_spec" => dev_command(b, "dev.spec", &a),
         "dev_preview" => dev_command(b, "dev.preview", &a),

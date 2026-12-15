@@ -112,6 +112,10 @@ pub const TOOL_NAMES: &[&str] = &[
     "inspect_document",
     "get_node",
     "design_context",
+    "dev_overview",
+    "dev_screen",
+    "dev_component",
+    "dev_tokens",
     "export_assets",
     "compare_design",
     "component_mappings",
@@ -139,6 +143,10 @@ pub const DOCUMENT_TOOLS: &[&str] = &[
     "inspect_document",
     "get_node",
     "design_context",
+    "dev_overview",
+    "dev_screen",
+    "dev_component",
+    "dev_tokens",
     "export_assets",
     "compare_design",
     "component_mappings",
@@ -171,6 +179,14 @@ pub fn tool_definitions() -> Vec<Value> {
 }
 
 fn tools() -> Vec<Value> {
+    let mut all = tools_without_handover();
+    // The tools that hand a design over sit right after `design_context`, as in TOOL_NAMES.
+    let at = all.iter().position(|t| t.get("name").and_then(Value::as_str) == Some("design_context")).map_or(all.len(), |i| i + 1);
+    all.splice(at..at, crate::dev::handover_definitions_full());
+    all
+}
+
+fn tools_without_handover() -> Vec<Value> {
     let empty = || obj(json!({}), &[]);
     vec![
         tool(
@@ -293,7 +309,7 @@ fn tools() -> Vec<Value> {
         tool(
             "design_context",
             "Design context",
-            "Everything needed to build a design, in one read: the selection (or `ids`, or `scope`) as a tree where each layer separates `explicit` values the designer set, `derived` ones layout worked out and `unsupported` ones CSS can't say directly, plus the variables, styles, components, fonts and assets it uses and what the design leaves `missing`. Implement connected instances with their `code`, never by rebuilding their layers. Large trees come back with `truncated`: ask again for the parts you need.",
+            "Everything needed to build a design, in one read: the selection (or `ids`, or `scope`) as a tree where each layer separates `explicit` values the designer set, `derived` ones layout worked out and `unsupported` ones CSS can't say directly, plus the variables, styles, components, fonts and assets it uses and what the design leaves `missing`. Implement connected instances with their `code`, never by rebuilding their layers. Large trees come back with `truncated`: ask again for the parts you need. To build a whole screen or component in code, use dev_overview, dev_screen and dev_component: they size their answers for an agent client and give code, facts and a picture.",
             obj(
                 json!({
                     "ids": ids_schema("Layers (default the selection)"),
@@ -765,6 +781,7 @@ pub fn call_tool(b: &mut dyn Backend, name: &str, args: &Value) -> ToolResult {
         "inspect_document" => inspect_document(b, &a),
         "get_node" => get_node(b, &a),
         "design_context" => design_context(b, &a),
+        "dev_overview" | "dev_screen" | "dev_component" | "dev_tokens" => crate::dev::handover(b, name, &a),
         "export_assets" => export_assets(b, &a),
         "compare_design" => compare_design(b, &a),
         "component_mappings" => component_mappings(b, &a),

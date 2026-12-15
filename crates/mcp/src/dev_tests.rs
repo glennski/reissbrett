@@ -39,11 +39,11 @@ fn the_dev_profile_offers_only_tools_that_read() {
     for t in &tools {
         let name = t["name"].as_str().unwrap_or_default();
         assert!(DEV_TOOLS.contains(&name), "`{name}` isn't a tool of the profile");
-        assert!(!TOOL_NAMES.contains(&name), "`{name}` is a tool of the full profile");
+        assert!(HANDOVER_TOOLS.contains(&name) || !TOOL_NAMES.contains(&name), "`{name}` is a tool of the full profile");
         assert_eq!(t["annotations"]["readOnlyHint"], true, "`{name}` isn't marked read-only");
     }
     // Every tool of the full profile is out of reach, however it is asked for.
-    for name in TOOL_NAMES {
+    for name in TOOL_NAMES.iter().filter(|n| !HANDOVER_TOOLS.contains(n)) {
         let reply = tool(&mut s, name, json!({}));
         assert!(reply.get("error").is_some(), "`{name}` is callable in the development profile: {reply}");
     }
