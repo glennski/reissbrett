@@ -598,3 +598,23 @@ fn the_development_endpoint_offers_reads_only_and_a_token_for_it_cannot_edit() {
     let denied = post(addr, &token, None, &json!({"jsonrpc": "2.0", "id": 1, "method": "ping"}));
     assert_eq!(denied.status, 403);
 }
+
+#[test]
+fn a_version_saved_in_a_shared_file_says_it_is_this_sessions_only() {
+    let (_dir, server, cfg, files) = start("mcp-versions");
+    let addr = server.addr();
+    let (ada, _) = ids(&cfg);
+    let mut human = session("Ada in the browser");
+    let p = publish(&mut human, &cfg.data, addr);
+    files.add(&ada, "Landing", &p);
+    let (t, _, _) = connect(addr, "files mcp");
+    let mut agent = Agent::start(addr, &access(&t));
+    let saved = agent.tool("run_command", json!({"file": p.file, "command": "file.saveVersion", "params": {"name": "base"}}));
+    let saved: Value = serde_json::from_str(&text(&saved)).unwrap();
+    assert!(saved["note"].as_str().is_some_and(|n| n.contains("this session only")), "{saved}");
+    // The development profile is another session: it has no version, and says why.
+    let (t, _, _) = connect(addr, "mcp.dev");
+    let call = json!({"name": "dev_changes", "arguments": {"file": p.file, "base": saved["id"]}});
+    let r = post_dev(addr, &access(&t), &json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": call})).json();
+    assert!(text(&r["result"]).contains("does not keep versions"), "{r}");
+}

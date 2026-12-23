@@ -945,20 +945,26 @@ fn dev_changes(s: &mut Session, p: &Value) -> Result<Value> {
     };
     let ds = s.ds()?;
     let known: Vec<String> = ds.versions.iter().map(|v| v.id.clone()).collect();
+    // On a shared file an empty history is the rule, not an oversight: say what to use instead.
+    let why = if known.is_empty() && s.joined_as_guest(ds.uid) {
+        format!(". {} Use the `revision` of dev_overview to notice changes.", crate::cmd::file::SHARED_HAS_NO_VERSIONS)
+    } else {
+        String::new()
+    };
     let find = |key: &str, id: &str| -> Result<(Value, std::sync::Arc<Document>)> {
         let v = ds.versions.iter().find(|v| v.id == id).ok_or_else(|| {
             bad(
                 cmd,
                 format!(
-                    "{key}: no saved version `{id}` in this file (version.list has: {}). It is not replaced by another baseline",
+                    "{key}: no saved version `{id}` in this file (version.list has: {}). It is not replaced by another baseline{why}",
                     known.join(", ")
                 ),
             )
         })?;
         Ok((version_json(v), crate::cmd::file::read_version(v)?))
     };
-    let base_id =
-        string(p, "base").ok_or_else(|| bad(cmd, format!("base: the saved version to compare from (version.list has: {})", known.join(", "))))?;
+    let base_id = string(p, "base")
+        .ok_or_else(|| bad(cmd, format!("base: the saved version to compare from (version.list has: {}){why}", known.join(", "))))?;
     let (base_info, before) = find("base", &base_id)?;
     let (to_info, after): (Value, std::sync::Arc<Document>) = match string(p, "to") {
         Some(id) => find("to", &id)?,

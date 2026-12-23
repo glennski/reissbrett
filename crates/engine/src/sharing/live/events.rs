@@ -588,6 +588,12 @@ impl Session {
         }
     }
 
+    /// Whether document `uid` is a shared file this session joined. Its version history is not
+    /// part of what is shared: a version saved here stays in this tab.
+    pub(crate) fn joined_as_guest(&self, uid: u64) -> bool {
+        self.live.doc(uid).is_some_and(|l| l.role() == Some(Role::Guest))
+    }
+
     /// Where live document `uid` stands: the number of the last server batch it applied and what its
     /// link lets it do (`"edit"`, `"view"` or `"comment"`). `None` for a document outside a session.
     pub fn live_revision(&self, uid: u64) -> Option<(u64, &'static str)> {

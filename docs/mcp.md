@@ -442,6 +442,9 @@ with `nextCursor`, and `readiness` lists the layers' development status.
   you name, and does not claim a layer was reviewed.
 - A branch is read only while it is open in the session. On a server, a branch lives with the person
   who made it: the workspace sees the branches of the joined file only.
+- A shared file keeps no version history. `file.saveVersion` in a joined session (every server
+  workspace is one) keeps the version in that session only and says so in its `note`, so `/mcp/dev`
+  has no baseline for `dev_changes` there; compare the `revision` of `dev_overview` instead.
 - Stagger and reduced motion are `unsupported`: the file format does not store them.
 - Starting and stopping the local listener from the app's Developer Mode panel is not built yet; it is
   started with `reissbrett-cli mcp --dev --listen`.
@@ -2363,7 +2366,8 @@ they leave out, and the results of those exports and of the compatibility copy c
 
 Named snapshots of the document, kept in the `.figcraft` file (they persist once the file is saved;
 a new, renamed or deleted version marks the file as changed). Driven with `run_command`:
-`file.saveVersion {name?, description?}` (returns `{id, index, name, description, time}`; untitled
+`file.saveVersion {name?, description?}` (returns `{id, index, name, description, time}`, in a
+joined shared file also `note`; untitled
 versions are named "Version N"), `version.list` (oldest first; `time` is Unix seconds),
 `version.restore {id | index}` (replaces the design with the version as one undo step; the file
 name and the comments stay, comments on layers the version lacks staying where they were, and the

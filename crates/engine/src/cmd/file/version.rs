@@ -114,6 +114,7 @@ pub(crate) fn unique_id(taken: impl Fn(&str) -> bool) -> String {
 
 /// `file.saveVersion`; on a branch tab the version goes into the branch's own history.
 pub(super) fn save_version(s: &mut Session, p: &Value) -> Result<Value> {
+    let guest = s.joined_as_guest(s.ds()?.uid);
     let ds = s.ds_mut()?;
     if ds.versions.len() >= reissbrett_format::MAX_VERSIONS {
         return Err(EngineError::Disabled(
@@ -125,13 +126,22 @@ pub(super) fn save_version(s: &mut Session, p: &Value) -> Result<Value> {
         string(p, "name").map(|n| n.trim().to_string()).filter(|n| !n.is_empty()).unwrap_or_else(|| format!("Version {}", ds.versions.len() + 1));
     let description = string(p, "description").unwrap_or_default();
     // The version opens on the page shown when it was saved.
-    add_version(ds, &name, description.trim(), false).ok_or_else(|| {
+    let mut out = add_version(ds, &name, description.trim(), false).ok_or_else(|| {
         EngineError::Disabled(
             "file.saveVersion".into(),
             format!("the version history is full ({} versions): delete old versions first", reissbrett_format::MAX_VERSIONS),
         )
-    })
+    })?;
+    // Said, not just done: on a server's MCP endpoint the tab is gone minutes later.
+    if guest {
+        out["note"] = json!(format!("Kept in this session only. {SHARED_HAS_NO_VERSIONS}"));
+    }
+    Ok(out)
 }
+
+/// What a caller has to know about versions of a joined file.
+pub(crate) const SHARED_HAS_NO_VERSIONS: &str = "A shared file does not keep versions: each session has only the ones saved in it, \
+     so others (/mcp/dev among them) don't see them, and they go when the file is closed here unless it is saved to a file.";
 
 pub(super) fn restore_version(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "version.restore";

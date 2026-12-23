@@ -206,6 +206,9 @@ gets one screen at a time as facts, code and a picture.
 - **Layers placed inside a bordered box sat off by the border.** CSS and code output counted the
   position from inside the border, so a layer at 2 px in a frame with a 1 px stroke came out at
   3 px. It is now where the design has it. (RSB-4)
+- **Saving a version of a shared file did not say it would be lost.** Versions stay with the session
+  that saved them, so an agent on a server's MCP endpoint got "saved" and nothing was there later.
+  The answer now says so, and `dev_changes` explains why it has no version to compare with. (RSB-4)
 
 ### Known gaps
 - Svelte and Angular output is the static markup of a screen, without state or handlers; the native
