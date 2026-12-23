@@ -8,16 +8,24 @@ use reissbrett_doc::VariableValue;
 use reissbrett_engine::Session;
 use serde_json::json;
 
-use crate::DialogFuture;
 use crate::a11y::focused_name;
 use crate::layers_drag_tests::Ui;
+use crate::{ContentsFuture, DialogFuture};
 
-/// A file picker that returns the token file of the test.
-struct Picks(PathBuf);
+/// A file picker that returns the token file of the test: its path, or as the browser does
+/// (`contents`) its name and bytes and never a path.
+struct Picks {
+    file: PathBuf,
+    contents: bool,
+}
 
 impl crate::Services for Picks {
     fn pick_open(&mut self, _title: &str, _exts: &[&str]) -> DialogFuture {
-        Box::pin(std::future::ready(Some(self.0.clone())))
+        Box::pin(std::future::ready((!self.contents).then(|| self.file.clone())))
+    }
+    fn pick_open_contents(&mut self, _title: &str, _exts: &[&str]) -> Option<ContentsFuture> {
+        let bytes = self.contents.then(|| std::fs::read(&self.file).unwrap())?;
+        Some(Box::pin(std::future::ready(Some(Ok(("dark.json".to_string(), bytes))))))
     }
 }
 
@@ -32,7 +40,16 @@ fn press(u: &mut Ui, key: Key, modifiers: Modifiers) {
 
 #[test]
 fn a_mode_header_imports_into_that_mode_from_the_keyboard() {
-    let dir = std::env::temp_dir().join(format!("reissbrett-mode-import-{}", std::process::id()));
+    import_into_dark(false);
+}
+
+#[test]
+fn a_mode_header_imports_the_contents_the_browser_hands_over() {
+    import_into_dark(true);
+}
+
+fn import_into_dark(contents: bool) {
+    let dir = std::env::temp_dir().join(format!("reissbrett-mode-import-{}-{contents}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("dark.json");
     std::fs::write(&file, r##"{"Theme": {"bg": {"$type": "color", "$value": "#111111"}}}"##).unwrap();
@@ -42,7 +59,7 @@ fn a_mode_header_imports_into_that_mode_from_the_keyboard() {
     s.execute("variable.create", &json!({"collection": "Theme", "name": "bg", "type": "color", "value": "#ffffff"})).unwrap();
     let mut u = Ui::new(s);
     u.screen = vec2(1440.0, 900.0);
-    u.app.services = Box::new(Picks(file));
+    u.app.services = Box::new(Picks { file, contents });
     u.app.ui.variables = Some(Default::default());
     for _ in 0..5 {
         u.frame(vec![]);

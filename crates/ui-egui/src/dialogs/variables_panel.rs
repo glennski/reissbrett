@@ -559,8 +559,20 @@ pub(crate) fn export_dialog(app: &mut FigApp, format: &str) {
 /// Import a variables JSON picked in an open dialog, into one mode where `into` names a collection
 /// and its mode.
 fn import_dialog(app: &mut FigApp, into: Option<(String, String)>) {
-    app.pick_open(tr("Import variables"), &["json"], move |app, p| {
-        let mut params = json!({"variables": p.to_string_lossy()});
+    app.pick_file(tr("Import variables"), &["json"], true, move |app, file| {
+        // A path, or the file's text where the platform has no paths (the browser).
+        let variables = match file["data"].as_str() {
+            Some(data) => {
+                use base64::Engine as _;
+                let bytes = base64::engine::general_purpose::STANDARD.decode(data).unwrap_or_default();
+                match serde_json::from_slice::<Value>(&bytes) {
+                    Ok(v) => v,
+                    Err(e) => return app.show_error(format!("variable.import: variables: {e}")),
+                }
+            }
+            None => file["path"].clone(),
+        };
+        let mut params = json!({"variables": variables});
         if let Some((collection, mode)) = &into {
             params["collection"] = json!(collection);
             params["mode"] = json!(mode);

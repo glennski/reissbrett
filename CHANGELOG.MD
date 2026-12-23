@@ -96,7 +96,8 @@ gets one screen at a time as facts, code and a picture.
   new ones are added. In an extended collection a different value becomes an override and the
   inherited value removes it. A type that does not fit is skipped and named; a name that occurs
   twice refuses the import. CLI and MCP: `variable.import {collection, mode}`. Without them the
-  import is as before. (RSB-16)
+  import is as before. In the browser, choosing a file here or with **Import…** now imports it;
+  before, nothing happened. (RSB-16)
 - **Paste into several frames at once.** With two or more frames selected, Paste puts a copy into each
   of them, where a paste into that one frame would put it, as one undo step. Several copied layers are
   spread over the frames in the copied order: one each when the counts match, again from the first
