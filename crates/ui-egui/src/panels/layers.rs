@@ -234,7 +234,7 @@ pub fn left_panel(app: &mut FigApp, ui: &mut Ui) {
         // Reached only in the browser build, where the tab has no conversation.
         LeftTab::Agent => Some(tr("Agent")),
         LeftTab::Icons => Some(tr("Icons")),
-        LeftTab::Context => Some(tr("Context")),
+        LeftTab::Context => Some(tr("Context documents")),
         LeftTab::File => None,
     } {
         ui.painter().text(pos2(fx(head.min.x + 16.0), head.min.y + 24.0), align, title, semibold(13.0), t.text);

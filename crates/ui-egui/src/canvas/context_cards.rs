@@ -212,7 +212,7 @@ pub fn show(app: &mut FigApp, ctx: &egui::Context) {
         Some(Act::ToRail(id)) => {
             let n = list.iter().find(|c| c.id == id).map(|c| c.name.clone()).unwrap_or_default();
             if app.run("context.toRail", json!({"id": id})).is_some() {
-                app.toast(trf("{name} is back in the rail", &[("name", &n)]));
+                app.toast(trf("{name} is no longer on the canvas", &[("name", &n)]));
             }
         }
         Some(Act::Delete(id)) => {
@@ -312,7 +312,7 @@ fn card(
                 asked = Some(Act::Unlink(c.id));
                 ui.close();
             }
-            if crate::right::menu_item(ui, tr("Return to rail"), "") {
+            if crate::right::menu_item(ui, tr("Remove from canvas"), "") {
                 asked = Some(Act::ToRail(c.id));
                 ui.close();
             }

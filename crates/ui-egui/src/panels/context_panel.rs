@@ -1,5 +1,6 @@
-//! The Context tab (RSB-115): every context entry of the file in one list, with the one editor
-//! that all of them share, in a pop-up ([`popup`]) or in a large enough card on the canvas
+//! The Context tab (RSB-115): every context entry of the file in one list that manages them (where
+//! each one sits, Edit, placing, linking, export, delete; no text is edited in the list), and the
+//! one editor that all of them share, in a pop-up ([`popup`]) or in a large enough card on the canvas
 //! ([`card_editor`]). An entry is a Markdown note that sits only in the rail, free on a page,
 //! or bound to a layer; an icon says which. Titles are optional ("Context 1" stands in), the text
 //! is stored as Markdown. The text is edited in one field with two views of it: Formatted (the
@@ -27,6 +28,11 @@ use crate::{FigApp, LeftTab, markdown, markdown_live, widgets};
 
 const PAD: f32 = 16.0;
 const ROW_H: f32 = 44.0;
+/// How far the rows' wash and the buttons under the list keep from the panel's sides.
+const LIST_INSET: f32 = 8.0;
+/// The height the buttons for the selected entry take under the list, and the export button's.
+const ACTIONS_H: f32 = 84.0;
+const EXPORT_H: f32 = 52.0;
 /// Typing that has not been sent to the document for this long (seconds) is sent.
 const IDLE_SECS: f64 = 0.8;
 /// The editor field of the design (page 15): its corner radius, the toolbar's height, the status
@@ -243,19 +249,30 @@ fn preview_line(markdown: &str) -> String {
 struct Row {
     id: u64,
     name: String,
+    /// Where the entry sits, under its name.
+    place: String,
+    /// The start of its text, on hover: tells entries with alike names apart.
     preview: String,
     site: ContextSite,
     state: String,
 }
 
 fn rows(app: &FigApp, query: &str) -> Vec<Row> {
-    let Ok(doc) = app.session.doc() else { return Vec::new() };
+    let Ok(ds) = app.session.ds() else { return Vec::new() };
+    let doc = &ds.doc;
     let q = query.trim().to_lowercase();
     doc.context
         .iter()
         .map(|e| (e, name(doc, e)))
         .filter(|(e, n)| q.is_empty() || n.to_lowercase().contains(&q) || e.markdown.to_lowercase().contains(&q))
-        .map(|(e, n)| Row { id: e.id, name: n, preview: preview_line(&e.markdown), site: doc.context_site(e), state: state_text(doc, e) })
+        .map(|(e, n)| Row {
+            id: e.id,
+            name: n,
+            place: place_text(doc, e, Some(ds.page)),
+            preview: preview_line(&e.markdown),
+            site: doc.context_site(e),
+            state: state_text(doc, e),
+        })
         .collect()
 }
 
@@ -466,71 +483,118 @@ pub fn show(app: &mut FigApp, ui: &mut Ui) {
     app.ui.context.query = query;
     ui.add_space(4.0);
     widgets::separator(ui);
-    if add_plain {
-        add(app, None);
-    } else if add_bound {
-        add(app, layer);
-    }
+    ui.add_space(4.0);
 
     let rows = rows(app, &app.ui.context.query.clone());
     let total = app.session.doc().map_or(0, |d| d.context.len());
     let selected = app.ui.context.selected(uid);
+    let picked = rows.iter().find(|r| selected == Some(r.id));
+    let export = total > 0 && !app.services.downloads();
+    let layer_name = layer.and_then(|l| app.session.doc().ok().map(|d| node_name(d, l)));
     let ids: Vec<Id> = rows.iter().map(|r| row_id(r.id)).collect();
     let mut toggle: Option<u64> = None;
+    let mut managed: Option<(&Row, Manage)> = None;
     let mut jump: Option<u64> = None;
+    let mut place: Option<&Row> = None;
     let mut open: Option<u64> = None;
-    egui::ScrollArea::vertical().id_salt("context-list").auto_shrink([false, false]).show(ui, |ui| {
+    // The list scrolls above what acts on the selection, which stays in reach however long it is.
+    let footer = if picked.is_some() { ACTIONS_H } else { 0.0 } + if export { EXPORT_H } else { 0.0 };
+    let list_h = (ui.available_height() - footer).max(ROW_H);
+    egui::ScrollArea::vertical().id_salt("context-list").auto_shrink([false, true]).max_height(list_h).show(ui, |ui| {
+        ui.spacing_mut().item_spacing.y = 0.0;
         if total == 0 {
-            widgets::note(
-                ui,
-                tr("No context entries yet. Context is Markdown that travels with the file: design principles, tone, a hint on one frame."),
-                t.text_secondary,
-            );
+            add_plain |= empty_list(ui, &t);
         } else if rows.is_empty() {
             widgets::note(ui, tr("No context entry matches the search."), t.text_secondary);
         }
         for (i, row) in rows.iter().enumerate() {
-            let resp = list_row(ui, &t, row, selected == Some(row.id), &ids, i);
+            let (resp, more) = list_row(ui, &t, row, selected == Some(row.id), &ids, i);
             if app.ui.context.scroll_to == Some(row.id) {
-                resp.scroll_to_me(Some(Align::Center));
+                resp.scroll_to_me(None);
                 app.ui.context.scroll_to = None;
             }
             if resp.clicked() {
                 toggle = Some(row.id);
             }
-        }
-        if let Some(row) = rows.iter().find(|r| selected == Some(r.id)) {
-            egui::Frame::NONE.inner_margin(egui::Margin { left: PAD as i8, right: PAD as i8, top: 8, bottom: 8 }).show(ui, |ui| {
-                ui.add(egui::Label::new(egui::RichText::new(&row.state).font(regular(11.0)).color(t.text_secondary)).wrap());
-                ui.add_space(6.0);
-                if widgets::button(ui, tr("Edit"), true, true).clicked() {
-                    open = Some(row.id);
-                }
-                ui.add_space(6.0);
-                jump = actions(app, ui, row);
-            });
-        }
-        if total > 0 && !app.services.downloads() {
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                ui.add_space(PAD);
-                let label = if rows.len() == total { tr("Export as Markdown…") } else { tr("Export these as Markdown…") };
-                if widgets::button(ui, label, false, true).on_hover_text(tr("Write each text as a .md file into a folder")).clicked() {
-                    export_markdown(app, rows.iter().map(|r| r.id).collect(), rows.len() == total);
-                }
-            });
-            ui.add_space(12.0);
+            if let Some(act) = manage_menu(&more, row, layer_name.as_deref(), app.services.downloads()) {
+                managed = Some((row, act));
+            }
         }
     });
+    if let Some(row) = picked {
+        ui.add_space(8.0);
+        let edit_button = wide_pill(ui, tr("Edit"), lit(&t));
+        a11y::describe(&edit_button, &row.name);
+        if edit_button.clicked() {
+            open = Some(row.id);
+        }
+        ui.add_space(4.0);
+        let on_canvas = !matches!(row.site, ContextSite::Rail);
+        let (label, tip) = if on_canvas {
+            (tr("Show on canvas"), tr("Go to the page of the card and bring it into view"))
+        } else {
+            (tr("Place on canvas"), tr("Put the entry on the page as a free card"))
+        };
+        let canvas_button = wide_pill(ui, label, Color32::TRANSPARENT);
+        a11y::describe(&canvas_button, &row.name);
+        if canvas_button.on_hover_text(tip).clicked() {
+            if on_canvas {
+                jump = Some(row.id);
+            } else {
+                place = Some(row);
+            }
+        }
+    }
+    if export {
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            ui.add_space(LIST_INSET);
+            let label = if rows.len() == total { tr("Export as Markdown…") } else { tr("Export these as Markdown…") };
+            if widgets::button(ui, label, false, !rows.is_empty()).on_hover_text(tr("Write each text as a .md file into a folder")).clicked() {
+                export_markdown(app, rows.iter().map(|r| r.id).collect(), rows.len() == total);
+            }
+        });
+    }
+
+    if add_plain {
+        add(app, None);
+    } else if add_bound {
+        add(app, layer);
+    }
     if let Some(id) = toggle {
-        select(app, if selected == Some(id) { None } else { Some(id) });
+        let now = (selected != Some(id)).then_some(id);
+        select(app, now);
+        // The buttons that appear under the list must not cover the row just picked.
+        app.ui.context.scroll_to = now;
+        ctx.request_repaint();
     }
     if let Some(id) = jump {
         show_on_canvas(app, &ctx, id);
     }
+    if let Some(row) = place {
+        run_entry(app, "context.place", json!({"id": row.id}), trf("{name} is now a free card on the canvas", &[("name", &row.name)]));
+    }
     if let Some(id) = open {
         edit(app, id, Host::Popup, false);
     }
+    if let Some((row, act)) = managed {
+        manage(app, row, act, layer, layer_name.as_deref().unwrap_or_default());
+    }
+}
+
+/// The list of a file without entries: what they are for, and the way to the first one. Returns
+/// whether that was asked for.
+fn empty_list(ui: &mut Ui, t: &Tokens) -> bool {
+    let mut add = false;
+    egui::Frame::NONE.inner_margin(egui::Margin::symmetric(PAD as i8, 8)).show(ui, |ui| {
+        ui.add(egui::Label::new(egui::RichText::new(tr("No context documents yet")).font(semibold(13.0)).color(t.text)).wrap());
+        ui.add_space(4.0);
+        let text = tr("Create a document to record rules and notes about the design. It is Markdown that travels with the file.");
+        ui.add(egui::Label::new(egui::RichText::new(text).font(regular(12.0)).color(t.text_secondary)).wrap());
+        ui.add_space(8.0);
+        add = pill(ui, tr("Create document"), t.selected_row).clicked();
+    });
+    add
 }
 
 fn row_id(id: u64) -> Id {
@@ -548,33 +612,28 @@ pub fn export_markdown(app: &mut FigApp, ids: Vec<u64>, all: bool) {
     });
 }
 
-/// Where a row's name is centred: above the start of the text, or in the row's middle (beside the
-/// icon) when there is no text, so a row without one has no empty line.
-fn name_y(row: Rect, has_preview: bool) -> f32 {
-    if has_preview { row.min.y + 15.0 } else { row.center().y }
-}
-
-/// One entry of the list: its state icon (with the state as a tooltip), its name and the start of
-/// its text. Up and Down move between rows, Enter selects a row.
-fn list_row(ui: &mut Ui, t: &Tokens, row: &Row, open: bool, ids: &[Id], index: usize) -> egui::Response {
+/// One entry of the list: its state icon (with the state as a tooltip), its name, where it sits and
+/// the button of its menu ([`manage_menu`]), drawn on the row the pointer, the keyboard or the
+/// selection is on. Up and Down move between rows, Enter selects a row. Returns the row and the
+/// menu button.
+fn list_row(ui: &mut Ui, t: &Tokens, row: &Row, open: bool, ids: &[Id], index: usize) -> (egui::Response, egui::Response) {
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), ROW_H), Sense::hover());
     let resp = ui.interact(rect, ids[index], Sense::click());
     // An inset, rounded wash, not a block over the whole row.
-    let wash = rect.shrink2(vec2(PAD, 2.0));
-    crate::anim::state_wash(ui, &resp, open, wash, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.selected_row, t.hover);
+    let wash = rect.shrink2(vec2(LIST_INSET, 2.0));
+    crate::anim::state_wash(ui, &resp, open, wash, CornerRadius::same(crate::theme::RADIUS_CONTROL), lit(t), t.hover);
     let icon = Rect::from_center_size(pos2(rect.min.x + PAD + 8.0, rect.center().y), vec2(16.0, 16.0));
     icons::paint(ui.painter(), icon, state_icon(row.site), if open { t.accent_text } else { t.icon });
     ui.interact(icon.expand(4.0), ids[index].with("state"), Sense::hover()).on_hover_text(row.state.as_str());
     let x = rect.min.x + PAD + 28.0;
-    let room = (rect.max.x - x - PAD).max(20.0);
+    let button = Rect::from_center_size(pos2(wash.max.x - 16.0, rect.center().y), vec2(24.0, 24.0));
+    let room = (button.min.x - 4.0 - x).max(20.0);
     let shown = widgets::elide_font(ui, &row.name, room, semibold(12.0));
-    ui.painter().text(pos2(x, name_y(rect, !row.preview.is_empty())), egui::Align2::LEFT_CENTER, shown, semibold(12.0), t.text);
-    if !row.preview.is_empty() {
-        let shown = widgets::elide_font(ui, &row.preview, room, regular(11.0));
-        ui.painter().text(pos2(x, rect.min.y + 31.0), egui::Align2::LEFT_CENTER, shown, regular(11.0), t.text_secondary);
-    }
+    ui.painter().text(pos2(x, rect.min.y + 15.0), egui::Align2::LEFT_CENTER, shown, semibold(12.0), t.text);
+    let shown = widgets::elide_font(ui, &row.place, room, regular(11.0));
+    ui.painter().text(pos2(x, rect.min.y + 31.0), egui::Align2::LEFT_CENTER, shown, regular(11.0), t.text_secondary);
     a11y::list_item(&resp, &row.name, open);
-    a11y::describe(&resp, &row.state);
+    a11y::describe(&resp, &format!("{}. {}", row.place, row.state));
     a11y::ring_around(ui, rect, &resp);
     // Up and Down move the keyboard between the rows.
     if resp.has_focus() {
@@ -584,7 +643,104 @@ fn list_row(ui: &mut Ui, t: &Tokens, row: &Row, open: bool, ids: &[Id], index: u
             ui.memory_mut(|m| m.request_focus(*next));
         }
     }
-    resp
+    let more = ui.interact(button, ids[index].with("more"), Sense::click());
+    let pointed = ui.rect_contains_pointer(rect);
+    if open || pointed || resp.has_focus() || more.has_focus() || a11y::menu_open(&more) {
+        crate::anim::wash(ui, &more, button, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
+        icons::paint(ui.painter(), widgets::icon_glyph_rect(button), Icon::Dots, t.icon);
+    }
+    let label = trf("Manage {name}", &[("name", &row.name)]);
+    a11y::menu_button(&more, &label, a11y::menu_open(&more));
+    a11y::ring_around(ui, button, &more);
+    let resp = if row.preview.is_empty() { resp } else { resp.on_hover_text(row.preview.as_str()) };
+    (resp, more.on_hover_text(label))
+}
+
+/// The fill of the picked row and of Edit under the list. The light theme's `selected_row` is lost
+/// on a panel lying over a dark page, as `hover` is on the rail.
+fn lit(t: &Tokens) -> Color32 {
+    if t.dark { t.selected_row } else { t.rail_hover }
+}
+
+/// What a row's menu does.
+#[derive(Clone, Copy)]
+enum Manage {
+    Link,
+    Unlink,
+    ToRail,
+    Export,
+    Delete,
+}
+
+/// The menu of one entry: link or unlink, take the card off the canvas, export the text, and,
+/// apart from those, delete.
+fn manage_menu(anchor: &egui::Response, row: &Row, layer: Option<&str>, downloads: bool) -> Option<Manage> {
+    let mut picked = None;
+    let bound = matches!(row.site, ContextSite::Layer { .. });
+    crate::right::menu_popup(anchor).show(|ui| {
+        let mut item = |ui: &mut Ui, label: &str, act: Manage| {
+            if crate::right::menu_item(ui, label, "") {
+                picked = Some(act);
+                ui.close();
+            }
+        };
+        ui.add_enabled_ui(layer.is_some(), |ui| {
+            item(ui, if bound { tr("Link to selection") } else { tr("Link to layer") }, Manage::Link);
+        });
+        if bound {
+            item(ui, tr("Unlink"), Manage::Unlink);
+        }
+        if !matches!(row.site, ContextSite::Rail) {
+            item(ui, tr("Remove from canvas"), Manage::ToRail);
+        }
+        // The browser build has no folder to write into.
+        if !downloads {
+            item(ui, tr("Export as Markdown…"), Manage::Export);
+        }
+        ui.separator();
+        item(ui, tr("Delete"), Manage::Delete);
+    });
+    picked
+}
+
+/// Run a command on an entry and say what it did.
+fn run_entry(app: &mut FigApp, cmd: &str, params: Value, done: String) -> bool {
+    let ran = app.run(cmd, params).is_some();
+    if ran {
+        app.toast(done);
+    }
+    ran
+}
+
+fn manage(app: &mut FigApp, row: &Row, act: Manage, layer: Option<NodeId>, layer_name: &str) {
+    let id = row.id;
+    let n: &str = &row.name;
+    match act {
+        Manage::Link => {
+            if let Some(l) = layer {
+                run_entry(
+                    app,
+                    "context.bind",
+                    json!({"id": id, "target": l}),
+                    trf("{name} is now linked to {layer}", &[("name", &n), ("layer", &layer_name)]),
+                );
+            }
+        }
+        Manage::Unlink => {
+            run_entry(app, "context.unbind", json!({"id": id}), trf("{name} is no longer linked and stays on the canvas", &[("name", &n)]));
+        }
+        Manage::ToRail => {
+            run_entry(app, "context.toRail", json!({"id": id}), trf("{name} is no longer on the canvas", &[("name", &n)]));
+        }
+        Manage::Export => export_markdown(app, vec![id], false),
+        Manage::Delete => {
+            if run_entry(app, "context.remove", json!({"id": id}), trf("Deleted {name}", &[("name", &n)]))
+                && app.ui.context.selected(current_uid(app)) == Some(id)
+            {
+                app.ui.context.selected = None;
+            }
+        }
+    }
 }
 
 /// What a toolbar button does to the text.
@@ -932,9 +1088,23 @@ pub fn card_editor(app: &mut FigApp, ui: &mut Ui, id: u64) {
 
 /// A button of the design: a filled, rounded pill as wide as its label.
 pub fn pill(ui: &mut Ui, label: &str, fill: Color32) -> egui::Response {
+    pill_at_least(ui, label, fill, 72.0)
+}
+
+/// [`pill`] across the panel, inset like the rows.
+fn wide_pill(ui: &mut Ui, label: &str, fill: Color32) -> egui::Response {
+    let width = ui.available_width() - 2.0 * LIST_INSET;
+    ui.horizontal(|ui| {
+        ui.add_space(LIST_INSET);
+        pill_at_least(ui, label, fill, width)
+    })
+    .inner
+}
+
+fn pill_at_least(ui: &mut Ui, label: &str, fill: Color32, width: f32) -> egui::Response {
     let t = Tokens::get(ui.ctx());
     let galley = ui.painter().layout_no_wrap(label.to_string(), regular(12.0), t.text);
-    let (rect, resp) = ui.allocate_exact_size(vec2((galley.size().x + 24.0).max(72.0), PILL_H), Sense::click());
+    let (rect, resp) = ui.allocate_exact_size(vec2((galley.size().x + 24.0).max(width), PILL_H), Sense::click());
     let radius = CornerRadius::same(crate::theme::RADIUS_CONTROL);
     ui.painter().rect_filled(rect, radius, fill);
     crate::anim::wash(ui, &resp, rect, radius, t.hover);
@@ -1139,64 +1309,6 @@ fn selection(ctx: &egui::Context, id: Id, text: &str) -> (usize, usize) {
     }
 }
 
-/// The buttons that place, link, show, return and delete the selected entry. Returns the entry to
-/// show on the canvas.
-fn actions(app: &mut FigApp, ui: &mut Ui, row: &Row) -> Option<u64> {
-    let id = row.id;
-    let n = row.name.clone();
-    let layer = selected_layer(app);
-    let layer_name = layer.and_then(|l| app.session.doc().ok().map(|d| node_name(d, l)));
-    let site = row.site;
-    let on_canvas = !matches!(site, ContextSite::Rail);
-    let bound = matches!(site, ContextSite::Layer { .. });
-    let mut jump = None;
-    let mut run: Option<(&str, Value, String)> = None;
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
-        if on_canvas {
-            if widgets::button(ui, tr("Show on canvas"), true, true).on_hover_text(tr("Go to the page of the card and bring it into view")).clicked()
-            {
-                jump = Some(id);
-            }
-        } else if widgets::button(ui, tr("Place on canvas"), false, true).on_hover_text(tr("Put the entry on the page as a free card")).clicked() {
-            run = Some(("context.place", json!({"id": id}), trf("{name} is now a free card on the canvas", &[("name", &n)])));
-        }
-        let link_tip = match &layer_name {
-            Some(l) => trf("The card follows {layer}", &[("layer", l)]),
-            None => tr("Select a frame, component or other layer first").to_string(),
-        };
-        let link = widgets::button(ui, if bound { tr("Link to selection") } else { tr("Link to layer") }, false, layer.is_some());
-        if link.on_hover_text(link_tip).clicked()
-            && let Some(l) = layer
-        {
-            let target = layer_name.clone().unwrap_or_default();
-            run = Some(("context.bind", json!({"id": id, "target": l}), trf("{name} is now linked to {layer}", &[("name", &n), ("layer", &target)])));
-        }
-        if bound && widgets::button(ui, tr("Unlink"), false, true).on_hover_text(tr("The card stays where it is, free on the page")).clicked() {
-            run = Some(("context.unbind", json!({"id": id}), trf("{name} is no longer linked and stays on the canvas", &[("name", &n)])));
-        }
-        if on_canvas
-            && widgets::button(ui, tr("Return to rail"), false, true)
-                .on_hover_text(tr("Take the card off the canvas: title, text and id stay"))
-                .clicked()
-        {
-            run = Some(("context.toRail", json!({"id": id}), trf("{name} is back in the rail", &[("name", &n)])));
-        }
-        if widgets::button(ui, tr("Delete"), false, true).on_hover_text(tr("Delete the entry (undo brings it back)")).clicked() {
-            run = Some(("context.remove", json!({"id": id}), trf("Deleted {name}", &[("name", &n)])));
-        }
-    });
-    if let Some((cmd, params, done)) = run
-        && app.run(cmd, params).is_some()
-    {
-        app.toast(done);
-        if cmd == "context.remove" {
-            app.ui.context.selected = None;
-        }
-    }
-    jump
-}
-
 // ---------------------------------------------------------------------------------------------
 // Copies that leave the entries out (the Export and Save a copy dialogs).
 
@@ -1262,13 +1374,6 @@ pub fn write_markdown_beside(app: &mut FigApp, path: &str) {
 mod tests {
     use super::*;
     use reissbrett_engine::Session;
-
-    #[test]
-    fn a_row_without_text_centres_its_name_beside_the_icon() {
-        let row = Rect::from_min_size(pos2(0.0, 100.0), vec2(200.0, ROW_H));
-        assert!(name_y(row, true) < row.center().y, "with a text line below, the name sits in the upper half");
-        assert_eq!(name_y(row, false), row.center().y, "alone, the name shares the icon's line");
-    }
 
     #[test]
     fn an_entry_without_a_title_is_numbered_among_the_untitled_and_a_title_replaces_it() {

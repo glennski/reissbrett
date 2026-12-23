@@ -512,3 +512,108 @@ fn open_on_canvas_places_the_same_entry_and_long_text_leaves_done_in_reach() {
     assert_eq!(doc.context.len(), 3, "no copy");
     assert!(matches!(doc.context_site(doc.context_entry(rail).unwrap()), reissbrett_doc::ContextSite::Canvas { .. }));
 }
+
+/// The Context tab open on [`ui_with_entries`].
+fn sidebar() -> (Ui, [u64; 3], u64) {
+    let (mut u, ids, f) = ui_with_entries();
+    u.app.ui.left_tab = LeftTab::Context;
+    frames(&mut u);
+    (u, ids, f)
+}
+
+fn press(u: &mut Ui, label: &str) {
+    let (at, _) = node(u, label).unwrap_or_else(|| panic!("{label} is drawn"));
+    click(u, at);
+    frames(u);
+}
+
+#[test]
+fn rows_select_without_an_editor_and_edit_opens_the_pop_up_for_that_entry() {
+    use egui::accesskit::Role;
+    let (mut u, [rail, free, _], _) = sidebar();
+    for (row, id) in [("Principles", rail), ("Tone", free)] {
+        press(&mut u, row);
+        assert_eq!(u.app.inspect()["context"]["selected"], json!(id));
+        assert_eq!(u.app.inspect()["context"]["editor"], json!(null));
+        assert!(tree(&mut u).iter().all(|n| n.role() != Role::MultilineTextInput), "no text editor in the list");
+    }
+    press(&mut u, "Edit");
+    let c = u.app.inspect()["context"].clone();
+    assert_eq!((c["editor"].clone(), c["selected"].clone(), c["text"].clone()), (json!("popup"), json!(free), json!("friendly")));
+}
+
+#[test]
+fn the_button_under_the_list_places_a_rail_entry_and_then_shows_it() {
+    let (mut u, [rail, ..], _) = sidebar();
+    press(&mut u, "Principles");
+    assert!(node(&mut u, "Show on canvas").is_none());
+    press(&mut u, "Place on canvas");
+    assert_eq!(u.app.session.doc().unwrap().context_entry(rail).unwrap().placement.kind(), "canvas");
+    assert!(node(&mut u, "Place on canvas").is_none());
+    press(&mut u, "Show on canvas");
+    assert!(u.app.ui.context.flash.is_some_and(|f| f.0 == rail));
+}
+
+#[test]
+fn a_rows_menu_takes_a_card_off_the_canvas_and_deletes_with_undo() {
+    let (mut u, [_, free, _], _) = sidebar();
+    press(&mut u, "Manage Tone");
+    press(&mut u, "Remove from canvas");
+    assert_eq!(u.app.session.doc().unwrap().context_entry(free).unwrap().placement.kind(), "rail");
+    press(&mut u, "Manage Tone");
+    assert!(node(&mut u, "Remove from canvas").is_none(), "nothing to take off");
+    press(&mut u, "Delete");
+    assert!(u.app.session.doc().unwrap().context_entry(free).is_none());
+    ex(&mut u.app.session, "edit.undo", json!({}));
+    assert_eq!(u.app.session.doc().unwrap().context_entry(free).unwrap().markdown, "friendly");
+}
+
+#[test]
+fn an_empty_list_offers_the_first_document_and_a_search_without_match_does_not() {
+    let mut u = Ui::new(Session::new());
+    u.ctx.enable_accesskit();
+    u.app.ui.left_tab = LeftTab::Context;
+    frames(&mut u);
+    assert!(node(&mut u, "Create document").is_some());
+    u.app.ui.context.query = "nothing".into();
+    ex(&mut u.app.session, "context.add", json!({"title": "Tone"}));
+    frames(&mut u);
+    assert!(node(&mut u, "Create document").is_none() && node(&mut u, "Tone").is_none());
+    u.app.ui.context.query.clear();
+    ex(&mut u.app.session, "edit.undo", json!({}));
+    frames(&mut u);
+    press(&mut u, "Create document");
+    assert_eq!(u.app.session.doc().unwrap().context.len(), 1);
+    assert_eq!(u.app.inspect()["context"]["editor"], json!("popup"), "and it opens in the editor");
+}
+
+#[test]
+fn a_long_list_keeps_the_actions_and_the_picked_row_in_view() {
+    let mut s = Session::new();
+    for i in 0..40 {
+        ex(&mut s, "context.add", json!({"title": format!("Entry {i:02}")}));
+    }
+    let mut u = Ui::new(s);
+    u.ctx.enable_accesskit();
+    u.screen = egui::vec2(1200.0, 600.0);
+    u.app.ui.left_tab = LeftTab::Context;
+    let last = u.app.session.doc().unwrap().context[39].id;
+    crate::context_panel::select(&mut u.app, Some(last));
+    frames(&mut u);
+    for label in ["Edit", "Place on canvas", "Export as Markdown…"] {
+        let (at, _) = node(&mut u, label).unwrap_or_else(|| panic!("{label} is drawn"));
+        assert!(at.y < 600.0, "{label} is in view: {at:?}");
+    }
+}
+
+#[test]
+fn tab_goes_from_a_row_to_its_menu_and_enter_opens_it() {
+    let (mut u, [_, free, _], _) = sidebar();
+    u.ctx.memory_mut(|m| m.request_focus(egui::Id::unique(("context-row", free))));
+    u.frame(vec![]);
+    u.frame(vec![key(egui::Key::Tab)]);
+    u.frame(vec![]);
+    u.frame(vec![key(egui::Key::Enter)]);
+    frames(&mut u);
+    assert!(node(&mut u, "Remove from canvas").is_some(), "the menu of that entry is open");
+}

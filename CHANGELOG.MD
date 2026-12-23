@@ -59,6 +59,12 @@ gets one screen at a time as facts, code and a picture.
   they are and are told apart by ids; `facts.components` lists each instance with its variant,
   properties, overrides and code connection. The `implement_design` prompt and the copied agent prompt
   ask for a selected component as a component, and for a screen's components before its code. (RSB-1)
+- **The Context tab manages documents.** Selecting a row no longer unfolds a text editor in the
+  list. Rows show the name and where the entry sits (the start of its text on hover); under the
+  list, Edit opens the editor and one button places the entry on the canvas or shows its card. Each
+  row has a menu for linking and unlinking, Remove from canvas (was Return to rail), Export as
+  Markdown and Delete. A file without entries says so and offers the first document. The panel's
+  title is Context documents. (RSB-5)
 - **One context editor, in a pop-up or in the card.** Edit in the Context tab or on a small card
   opens the editor in a pop-up; a card of at least 560×320 screen points is edited where it lies.
   Both are the same editor with the same toolbar, Markdown view, cursor and undo history. Open on
