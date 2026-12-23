@@ -18,7 +18,8 @@ use crate::components::{path_map, slot_edited};
 /// Scratch-document mark on an instance wider than its component: the call is given that width.
 pub(crate) const WIDTH: &str = "reissbrett.callWidth";
 
-/// The most components one answer defines, and the most instances looked at for one of them.
+/// The most components one answer defines, and the most instances outside the handed-over layers
+/// looked at for one of them.
 const MAX_COMPONENTS: usize = 100;
 const MAX_INSTANCES: usize = 2_000;
 
@@ -112,6 +113,16 @@ pub(crate) fn prepare(doc: &Document, roots: &[NodeId]) -> Shared {
     for o in shared.owners.clone() {
         extend(&mut shared, o, &inside);
     }
+    // Past the most components, say which calls have no definition.
+    for n in &inside {
+        if is_instance(doc, *n)
+            && let Some(o) = owner(doc, *n)
+            && !seen.contains(&o)
+        {
+            let what = format!("{}: not defined, one answer defines at most {MAX_COMPONENTS} components", shared.name(o));
+            shared.left_out.push((*n, what));
+        }
+    }
     shared
 }
 
@@ -158,8 +169,11 @@ fn extend(shared: &mut Shared, id: NodeId, inside: &BTreeSet<NodeId>) {
         .filter(|n| matches!(n.kind, NodeKind::Instance { component, .. } if variants.contains(&component)))
         .map(|n| n.id)
         .collect();
+    // Every instance handed over is written: the limit is for the rest of the file.
+    instances.sort_unstable_by_key(|i| (!inside.contains(i), *i));
+    let handed = instances.iter().filter(|i| inside.contains(i)).count();
+    instances.truncate(handed.saturating_add(MAX_INSTANCES));
     instances.sort_unstable();
-    instances.truncate(MAX_INSTANCES);
     // The width each instance is called with, should the definition have to fill its place.
     let mut widths: Vec<(NodeId, String)> = Vec::new();
     for i in instances {

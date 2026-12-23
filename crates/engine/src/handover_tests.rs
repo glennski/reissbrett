@@ -423,3 +423,37 @@ fn a_marked_helper_is_told_apart_from_an_app_screen_and_from_an_unmarked_frame()
     assert_eq!(crate::implementation::of(s.doc().unwrap(), catalogue), "unmarked");
     assert!(s.execute("dev.setImplementation", &json!({"ids": [home], "implementation": "done"})).is_err());
 }
+
+#[test]
+fn an_instance_handed_over_keeps_its_text_however_many_the_file_has() {
+    let mut s = Session::new();
+    let (_, [primary, _]) = variant_set(&mut s, "Button", "Kind", ["Primary", "Quiet"], 0.0);
+    let frame = |s: &mut Session, name: &str, x: f64| idv(&ex(s, "frame.create", json!({"x": x, "y": 0, "width": 390, "height": 600, "name": name})));
+    let pile = frame(&mut s, "Pile", 0.0);
+    ex(&mut s, "instance.create", json!({"component": primary, "parent": pile, "x": 0, "y": 0}));
+    // Doubled to 2048 instances, all older than the one handed over.
+    for _ in 0..11 {
+        let all = s.doc().unwrap().node(pile).unwrap().children.clone();
+        ex(&mut s, "edit.duplicate", json!({"ids": all}));
+    }
+    assert!(s.doc().unwrap().node(pile).unwrap().children.len() > 2_000);
+    let last = frame(&mut s, "Last", 500.0);
+    let i = idv(&ex(&mut s, "instance.create", json!({"component": primary, "parent": last, "x": 0, "y": 0})));
+    let label = layer(&s, i, "Label");
+    ex(&mut s, "node.set", json!({"id": label, "props": {"characters": "Send"}}));
+    let out = ex(&mut s, "dev.screen", json!({"id": last, "framework": "react", "styling": "tailwind"}));
+    assert!(file(&out, "Last.tsx").contains("label=\"Send\""), "{out}");
+}
+
+#[test]
+fn components_past_the_limit_are_named_as_not_defined() {
+    let mut s = Session::new();
+    let page = idv(&ex(&mut s, "frame.create", json!({"x": 0, "y": 0, "width": 390, "height": 6000, "name": "Many"})));
+    for k in 0..101 {
+        let f = idv(&ex(&mut s, "frame.create", json!({"x": 1000, "y": k * 50, "width": 40, "height": 40, "name": format!("Part {k}")})));
+        let c = idv(&ex(&mut s, "component.create", json!({"ids": [f]})));
+        ex(&mut s, "instance.create", json!({"component": c, "parent": page, "x": 0, "y": k * 50}));
+    }
+    let out = ex(&mut s, "dev.screen", json!({"id": page, "framework": "react", "styling": "tailwind"}));
+    assert!(out["notes"].to_string().contains("not defined, one answer defines at most 100 components"), "{}", out["notes"]);
+}
