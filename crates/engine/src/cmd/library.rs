@@ -5,7 +5,7 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use reissbrett_doc::{Document, ImportedComponent, ImportedRecord, LibraryLink, LibraryManifest, NodeId, PublishedLibrary, VariableId};
+use reissbrett_doc::{Document, ImportedComponent, ImportedRecord, LibraryLink, NodeId, PublishedLibrary, VariableId};
 use serde_json::{Value, json};
 
 use reissbrett_collab::message::{AssetUsage, FileDetached, LibraryReply, LibraryReq, WeekActions};
@@ -32,21 +32,21 @@ pub fn specs() -> Vec<CommandSpec> {
         spec!(
             "library.publish",
             "Publish library",
-            "{description?, include? [component/set ids, style ids, variable collection ids or names: exactly these], exclude? [same]}  publishes this file's components, component sets, styles and variable collections (by default all but names starting with . or _, or what the last publish offered; variables hidden from publishing stay out unless something published uses them) as a new library version; save the file so other files see it",
+            "{description?, include? [component/set ids, style ids, variable collection ids or names: exactly these], exclude? [same], context? [context entry ids or names: exactly these go along as guidelines, [] takes them all back; omitted: the ones the last version published, none at first]}  publishes this file's components, component sets, styles and variable collections (by default all but names starting with . or _, or what the last publish offered; variables hidden from publishing stay out unless something published uses them) as a new library version; context entries are private notes unless chosen, and files using the library read the chosen ones with context.list; save the file so other files see it",
             true,
             publish_cmd
         ),
         spec!(
             "library.list",
             "List libraries",
-            "{assets? (also list each library's components, styles, variable collections and variables, and what this file can publish)}  → enabled libraries (version, updates, errors) and this file's published library",
+            "{assets? (also list each library's components, styles, variable collections, variables and published context entries, and what this file can publish)}  → enabled libraries (version, updates, errors) and this file's published library",
             false,
             list
         ),
         spec!(
             "library.publishToServer",
             "Publish library to server",
-            "{server? (an edit link of this file on a reissbrett-server; omit while this file is in a live session on a server, or give the server's address with its key to keep the file there first), key?, description?, include?, exclude? (as library.publish)}  publishes the library as the next version of the one kept on the server under this file (per-asset versions as library.publish); files that enabled it with a link of the file see the update → {id, version, components, styles, collections, variables, file?, edit?, view? (links when the file was kept there now)}",
+            "{server? (an edit link of this file on a reissbrett-server; omit while this file is in a live session on a server, or give the server's address with its key to keep the file there first), key?, description?, include?, exclude?, context? (as library.publish)}  publishes the library as the next version of the one kept on the server under this file (per-asset versions as library.publish); files that enabled it with a link of the file see the update → {id, version, components, styles, collections, variables, context, file?, edit?, view? (links when the file was kept there now)}",
             false,
             publish_to_server
         ),
@@ -288,7 +288,7 @@ fn extend(s: &mut Session, p: &Value) -> Result<Value> {
 
 /// What `p` asks `cmd` to publish of `doc` (`include`, else the default after `prev`; less
 /// `exclude`) and its description.
-fn publish_args(cmd: &str, doc: &Document, p: &Value, prev: Option<&LibraryManifest>) -> Result<(Selection, Option<String>)> {
+fn publish_args(cmd: &str, doc: &Document, p: &Value, prev: Option<&PublishedLibrary>) -> Result<(Selection, Option<String>)> {
     let all = publishable(doc);
     let coll_named = |c: &String, t: &str| doc.variables.collections.iter().any(|x| x.id == *c && x.name == t);
     let count = |s: &Selection| s.components.len() + s.styles.len() + s.collections.len();
@@ -323,6 +323,24 @@ fn publish_args(cmd: &str, doc: &Document, p: &Value, prev: Option<&LibraryManif
     sel.components.retain(|c| !x.components.contains(c));
     sel.styles.retain(|s| !x.styles.contains(s));
     sel.collections.retain(|c| !x.collections.contains(c));
+    // Guidelines are chosen apart from the assets: `include` says nothing about them.
+    sel.context = match get(p, "context") {
+        None => default_selection(doc, prev).context,
+        Some(Value::Array(items)) => {
+            let mut chosen = Vec::new();
+            for item in items {
+                let named = item.as_str().map(str::trim);
+                let found = all.context.iter().copied().filter(|id| item.as_u64() == Some(*id) || named == Some(doc.context_name(*id).as_str()));
+                let before = chosen.len();
+                chosen.extend(found);
+                if chosen.len() == before {
+                    return Err(bad(cmd, format!("{item} is not a context entry of this file with text")));
+                }
+            }
+            chosen
+        }
+        Some(_) => return Err(bad(cmd, "`context` must be an array of context entry ids or names")),
+    };
     let description = string(p, "description").map(|d| d.trim().chars().take(MAX_DESCRIPTION).collect());
     Ok((sel, description))
 }
@@ -337,13 +355,14 @@ fn published_json(sel: &Selection, lib: &PublishedLibrary) -> Value {
         "styles": sel.styles.len(),
         "collections": sel.collections.len(),
         "variables": m.variables.iter().filter(|v| v.published).count(),
+        "context": lib.doc.context.len(),
     })
 }
 
 fn publish_cmd(s: &mut Session, p: &Value) -> Result<Value> {
     let doc = s.doc()?;
     let prev = doc.published.clone();
-    let (sel, description) = publish_args("library.publish", doc, p, prev.as_ref().map(|l| &l.manifest))?;
+    let (sel, description) = publish_args("library.publish", doc, p, prev.as_deref())?;
     let lib = publish(doc, prev.as_deref(), &sel, description, s.ds()?.uid)?;
     let out = published_json(&sel, &lib);
     s.doc_mut()?.published = Some(Arc::new(lib));
@@ -385,7 +404,7 @@ fn publish_to_server(s: &mut Session, p: &Value) -> Result<Value> {
         other => return Err(unexpected(&other)),
     };
     let prev = current.as_ref().or(doc.published.as_deref());
-    let (sel, description) = publish_args(cmd, &doc, p, prev.map(|l| &l.manifest))?;
+    let (sel, description) = publish_args(cmd, &doc, p, prev)?;
     let lib = match (publish(&doc, prev, &sel, description, uid), &doc.published) {
         (Ok(lib), _) => lib,
         // This file's library as last published here, not on the server yet: as it is.
@@ -613,6 +632,7 @@ fn assets_json(lib: &PublishedLibrary) -> Value {
         "styles": m.styles.iter().filter(|x| x.published).map(|x| json!({"id": x.id, "name": x.name, "type": x.kind, "version": x.version})).collect::<Vec<_>>(),
         "collections": m.collections.iter().filter(|x| x.published).map(|x| json!({"id": x.id, "name": x.name, "modes": modes(&x.id), "version": x.version})).collect::<Vec<_>>(),
         "variables": m.variables.iter().filter(|x| x.published).map(|x| json!({"id": x.id, "name": x.name, "type": x.kind, "collection": x.collection, "version": x.version})).collect::<Vec<_>>(),
+        "context": lib.doc.context.iter().map(|e| json!({"id": e.id, "name": lib.doc.context_name(e.id)})).collect::<Vec<_>>(),
     })
 }
 
@@ -641,7 +661,7 @@ fn list(s: &mut Session, p: &Value) -> Result<Value> {
         let m = &lib.manifest;
         let mut v = json!({"id": m.id, "name": m.name, "version": m.version, "description": m.description, "time": m.time,
             "components": m.components.iter().filter(|a| a.published).count(), "styles": m.styles.iter().filter(|x| x.published).count(),
-            "collections": m.collections.iter().filter(|x| x.published).count(), "variables": m.variables.iter().filter(|x| x.published).count()});
+            "collections": m.collections.iter().filter(|x| x.published).count(), "variables": m.variables.iter().filter(|x| x.published).count(), "context": lib.doc.context.len()});
         if with_assets {
             v["assets"] = assets_json(lib);
         }
@@ -649,11 +669,12 @@ fn list(s: &mut Session, p: &Value) -> Result<Value> {
     });
     let mut res = json!({"libraries": out, "published": published});
     if with_assets {
-        let (def, all) = (default_selection(doc, doc.published.as_ref().map(|l| &l.manifest)), publishable(doc));
+        let (def, all) = (default_selection(doc, doc.published.as_deref()), publishable(doc));
         res["publishable"] = json!({
             "components": all.components.iter().filter_map(|c| doc.node(*c).map(|n| json!({"id": c, "name": n.name, "selected": def.components.contains(c)}))).collect::<Vec<_>>(),
             "styles": all.styles.iter().filter_map(|x| doc.style(x).map(|st| json!({"id": st.id, "name": st.name, "selected": def.styles.contains(x)}))).collect::<Vec<_>>(),
             "collections": all.collections.iter().filter_map(|x| doc.variables.collection_by_id(x).map(|c| json!({"id": c.id, "name": c.name, "selected": def.collections.contains(x)}))).collect::<Vec<_>>(),
+            "context": all.context.iter().map(|id| json!({"id": id, "name": doc.context_name(*id), "selected": def.context.contains(id)})).collect::<Vec<_>>(),
         });
     }
     Ok(res)

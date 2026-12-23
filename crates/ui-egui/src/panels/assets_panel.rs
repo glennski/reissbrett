@@ -833,7 +833,8 @@ fn ghost(ui: &Ui, p: Pos2, set: bool, tex: Option<egui::TextureHandle>) {
     }
 }
 
-/// Publish choices the user changed (`c<id>` / `s<id>` → offered) and the description.
+/// Publish choices the user changed (`c<id>` / `s<id>` / `v<id>` / `x<id>` → offered) and the
+/// description.
 #[derive(Clone, Default)]
 struct PublishForm {
     picked: HashMap<String, bool>,
@@ -863,7 +864,7 @@ fn libraries_view(app: &mut FigApp, ui: &mut Ui) {
     });
 }
 
-/// Draw the publish form: status, publishable components/styles/collections, description and
+/// Draw the publish form: status, publishable components/styles/collections/context documents, description and
 /// publish buttons. Run `library.publish` locally or publish to the server in the
 /// background, reset the form on success, and report when the file is unsaved so other files
 /// cannot yet use it.
@@ -886,12 +887,15 @@ fn publish_form(app: &mut FigApp, ui: &mut Ui, w: f32, doc: &Document) {
     };
     hint(ui, &status);
     let all = library::publishable(doc);
-    if all.is_empty() {
+    // Guidelines published before can be taken back, even when there is nothing else to offer.
+    let had_context = doc.published.as_ref().is_some_and(|p| !p.doc.context.is_empty());
+    if all.is_empty() && !had_context {
         hint(ui, tr("Create components, styles or variables to publish them as a library."));
         return;
     }
-    let def = library::default_selection(doc, m);
+    let def = library::default_selection(doc, doc.published.as_deref());
     let mut include: Vec<Value> = Vec::new();
+    let mut context: Vec<Value> = Vec::new();
     let mut check = |ui: &mut Ui, key: String, default: bool, label: &str| -> bool {
         let on = form.picked.get(&key).copied().unwrap_or(default);
         let mut clicked = false;
@@ -932,6 +936,16 @@ fn publish_form(app: &mut FigApp, ui: &mut Ui, w: f32, doc: &Document) {
             }
         }
     }
+    if !all.context.is_empty() {
+        crate::widgets::sublabels(ui, tr("Context documents"), None);
+        // Off until chosen: an entry may be a note for this file alone.
+        hint(ui, tr("Checked documents are published: agents in files using the library can read them."));
+        for id in &all.context {
+            if check(ui, format!("x{id}"), def.context.contains(id), &doc.context_name(*id)) {
+                context.push(json!(id));
+            }
+        }
+    }
     ui.add_space(8.0);
     let description = form.description.clone().unwrap_or_else(|| m.map(|m| m.description.clone()).unwrap_or_default());
     ui.horizontal(|ui| {
@@ -943,7 +957,7 @@ fn publish_form(app: &mut FigApp, ui: &mut Ui, w: f32, doc: &Document) {
         }
     });
     ui.add_space(8.0);
-    let any = !include.is_empty();
+    let any = !include.is_empty() || !context.is_empty() || had_context;
     let (mut publish, mut to_server) = (false, false);
     ui.horizontal(|ui| {
         ui.add_space(PAD);
@@ -971,7 +985,8 @@ fn publish_form(app: &mut FigApp, ui: &mut Ui, w: f32, doc: &Document) {
         }
         None => {}
     }
-    let params = (publish || to_server).then(|| json!({"description": form.description.clone().unwrap_or(description), "include": include}));
+    let params = (publish || to_server)
+        .then(|| json!({"description": form.description.clone().unwrap_or(description), "include": include, "context": context}));
     if publish
         && !crate::menus::dev_mode_refuses(app, "library.publish")
         && let Some(r) = params.clone().and_then(|p| app.run("library.publish", p))

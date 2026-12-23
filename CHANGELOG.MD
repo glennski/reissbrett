@@ -49,6 +49,12 @@ gets one screen at a time as facts, code and a picture.
   needs the clipboard, so it has no headless form).
 - **`implement_design` takes `framework` and `styling`** and walks through tokens, components, screen,
   assets and behaviour with the new tools.
+- **A library can carry your design rules.** **Assets ▸ Libraries** now lists the file's context
+  documents under the things to publish. None is checked until you check it, and the next publish
+  remembers the choice. In a file that uses the library, agents get the checked documents with
+  `context.list`, named with their library and version and kept apart from the file's own entries;
+  they are read-only there and are not copied. Publishing again updates them, and unchecking one
+  takes it back. CLI and MCP: `library.publish {context}`. (RSB-22)
 
 ### Changed
 - **A handed-over React screen calls its components.** `dev_screen` no longer writes out every

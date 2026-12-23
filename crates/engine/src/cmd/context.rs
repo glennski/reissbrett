@@ -6,18 +6,27 @@
 //! layer's space and reported where it is drawn). A card whose page or layer was deleted reads as
 //! `rail` with `detached: true`; its binding returns when the delete is undone.
 //!
+//! Files using a library also read the entries it published as guidelines: `context.list` reports
+//! them apart (`libraryEntries`) and `context.get` reads one by its id `<library id>/<entry id>`.
+//! They are read from the library as it is now; this file keeps no copy, so they can't be edited or
+//! placed here.
+//!
 //! The entries sync in a live session like comments do (`reissbrett_collab::Entry::Context`), and
 //! each change is one undo step. `.fig` and Penpot exports and the compatibility copy leave them out:
 //! [`loss`] lists what that drops (`context.loss`), and `context.export` writes each text as `.md`.
 
+use std::sync::Arc;
+
 use reissbrett_doc::{
-    ContextEntry, ContextPlacement, ContextSite, Document, MAX_CONTEXT_ENTRIES, MAX_CONTEXT_MARKDOWN, MAX_CONTEXT_TITLE, NodeId, context, geom,
+    ContextEntry, ContextPlacement, ContextSite, Document, LibraryLink, MAX_CONTEXT_ENTRIES, MAX_CONTEXT_MARKDOWN, MAX_CONTEXT_TITLE, NodeId,
+    PublishedLibrary, context, geom,
 };
 use serde_json::{Value, json};
 
 use super::{CommandSpec, ok};
+use crate::library_server::{NOT_FETCHED, is_server_link};
 use crate::params::{get, id, num, opt_id, string};
-use crate::{Session, bad, spec};
+use crate::{EngineError, Session, bad, spec};
 
 /// Longest preview of the text in a list, in characters.
 const PREVIEW_CHARS: usize = 160;
@@ -63,6 +72,9 @@ fn markdown_of(cmd: &str, p: &Value) -> crate::Result<Option<String>> {
 }
 
 fn req_entry(cmd: &str, s: &Session, p: &Value) -> crate::Result<u64> {
+    if string(p, "id").is_some_and(|i| i.contains('/')) {
+        return Err(bad(cmd, "a library's guidelines are read-only here: edit them in the library file and publish it"));
+    }
     // Ids made in a live session sit in their creator's id space, far above small indexes.
     let n = id(p, "id").map(|i| i.0).ok_or_else(|| bad(cmd, "`id` must be a context entry id"))?;
     if s.doc()?.context_entry(n).is_none() {
@@ -168,6 +180,68 @@ pub fn entry_json(doc: &Document, e: &ContextEntry, full: bool) -> Value {
         v["boundTo"] = json!(target);
     }
     v
+}
+
+/// The library `link` names, as published now. Reading context never contacts a server you haven't
+/// added or checked here (#1097).
+fn read_library(s: &mut Session, link: &LibraryLink) -> crate::Result<Arc<PublishedLibrary>> {
+    if is_server_link(&link.path) && s.libraries.cached(&link.path).is_none() && !s.library_allowed(&link.path) {
+        return Err(EngineError::Other(format!("{NOT_FETCHED}: library.check asks it")));
+    }
+    let lib = s.load_library(&link.path)?;
+    if lib.manifest.id != link.id {
+        return Err(EngineError::Other(format!("its place now holds another library (\"{}\")", lib.manifest.name)));
+    }
+    Ok(lib)
+}
+
+/// Guideline `e` of library `lib`: where it comes from, under an id no entry of this file has.
+fn library_json(lib: &PublishedLibrary, e: &ContextEntry, full: bool) -> Value {
+    let m = &lib.manifest;
+    let mut v = json!({
+        "id": format!("{}/{}", m.id, e.id),
+        "contextId": e.id,
+        "source": "library",
+        "library": {"id": m.id, "name": m.name, "version": m.version},
+        "title": e.title,
+        "name": lib.doc.context_name(e.id),
+        "bytes": e.markdown.len(),
+    });
+    if full {
+        v["markdown"] = json!(e.markdown);
+    } else {
+        v["preview"] = json!(clip(e.markdown.trim(), PREVIEW_CHARS));
+    }
+    v
+}
+
+/// The guidelines of every library the file uses, and the libraries that couldn't be read.
+fn library_entries(s: &mut Session, query: Option<&str>, full: bool) -> crate::Result<(Vec<Value>, Vec<Value>)> {
+    let (mut entries, mut unavailable) = (Vec::new(), Vec::new());
+    for link in s.doc()?.libraries.enabled.clone() {
+        match read_library(s, &link) {
+            Ok(lib) => entries.extend(
+                lib.doc
+                    .context
+                    .iter()
+                    .filter(|e| query.is_none_or(|q| matches_query(e, &lib.doc.context_name(e.id), q)))
+                    .map(|e| library_json(&lib, e, full)),
+            ),
+            Err(EngineError::Waiting) => return Err(EngineError::Waiting),
+            Err(e) => unavailable.push(json!({"library": {"id": link.id, "name": link.name}, "error": e.to_string()})),
+        }
+    }
+    Ok((entries, unavailable))
+}
+
+/// `context.get` of a library guideline, id `<library id>/<entry id>`.
+fn get_from_library(s: &mut Session, raw: &str, library: &str, entry: &str) -> crate::Result<Value> {
+    let cmd = "context.get";
+    let none = || bad(cmd, format!("no context entry {raw}"));
+    let link = s.doc()?.libraries.link(library).cloned().ok_or_else(none)?;
+    let lib = read_library(s, &link)?;
+    let e = entry.parse().ok().and_then(|n| lib.doc.context_entry(n)).ok_or_else(none)?;
+    Ok(library_json(&lib, e, true))
 }
 
 fn matches_query(e: &ContextEntry, name: &str, q: &str) -> bool {
@@ -472,16 +546,27 @@ pub fn specs() -> Vec<CommandSpec> {
                 Ok(entry_json(doc, e, true))
             }
         ),
-        spec!("context.get", "Read context entry", "{id}  → the entry with its whole Markdown text and where it sits", false, |s, p| {
-            let n = req_entry("context.get", s, p)?;
-            let doc = s.doc()?;
-            let e = doc.context_entry(n).ok_or_else(|| bad("context.get", "no entry"))?;
-            Ok(entry_json(doc, e, true))
-        }),
+        spec!(
+            "context.get",
+            "Read context entry",
+            "{id}  → the entry with its whole Markdown text and where it sits; a library guideline's id is `<library id>/<entry id>` (from context.list)",
+            false,
+            |s, p| {
+                if let Some(raw) = string(p, "id")
+                    && let Some((library, entry)) = raw.split_once('/')
+                {
+                    return get_from_library(s, &raw, library, entry);
+                }
+                let n = req_entry("context.get", s, p)?;
+                let doc = s.doc()?;
+                let e = doc.context_entry(n).ok_or_else(|| bad("context.get", "no entry"))?;
+                Ok(entry_json(doc, e, true))
+            }
+        ),
         spec!(
             "context.list",
             "List context entries",
-            "{placement? (rail|canvas|layer), page? (a page id: its cards, free and bound), node? (a layer id: the document-wide entries plus those bound to it and to its ancestors, each with a `relation`: document|target|ancestor), query? (search the name and text), full? (include the whole text instead of a preview)}  → {entries}",
+            "{placement? (rail|canvas|layer), page? (a page id: its cards, free and bound), node? (a layer id: the document-wide entries plus those bound to it and to its ancestors, each with a `relation`: document|target|ancestor), query? (search the name and text), full? (include the whole text instead of a preview)}  → {entries, libraryEntries? (the guidelines published by the libraries this file uses, for the whole document: {id, contextId, source: \"library\", library: {id, name, version}, name, …}; with `node` their relation is \"library\"; left out with `placement` or `page`), unavailable? (libraries that couldn't be read: {library, error})}",
             false,
             |s, p| {
                 let cmd = "context.list";
@@ -530,7 +615,20 @@ pub fn specs() -> Vec<CommandSpec> {
                         v
                     })
                     .collect();
-                Ok(json!({"entries": entries}))
+                let mut out = json!({"entries": entries});
+                if placement.is_none() && page.is_none() {
+                    let (mut theirs, unavailable) = library_entries(s, query.as_deref(), full)?;
+                    if node.is_some() {
+                        theirs.iter_mut().for_each(|v| v["relation"] = json!("library"));
+                    }
+                    if !theirs.is_empty() {
+                        out["libraryEntries"] = json!(theirs);
+                    }
+                    if !unavailable.is_empty() {
+                        out["unavailable"] = json!(unavailable);
+                    }
+                }
+                Ok(out)
             }
         ),
     ]

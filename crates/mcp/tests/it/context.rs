@@ -43,3 +43,25 @@ fn an_agent_finds_context_by_document_page_and_layer() {
         assert_eq!(c.rpc("resources/read", json!({"uri": bad}))["error"]["code"], -32002, "{bad}");
     }
 }
+
+#[test]
+fn an_agent_reads_the_guidelines_of_the_files_libraries() {
+    let dir = std::env::temp_dir().join(format!("reissbrett-mcp-guidelines-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("Rules.figcraft").to_string_lossy().into_owned();
+    let mut lib = Client::new();
+    lib.run("context.add", json!({"title": "Voice", "markdown": "Be brief."}));
+    let published = lib.run("library.publish", json!({"context": ["Voice"]}));
+    lib.run("file.saveAs", json!({"path": path}));
+
+    let mut c = Client::new();
+    c.run("library.add", json!({"path": path}));
+    let all = read(&mut c, "figcraft://context");
+    let entry = &all["libraryEntries"][0];
+    assert_eq!((entry["markdown"].as_str(), entry["library"]["id"].clone()), (Some("Be brief."), published["id"].clone()), "{all}");
+    assert_eq!(all["entries"], json!([]), "nothing was copied into this file");
+    let id = entry["id"].as_str().unwrap();
+    assert_eq!(read(&mut c, &format!("figcraft://context/{id}"))["name"], "Voice");
+    assert_eq!(c.rpc("resources/read", json!({"uri": format!("figcraft://context/{id}9")}))["error"]["code"], -32002);
+    std::fs::remove_dir_all(&dir).ok();
+}

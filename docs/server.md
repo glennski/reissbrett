@@ -322,7 +322,8 @@ which other files use without anyone copying the library file around.
 - **Publishing.** In the library file, opened from the server with an edit link (or published to
   it), **Assets ▸ Libraries ▸ Publish to server** publishes the chosen assets as the library's next
   version (`library.publishToServer`; with the server's address and key a file not on the server
-  yet is kept there first). The server keeps the latest version of each file's library. Each asset
+  yet is kept there first). Checked context documents go along as
+  [guidelines](mcp.md#context-entries) for agents in files using the library. The server keeps the latest version of each file's library. Each asset
   keeps the version it last changed in, so files using the library update only what changed; the
   server's version is the one that counts, so when someone published since, the next publish
   follows it. Publishing needs an edit link: a view link's publish is refused.

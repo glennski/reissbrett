@@ -4,6 +4,8 @@
 //!   collections, and every asset, style and variable they use, are copied into a snapshot. Each
 //!   asset keeps the library version it last changed in, so files using the library update only
 //!   what changed. Variables hidden from publishing stay out unless something published uses them.
+//!   Context entries chosen as guidelines go into the snapshot's `context`; files using the library
+//!   read them there (`context.list`) and keep no copy.
 //! - **Read** ([`Cache`]): library files are read read-only (only their library entries, with size
 //!   limits) and again whenever they change on disk. The browser has no file system: there every
 //!   read is a clear error.
@@ -16,9 +18,9 @@ use std::sync::Arc;
 
 use reissbrett_doc::proto::Action;
 use reissbrett_doc::{
-    Collection, CollectionId, Document, ImportedComponent, ImportedRecord, ImportedStyle, LibraryAsset, LibraryCollection, LibraryLink,
-    LibraryManifest, LibraryStyle, LibraryVariable, Node, NodeId, NodeKind, PropDef, PublishedLibrary, Style, StyleKind, Variable, VariableId,
-    Variables, node_images, paint_images, used_images,
+    Collection, CollectionId, ContextEntry, ContextPlacement, Document, ImportedComponent, ImportedRecord, ImportedStyle, LibraryAsset,
+    LibraryCollection, LibraryLink, LibraryManifest, LibraryStyle, LibraryVariable, Node, NodeId, NodeKind, PropDef, PublishedLibrary, Style,
+    StyleKind, Variable, VariableId, Variables, node_images, paint_images, used_images,
 };
 use serde_json::Value;
 
@@ -269,36 +271,43 @@ pub fn local_collections(doc: &Document) -> impl Iterator<Item = &Collection> {
     doc.variables.collections.iter().filter(|c| !is_remote_collection(doc, &c.id))
 }
 
-/// What a publish offers: asset roots, style ids and variable collection ids.
+/// What a publish offers: asset roots, style ids, variable collection ids and the context entries
+/// that go along as guidelines.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Selection {
     pub components: Vec<NodeId>,
     pub styles: Vec<String>,
     pub collections: Vec<CollectionId>,
+    pub context: Vec<u64>,
 }
 
 impl Selection {
     pub fn is_empty(&self) -> bool {
-        self.components.is_empty() && self.styles.is_empty() && self.collections.is_empty()
+        self.components.is_empty() && self.styles.is_empty() && self.collections.is_empty() && self.context.is_empty()
     }
 }
 
-/// What a file can publish: its top-level local components and sets, its local styles and its
-/// local variable collections.
+/// What a file can publish: its top-level local components and sets, its local styles, its local
+/// variable collections and its context entries that have text.
 pub fn publishable(doc: &Document) -> Selection {
     Selection {
         components: local_components(doc).into_iter().filter(|c| asset_root(doc, *c) == Some(*c)).collect(),
         styles: local_styles(doc).map(|s| s.id.clone()).collect(),
         collections: local_collections(doc).map(|c| c.id.clone()).collect(),
+        context: doc.context.iter().filter(|e| !e.markdown.trim().is_empty()).map(|e| e.id).collect(),
     }
 }
 
 /// What a publish offers when nothing is chosen: the assets offered last time (by `prev`, the
 /// version published last) plus new ones, never assets named with a leading `.` or `_`. The name
 /// decides both ways: adding the prefix takes a published asset out, removing it brings the asset
-/// back.
-pub fn default_selection(doc: &Document, prev: Option<&LibraryManifest>) -> Selection {
+/// back. A context entry is a note until someone chooses it: only the ones the last version
+/// published are offered again, never one chosen for nobody.
+pub fn default_selection(doc: &Document, prev: Option<&PublishedLibrary>) -> Selection {
     let all = publishable(doc);
+    let context = all.context.iter().copied().filter(|id| !hidden_name(&doc.context_name(*id)));
+    let context = context.filter(|id| prev.is_some_and(|p| p.doc.context_entry(*id).is_some())).collect();
+    let prev = prev.map(|p| &p.manifest);
     // `last`: whether it was offered last time, and under which name.
     let pick = |last: Option<(bool, &str)>, name: Option<&str>| {
         name.is_some_and(|n| !hidden_name(n))
@@ -328,6 +337,7 @@ pub fn default_selection(doc: &Document, prev: Option<&LibraryManifest>) -> Sele
                 )
             })
             .collect(),
+        context,
     }
 }
 
@@ -396,8 +406,9 @@ fn new_library_id(doc: &Document, seed: u64) -> String {
 /// nothing changed.
 pub fn publish(doc: &Document, prev: Option<&PublishedLibrary>, sel: &Selection, description: Option<String>, seed: u64) -> Result<PublishedLibrary> {
     let cmd = "library.publish";
-    if sel.is_empty() {
-        return Err(disabled(cmd, "nothing to publish: the file has no components, styles or variables to offer"));
+    // Publishing nothing is how a library of guidelines alone takes them back.
+    if sel.is_empty() && prev.is_none_or(|p| p.doc.context.is_empty()) {
+        return Err(disabled(cmd, "nothing to publish: the file has no components, styles, variables or context documents to offer"));
     }
     let (components, styles) = (&sel.components, &sel.styles);
     let units = closure(doc, components);
@@ -463,6 +474,20 @@ pub fn publish(doc: &Document, prev: Option<&PublishedLibrary>, sel: &Selection,
             snap.images.insert(h, img.clone());
         }
     }
+    // The guidelines: the chosen entries under the names they show here. Where their cards sit
+    // belongs to this file.
+    snap.context = doc
+        .context
+        .iter()
+        .filter(|e| sel.context.contains(&e.id))
+        .map(|e| ContextEntry {
+            id: e.id,
+            title: Some(doc.context_name(e.id)),
+            markdown: e.markdown.clone(),
+            placement: ContextPlacement::Rail,
+            size: None,
+        })
+        .collect();
     snap.take_dirty();
     // Versions: an asset or style keeps the version it last changed in.
     let version = prev.map_or(1, |p| p.manifest.version.saturating_add(1));
@@ -541,6 +566,7 @@ pub fn publish(doc: &Document, prev: Option<&PublishedLibrary>, sel: &Selection,
     };
     if let Some(p) = prev
         && (LibraryManifest { version: p.manifest.version, time: p.manifest.time, ..manifest.clone() }) == p.manifest
+        && p.doc.context == snap.context
     {
         return Err(disabled(cmd, format!("no changes to publish since version {}", p.manifest.version)));
     }

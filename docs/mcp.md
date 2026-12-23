@@ -1665,7 +1665,7 @@ A `.figcraft` file can be published as a library and used from other files (libr
 libraries kept on a `reissbrett-server` for a team: [Team libraries](#team-libraries); the browser
 build has no file system, so there the commands that read library files return an error).
 
-- **Publish** (in the library file): `library.publish {description?, include?, exclude?}` publishes
+- **Publish** (in the library file): `library.publish {description?, include?, exclude?, context?}` publishes
   the file's components, component sets, styles and variable collections as a new version (by
   default everything except names starting with `.` or `_`, or what the last publish offered;
   `include`/`exclude` take component ids and style or collection ids or names). A collection comes
@@ -1674,6 +1674,12 @@ build has no file system, so there the commands that read library files return a
   published assets use (a component's bound variables, a variable's alias targets) come along,
   unoffered. Each asset keeps the version it last changed in; publishing with no changes is refused.
   Save the file (`file.save`) so other files see the new version.
+- **Guidelines**: `context` lists the context entries (ids or names) that go along; `[]` takes them
+  all back. Without it, the entries the last version published go again (but not one now named with
+  a leading `.` or `_`); a first publish carries none, because an entry may be a private note.
+  `include` and `exclude` don't touch them. A change of a chosen entry is a new version. Files using
+  the library read them with [`context.list`](#context-entries); `library.list {assets: true}` names
+  them per library and, under `publishable.context`, marks what a publish would take.
 - **Enable**: `library.add {path}` / `library.remove {id}` (id, name or path) / `library.list
   {assets?}` (versions, pending updates, errors; with `assets: true` each library's components,
   styles, variable collections (with their modes) and variables, and what this file can publish). Libraries are read read-only with size limits, and read
@@ -1731,7 +1737,7 @@ A file kept on a `reissbrett-server` ([`server.md`](server.md#team-libraries)) c
 other files use through one of its share links. Each call waits for the server (a few seconds at
 most when it can't be reached).
 
-- `library.publishToServer {server?, key?, description?, include?, exclude?}` publishes the active
+- `library.publishToServer {server?, key?, description?, include?, exclude?, context?}` publishes the active
   document's library as the next version of the one the server keeps under the file (selection and
   per-asset versions as `library.publish`, following the server's version): `server` is an edit
   link of the file, or omit it while the document is in a live session on a server with edit
@@ -2141,6 +2147,17 @@ lists a page's cards, free and bound; `node` answers "what applies to this layer
 entries, those bound to the layer and those bound to its ancestors, each with a `relation`
 (`document`, `target` or `ancestor`). The same data is the resources `figcraft://context`,
 `figcraft://context/{id}` and `figcraft://context/node/{id}`.
+
+**Library guidelines.** The entries that the file's enabled libraries published come in the same
+answer, apart from the file's own: `libraryEntries: [{id, contextId, source: "library", library:
+{id, name, version}, name, title, preview | markdown}]`. `id` is `<library id>/<entry id>`, which
+`context.get` and `figcraft://context/{library id}/{entry id}` read; `contextId` is the entry's id
+in the library file. They apply to the whole document (with `node` their `relation` is `library`;
+`placement` and `page` leave them out). They are read from the library as it is now, so a new
+publish or a withdrawn entry shows without accepting updates, and this file keeps no copy: they
+can't be edited, linked or placed. A library that can't be read is named in `unavailable: [{library,
+error}]`. A team library's server is asked only when the library was added or checked on this
+computer (`library.check`).
 
 Entries are saved in the file (`document.json`, key `context`, a block `{version, entries}`; absent
 when there are none) and reopen with the same ids, text and placement (see
