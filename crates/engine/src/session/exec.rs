@@ -109,7 +109,19 @@ impl Session {
         // context so the panic does not clear the group's buffered events.
         let group_depth_before = self.group_depth;
         let pending_events_before = self.pending_events.len();
+        self.formatted_range = false;
+        let history_runs = self.history_runs;
         let result = guard::run(id, || (spec.run)(self, params))
+            // Before the checks, so the variants the edit reached are checked too.
+            .and_then(|v| {
+                guard::run(id, || {
+                    // What the commands it ran edited went over as each of them ran.
+                    if self.history_runs == history_runs {
+                        self.mirror_variant_edits(spec, params, &v, &before)?;
+                    }
+                    Ok(v)
+                })
+            })
             .and_then(|v| self.check_instance_structure(id, &before).map(|()| v))
             .and_then(|v| self.check_preview(id, &before).map(|()| v))
             .and_then(|v| self.check_live_access(id, &before).map(|()| v))
@@ -125,8 +137,11 @@ impl Session {
             Ok(_) => {
                 self.after_command(spec, before);
                 self.apply_view_prefs();
-                if spec.history && id != "edit.repeat" {
-                    self.last_command = Some((id.to_string(), params.clone()));
+                if spec.history {
+                    self.history_runs += 1;
+                    if id != "edit.repeat" {
+                        self.last_command = Some((id.to_string(), params.clone()));
+                    }
                 }
                 // Imported bytes already live in the document, and a capture is only read: a
                 // Base64 copy in the log would stay for the whole session.
@@ -234,6 +249,117 @@ impl Session {
             .and_then(|()| components::check_override_edit(bdoc, &ds.doc))
             .and_then(|()| components::check_component_cycles(bdoc, &ds.doc))
             .map_err(|m| EngineError::Disabled(id.to_string(), m))
+    }
+
+    /// With "Edit matching layers in all variants" on in the file the command edited, carry its
+    /// edits inside variants to the set's other variants ([`components::mirror_variant_edits`]), in
+    /// the same undo step. Edits of layers only: what manages files, versions, libraries, styles,
+    /// variables or components puts back, brings in or propagates on its own, and instance
+    /// properties stay each variant's.
+    fn mirror_variant_edits(
+        &mut self,
+        spec: &CommandSpec,
+        params: &Value,
+        result: &Value,
+        before: &Option<(Arc<Document>, Vec<NodeId>, NodeId, u64)>,
+    ) -> Result<()> {
+        const NOT_EDITS: &[&str] =
+            &["file.", "version.", "branch.", "collab.", "library.", "component.", "instance.", "style.", "variable.", "design."];
+        const LAYER_EDITS: &[&str] =
+            &["library.applyStyle", "library.bindVariable", "style.apply", "style.detach", "variable.bind", "variable.setMode"];
+        let Some((bdoc, _, _, uid)) = before else { return Ok(()) };
+        // "Repeat" runs the repeated command with its parameters.
+        let (id, params) = match &self.last_command {
+            Some((last, p)) if spec.id == "edit.repeat" => (last.clone(), p.clone()),
+            _ => (spec.id.to_string(), params.clone()),
+        };
+        let id = id.as_str();
+        if !spec.history || (NOT_EDITS.iter().any(|p| id.starts_with(p)) && !LAYER_EDITS.contains(&id)) {
+            return Ok(());
+        }
+        let Some(ds) = self.docs.iter().find(|d| d.uid == *uid) else { return Ok(()) };
+        if !ds.view.variant_multi_edit || Arc::ptr_eq(&ds.doc, bdoc) {
+            return Ok(());
+        }
+        // Path commands and vector edit mode edit points: a vector's box follows from them.
+        let paths = ds.vector_edit.is_some() || id.starts_with("vector.");
+        // `node.set` edits the layers it names, with its properties under `props` or flat beside
+        // the ids; other commands' `props` make new layers.
+        let props = match params.get("props") {
+            Some(Value::Object(m)) if id == "node.set" => Some(m),
+            _ if id == "node.set" => params.as_object(),
+            _ => None,
+        };
+        // Arguments are read as the commands read them (`params::string`, `node.set`'s style values).
+        let field_param = if matches!(id, "variable.bind" | "library.bindVariable") { params::string(&params, "field") } else { None };
+        let bind = field_param.as_deref();
+        // A style applied (by id or name); the library's is the copy the command brought in.
+        let applied_style = match id {
+            "style.apply" => params::string(&params, "style"),
+            "library.applyStyle" => params::string(result, "style"),
+            _ => None,
+        }
+        .and_then(|s| ds.doc.style(&s))
+        .map(|st| {
+            let field = match &st.kind {
+                reissbrett_doc::StyleKind::Paint { .. } if params::string(&params, "target").as_deref() == Some("stroke") => "strokeStyle",
+                reissbrett_doc::StyleKind::Paint { .. } => "fillStyle",
+                reissbrett_doc::StyleKind::Effect { .. } => "effectStyle",
+                reissbrett_doc::StyleKind::Grid { .. } => "gridStyle",
+                reissbrett_doc::StyleKind::Text { .. } => "textStyle",
+            };
+            (field, st.id.clone())
+        });
+        let applied = applied_style.is_some();
+        // The style fields `node.set` links (or unlinks) in the property editor's order.
+        const STYLE_FIELDS: [&str; 5] = ["fillStyle", "strokeStyle", "effectStyle", "gridStyle", "textStyle"];
+        let owned: Vec<(&str, Option<String>)> = match (&applied_style, props) {
+            (Some((f, s)), _) => vec![(*f, Some(s.clone()))],
+            (None, Some(p)) => {
+                p.iter().filter(|(k, _)| STYLE_FIELDS.contains(&k.as_str())).map(|(k, v)| (k.as_str(), cmd::props::string_val(v))).collect()
+            }
+            _ => Vec::new(),
+        };
+        let links: Vec<(&str, Option<&str>)> = owned.iter().map(|(f, s)| (*f, s.as_deref())).collect();
+        // Formatting chars or paragraphs: a range given, or what the command formatted of the text
+        // being edited.
+        let has_range = |m: &serde_json::Map<String, Value>| m.contains_key("start") || m.contains_key("end");
+        let ranged = self.formatted_range
+            || (matches!(id, "text.style" | "style.apply" | "style.detach") && params.as_object().is_some_and(has_range))
+            || props.is_some_and(has_range);
+        let targets = match applied_style.as_ref().map(|(f, _)| *f) {
+            // A text style goes on the chars the command styled. Styling chars is no edit of the
+            // layer: it stays in its variant, whatever it did to the layer's paragraphs.
+            Some("textStyle") => {
+                if ranged {
+                    return Ok(());
+                }
+                let targets = params::req_targets(id, self, &params).unwrap_or_default();
+                targets.into_iter().filter(|i| ds.doc.node(*i).is_some_and(|n| n.kind.text().is_some())).collect()
+            }
+            _ if bind.is_some() || !links.is_empty() || props.is_some() => params::req_targets(id, self, &params).unwrap_or_default(),
+            _ => Vec::new(),
+        };
+        // Typing through the text editing commands goes over as typing on the canvas does: only the
+        // typed text, of the text being edited. One that ended the editing went over as it ended.
+        let text = match id.starts_with("text.edit.") {
+            true => match crate::textedit::selected_range(self) {
+                Some((t, _, _)) => Some(t),
+                None => return Ok(()),
+            },
+            false => None,
+        };
+        let edit = components::VariantEdit { text, paths, props, bind, styles: &links, applied, targets: &targets, ranged };
+        let mirror = |s: &mut Session| {
+            if let Some(ds) = s.docs.iter_mut().find(|d| d.uid == *uid) {
+                components::mirror_variant_edits(ds.doc_mut(), bdoc, edit);
+            }
+            Ok(())
+        };
+        // The library styles and variables the other variants take (or, unbinding, let go of)
+        // count there too, as the command counts them.
+        let detach = id == "variable.bind" && params::string(&params, "variable").is_none();
+        if bind.is_some() || applied { library::counting_links(self, detach, mirror) } else { mirror(self) }
     }
 
     /// Normalise what a command changed in the document it ran on (text boxes, groups, instances,

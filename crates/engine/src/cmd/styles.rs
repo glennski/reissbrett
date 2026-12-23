@@ -352,6 +352,7 @@ fn detach_style(s: &mut Session, p: &Value) -> Result<Value> {
     let which = req_string(cmd, p, "which")?;
     if which == "text" {
         for (i, range) in text_targets(cmd, s, p)? {
+            s.formatted_range |= range.is_some();
             let doc = s.doc_mut()?;
             match range {
                 Some((a, b)) => {
@@ -521,6 +522,7 @@ fn apply_style(s: &mut Session, p: &Value) -> Result<Value> {
             return Err(bad(cmd, "a text style goes on text layers"));
         }
         for (i, range) in targets {
+            s.formatted_range |= range.is_some();
             let doc = s.doc_mut()?;
             match range {
                 Some((a, b)) => {

@@ -173,6 +173,12 @@ pub struct Session {
     pub recent_colors: Vec<reissbrett_color::Color>,
     /// The last undoable command executed through [`Session::execute`], excluding "Repeat".
     pub last_command: Option<(String, Value)>,
+    /// The running command formatted chars or paragraphs of the text being edited (a selection,
+    /// the caret's run, the edited paragraphs): editing variants together keeps that in its layer.
+    pub(crate) formatted_range: bool,
+    /// Counts the undoable commands that succeeded, so a command that ran others (a batch, a
+    /// plugin) leaves carrying them to the other variants to each of them.
+    pub(crate) history_runs: u64,
     /// Status / toast message for the UI.
     pub message: Option<String>,
     /// Library files read for the open documents.
@@ -807,6 +813,8 @@ mod variables_io_tests;
 mod variant_binding_import_tests;
 #[cfg(test)]
 mod variant_mode_switch_tests;
+#[cfg(test)]
+mod variant_multi_edit_tests;
 #[cfg(test)]
 mod variant_shared_props_tests;
 #[cfg(test)]

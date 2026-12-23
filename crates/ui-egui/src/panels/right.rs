@@ -282,6 +282,24 @@ fn design_selection(app: &mut FigApp, ctx: &egui::Context) -> Vec<NodeId> {
     sel
 }
 
+/// While variants are edited together, a selected layer inside a variant says so, with the way
+/// out: the edits made here reach layers that aren't in view.
+fn variant_multi_edit_note(app: &mut FigApp, ui: &mut Ui, doc: &Document, sel: &[NodeId]) -> bool {
+    if !app.session.ds().is_ok_and(|d| d.view.variant_multi_edit) || !sel.iter().any(|i| reissbrett_engine::components::in_variant(doc, *i)) {
+        return false;
+    }
+    let t = crate::theme::Tokens::get(ui.ctx());
+    egui::Frame::NONE.inner_margin(egui::Margin::symmetric(widgets::PAD as i8, 8)).show(ui, |ui| {
+        let note = egui::RichText::new(tr("Editing matching layers in all variants")).font(crate::theme::regular(11.0)).color(t.text);
+        ui.add(egui::Label::new(note).wrap());
+        ui.add_space(6.0);
+        if widgets::button(ui, tr("Edit one variant at a time"), false, true).clicked() {
+            app.run("component.multiEditVariants", json!({"on": false}));
+        }
+    });
+    true
+}
+
 fn design(app: &mut FigApp, ui: &mut Ui) {
     let sel = design_selection(app, ui.ctx());
     let Ok(ds) = app.session.ds() else { return };
@@ -301,6 +319,9 @@ fn design(app: &mut FigApp, ui: &mut Ui) {
     crate::selection_cache::show(&shown, &sel);
     header(app, ui, &shown, &sel);
     widgets::divider(ui);
+    if variant_multi_edit_note(app, ui, &shown, &sel) {
+        widgets::divider(ui);
+    }
     if crate::mind_outline::section(app, ui, &shown, &sel) {
         widgets::divider(ui);
     }

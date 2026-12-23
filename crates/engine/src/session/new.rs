@@ -26,6 +26,8 @@ impl Session {
             closed_in_group: Vec::new(),
             recent_colors: Vec::new(),
             last_command: None,
+            formatted_range: false,
+            history_runs: 0,
             message: None,
             libraries: library::Cache::default(),
             plugins: plugins::Runtime::default(),

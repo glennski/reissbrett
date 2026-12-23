@@ -1812,6 +1812,32 @@ most when it can't be reached).
 - `component.pushChanges {id?}` copies the instance's overrides into its main (from a layer of a
   nested instance too: always into the outer instance's main).
 
+### Editing variants together
+
+- `select.matchingVariants` (Q in a design file; on a board Q stays the sticky tool) selects the
+  layers like the selected ones in the other variants of their set, so they can be checked before
+  an edit. It is refused unless the first selected layer is inside a variant.
+- **Which layers match**, for the selection and for the mode: the layer of the same type at the
+  same name path (names from the variant down, and the place among layers of the same name). A text
+  still named by its characters is paired by its text style and place in its parent, whatever it
+  reads; a variant that styles it otherwise (another size) matches the text of the same name.
+  A variant without such a layer is left alone.
+- `component.multiEditVariants {on?}` (Alt+Shift+Cmd/Ctrl+M, Object menu) turns the mode on for
+  this file's window; it is not saved. While it is on, an edit to a layer inside a variant also
+  goes to its counterparts, in the same undo step: commands (`node.set`, fills, strokes, effects,
+  styles, variable bindings, alignment, nudging), canvas drags and handles, and typing.
+- **Only what changed** goes over, where the counterpart has that field. Moves are relative. New
+  characters are typed into each counterpart's own styled text. Inside an instance a counterpart
+  takes what an instance can override.
+- **What stays in its variant**: formatting a range, the selected characters or the caret's style
+  run; adding, removing, reordering, grouping, detaching or swapping layers; instance property
+  values; prototype interactions, annotations and code connections; and component, style,
+  variable, library and file management.
+- **The variant frames themselves** are not changed together (their fill or padding often is what
+  tells them apart): select several variants to edit them at once.
+- One-shot CLI calls each start with the mode off; turn it on in the same batch or script as the
+  edits.
+
 ### Swapping instances
 
 - `instance.swap {ids?, component}` shows another component in the instances (overrides on layers

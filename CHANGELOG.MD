@@ -49,6 +49,15 @@ gets one screen at a time as facts, code and a picture.
   needs the clipboard, so it has no headless form).
 - **`implement_design` takes `framework` and `styling`** and walks through tokens, components, screen,
   assets and behaviour with the new tools.
+- **Edit matching layers in all variants together.** Object ▸ Edit matching layers in all variants
+  (Alt+Shift+Cmd/Ctrl+M, `component.multiEditVariants`) sends an edit of a layer inside a variant to
+  its counterparts in the other variants of the set, in one undo step: padding, colours, fonts,
+  relative moves and typing. Only what you changed goes over; each counterpart keeps its own
+  formatting and overrides. Edit ▸ Select matching layers in all variants (Q in a design file,
+  `select.matchingVariants`) selects them first, to check what an edit will reach; on a board Q is
+  still the sticky tool. The mode belongs to the window and is not saved, and the Design panel says
+  while it is on. The variant frames themselves are not changed together, and adding, removing,
+  reordering or swapping layers stays in its variant. (RSB-18)
 - **A library can carry your design rules.** **Assets ▸ Libraries** now lists the file's context
   documents under the things to publish. None is checked until you check it, and the next publish
   remembers the choice. In a file that uses the library, agents get the checked documents with

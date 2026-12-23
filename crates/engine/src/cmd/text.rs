@@ -21,6 +21,7 @@ fn finite(v: f64) -> f64 {
 /// text; a caret in uniform text means all of it), or to whole text layers in the selection.
 fn style(s: &mut Session, p: &Value, f: impl Fn(&mut TextStyle)) -> Result<Value> {
     if let Some((id, a, b)) = textedit::styling_range(s) {
+        s.formatted_range |= a < b;
         let ds = s.ds_mut()?;
         let before = ds.doc.clone();
         let doc = ds.doc_mut();
@@ -101,7 +102,10 @@ fn size_step(s: &mut Session, p: &Value) -> Result<Value> {
 
 fn para(s: &mut Session, p: &Value, f: impl Fn(&mut TextData)) -> Result<Value> {
     let ids = match textedit::selected_range(s) {
-        Some((id, _, _)) => vec![id],
+        Some((id, _, _)) => {
+            s.formatted_range = true;
+            vec![id]
+        }
         None => req_targets("text", s, p)?,
     };
     let ds = s.ds_mut()?;

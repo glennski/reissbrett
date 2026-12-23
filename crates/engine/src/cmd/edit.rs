@@ -35,7 +35,7 @@ use props::{
 pub use select::opacity_from_digits;
 use select::{
     hide_others, layers_at, nudge, nudge_size, opacity_keys, select_all, select_area, select_children, select_inverse, select_matching,
-    select_parent, select_same, select_sibling, toggle,
+    select_matching_variants, select_parent, select_same, select_sibling, toggle,
 };
 
 /// The layer types `node.find` takes, as `NodeKind::type_name` spells them.
@@ -251,6 +251,13 @@ pub fn specs() -> Vec<CommandSpec> {
         spec!("select.next", "Select next sibling", "{}", false, |s, _| select_sibling(s, 1)),
         spec!("select.previous", "Select previous sibling", "{}", false, |s, _| select_sibling(s, -1)),
         spec!("select.matching", "Select matching layers", "{}", false, select_matching),
+        spec!(
+            "select.matchingVariants",
+            "Select matching layers in all variants",
+            "{} → {selection}  the selected layers inside variants and their counterparts in the set's other variants (same type and name path; an unnamed text by its style and place); refused unless the first selected layer is inside a variant",
+            false,
+            select_matching_variants
+        ),
         spec!("select.sameFill", "Select same fill", "{}", false, |s, _| select_same(s, |a, b| a.fills == b.fills && !a.fills.is_empty())),
         spec!("select.sameStroke", "Select same stroke", "{}", false, |s, _| select_same(s, |a, b| a.strokes == b.strokes
             && a.stroke == b.stroke
