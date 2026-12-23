@@ -573,7 +573,9 @@ pub fn implementation_section(app: &mut FigApp, ui: &mut Ui, doc: &Document, id:
         ui.spacing_mut().item_spacing.x = 4.0;
         for (label, mark) in [(tr("App screen"), implementation::SCREEN), (tr("Helper, don't build"), implementation::HELPER)] {
             let on = current == Some(mark);
-            if widgets::button(ui, label, on, true).clicked() {
+            let button = widgets::button(ui, label, on, true);
+            crate::a11y::toggle(&button, label, on);
+            if button.clicked() {
                 app.run("dev.setImplementation", json!({"ids": [id], "implementation": if on { json!(null) } else { json!(mark) }}));
             }
         }

@@ -413,7 +413,18 @@ fn the_inspect_tab_marks_a_frame_as_a_screen_or_a_helper() {
         u.frame(vec![]);
         u.app.session.doc().unwrap().node(f).unwrap().plugin_data.get("reissbrett.implementation").cloned()
     };
+    // What a screen reader hears: which of the two is pressed.
+    let pressed = |u: &mut crate::layers_drag_tests::Ui| {
+        u.frame(vec![]);
+        let nodes = tree(u);
+        ["App screen", "Helper, don't build"].map(|l| nodes.iter().find(|n| n.label() == Some(l)).and_then(Node::toggled))
+    };
+    let (yes, no) = (Some(egui::accesskit::Toggled::True), Some(egui::accesskit::Toggled::False));
+    assert_eq!(pressed(&mut u), [no, no]);
     assert_eq!(mark(&mut u, "Helper, don't build").as_deref(), Some("helper"));
+    assert_eq!(pressed(&mut u), [no, yes]);
     assert_eq!(mark(&mut u, "App screen").as_deref(), Some("screen"));
+    assert_eq!(pressed(&mut u), [yes, no]);
     assert_eq!(mark(&mut u, "App screen"), None, "pressed again, the mark is cleared");
+    assert_eq!(pressed(&mut u), [no, no]);
 }

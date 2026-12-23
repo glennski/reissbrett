@@ -27,7 +27,7 @@ gets one screen at a time as facts, code and a picture.
   `dev.setImplementation`, mark a frame or section as an app screen or as a helper that isn't to be
   built. `dev_overview`, `dev_screen` and `design_context` report it as `implementation`
   (`unmarked` where nobody said) beside the development status, and `dev_overview {skipHelpers: true}`
-  leaves the helpers out. (RSB-30)
+  leaves the helpers out. A screen reader says which of the two buttons is pressed. (RSB-30)
 - **A compact design context.** `design_context {compact: true}` lists only the auto layout settings
   that take effect, variables as the values they resolve to in the modes in effect, and a component
   used more than once in `definitions`, each instance as what differs from it. `fields`, `derived`,
