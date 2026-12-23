@@ -21,6 +21,8 @@ mod select;
 mod vector_clipboard;
 pub use vector_clipboard::clipboard_svg;
 #[cfg(test)]
+mod find_replace_tests;
+#[cfg(test)]
 mod nudge_rotated_parent_tests;
 #[cfg(test)]
 mod paste_frames_tests;
@@ -176,7 +178,7 @@ pub fn specs() -> Vec<CommandSpec> {
         spec!(
             "edit.findReplace",
             "Find and replace",
-            "{find, replace? (text layers), layerNames? (bool), select? (default true)}",
+            "{find, replace? (text layers), layerNames? (bool), scope? (page (default) | all: every page), type? (all (default) | text | frame | group | section | component | instance | image | shape | vector), picked? ([result ids]: replace in these results only), select? (default true: the matches on the current page)} → {matches, results: [{id, name, page, pageName, field, text, at}]}",
             true,
             find_replace
         ),

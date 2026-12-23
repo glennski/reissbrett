@@ -745,6 +745,10 @@ with `nextCursor`, and `readiness` lists the layers' development status.
 - `edit.paste {targets}` pastes into each of those frames as one undo step: one copied layer goes into
   every frame, several are spread over them in order (again from the first when there are more frames,
   the rest into the last when there are fewer). A layer that is no such frame refuses the whole paste.
+- `edit.findReplace {find, replace?, layerNames?, scope?, type?, picked?}` returns `{matches, results}`:
+  each result names its layer, page, the matched text and its position. `scope: "all"` searches every
+  page, `type` one layer type. `picked` replaces in those results only and refuses the whole call
+  when one of them is no longer a result; without `replace` nothing changes.
 - `variable.suggest {scope?: selection|page|file, ids?}` lists the hard-coded values of layers that a
   variable or style of this file or an enabled library holds, each with its matches (`exact`, origin
   in `collection`, `library`, `libraryName`). It changes nothing: bind a match with `variable.bind`,

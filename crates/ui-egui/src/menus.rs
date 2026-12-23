@@ -273,7 +273,7 @@ pub fn invoke(app: &mut FigApp, id: &str) {
                 app.run("object.toggleLock", json!({"ids": ids, "locked": false}));
             }
         }
-        "edit.findReplace" => app.ui.find = Some((String::new(), String::new())),
+        "edit.findReplace" => app.ui.find = Some(crate::dialogs::FindUi { focus_find: true, ..Default::default() }),
         // The Actions palette invokes commands without parameters. These values are edited in
         // Preferences; sending an empty object would either fail or silently reset a preference.
         "pref.language" | "pref.userName" | "pref.publishServer" | "pref.nudge" => {

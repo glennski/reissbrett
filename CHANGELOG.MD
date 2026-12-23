@@ -98,6 +98,12 @@ gets one screen at a time as facts, code and a picture.
   with their value. **Apply** binds one, **Apply to all** binds every row as one undo step; nothing
   changes until then. CLI and MCP: `variable.suggest {scope, ids}` returns the same list, also for
   the selection or the whole file. (RSB-17)
+- **Find and replace lists what it found.** The window lists every match with its layer, page and
+  text; a row, **Previous match** and **Next match** select and frame it, on its page. **All pages**,
+  **Layer names** and a layer type say what is searched. **Replace** changes only the ticked results
+  and **Replace all** every text match, each as one undo step; a layer deleted or rewritten since the
+  search is left alone. CLI and MCP: `edit.findReplace` takes `scope`, `type` and `picked` and also
+  returns `results`; a search without `replace` is no longer an undo step. (RSB-19)
 
 ### Changed
 - **A handed-over React screen calls its components.** `dev_screen` no longer writes out every
