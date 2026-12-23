@@ -940,6 +940,16 @@ a height) are listed in `notes`. When the component files don't fit in `maxBytes
 alone and `components` names the ids to ask `dev_component` for. The other frameworks write out or
 call instances as `inspect.code` does, without shared files.
 
+What a frame is for is the designer's word, kept in layer data (`reissbrett.implementation`, so the
+file format doesn't change): undoable `dev.setImplementation {ids?, implementation}` with `screen`
+(an app screen to build), `helper` (a prototype or documentation aid, not to be built) or `null`, on
+frames and sections; in the app, the Inspect tab's Implementation section. A section's mark holds for
+the frames in it that have none. `dev_overview`, `dev_screen` and `design_context` give it as
+`implementation`, `unmarked` where nobody said (which is no sign of a helper), beside the
+development status `devStatus` (`none`, `readyForDev`, `completed`), which it doesn't change.
+`dev_overview {skipHelpers: true}` leaves helpers out of the screens and flows and lists them by id
+as `helpers`; prototype links and `dev_screen` on a helper work as before.
+
 The code is chosen with `framework` and `styling`:
 
 | framework | styling | state |

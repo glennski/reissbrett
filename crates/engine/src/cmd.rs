@@ -112,6 +112,7 @@ fn registry() -> &'static Registry {
         list.extend(crate::design_context::specs());
         list.extend(crate::asset_handoff::specs());
         list.extend(crate::responsive::specs());
+        list.extend(crate::implementation::specs());
         list.extend(crate::handoff::specs());
         list.extend(crate::handover::specs());
         list.extend(crate::visual_compare::specs());

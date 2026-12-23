@@ -380,3 +380,46 @@ fn a_connected_component_stays_the_projects_own() {
         assert_eq!(used(&out, set)["codeConnect"][0]["importPath"], "@/ui/button", "{out}");
     }
 }
+
+#[test]
+fn a_marked_helper_is_told_apart_from_an_app_screen_and_from_an_unmarked_frame() {
+    let mut s = Session::new();
+    let (home, _, detail) = screens(&mut s);
+    let catalogue = idv(&ex(&mut s, "frame.create", json!({"x": 1200, "y": 0, "width": 390, "height": 600, "name": "Catalogue"})));
+    ex(&mut s, "proto.flow.add", json!({"start": catalogue, "name": "Clicks"}));
+    ex(&mut s, "dev.setImplementation", json!({"ids": [home], "implementation": "screen"}));
+    ex(&mut s, "dev.setImplementation", json!({"ids": [catalogue], "implementation": "helper"}));
+
+    let overview = ex(&mut s, "dev.overview", json!({}));
+    let marks: Vec<(u64, &str, &str)> = overview["pages"][0]["screens"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|v| (v["id"].as_u64().unwrap(), v["implementation"].as_str().unwrap(), v["devStatus"].as_str().unwrap()))
+        .collect();
+    for want in [(home.0, "screen", "none"), (detail.0, "unmarked", "none"), (catalogue.0, "helper", "none")] {
+        assert!(marks.contains(&want), "{marks:?}");
+    }
+    // The filter drops helpers only, and still says which they are.
+    let filtered = ex(&mut s, "dev.overview", json!({"skipHelpers": true}));
+    let listed = filtered["pages"][0]["screens"].to_string();
+    assert!(listed.contains("Home") && listed.contains("Detail") && !listed.contains("Catalogue"), "{listed}");
+    assert_eq!(filtered["pages"][0]["helpers"][0]["id"], catalogue.0, "{filtered}");
+    assert_eq!(filtered["flows"][0]["screens"], json!([]), "{filtered}");
+    // It can still be asked for, and says what it is.
+    let one = ex(&mut s, "dev.screen", json!({"id": catalogue, "framework": "react"}));
+    assert_eq!(one["screen"]["implementation"], "helper", "{one}");
+    assert!(one["notes"][0].as_str().is_some_and(|n| n.contains("not for implementation")), "{one}");
+    let context = ex(&mut s, "inspect.designContext", json!({"ids": [catalogue]}));
+    assert_eq!((context["nodes"][0]["implementation"].as_str(), context["nodes"][0]["devStatus"].as_str()), (Some("helper"), Some("none")));
+    // Saved with the file, undone like any edit.
+    let path = std::env::temp_dir().join(format!("reissbrett-implementation-{}.figcraft", std::process::id()));
+    ex(&mut s, "file.save", json!({"path": path}));
+    let mut back = Session::new();
+    ex(&mut back, "file.open", json!({"path": path}));
+    assert_eq!(crate::implementation::of(back.doc().unwrap(), catalogue), "helper");
+    let _ = std::fs::remove_file(&path);
+    ex(&mut s, "edit.undo", json!({}));
+    assert_eq!(crate::implementation::of(s.doc().unwrap(), catalogue), "unmarked");
+    assert!(s.execute("dev.setImplementation", &json!({"ids": [home], "implementation": "done"})).is_err());
+}

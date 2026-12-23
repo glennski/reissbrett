@@ -208,6 +208,13 @@ fn layer(doc: &Document, id: NodeId, depth: usize, cap: usize, used: &mut Used) 
             out.insert(key.into(), v);
         }
     }
+    // What a frame is for and how far it is: said for screens and for whatever was marked.
+    let top = n.parent.and_then(|p| doc.node(p)).is_some_and(|p| matches!(p.kind, NodeKind::Page { .. } | NodeKind::Section { .. }));
+    if crate::implementation::can_mark(&n.kind) && (top || crate::implementation::mark_of(n).is_some()) {
+        out.insert("implementation".into(), json!(crate::implementation::of(doc, id)));
+        out.insert("devStatus".into(), serde_json::to_value(n.dev_status).unwrap_or(Value::Null));
+        explicit.remove("devStatus");
+    }
     let derived = split(doc, n, &mut explicit);
     let tokens = tokens(doc, n, used);
     let unsupported = limits(n);

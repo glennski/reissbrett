@@ -9,8 +9,11 @@ name = "English"
 
 [ui]
 "AI agents" = "AI agents"
+"App screen" = "App screen"
 "Editing" = "Editing"
 "General" = "General"
+"Helper, don't build" = "Helper, don't build"
+"Implementation" = "Implementation"
 "More categories" = "More categories"
 "Preview agent changes" = "Preview agent changes"
 "Longest build-up per screen" = "Longest build-up per screen"

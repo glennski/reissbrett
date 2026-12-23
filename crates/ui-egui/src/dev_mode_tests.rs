@@ -400,3 +400,20 @@ fn the_inspector_is_wider_than_the_design_panel() {
     let design = u.app.canvas.rect.width();
     assert!(inspect < design - 80.0, "canvas {inspect} beside the inspector, {design} beside the Design panel");
 }
+
+#[test]
+fn the_inspect_tab_marks_a_frame_as_a_screen_or_a_helper() {
+    let mut u = crate::layers_drag_tests::Ui::new(Session::new());
+    u.app.ui.right_tab = crate::RightTab::Inspect;
+    u.ctx.enable_accesskit();
+    let f = marked_frame(&mut u, "Home");
+    let mark = |u: &mut crate::layers_drag_tests::Ui, label: &str| {
+        let button = tree(u).into_iter().find(|n| n.role() == Role::Button && n.label() == Some(label)).expect("the button");
+        click(u, centre(&button));
+        u.frame(vec![]);
+        u.app.session.doc().unwrap().node(f).unwrap().plugin_data.get("reissbrett.implementation").cloned()
+    };
+    assert_eq!(mark(&mut u, "Helper, don't build").as_deref(), Some("helper"));
+    assert_eq!(mark(&mut u, "App screen").as_deref(), Some("screen"));
+    assert_eq!(mark(&mut u, "App screen"), None, "pressed again, the mark is cleared");
+}

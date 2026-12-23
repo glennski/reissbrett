@@ -1,8 +1,8 @@
 # Parity checklist
 
-> **Generated:** 2026-12-15 by `cargo xtask parity`. Do not edit by hand.
+> **Generated:** 2026-12-23 by `cargo xtask parity`. Do not edit by hand.
 
-Reissbrett commands registered for the incumbent's main menu and toolbar (782 commands in the engine).
+Reissbrett commands registered for the incumbent's main menu and toolbar (783 commands in the engine).
 
 **217 / 217 menu items (100.0%)**
 

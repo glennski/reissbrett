@@ -237,7 +237,13 @@ pub fn handover_definitions() -> Vec<Value> {
             "dev_overview",
             "Overview for building",
             "Start here. What there is to build: the pages and their screens (id, size, viewport, layers, links), the components with how often screens use them, the flows (a start screen and what it reaches), the variables and styles, and the output formats (framework and styling, with how far each one goes). Small by design (a few KB), whatever the size of the file.",
-            props(vec![("page", page_schema())]),
+            props(vec![
+                ("page", page_schema()),
+                (
+                    "skipHelpers",
+                    json!({"type": "boolean", "description": "Leave out the frames marked not for implementation (prototype and documentation helpers); they are still listed by id as `helpers`. Unmarked frames stay"}),
+                ),
+            ]),
             &[],
         ),
         definition(

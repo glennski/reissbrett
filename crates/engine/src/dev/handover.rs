@@ -557,9 +557,9 @@ fn screen_json(doc: &Document, id: NodeId) -> Option<Value> {
     }
     let layers = doc.subtree(id).len();
     out["layers"] = json!(layers);
-    if n.dev_status != reissbrett_doc::DevStatus::None {
-        out["devStatus"] = serde_json::to_value(n.dev_status).unwrap_or(Value::Null);
-    }
+    // What it is for (the designer's mark) and, separately, how far it is.
+    out["implementation"] = json!(crate::implementation::of(doc, id));
+    out["devStatus"] = serde_json::to_value(n.dev_status).unwrap_or(Value::Null);
     Some(out)
 }
 
@@ -736,6 +736,10 @@ fn flows_overview(doc: &Document) -> Vec<Value> {
                     if overlay {
                         v["role"] = json!("overlay");
                     }
+                    let mark = crate::implementation::of(doc, id);
+                    if mark != crate::implementation::UNMARKED {
+                        v["implementation"] = json!(mark);
+                    }
                     Some(v)
                 })
                 .collect();
@@ -814,6 +818,8 @@ fn overview(s: &mut Session, p: &Value) -> Result<Value> {
                 .ok_or_else(|| bad("dev.overview", "page: the id or name of a page"))?,
         ),
     };
+    let skip = get(p, "skipHelpers").and_then(Value::as_bool).unwrap_or(false);
+    let helper = |id: NodeId| crate::implementation::of(doc, id) == crate::implementation::HELPER;
     let mut pages = Vec::new();
     let mut listed = 0usize;
     let mut cut = false;
@@ -826,7 +832,12 @@ fn overview(s: &mut Session, p: &Value) -> Result<Value> {
             continue;
         }
         let mut screens = Vec::new();
+        let mut left_out = Vec::new();
         for (id, section) in screens_of(doc, *page) {
+            if skip && helper(id) {
+                left_out.push(id_name(doc, id));
+                continue;
+            }
             if listed >= MAX_LISTED {
                 cut = true;
                 break;
@@ -852,6 +863,9 @@ fn overview(s: &mut Session, p: &Value) -> Result<Value> {
             .map(|c| json!({"id": c.id, "name": c.name, "type": c.kind.type_name()}))
             .collect();
         let mut v = json!({"id": page, "name": pn.name, "screens": screens});
+        if !left_out.is_empty() {
+            v["helpers"] = json!(left_out);
+        }
         if !other.is_empty() {
             v["otherLayers"] = json!(other);
         }
@@ -862,12 +876,20 @@ fn overview(s: &mut Session, p: &Value) -> Result<Value> {
         .take(MAX_LISTED)
         .map(|(g, frames)| json!({"group": g, "frames": frames.iter().filter_map(|f| doc.node(*f).map(|n| json!({"id": f, "name": n.name, "viewport": crate::responsive::viewport_of(n), "width": n.width}))).collect::<Vec<_>>()}))
         .collect();
+    let mut flows = flows_overview(doc);
+    if skip {
+        for f in &mut flows {
+            if let Some(screens) = f.get_mut("screens").and_then(Value::as_array_mut) {
+                screens.retain(|s| s.get("implementation").and_then(Value::as_str) != Some(crate::implementation::HELPER));
+            }
+        }
+    }
     let mut out = json!({
         "version": 1,
         "document": {"name": doc.name, "colorProfile": doc.color_profile.id()},
         "pages": pages,
         "components": components_overview(doc),
-        "flows": flows_overview(doc),
+        "flows": flows,
         "sizesOfOneScreen": groups,
         "tokens": tokens_overview(doc),
         "formats": formats_json(),
@@ -875,6 +897,7 @@ fn overview(s: &mut Session, p: &Value) -> Result<Value> {
             "1. Pick a framework and styling from `formats` and keep them for the whole project.",
             "2. dev_tokens {format}: the design tokens as a stylesheet, once.",
             "3. dev_component {id, framework, styling} for each component in `components` that the screens use: build each once. Only what `role` calls a component or componentSet is shared; a frame that repeats is not one until someone makes it one (component.create).",
+            "Each screen says its `implementation`: build a `screen`, never a `helper` (a prototype or documentation aid; `skipHelpers: true` leaves them out). `unmarked` says nothing either way: ask when in doubt, don't guess from the name.",
             "4. dev_screen {id, framework, styling} for each screen: a picture, the facts the code cannot say (flow, notes, other sizes) and the code. Build it from the components of step 3.",
             "5. Check the result against the design with compare_design. Report what you approximated or could not check.",
         ],
@@ -1170,6 +1193,11 @@ fn screen(s: &mut Session, p: &Value) -> Result<Value> {
             out["outlineTruncated"] = json!(true);
         }
     }
+    if crate::implementation::of(doc, id) == crate::implementation::HELPER {
+        let mut notes = out["notes"].as_array().cloned().unwrap_or_default();
+        notes.insert(0, json!("The designer marked this frame as a prototype or documentation helper, not for implementation: don't build it unless you were asked for exactly this."));
+        out["notes"] = Value::Array(notes);
+    }
     out["facts"] = facts;
     Ok(out)
 }
@@ -1407,7 +1435,7 @@ pub fn specs() -> Vec<CommandSpec> {
         spec!(
             "dev.overview",
             "Handover overview",
-            "{page? (id or name; default every page)} → {version, document, pages [{id, name, screens [{id, name, role, width, height, viewport?, group?, section?, layers, interactions, devStatus?}]}], components [{id, name, type, role, used, properties?, variants?, variantIds?, connectedToCode?}], flows [{name, start, screens}], sizesOfOneScreen, tokens {collections, styles}, formats {code [{framework, styling, default, maturity}], tokens}, howTo}",
+            "{page? (id or name; default every page), skipHelpers? (leave out the frames marked not for implementation; they are listed by id as `helpers`)} → {version, document, pages [{id, name, screens [{id, name, role, implementation (screen|helper|unmarked), devStatus, width, height, viewport?, group?, section?, layers, interactions}]}], components [{id, name, type, role, used, properties?, variants?, variantIds?, connectedToCode?}], flows [{name, start, screens}], sizesOfOneScreen, tokens {collections, styles}, formats {code [{framework, styling, default, maturity}], tokens}, howTo}",
             false,
             overview
         ),

@@ -23,6 +23,11 @@ gets one screen at a time as facts, code and a picture.
   built mobile-first from the frame marked as its mobile version), annotations, components with
   their code connection, fonts, assets, and the prototype: what a layer does on click or hover, which
   screen it reaches, and the flows. `dev.spec` has the same as a `prototype` block per layer.
+- **Say which frames are app screens.** The Inspect tab's Implementation section, and
+  `dev.setImplementation`, mark a frame or section as an app screen or as a helper that isn't to be
+  built. `dev_overview`, `dev_screen` and `design_context` report it as `implementation`
+  (`unmarked` where nobody said) beside the development status, and `dev_overview {skipHelpers: true}`
+  leaves the helpers out. (RSB-30)
 - **Copy prompt for a coding agent.** Edit ▸ Copy as, and the canvas context menu, put words on the
   clipboard that send an agent to these tools with the selected layer's link (`edit.copyForAgent`; it
   needs the clipboard, so it has no headless form).
