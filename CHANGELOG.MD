@@ -203,6 +203,9 @@ gets one screen at a time as facts, code and a picture.
 - **Mobile-first code stretched layers of a fixed size.** A 300 px illustration on the phone filled
   the whole width when desktop states that size without a cap. A layer desktop sizes the same, or one
   placed absolutely, now keeps its width on the phone. (RSB-4)
+- **Layers placed inside a bordered box sat off by the border.** CSS and code output counted the
+  position from inside the border, so a layer at 2 px in a frame with a 1 px stroke came out at
+  3 px. It is now where the design has it. (RSB-4)
 
 ### Known gaps
 - Svelte and Angular output is the static markup of a screen, without state or handlers; the native

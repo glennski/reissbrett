@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use base64::Engine as _;
 
 use super::css::{Tokens, css_decls_for_markup};
-use super::{CodeLang, Ctx, Document, LayoutMode, Node, NodeId, NodeKind, Param, Sizing, indent, num, with_v_if};
+use super::{CodeLang, Ctx, Document, LayoutMode, Node, NodeId, NodeKind, Param, Sizing, border_start, indent, num, with_v_if};
 
 // ------------------------------------------------------------------ HTML and React markup
 
@@ -298,7 +298,9 @@ fn placement_decls(n: &Node, parent: Option<&Node>, root: bool, in_flow: bool) -
         }
     } else {
         let c = n.transform.as_coeffs();
-        decls.push_str(&format!("position: absolute;\nleft: {}px;\ntop: {}px;\n", num(c[4]), num(c[5])));
+        // CSS places it inside the parent's border; the design measures from the outer edge.
+        let (left, top) = parent.map_or((0.0, 0.0), border_start);
+        decls.push_str(&format!("position: absolute;\nleft: {}px;\ntop: {}px;\n", num(c[4] - left), num(c[5] - top)));
         let rot = reissbrett_geom::rotation_degrees(n.transform);
         if rot.abs() > 0.01 {
             decls.push_str(&format!("transform: rotate({}deg);\ntransform-origin: 0 0;\n", num(-rot)));

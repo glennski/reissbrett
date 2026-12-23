@@ -525,3 +525,15 @@ fn the_picture_note_says_where_tailwind_looks_for_the_assets() {
     let css = notes(&mut s, "css");
     assert!(!css.contains("imports Tailwind"), "{css}");
 }
+
+#[test]
+fn a_layer_placed_in_a_bordered_frame_keeps_its_place() {
+    let mut s = Session::new();
+    let battery = idv(&ex(&mut s, "frame.create", json!({"x": 0, "y": 0, "width": 25, "height": 12, "name": "Battery"})));
+    ex(&mut s, "shape.rectangle", json!({"x": 2, "y": 2, "width": 17, "height": 8, "parent": battery}));
+    let before = code(&mut s, battery, "html");
+    assert!(before.contains("left: 2px;") && before.contains("top: 2px;"), "{before}");
+    ex(&mut s, "node.set", json!({"ids": [battery], "props": {"stroke": "#0F172A", "strokeWeight": 1}}));
+    let after = code(&mut s, battery, "html");
+    assert!(after.contains("border: 1px solid") && after.contains("left: 1px;") && after.contains("top: 1px;"), "{after}");
+}

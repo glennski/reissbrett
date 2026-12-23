@@ -465,6 +465,14 @@ fn css_borders(doc: &Document, n: &Node, t: &mut Tokens) -> Vec<(String, String)
         .collect()
 }
 
+/// The widths of the left and top borders [`css_borders`] gives a layer.
+fn border_start(n: &Node) -> (f64, f64) {
+    if matches!(n.kind, NodeKind::Vector { .. }) || stroke_color(n).is_none() {
+        return (0.0, 0.0);
+    }
+    n.stroke.sides.map_or((n.stroke.weight, n.stroke.weight), |[top, _, _, left]| (left.max(0.0), top.max(0.0)))
+}
+
 fn drop_shadow(n: &Node) -> Option<&Shadow> {
     n.effects.iter().filter(|e| e.visible).find_map(|e| match &e.kind {
         EffectKind::DropShadow(s) => Some(s),
