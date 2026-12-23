@@ -31,11 +31,11 @@ pub(crate) use batch_rename::open_batch_rename;
 use color_profile::color_profile_dialog;
 use context_copy::copy_dialog;
 use export::export_dialog;
+pub(crate) use export::{fig_exported, file_saved, motion_exported};
 use find::find_dialog;
 pub use find::{FindResult, FindUi};
 #[cfg(test)]
 pub(crate) use find::{replace_picked, search, step_to};
-pub(crate) use export::{fig_exported, file_saved, motion_exported};
 use html_export::html_export_dialog;
 pub use menu_input::MenuInput;
 use menu_input::menu_input_dialog;
