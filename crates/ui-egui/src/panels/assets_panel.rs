@@ -777,6 +777,16 @@ fn preview(
     act: &mut Option<Act>,
 ) -> Option<Arc<Document>> {
     let id = Id::unique("asset_preview");
+    // egui takes the keyboard from everything below a modal, and a closed preview still counts as
+    // one in the next pass: its tile gets the keyboard in the first pass without.
+    let back = Id::unique("asset_preview_return");
+    if let Some(tile) = ui.data(|d| d.get_temp::<Id>(back)) {
+        if ui.memory(|m| m.top_modal_layer()).is_none() {
+            ui.memory_mut(|m| m.request_focus(tile));
+            ui.data_mut(|d| d.remove::<Id>(back));
+        }
+        ui.ctx().request_repaint();
+    }
     let opening = matches!(act, Some(Act::Preview(..)));
     let ds = session.ds().ok()?;
     let destination = (ds.uid, ds.revision, ds.page, ds.view.cx, ds.view.cy);
@@ -811,7 +821,8 @@ fn preview(
             Some((_, now)) if **now == *p.doc => p.doc = now.clone(),
             _ => {
                 ui.data_mut(|d| d.remove::<Preview>(id));
-                ui.memory_mut(|m| m.request_focus(Id::unique(("asset", &p.tile.0, p.tile.1.0))));
+                ui.data_mut(|d| d.insert_temp(back, Id::unique(("asset", &p.tile.0, p.tile.1.0))));
+                ui.ctx().request_repaint();
                 if act.is_none() {
                     *act = Some(Act::Changed);
                 }
@@ -878,7 +889,8 @@ fn preview(
             *act = Some(Act::Place(p.src, p.variant));
             return Some(p.doc);
         }
-        ui.memory_mut(|m| m.request_focus(Id::unique(("asset", &p.tile.0, p.tile.1.0))));
+        ui.data_mut(|d| d.insert_temp(back, Id::unique(("asset", &p.tile.0, p.tile.1.0))));
+        ui.ctx().request_repaint();
     } else {
         ui.data_mut(|d| d.insert_temp(id, p));
     }

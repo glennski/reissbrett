@@ -133,6 +133,25 @@ fn preview_a_variant_then_cancel_or_insert_and_undo() {
 }
 
 #[test]
+fn closing_the_preview_gives_the_keyboard_back_to_its_tile() {
+    let mut s = Session::new();
+    size_set(&mut s);
+    let mut u = assets(s);
+    for close in ["Cancel", "Escape"] {
+        press(&mut u, "Size options");
+        if close == "Cancel" {
+            press(&mut u, "Cancel");
+        } else {
+            u.frame(stroke(egui::Key::Escape, egui::Modifiers::NONE));
+        }
+        for _ in 0..3 {
+            u.frame(vec![]);
+        }
+        assert_eq!(crate::a11y::focused_name(&u.ctx), "Size options", "after {close}");
+    }
+}
+
+#[test]
 fn enter_on_preview_buttons_only_acts_on_the_preview() {
     use egui::accesskit::{Action, ActionRequest, TreeId};
 
