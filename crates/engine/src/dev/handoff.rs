@@ -70,6 +70,7 @@ pub const READ_COMMANDS: &[&str] = &[
     "component.list",
     "context.get",
     "context.list",
+    "dev.assets",
     "dev.changes",
     "dev.compare",
     "dev.component",

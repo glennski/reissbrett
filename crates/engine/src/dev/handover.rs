@@ -1160,7 +1160,7 @@ fn screen(s: &mut Session, p: &Value) -> Result<Value> {
             notes.push("Mobile first: the classes without a prefix are the mobile frame's, those behind lg: the desktop frame's. Other sizes and the designer's breakpoints are in `facts.responsive` and `facts.notes`.".into());
         }
         if !code.files.is_empty() && code.files.iter().any(|f| f.content.contains("url(./assets/")) {
-            notes.push("Pictures are read from ./assets/<file>: run export_assets {ids: [<this screen>], dir: <the project's assets folder>} and keep the file names (`facts.assets` lists them).".into());
+            notes.push("Pictures are read from ./assets/<file>: get the files with dev_assets {ids: [<this screen>]} (or export_assets with a `dir`, where Reißbrett runs on the machine of your project) and keep the file names (`facts.assets` lists them).".into());
         }
         if bytes_of(&code) <= budget {
             let mut files: Vec<Value> = code.files.iter().map(File::json).collect();

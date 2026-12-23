@@ -561,6 +561,8 @@ fn the_development_endpoint_offers_reads_only_and_a_token_for_it_cannot_edit() {
     let mut human = session("Ada in the browser");
     let p = publish(&mut human, &cfg.data, addr);
     files.add(&ada, "Landing", &p);
+    let theirs = publish(&mut session("Bo"), &cfg.data, addr);
+    files.add(&ids(&cfg).1, "Bo's file", &theirs);
     let (t, _, _) = connect(addr, "mcp.dev");
     let token = access(&t);
     let rpc = |method: &str, params: Value| post_dev(addr, &token, &json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}));
@@ -586,6 +588,12 @@ fn the_development_endpoint_offers_reads_only_and_a_token_for_it_cannot_edit() {
     // The reading commands are the same list with a file named, and nothing is opened for it.
     let commands = |args: Value| rpc("tools/call", json!({"name": "dev_commands", "arguments": args})).json()["result"].clone();
     assert_eq!(commands(json!({"file": p.file, "filter": "dev"})), commands(json!({"filter": "dev"})));
+    // Assets are read from the account's own file, never from another's.
+    let own = rpc("tools/call", json!({"name": "dev_assets", "arguments": {"file": p.file, "ids": [987654]}})).json();
+    assert!(!text(&own["result"]).contains("no file"), "{own}");
+    let foreign = rpc("tools/call", json!({"name": "dev_assets", "arguments": {"file": theirs.file, "ids": [1]}})).json();
+    assert_eq!(foreign["result"]["isError"], true, "{foreign}");
+    assert!(text(&foreign["result"]).contains("no file"), "{foreign}");
     // The token has no scope for the editing endpoint.
     let denied = post(addr, &token, None, &json!({"jsonrpc": "2.0", "id": 1, "method": "ping"}));
     assert_eq!(denied.status, 403);

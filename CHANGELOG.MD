@@ -33,6 +33,10 @@ gets one screen at a time as facts, code and a picture.
   used more than once in `definitions`, each instance as what differs from it. `fields`, `derived`,
   `absoluteBounds`, `modes` and `aliases` choose more or less; `truncated.remaining` names the layers
   still to ask for. Without `compact` the answer is as before. (RSB-28)
+- **Get a design's pictures over the connection.** `dev_assets` (command `dev.assets`), in the full
+  and the read-only development profile, returns the images and SVGs of a screen as files under the
+  names the generated code uses, without writing anything on Reißbrett's side; `implement_design` and
+  the code notes point to it. (RSB-2)
 - **Copy prompt for a coding agent.** Edit ▸ Copy as, and the canvas context menu, put words on the
   clipboard that send an agent to these tools with the selected layer's link (`edit.copyForAgent`; it
   needs the clipboard, so it has no headless form).

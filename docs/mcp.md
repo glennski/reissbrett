@@ -899,6 +899,17 @@ and hidden layers stay out. It reads what `inspect.assets` finds, up to 200 laye
 Fonts are never exported. The file holds only family and style names, and `design_context` lists them
 under `fonts`. Their licences are for the project to check.
 
+**Over a connection: `dev_assets {ids, files?, maxBytes?}`** (the command `dev.assets`, in the full
+and the read-only profile) gives the same files under the same names as data, for an agent whose
+project is on another machine than Reißbrett. `ids` are the layers to read, usually a screen. The
+answer is a JSON manifest (`assets` with `file`, `mimeType`, `bytes`, `source`, `adjustments`,
+`layers`; `skipped`), then one embedded resource per file, `reissbrett://asset/<file>`, holding its
+bytes as `blob` (base64) or an SVG as `text`; write them into the project under `file`. Nothing is
+written by Reißbrett and the document doesn't change. An answer holds 4 MiB of file data
+(`maxBytes`, at most 7 MiB): what didn't fit is listed in `remaining` (ask again with `files`), a
+file too large for `maxBytes` in `tooLarge` with its size and why, a name that isn't one of the
+layers' files in `unknown`.
+
 ### Visual verification
 
 `compare_design` (the command `inspect.compare {id?, path | data}`) checks a built page against the
@@ -941,7 +952,7 @@ difference to the layer under it.
 
 The `implement_design` prompt takes an agent through building the selected design in a codebase with
 the handover tools below, `component_mappings` and `sync_mappings` to reuse connected components,
-`export_assets` for the files, the annotations and `responsive` for what the design states beyond its
+`dev_assets` (or `export_assets`) for the files, the annotations and `responsive` for what the design states beyond its
 size, and `compare_design` to check the result. It takes the `framework` and `styling` the project
 uses (default: ask the project). It tells the agent to ask when nothing is selected and before
 changing the design, and to report what it approximated, assumed or couldn't check instead of
@@ -949,9 +960,9 @@ presenting it as done.
 
 ### Handing a design over to code
 
-Four tools hand a design over in pieces a client can read, in the full profile (`/mcp`) and in the
+Five tools hand a design over in pieces a client can read, in the full profile (`/mcp`) and in the
 read-only profile (`/mcp/dev`) alike, under the same names. They are the commands `dev.overview`,
-`dev.screen`, `dev.component` and `dev.tokens` (read-only; the CLI and the control channel run them
+`dev.screen`, `dev.component`, `dev.tokens` and `dev.assets` (read-only; the CLI and the control channel run them
 too). `design_context` stays the raw layer tree; a screen of a few hundred layers is more than an
 agent client reads in one answer (Claude Code stops at about 25,000 tokens), so these tools size
 their answers to about 60,000 bytes (`maxBytes`) and never cut a tree from the top.
@@ -959,6 +970,7 @@ their answers to about 60,000 bytes (`maxBytes`) and never cut a tree from the t
 | Tool | What it gives |
 |---|---|
 | `dev_overview` | The pages and their screens (id, size, viewport, layers, links), the components with how often screens use them, the flows (start screen and what it reaches), the variables and styles, and the output formats with how far each goes. A few KB, whatever the file's size. |
+| `dev_assets` | The pictures and vectors of a screen as data, under the names the code uses: see [Asset handoff](#asset-handoff). |
 | `dev_tokens` | The variables as `css` (custom properties), `scss` (variables plus the `:root` block), `tailwind` (`@theme`), `dtcg`, `json` or `dart`, in every mode. Ask once, keep it: the code of the screens uses these names. |
 | `dev_component` | A component, its set or an instance: properties, variants, where screens use it, the code connection and the code for it (React: the shared definition with its props). |
 | `dev_screen` | One frame: `facts` (size, responsive context, annotations, components with their code connection, fonts, prototype links and flows, assets to export), the code as `files`, and a PNG of the screen to compare with (`image: false` leaves it out). A screen over `maxBytes` comes as `parts`, the frames it is made of with their size; ask for each by its `id`. Without a `framework` it returns the layer outline only. |
@@ -1010,7 +1022,7 @@ Some details an agent can rely on: a frame with a grid layout is written as a CS
 tracks; a layer that fills its parent takes its size from the parent and states no width of its own;
 a layer with a positioned child gets `position: relative`; three or more identical siblings in
 Tailwind are one list (`Array.from`); image fills point at `./assets/<hash>.<ext>`, the files
-`export_assets` writes; a variable the design uses keeps its plain name, the primitive it points at
+`dev_assets` returns and `export_assets` writes; a variable the design uses keeps its plain name, the primitive it points at
 takes a suffix. With `responsive` (default) a React and Tailwind screen is built mobile-first from
 the frame the designer marked as its mobile version. Every answer carries `notes` telling the agent
 the code is a reference to adapt to the project. `dev_screen`'s picture needs a backend that can

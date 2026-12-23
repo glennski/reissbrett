@@ -170,3 +170,58 @@ fn a_picture_is_all_the_read_only_profile_may_render() {
     assert!(ro.call("ui.render", json!({"ids": [id], "path": "x.png"})).is_err(), "a file is not written");
     assert!(ro.screenshot_png().is_err(), "a window is not captured");
 }
+
+#[test]
+fn a_reader_gets_a_screens_pictures_and_vectors_as_files() {
+    let mut s = dev_server();
+    let run =
+        |s: &mut Server, command: &str, params: Value| s.backend().call("engine.execute", json!({"command": command, "params": params})).unwrap();
+    let screen = run(&mut s, "frame.create", json!({"x": 0, "y": 0, "width": 300, "height": 200, "name": "Home"}))["id"].as_u64().unwrap();
+    // A 2 × 2 PNG.
+    let png = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEklEQVR4nGM4ocHFpXGCAUIBABtmA+nfRTH2AAAAAElFTkSuQmCC";
+    let photo = run(&mut s, "image.place", json!({"data": png}))["id"].clone();
+    run(&mut s, "node.reparent", json!({"ids": [photo], "parent": screen}));
+    let mark = run(&mut s, "shape.ellipse", json!({"x": 10, "y": 10, "width": 24, "height": 24}))["id"].clone();
+    run(&mut s, "node.reparent", json!({"ids": [mark], "parent": screen}));
+    run(&mut s, "export.add", json!({"ids": [mark], "setting": {"format": "svg"}}));
+    let docs = text(&tool(&mut s, "dev_read", json!({"command": "doc.list"})));
+    let document = docs[0]["id"].clone();
+    let state = |s: &mut Server| text(&tool(s, "dev_target", json!({"document": document, "ids": [screen]})));
+    let before = state(&mut s);
+
+    let reply = tool(&mut s, "dev_assets", json!({"document": document, "ids": [format!("figcraft://node/{screen}")]}));
+    assert!(reply["result"]["isError"] != true, "{reply}");
+    let manifest = text(&reply);
+    let listed = manifest["assets"].as_array().cloned().unwrap_or_default();
+    assert_eq!(listed.len(), 2, "{manifest}");
+    let files: Vec<&Value> = reply["result"]["content"].as_array().into_iter().flatten().filter(|c| c["type"] == "resource").collect();
+    assert_eq!(files.len(), 2, "{reply}");
+    let of = |mime: &str| {
+        let entry = listed.iter().find(|a| a["mimeType"] == mime).unwrap_or_else(|| panic!("no {mime}: {manifest}"));
+        let name = entry["file"].as_str().unwrap_or_default();
+        let file = files.iter().find(|f| f["resource"]["uri"] == format!("reissbrett://asset/{name}"));
+        (entry.clone(), file.map(|f| f["resource"].clone()).unwrap_or_default())
+    };
+    let (picture, resource) = of("image/png");
+    assert_eq!(resource["blob"], png, "the original bytes");
+    assert!(picture.get("data").is_none(), "the manifest doesn't carry the bytes twice: {picture}");
+    let (vector, resource) = of("image/svg+xml");
+    let svg = resource["text"].as_str().unwrap_or_default();
+    assert!(svg.contains("<svg"), "{resource}");
+    assert_eq!(vector["bytes"].as_u64(), Some(svg.len() as u64));
+
+    // The names are the ones the React code reads.
+    let code = tool(&mut s, "dev_screen", json!({"document": document, "id": screen, "framework": "react", "styling": "tailwind", "image": false}));
+    let want = format!("./assets/{}", picture["file"].as_str().unwrap_or_default());
+    assert!(code["result"]["content"].to_string().contains(&want), "{want}: {code}");
+
+    // Only what is asked for; what doesn't exist or fit is said.
+    let some = text(&tool(&mut s, "dev_assets", json!({"document": document, "ids": [screen], "files": [picture["file"], "gone.png"]})));
+    assert_eq!(some["assets"].as_array().map(Vec::len), Some(1), "{some}");
+    assert_eq!(some["unknown"], json!(["gone.png"]));
+    let none = tool(&mut s, "dev_assets", json!({"document": document, "ids": [screen], "dir": "out"}));
+    assert_eq!(none["result"]["isError"], true, "there is nowhere to write to: {none}");
+    let unnamed = tool(&mut s, "dev_assets", json!({"ids": [screen]}));
+    assert_eq!(unnamed["result"]["isError"], true, "{unnamed}");
+    assert_eq!(state(&mut s), before, "reading leaves the document as it was");
+}

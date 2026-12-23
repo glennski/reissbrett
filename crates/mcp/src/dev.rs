@@ -29,6 +29,7 @@ pub const DEV_TOOLS: &[&str] = &[
     "dev_overview",
     "dev_screen",
     "dev_component",
+    "dev_assets",
     "dev_tokens",
     "dev_target",
     "dev_spec",
@@ -38,9 +39,9 @@ pub const DEV_TOOLS: &[&str] = &[
     "dev_commands",
 ];
 
-/// The tools that hand a design over to be built: the same four, with the same names, in the
+/// The tools that hand a design over to be built: the same five, with the same names, in the
 /// development profile and in the full one, so an agent works the same on either route.
-pub const HANDOVER_TOOLS: &[&str] = &["dev_overview", "dev_screen", "dev_component", "dev_tokens"];
+pub const HANDOVER_TOOLS: &[&str] = &["dev_overview", "dev_screen", "dev_component", "dev_assets", "dev_tokens"];
 
 /// What `initialize` tells an agent of this profile.
 pub const INSTRUCTIONS: &str = "This is Reißbrett's read-only development profile: you read a design to build it in code, and \
@@ -52,7 +53,8 @@ framework and styling if they did not say (react with tailwind is the default; c
 leptos and the native frameworks exist), then dev_tokens once (the variables as CSS, SCSS, Tailwind, DTCG, JSON or Dart), dev_component \
 for every component the screen uses, and dev_screen per screen: it returns the layer facts (size, responsive context, notes, fonts, the \
 prototype links and flows, assets), the code as files, and a picture to compare with. A screen that is too big comes as `parts`: ask for \
-each part by its `id`. Treat the code as a reference, not as the final text: read its `notes`. Give the picture and the code the same \
+each part by its `id`. The pictures and vectors a screen lists come from dev_assets {ids: [<screen>]}, as data under the \
+names the code uses: write them into your project (the profile writes no files). Treat the code as a reference, not as the final text: read its `notes`. Give the picture and the code the same \
 weight, and do not invent what a block calls `missing`. dev_target says which of the layers \
 you named exist and which file state (branch, revision) answers. dev_spec returns, per layer, blocks for layout, typography, \
 appearance, tokens (the alias chain and the value in every mode), component with its code mapping, states, notes and motion: each \
@@ -211,7 +213,7 @@ fn framework_props() -> Vec<(&'static str, Value)> {
     ]
 }
 
-/// The four tools that hand a design over, as `tools/list` has them. The full profile adds them
+/// The tools that hand a design over, as `tools/list` has them. The full profile adds them
 /// to its own list; both name the file the same way.
 pub fn handover_definitions() -> Vec<Value> {
     let mut screen = vec![
@@ -259,6 +261,20 @@ pub fn handover_definitions() -> Vec<Value> {
             "One component ready to build: its properties and variants, where screens use it, the code connection if there is one, and the code in the framework and styling asked for (the variants as props). Build it once, then use it for every instance a screen places.",
             props(component),
             &["id"],
+        ),
+        definition(
+            "dev_assets",
+            "Hand over the assets",
+            "The pictures and vectors of layers (a screen's id) as data, under the file names the code from dev_screen uses (`./assets/<file>`) and `facts.assets` lists: a JSON manifest (file, mimeType, bytes, source, adjustments), then one embedded resource per file with its bytes (`blob`, base64) or SVG text, for you to write into the project. Nothing is written by Reißbrett. What doesn't fit one answer is in `remaining`: ask again with `files`. An `adjustments` entry is what code has to apply to the original picture.",
+            props(vec![
+                ("ids", ids_schema()),
+                ("files", json!({"type": "array", "items": {"type": "string"}, "description": "Only these file names (from a manifest)"})),
+                (
+                    "maxBytes",
+                    json!({"type": "integer", "minimum": 1000, "maximum": 7340032, "description": "The most file data in one answer (default 4 MiB)"}),
+                ),
+            ]),
+            &["ids"],
         ),
         definition(
             "dev_tokens",
@@ -446,10 +462,17 @@ pub fn handover(b: &mut dyn Backend, name: &str, a: &Map<String, Value>) -> Resu
     for k in ["document", "branch", "image"] {
         params.remove(k);
     }
+    let link = |v: &Value| layer_id(v).ok_or("`id` is a layer id or a figcraft://node/{id} link");
     if let Some(v) = params.get("id").cloned() {
-        params.insert("id".into(), json!(layer_id(&v).ok_or("`id` is a layer id or a figcraft://node/{id} link")?));
+        params.insert("id".into(), json!(link(&v)?));
+    }
+    if let Some(Value::Array(list)) = params.get("ids").cloned() {
+        params.insert("ids".into(), json!(list.iter().map(link).collect::<Result<Vec<_>, _>>()?));
     }
     let value = exec(b, &command, Value::Object(params))?;
+    if name == "dev_assets" {
+        return Ok(files_result(value));
+    }
     let mut out = ToolResult::json(&value);
     let wants_image = name == "dev_screen" && !matches!(a.get("image"), Some(Value::Bool(false))) && value.get("files").is_some();
     if wants_image && let Some(id) = a.get("id").and_then(layer_id) {
@@ -470,6 +493,26 @@ pub fn handover(b: &mut dyn Backend, name: &str, a: &Map<String, Value>) -> Resu
         }
     }
     Ok(out)
+}
+
+/// `dev.assets` as content blocks: the manifest, then each file as an embedded resource, which a
+/// client can save without the model copying base64.
+fn files_result(mut manifest: Value) -> ToolResult {
+    let mut files = Vec::new();
+    for asset in manifest.get_mut("assets").and_then(Value::as_array_mut).into_iter().flatten().filter_map(Value::as_object_mut) {
+        let name = asset.get("file").and_then(Value::as_str).unwrap_or_default();
+        let mut resource = json!({"uri": format!("reissbrett://asset/{name}"), "mimeType": asset.get("mimeType")});
+        if let Some(text) = asset.remove("text") {
+            resource["text"] = text;
+        }
+        if let Some(data) = asset.remove("data") {
+            resource["blob"] = data;
+        }
+        files.push(json!({"type": "resource", "resource": resource}));
+    }
+    let mut out = ToolResult::json(&manifest);
+    out.content.extend(files);
+    out
 }
 
 /// A handover tool of the development profile: on the file (and branch) it names, read-only.
@@ -543,7 +586,7 @@ pub fn call_tool(b: &mut dyn Backend, name: &str, args: &Value) -> ToolResult {
         return ToolResult::error(e);
     }
     let r = match name {
-        "dev_overview" | "dev_screen" | "dev_component" | "dev_tokens" => handover_in_file(b, name, &a),
+        "dev_overview" | "dev_screen" | "dev_component" | "dev_tokens" | "dev_assets" => handover_in_file(b, name, &a),
         "dev_target" => dev_command(b, "dev.target", &a),
         "dev_spec" => dev_command(b, "dev.spec", &a),
         "dev_preview" => dev_command(b, "dev.preview", &a),
