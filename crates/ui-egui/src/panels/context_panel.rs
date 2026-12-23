@@ -70,6 +70,19 @@ pub struct CardDrag {
     pub moved: bool,
 }
 
+/// A card being resized on the canvas.
+#[derive(Clone, Copy, Debug)]
+pub struct CardResize {
+    pub id: u64,
+    /// Where the press began (screen).
+    pub from: egui::Pos2,
+    /// The card's size then, and now (screen points).
+    pub start: egui::Vec2,
+    pub size: egui::Vec2,
+    /// Which of width and height the handle changes (1 or 0).
+    pub axes: egui::Vec2,
+}
+
 /// What a copy of the file keeps of its context entries (the Save a copy dialog).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CopyKind {
@@ -100,6 +113,7 @@ pub struct ContextUi {
     /// leaves the keyboard on the card, where the arrows move it and Enter opens it.
     pub card_focus: Option<u64>,
     pub drag: Option<CardDrag>,
+    pub resize: Option<CardResize>,
     /// The Save a copy dialog: which kind of copy is picked while it is open.
     pub copy: Option<CopyKind>,
     /// A copy that leaves the entries out also writes each text as a `.md` file beside it.

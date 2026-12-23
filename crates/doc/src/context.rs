@@ -18,6 +18,21 @@ pub const MAX_CONTEXT_ENTRIES: usize = 1000;
 pub const MAX_CONTEXT_TITLE: usize = 200;
 /// Longest Markdown text, in bytes.
 pub const MAX_CONTEXT_MARKDOWN: usize = 64 * 1024;
+/// The size of a card that states none, and the smallest and largest it can be given: `[width,
+/// height]` in screen points (a card does not scale with the zoom).
+pub const CONTEXT_CARD_SIZE: [f64; 2] = [440.0, 198.0];
+pub const CONTEXT_CARD_MIN: [f64; 2] = [240.0, 160.0];
+pub const CONTEXT_CARD_MAX: [f64; 2] = [1200.0, 1000.0];
+
+/// `size` within [`CONTEXT_CARD_MIN`] and [`CONTEXT_CARD_MAX`].
+pub fn clamp_card_size([w, h]: [f64; 2]) -> [f64; 2] {
+    [w.clamp(CONTEXT_CARD_MIN[0], CONTEXT_CARD_MAX[0]), h.clamp(CONTEXT_CARD_MIN[1], CONTEXT_CARD_MAX[1])]
+}
+
+/// A size that can't be read is no size (the entry is kept and its card has the default one).
+fn lenient_size<'de, D: Deserializer<'de>>(d: D) -> Result<Option<[f64; 2]>, D::Error> {
+    Ok(serde_json::from_value(Value::deserialize(d)?).ok())
+}
 
 /// Where an entry is kept.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -54,6 +69,17 @@ pub struct ContextEntry {
     #[serde(default)]
     pub markdown: String,
     pub placement: ContextPlacement,
+    /// The card's `[width, height]` once it was resized (see [`Self::card_size`]). It belongs to
+    /// the entry, so placing, linking and returning to the rail keep it.
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "lenient_size")]
+    pub size: Option<[f64; 2]>,
+}
+
+impl ContextEntry {
+    /// The card's `[width, height]`: its own, else [`CONTEXT_CARD_SIZE`].
+    pub fn card_size(&self) -> [f64; 2] {
+        clamp_card_size(self.size.unwrap_or(CONTEXT_CARD_SIZE))
+    }
 }
 
 /// Where an entry is now, once its page or layer is looked up.

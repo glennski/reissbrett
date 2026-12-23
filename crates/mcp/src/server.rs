@@ -59,7 +59,7 @@ design.assert {failOn, minScore} is a read-only CI gate. \
 Context: the document carries Markdown context entries (design principles, tone, notes on a frame) that you should \
 read before designing. context.list {node} returns the document-wide entries plus those bound to a layer and its \
 ancestors (each with a relation); context.list {page} returns a page's cards; context.get {id} returns one entry's \
-Markdown text. context.add, context.edit, context.bind, context.place, context.toRail and context.remove change them. \
+Markdown text. context.add, context.edit, context.bind, context.place, context.resize, context.toRail and context.remove change them. \
 Motion: keyframe animation lives in clips of tracks (a layer and a property: x, y, width, height, rotation, \
 opacity, cornerRadius, fill, fontSize) of keyframes with an easing. motion.list shows them, motion.keyframe.set {clip, \
 node, property, time, value, easing} sets one, motion.evaluate {clip, time} reads the values as of a time without \

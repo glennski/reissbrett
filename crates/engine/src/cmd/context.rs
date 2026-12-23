@@ -11,7 +11,7 @@
 //! [`loss`] lists what that drops (`context.loss`), and `context.export` writes each text as `.md`.
 
 use reissbrett_doc::{
-    ContextEntry, ContextPlacement, ContextSite, Document, MAX_CONTEXT_ENTRIES, MAX_CONTEXT_MARKDOWN, MAX_CONTEXT_TITLE, NodeId, geom,
+    ContextEntry, ContextPlacement, ContextSite, Document, MAX_CONTEXT_ENTRIES, MAX_CONTEXT_MARKDOWN, MAX_CONTEXT_TITLE, NodeId, context, geom,
 };
 use serde_json::{Value, json};
 
@@ -155,6 +155,11 @@ pub fn entry_json(doc: &Document, e: &ContextEntry, full: bool) -> Value {
             v["x"] = json!(x);
             v["y"] = json!(y);
         }
+    }
+    if v.get("x").is_some() {
+        let [width, height] = e.card_size();
+        v["width"] = json!(width);
+        v["height"] = json!(height);
     }
     if v.get("target").is_none()
         && let ContextPlacement::Layer { target, .. } = &e.placement
@@ -307,7 +312,7 @@ pub fn specs() -> Vec<CommandSpec> {
                     ContextPlacement::Rail
                 };
                 let n = s.doc_mut()?.new_context_id();
-                s.doc_mut()?.context.push(ContextEntry { id: n, title, markdown, placement });
+                s.doc_mut()?.context.push(ContextEntry { id: n, title, markdown, placement, size: None });
                 let doc = s.doc()?;
                 let e = doc.context_entry(n).ok_or_else(|| bad(cmd, "entry vanished"))?;
                 Ok(json!({"id": n, "entry": entry_json(doc, e, true)}))
@@ -423,6 +428,34 @@ pub fn specs() -> Vec<CommandSpec> {
                     _ => return Err(bad(cmd, format!("context entry {n} is only in the rail; place it on the canvas first"))),
                 };
                 put(s, cmd, n, placement)?;
+                ok()
+            }
+        ),
+        spec!(
+            "context.resize",
+            "Resize context card",
+            "{id, width?, height? (screen points, at least one; kept within 240×160 and 1200×1000)}  → the card's size, saved with the entry (default 440×198)",
+            true,
+            |s, p| {
+                let cmd = "context.resize";
+                let n = req_entry(cmd, s, p)?;
+                let doc = s.doc()?;
+                let e = doc.context_entry(n).ok_or_else(|| bad(cmd, "no entry"))?;
+                if site_point(doc, e).is_none() {
+                    return Err(bad(cmd, format!("context entry {n} is only in the rail; place it on the canvas first")));
+                }
+                let (width, height) = (num(p, "width"), num(p, "height"));
+                if width.is_none() && height.is_none() {
+                    return Err(bad(cmd, "give `width` or `height` as a number"));
+                }
+                let [w, h] = e.card_size();
+                let size = context::clamp_card_size([width.unwrap_or(w), height.unwrap_or(h)]);
+                // The size it already has is no edit (and no undo step).
+                if size != [w, h]
+                    && let Some(e) = s.doc_mut()?.context_entry_mut(n)
+                {
+                    e.size = Some(size);
+                }
                 ok()
             }
         ),

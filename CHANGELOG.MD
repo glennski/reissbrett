@@ -41,6 +41,9 @@ gets one screen at a time as facts, code and a picture.
   `dev_screen` and `dev_assets` say the `revision` they read; with `expectRevision` a later call is
   refused, naming the revision now, if the design changed in between, and a screen's facts, code and
   picture are always of the same one. (RSB-3)
+- **Resize context cards.** A card on the canvas is resized at its right or bottom edge or its
+  corner grip (with the grip focused, the arrow keys), in one undo step, and keeps the size with the
+  file. CLI and MCP: `context.resize`. (RSB-6)
 - **Copy prompt for a coding agent.** Edit ▸ Copy as, and the canvas context menu, put words on the
   clipboard that send an agent to these tools with the selected layer's link (`edit.copyForAgent`; it
   needs the clipboard, so it has no headless form).
@@ -56,6 +59,9 @@ gets one screen at a time as facts, code and a picture.
   they are and are told apart by ids; `facts.components` lists each instance with its variant,
   properties, overrides and code connection. The `implement_design` prompt and the copied agent prompt
   ask for a selected component as a component, and for a screen's components before its code. (RSB-1)
+- **Context cards look like the design.** A card is larger (440×198 screen points until resized),
+  with an icon tile, the title, where it sits, the text and an Edit button. Cards of existing files
+  take the new default size at their stored position. (RSB-6)
 - **The read-only development profile may render a picture.** `ui.render` without a `path` is allowed
   there, so `dev_screen` can attach a PNG; writing a file or capturing a window is still refused.
 - **`design_context` points at the new tools** in its description, and names the page the layers are

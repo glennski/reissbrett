@@ -2130,6 +2130,11 @@ returning keep `id`, title and text, and each is one undo step. When the page or
 deleted the entry reads as `rail` with `detached: true` (and `boundTo`) and is kept; undoing the delete
 brings the card back. `context.show {id}` switches to the card's page and centres it.
 
+A card is 440×198 screen points until `context.resize {id, width?, height?}` gives it another size
+(kept within 240×160 and 1200×1000; one undo step; in the app the right and bottom edges and the
+corner grip). The size belongs to the entry, so placing, linking and returning it to the rail keep it,
+and an entry on a canvas reports it as `width` and `height`.
+
 `context.get {id}` returns one entry with its whole Markdown text. `context.list {placement?, page?,
 node?, query?, full?}` returns `{entries}` with a text preview (the whole text with `full`): `page`
 lists a page's cards, free and bound; `node` answers "what applies to this layer": the document-wide

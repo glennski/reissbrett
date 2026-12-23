@@ -93,10 +93,11 @@ fn show_on_canvas_switches_the_page_and_brings_the_card_into_view() {
 fn a_bound_card_follows_its_layer_and_the_entry_stays_when_the_layer_goes() {
     let (mut u, _, f) = ui_with_entries();
     let (before, _) = node(&mut u, "Note").expect("the bound card is on the canvas");
-    ex(&mut u.app.session, "node.set", json!({"id": f, "props": {"x": 300}}));
+    // To the left: a card right of the layer may already be held at the canvas's edge.
+    ex(&mut u.app.session, "node.set", json!({"id": f, "props": {"x": -300}}));
     u.frame(vec![]);
     let (after, _) = node(&mut u, "Note").expect("still there");
-    assert!(after.x > before.x + 50.0, "the card moved with its layer: {before:?} to {after:?}");
+    assert!(after.x < before.x - 50.0, "the card moved with its layer: {before:?} to {after:?}");
     ex(&mut u.app.session, "edit.delete", json!({"ids": [f]}));
     u.frame(vec![]);
     assert!(node(&mut u, "Note").is_none(), "the card left the canvas with its layer");
@@ -150,7 +151,7 @@ fn a_card_at_the_canvas_edge_stays_inside_the_canvas() {
     u.ctx.enable_accesskit();
     u.frame(vec![]);
     let canvas = u.app.canvas.rect;
-    // Pan so that the card's corner sits 100 points inside the right edge, so that its 232 point width would cross it of the canvas.
+    // Pan so that the card's corner sits 100 points inside the right edge, so that its width would cross the edge.
     let p = u.app.to_page(egui::pos2(canvas.max.x - 100.0, canvas.min.y + 60.0));
     let id = u.app.session.doc().unwrap().context[0].id;
     ex(&mut u.app.session, "context.move", json!({"id": id, "x": p.x, "y": p.y}));
@@ -368,4 +369,47 @@ fn switching_between_formatted_and_markdown_keeps_what_was_typed_and_its_marks()
         assert_eq!(c["mode"], json!(if markdown { "markdown" } else { "formatted" }));
         assert_eq!(c["text"], typed, "no view changes the text");
     }
+}
+
+/// Dragging the corner grip resizes the card (one command, one undo step); dragging in its text
+/// moves and resizes nothing; the focused grip resizes with the arrows.
+#[test]
+fn a_card_is_resized_by_its_grip_and_not_moved_by_its_text() {
+    let mut s = Session::new();
+    let id = ex(&mut s, "context.add", json!({"title": "Plan", "markdown": "some words to select here", "x": 0, "y": 0}))["id"].as_u64().unwrap();
+    let mut u = Ui::new(s);
+    u.ctx.enable_accesskit();
+    let p = u.app.to_page(u.app.canvas.rect.min + egui::vec2(80.0, 80.0));
+    ex(&mut u.app.session, "context.move", json!({"id": id, "x": p.x, "y": p.y}));
+    for _ in 0..3 {
+        u.frame(vec![]);
+    }
+    let entry = |u: &Ui| u.app.session.doc().unwrap().context_entry(id).unwrap().clone();
+    let drag = |u: &mut Ui, from: Pos2, by: egui::Vec2| {
+        u.frame(vec![Event::PointerMoved(from)]);
+        u.button(from, true);
+        for k in [0.5, 1.0] {
+            u.frame(vec![Event::PointerMoved(from + by * k)]);
+        }
+        u.button(from + by, false);
+        for _ in 0..2 {
+            u.frame(vec![]);
+        }
+    };
+    let before = entry(&u);
+    // Below the header, where the text is.
+    let text = u.app.to_screen(p.x, p.y) + egui::vec2(40.0, 90.0);
+    drag(&mut u, text, egui::vec2(60.0, 0.0));
+    assert_eq!((entry(&u).placement, entry(&u).size), (before.placement.clone(), None), "selecting text moves nothing");
+    let undo = u.app.session.ds().unwrap().history.undo.len();
+    let (grip, _) = node(&mut u, "Resize Plan").expect("the corner grip");
+    drag(&mut u, grip, egui::vec2(60.0, 40.0));
+    assert_eq!(entry(&u).size, Some([500.0, 238.0]));
+    assert_eq!(entry(&u).placement, before.placement, "resizing does not move it");
+    assert_eq!(u.app.session.ds().unwrap().history.undo.len(), undo + 1, "one drag is one undo step");
+    u.ctx.memory_mut(|m| m.request_focus(egui::Id::unique(("context_card_corner", id))));
+    u.frame(vec![]);
+    u.frame(vec![key(egui::Key::ArrowRight)]);
+    u.frame(vec![]);
+    assert_eq!(entry(&u).size, Some([508.0, 238.0]), "the arrows resize");
 }
