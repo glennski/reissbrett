@@ -501,6 +501,15 @@ pub(crate) fn merge(mobile: Option<&[(String, String)]>, desktop: &[(String, Str
     out
 }
 
+/// A layer a rule styles (`true`: its vector's inner picture).
+type Styled = (NodeId, bool);
+
+/// Classes by the CSS property each sets.
+type Classes = Vec<(String, String)>;
+
+/// A rule of a walk (its path, class and declarations) and the layer it styles.
+type Rule<'a> = (&'a (String, String, String), Option<Styled>);
+
 /// A Tailwind walk: the markup, its rules by path and the class each layer got.
 struct Walk {
     markup: String,
@@ -528,7 +537,7 @@ fn walk(doc: &Document, id: NodeId, lang: CodeLang, calls: bool, union: Option<(
 
 impl Walk {
     /// The layer each rule styles (`true`: a vector's inner picture), in the rules' order.
-    fn layers(&self) -> Vec<Option<(NodeId, bool)>> {
+    fn layers(&self) -> Vec<Option<Styled>> {
         let by_class: HashMap<&str, NodeId> = self.classes.iter().map(|(n, c)| (c.as_str(), *n)).collect();
         let by_path: HashMap<&str, NodeId> = self.rules.iter().filter_map(|(p, c, _)| Some((p.as_str(), *by_class.get(c.as_str())?))).collect();
         self.rules
@@ -570,9 +579,9 @@ pub(crate) fn page(doc: &Document, id: NodeId, mobile: Option<NodeId>, calls: bo
     let desktop = walk(doc, id, CodeLang::React, calls, Some((&union, union.apart(side.iter()))));
     let layers = desktop.layers();
     // Each layer's mobile classes, under the layer of the tree written.
-    let small: Option<HashMap<(NodeId, bool), Vec<(String, String)>>> = mobile.zip(side.as_ref()).map(|(m, side)| {
+    let small: Option<HashMap<Styled, Classes>> = mobile.zip(side.as_ref()).map(|(m, side)| {
         let theirs = walk(doc, m, CodeLang::React, calls, None);
-        let found: HashMap<(NodeId, bool), Vec<(String, String)>> =
+        let found: HashMap<Styled, Classes> =
             theirs.layers().into_iter().zip(&theirs.rules).filter_map(|(l, (_, _, d))| Some((l?, classes(d)))).collect();
         let pairs: HashMap<NodeId, NodeId> = side.pairs.iter().copied().collect();
         layers
@@ -594,7 +603,7 @@ pub(crate) fn page(doc: &Document, id: NodeId, mobile: Option<NodeId>, calls: bo
     };
     let mut markup = desktop.markup.clone();
     // Longest class names first, so "card" never rewrites inside "card-2"'s attribute.
-    let mut rules: Vec<(&(String, String, String), Option<(NodeId, bool)>)> = desktop.rules.iter().zip(layers.iter().copied()).collect();
+    let mut rules: Vec<Rule> = desktop.rules.iter().zip(layers.iter().copied()).collect();
     rules.sort_by_key(|((_, c, _), _)| std::cmp::Reverse(c.len()));
     let paths: Vec<&str> = desktop.rules.iter().map(|(p, _, _)| p.as_str()).collect();
     for ((path, class, decls), layer) in rules {
