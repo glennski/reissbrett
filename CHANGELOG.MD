@@ -36,6 +36,10 @@ gets one screen at a time as facts, code and a picture.
   on instead of the page the workspace shows.
 
 ### Fixed
+- **Galleries showed up as screens of a flow.** A click that only swaps a component's variant or
+  scrolls no longer adds a screen to the flows of `dev_overview` and `dev_screen`. Overlay frames say
+  `role: "overlay"`, every prototype action says what its target is, and a link defined on a main
+  component now counts for the screens that place it. (RSB-9)
 - **Listing commands with a file named failed.** `list_commands` and `dev_commands` now take `file`
   or `document` like the other MCP tools. The command catalogue is the same for every file, so they
   open and switch nothing. (RSB-27)

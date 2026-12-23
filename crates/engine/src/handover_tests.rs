@@ -139,6 +139,49 @@ fn what_a_layer_does_when_clicked_is_in_the_facts() {
 }
 
 #[test]
+fn a_flow_holds_the_screens_and_overlays_it_reaches_and_no_gallery() {
+    let mut s = Session::new();
+    let (home, btn, _) = screens(&mut s);
+    let frame = |s: &mut Session, x: f64, name: &str| idv(&ex(s, "frame.create", json!({"x": x, "y": 0, "width": 390, "height": 600, "name": name})));
+    let dialog = frame(&mut s, 1200.0, "Dialog");
+    // The two variants of a toggle live in a gallery frame; a click swaps one for the other.
+    let gallery = frame(&mut s, 1800.0, "Masters");
+    let main = |s: &mut Session, name: &str| {
+        let f = idv(&ex(s, "frame.create", json!({"x": 0, "y": 0, "width": 40, "height": 20, "parent": gallery, "name": name})));
+        idv(&ex(s, "component.create", json!({"ids": [f]})))
+    };
+    let (off, on) = (main(&mut s, "State=Off"), main(&mut s, "State=On"));
+    ex(&mut s, "component.combineVariants", json!({"ids": [off, on]}));
+    ex(&mut s, "proto.interaction.add", json!({"id": off, "action": {"type": "changeTo", "dest": on}}));
+    ex(&mut s, "instance.create", json!({"component": off, "parent": home}));
+    // A link on a main component's root is played by its instances on the screens.
+    let link = main(&mut s, "Link");
+    ex(&mut s, "page.add", json!({"name": "Second"}));
+    let far = frame(&mut s, 0.0, "Far");
+    ex(&mut s, "proto.interaction.add", json!({"id": link, "action": {"type": "navigate", "dest": far}}));
+    ex(&mut s, "instance.create", json!({"component": link, "parent": home}));
+    ex(&mut s, "proto.interaction.add", json!({"id": btn, "action": {"type": "openOverlay", "dest": dialog}}));
+    ex(&mut s, "proto.flow.add", json!({"start": home, "name": "Main"}));
+
+    let flow = ex(&mut s, "dev.overview", json!({}))["flows"][0]["screens"].clone();
+    let reached: Vec<(&str, &str)> =
+        flow.as_array().into_iter().flatten().map(|v| (v["name"].as_str().unwrap_or_default(), v["role"].as_str().unwrap_or(""))).collect();
+    assert_eq!(reached.len(), 3, "{flow}");
+    for want in [("Home", ""), ("Dialog", "overlay"), ("Far", "")] {
+        assert!(reached.contains(&want), "{want:?}: {flow}");
+    }
+    let out = ex(&mut s, "dev.screen", json!({"id": home}))["facts"]["prototype"]["outgoing"].clone();
+    let to: Vec<&Value> = out.as_array().into_iter().flatten().map(|i| &i["do"][0]["to"]).collect();
+    let swap = to.iter().find(|t| t["role"] == "variant").unwrap_or_else(|| panic!("the variant change stays: {out}"));
+    assert!(swap["id"] == json!(on) && swap.get("screen").is_none() && swap["component"]["id"].is_number(), "{swap}");
+    let shown = ex(&mut s, "dev.screen", json!({"id": gallery}))["facts"]["prototype"].clone();
+    assert_eq!(shown["incoming"], json!([]), "nothing sends the viewer to the gallery: {shown}");
+    let incoming = ex(&mut s, "dev.screen", json!({"id": far}))["facts"]["prototype"]["incoming"].clone();
+    assert_eq!(incoming.as_array().map(Vec::len), Some(1), "from the screen, not from the master: {incoming}");
+    assert_eq!(incoming[0]["from"]["name"], "Home", "{incoming}");
+}
+
+#[test]
 fn tokens_come_in_the_format_asked_for() {
     let mut s = Session::new();
     ex(&mut s, "variable.createCollection", json!({"name": "Brand"}));

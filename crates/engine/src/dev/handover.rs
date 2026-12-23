@@ -10,6 +10,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use reissbrett_doc::proto::Action;
 use reissbrett_doc::{Document, NodeId, NodeKind, Sizing};
 use serde_json::{Map, Value, json};
 
@@ -461,17 +462,26 @@ fn interactions_of(doc: &Document, id: NodeId) -> Vec<Value> {
 pub(crate) fn interactions_on(doc: &Document, n: NodeId) -> Vec<Value> {
     let Some(node) = doc.node(n) else { return Vec::new() };
     let mut out = Vec::new();
-    for i in &node.interactions {
+    for i in crate::proto_run::played(doc, node).iter() {
         let actions: Vec<Value> = reissbrett_doc::proto::walk(&i.actions)
-            .filter(|a| !matches!(a, reissbrett_doc::proto::Action::Conditional { .. }))
+            .filter(|a| !matches!(a, Action::Conditional { .. }))
             .map(|a| {
                 let mut v = json!({"action": a.label()});
                 if let Some(d) = a.dest()
                     && let Some(target) = doc.node(d)
                 {
-                    v["to"] = json!({"id": d, "name": target.name, "screen": screen_of(doc, d)});
+                    v["to"] = json!({"id": d, "name": target.name, "role": dest_role(a)});
+                    // "Change to" swaps a component's variant where it is: the frame its main sits
+                    // in is a gallery, not a place the viewer goes.
+                    if matches!(a, Action::ChangeTo { .. }) {
+                        if let Some(set) = crate::components::variant_set(doc, d).and_then(|s| doc.node(s)) {
+                            v["to"]["component"] = json!({"id": set.id, "name": set.name});
+                        }
+                    } else {
+                        v["to"]["screen"] = screen_of(doc, d);
+                    }
                 }
-                if let reissbrett_doc::proto::Action::OpenUrl { url, .. } = a {
+                if let Action::OpenUrl { url, .. } = a {
                     v["url"] = json!(url);
                 }
                 v
@@ -483,6 +493,28 @@ pub(crate) fn interactions_on(doc: &Document, n: NodeId) -> Vec<Value> {
         out.push(json!({"layer": {"id": n, "name": node.name}, "trigger": i.trigger.label(), "do": actions, "transition": serde_json::to_value(i.transition).ok().and_then(|t| t.get("type").cloned()).unwrap_or(Value::Null)}));
     }
     out
+}
+
+/// What the destination of an action is to the viewer: another `screen`, an `overlay` over this
+/// one, a `variant` of a component, or a place to `scroll` to.
+fn dest_role(a: &Action) -> &'static str {
+    match a {
+        Action::Navigate { .. } => "screen",
+        Action::OpenOverlay { .. } | Action::SwapOverlay { .. } => "overlay",
+        Action::ChangeTo { .. } => "variant",
+        _ => "scroll",
+    }
+}
+
+/// Where an action takes the viewer: another screen or an overlay. A variant change and a scroll
+/// stay where they are.
+fn leads_to(a: &Action) -> Option<NodeId> {
+    a.dest().filter(|_| matches!(dest_role(a), "screen" | "overlay"))
+}
+
+/// Whether `id` is part of a component's definition, where the viewer never is.
+fn in_component(doc: &Document, id: NodeId) -> bool {
+    std::iter::once(id).chain(doc.ancestors(id)).any(|a| doc.node(a).is_some_and(|n| matches!(n.kind, NodeKind::Component { .. })))
 }
 
 /// The top-level frame (screen) a layer is in, as its id and name.
@@ -508,11 +540,20 @@ fn flows_overview(doc: &Document) -> Vec<Value> {
     for page in &doc.pages {
         let Some(NodeKind::Page { flows, .. }) = doc.node(*page).map(|p| &p.kind) else { continue };
         for f in flows {
-            let reached = reachable(doc, f.start);
+            let screens: Vec<Value> = reachable(doc, f.start)
+                .into_iter()
+                .filter_map(|(id, overlay)| {
+                    let mut v = json!({"id": id, "name": doc.node(id)?.name});
+                    if overlay {
+                        v["role"] = json!("overlay");
+                    }
+                    Some(v)
+                })
+                .collect();
             let mut v = json!({
                 "name": f.name,
                 "start": {"id": f.start, "name": doc.node(f.start).map(|n| n.name.clone()).unwrap_or_default()},
-                "screens": reached.iter().filter_map(|id| doc.node(*id).map(|n| json!({"id": id, "name": n.name}))).collect::<Vec<_>>(),
+                "screens": screens,
             });
             if !f.description.is_empty() {
                 v["description"] = json!(f.description);
@@ -526,22 +567,23 @@ fn flows_overview(doc: &Document) -> Vec<Value> {
     out
 }
 
-/// The screens reachable from `start` by actions that go to a frame, in the order they are found.
-fn reachable(doc: &Document, start: NodeId) -> Vec<NodeId> {
-    let mut seen: Vec<NodeId> = vec![start];
+/// The screens the viewer reaches from `start`, in the order they are found, each with whether it
+/// is only ever shown as an overlay.
+fn reachable(doc: &Document, start: NodeId) -> Vec<(NodeId, bool)> {
+    let mut seen: Vec<(NodeId, bool)> = vec![(start, false)];
     let mut i = 0;
     while i < seen.len() && seen.len() < 200 {
-        let from = seen[i];
+        let from = seen[i].0;
         i += 1;
         for n in doc.subtree(from) {
             let Some(node) = doc.node(n) else { continue };
-            for inter in &node.interactions {
+            for inter in crate::proto_run::played(doc, node).iter() {
                 for a in reissbrett_doc::proto::walk(&inter.actions) {
-                    if let Some(d) = a.dest()
-                        && let Some(id) = screen_of(doc, d).get("id").and_then(Value::as_u64).map(NodeId)
-                        && !seen.contains(&id)
-                    {
-                        seen.push(id);
+                    let Some(id) = leads_to(a).and_then(|d| screen_of(doc, d).get("id").and_then(Value::as_u64)).map(NodeId) else { continue };
+                    let overlay = dest_role(a) == "overlay";
+                    match seen.iter_mut().find(|(s, _)| *s == id) {
+                        Some((_, only_overlay)) => *only_overlay &= overlay,
+                        None => seen.push((id, overlay)),
                     }
                 }
             }
@@ -604,7 +646,8 @@ fn overview(s: &mut Session, p: &Value) -> Result<Value> {
                 if let Some(sec) = section {
                     v["section"] = json!(sec);
                 }
-                v["interactions"] = json!(doc.subtree(id).iter().filter_map(|n| doc.node(*n)).map(|n| n.interactions.len()).sum::<usize>());
+                let links = doc.subtree(id).into_iter().filter_map(|n| doc.node(n)).map(|n| crate::proto_run::played(doc, n).len()).sum::<usize>();
+                v["interactions"] = json!(links);
                 screens.push(v);
                 listed += 1;
             }
@@ -805,12 +848,12 @@ fn facts(s: &mut Session, id: NodeId) -> Result<Value> {
     let outgoing = interactions_of(doc, id);
     let mut incoming: Vec<Value> = Vec::new();
     for n in doc.nodes() {
-        if tree.contains(&n.id) {
+        if tree.contains(&n.id) || in_component(doc, n.id) {
             continue;
         }
-        for i in &n.interactions {
+        for i in crate::proto_run::played(doc, n).iter() {
             for a in reissbrett_doc::proto::walk(&i.actions) {
-                if let Some(d) = a.dest()
+                if let Some(d) = leads_to(a)
                     && tree.contains(&d)
                     && incoming.len() < 50
                 {

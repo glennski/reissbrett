@@ -917,6 +917,13 @@ their answers to about 60,000 bytes (`maxBytes`) and never cut a tree from the t
 | `dev_component` | A component, its set or an instance: properties, variants, where screens use it, the code connection and the code for it. |
 | `dev_screen` | One frame: `facts` (size, responsive context, annotations, components with their code connection, fonts, prototype links and flows, assets to export), the code as `files`, and a PNG of the screen to compare with (`image: false` leaves it out). A screen over `maxBytes` comes as `parts`, the frames it is made of with their size; ask for each by its `id`. Without a `framework` it returns the layer outline only. |
 
+A flow lists what the viewer reaches from its start: the screens a "Navigate to" leads to, on any
+page, and overlay frames (`role: "overlay"`). A "Change to" and a "Scroll to" stay where they are,
+so they add no screen, and the gallery a variant's main component sits in is not one. In a screen's
+`facts.prototype` every action with a target says its `to.role`: `screen`, `overlay`, `variant`
+(with the `component` set, and no screen) or `scroll`. Instances count with the interactions they
+inherit from their main component, as the prototype plays them.
+
 The code is chosen with `framework` and `styling`:
 
 | framework | styling | state |

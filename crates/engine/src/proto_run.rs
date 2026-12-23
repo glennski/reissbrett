@@ -3,10 +3,11 @@
 //! navigating to a section goes, which instance "Change to" changes, the interactions instances
 //! play (interactive components), and the hotspots a screen offers.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 
 use reissbrett_doc::proto::{Action, ConditionalBlock, Expr, Interaction};
-use reissbrett_doc::{Document, NodeId, NodeKind, VariableType, VariableValue};
+use reissbrett_doc::{Document, Node, NodeId, NodeKind, VariableType, VariableValue};
 use reissbrett_geom::Rect;
 use serde_json::Value;
 
@@ -125,6 +126,18 @@ pub fn remember_sections(doc: &Document, frame: NodeId, visited: &mut HashMap<No
     }
 }
 
+/// The interactions layer `n` plays: its own, and for an instance those it inherits (see
+/// [`play_interactions`]).
+pub fn played<'a>(doc: &Document, n: &'a Node) -> Cow<'a, [Interaction]> {
+    let NodeKind::Instance { component, .. } = &n.kind else { return Cow::Borrowed(&n.interactions) };
+    let Some(main) = doc.node(*component) else { return Cow::Borrowed(&n.interactions) };
+    let variants = crate::components::variant_set(doc, *component).and_then(|s| doc.node(s)).map_or(vec![*component], |s| s.children.clone());
+    let copied = |it: &Interaction| variants.iter().filter_map(|v| doc.node(*v)).any(|v| v.interactions.contains(it));
+    let own: Vec<&Interaction> = n.interactions.iter().filter(|it| !copied(it)).collect();
+    let inherited = main.interactions.iter().filter(|it| own.iter().all(|o| o.trigger != it.trigger)).cloned();
+    Cow::Owned(own.iter().map(|it| (*it).clone()).chain(inherited).collect())
+}
+
 /// Interactive components: every instance plays the interactions on its main component's root
 /// (the variant it shows), except those with a trigger the instance has interactions of its own
 /// for (the instance's win). Interactions an instance holds that equal one on a variant of its
@@ -134,17 +147,8 @@ pub fn play_interactions(doc: &mut Document) {
     let plays: Vec<(NodeId, Vec<Interaction>)> = doc
         .nodes()
         .filter_map(|n| {
-            let NodeKind::Instance { component, .. } = &n.kind else { return None };
-            let main = doc.node(*component)?;
-            let variants = crate::components::variant_set(doc, *component).and_then(|s| doc.node(s)).map_or(vec![*component], |s| s.children.clone());
-            let copied = |it: &Interaction| variants.iter().filter_map(|v| doc.node(*v)).any(|v| v.interactions.contains(it));
-            let own: Vec<&Interaction> = n.interactions.iter().filter(|it| !copied(it)).collect();
-            let plays: Vec<Interaction> = own
-                .iter()
-                .map(|it| (*it).clone())
-                .chain(main.interactions.iter().filter(|it| own.iter().all(|o| o.trigger != it.trigger)).cloned())
-                .collect();
-            (plays != n.interactions).then_some((n.id, plays))
+            let plays = played(doc, n);
+            (*plays != *n.interactions).then(|| (n.id, plays.into_owned()))
         })
         .collect();
     for (id, its) in plays {
