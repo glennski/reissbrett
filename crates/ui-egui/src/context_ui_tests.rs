@@ -546,7 +546,11 @@ fn rows_select_without_an_editor_and_edit_opens_the_pop_up_for_that_entry() {
 fn closing_the_pop_up_gives_the_keyboard_back_to_the_row() {
     let (mut u, [_, free, _], _) = sidebar();
     let row = egui::Id::unique(("context-row", free));
-    press(&mut u, "Tone");
+    // The row itself: the card on the canvas is labelled "Tone" too.
+    let at = u.ctx.read_response(row).expect("the row").rect.center();
+    click(&mut u, at);
+    frames(&mut u);
+    assert_eq!(u.app.inspect()["context"]["selected"], json!(free));
     press(&mut u, "Edit");
     u.frame(vec![key(egui::Key::Escape)]);
     frames(&mut u);
