@@ -882,3 +882,101 @@ fn plain_design_tokens_update_the_default_mode() {
     assert_eq!(radius.values.get(&coll.modes[0].id), Some(&VariableValue::Number(10.0)));
     assert_eq!(radius.values.get(&coll.modes[1].id), Some(&VariableValue::Number(6.5)), "the other mode keeps its value");
 }
+
+/// A variables file with one collection "Night" of modes `modes`: `bg`, `text` (its alias) and `new`.
+fn night(modes: &[&str]) -> Value {
+    let mut src = Session::new();
+    ex(&mut src, "variable.createCollection", json!({"name": "Night", "modes": modes}));
+    let values: serde_json::Map<String, Value> =
+        modes.iter().map(|m| (m.to_string(), json!(if *m == "Dark" { "#111111" } else { "#eeeeee" }))).collect();
+    ex(&mut src, "variable.create", json!({"collection": "Night", "name": "bg", "type": "color", "values": values}));
+    ex(&mut src, "variable.create", json!({"collection": "Night", "name": "text", "type": "color", "value": {"alias": "bg"}}));
+    ex(&mut src, "variable.create", json!({"collection": "Night", "name": "new", "type": "number", "value": 3}));
+    ex(&mut src, "variable.create", json!({"collection": "Night", "name": "clash", "type": "string", "value": "x"}));
+    serde_json::from_str(ex(&mut src, "variable.export", json!({}))["text"].as_str().unwrap()).unwrap()
+}
+
+fn theme_collection(s: &mut Session) {
+    ex(s, "variable.createCollection", json!({"name": "Theme", "modes": ["Light", "Dark"]}));
+    ex(s, "variable.create", json!({"collection": "Theme", "name": "bg", "type": "color", "value": "#ffffff"}));
+    ex(s, "variable.create", json!({"collection": "Theme", "name": "text", "type": "color", "value": "#000000"}));
+    ex(s, "variable.create", json!({"collection": "Theme", "name": "clash", "type": "number", "value": 1}));
+}
+
+/// The value of variable `name` of collection `collection` (name) in mode `mode` (name).
+fn value_in(s: &Session, collection: &str, name: &str, mode: &str) -> Option<VariableValue> {
+    let vars = &s.doc().unwrap().variables;
+    let c = vars.collection(collection).unwrap();
+    var(s, &c.id, name).values.get(&c.find_mode(mode).unwrap().id).cloned()
+}
+
+#[test]
+fn a_targeted_import_writes_only_the_chosen_mode() {
+    let mut s = Session::new();
+    theme_collection(&mut s);
+    let before = s.doc().unwrap().variables.clone();
+    let r = ex(&mut s, "variable.import", json!({"variables": night(&["Light", "Dark"]), "collection": "Theme", "mode": "Dark"}));
+    assert_eq!((r["collections"].as_u64(), r["variables"].as_u64(), r["updated"].as_u64()), (Some(0), Some(1), Some(2)), "{r}");
+    assert!(r["warnings"].to_string().contains("clash"), "the type conflict is named: {r}");
+    assert_eq!(hex(value_in(&s, "Theme", "bg", "Dark").as_ref()), "111111");
+    assert_eq!(hex(value_in(&s, "Theme", "bg", "Light").as_ref()), "FFFFFF", "Light stays");
+    let bg = var(&s, &s.doc().unwrap().variables.collection("Theme").unwrap().id, "bg").id.clone();
+    assert_eq!(value_in(&s, "Theme", "text", "Dark"), Some(VariableValue::Alias(bg)), "aliases point at this file's variable");
+    assert_eq!(hex(value_in(&s, "Theme", "text", "Light").as_ref()), "000000");
+    assert_eq!(value_in(&s, "Theme", "new", "Light"), Some(VariableValue::Number(3.0)), "a new variable has it in every mode");
+    assert_eq!(s.doc().unwrap().variables.collections.len(), 1, "no collection was added");
+    healthy(&s);
+    ex(&mut s, "edit.undo", json!({}));
+    assert_eq!(s.doc().unwrap().variables, before, "one undo step");
+
+    // A file without a mode of that name: its default mode, said so.
+    let r = ex(&mut s, "variable.import", json!({"variables": night(&["Day", "Dusk"]), "collection": "Theme", "mode": "Dark"}));
+    assert!(r["warnings"].to_string().contains("no mode `Dark`"), "{r}");
+    assert_eq!(hex(value_in(&s, "Theme", "bg", "Dark").as_ref()), "EEEEEE");
+}
+
+#[test]
+fn a_targeted_import_overrides_what_differs_from_the_inherited_value() {
+    let mut s = Session::new();
+    theme_collection(&mut s);
+    ex(&mut s, "variable.extendCollection", json!({"collection": "Theme", "name": "Brand"}));
+    let import = |s: &mut Session, file: Value| ex(s, "variable.import", json!({"variables": file, "collection": "Brand", "mode": "Dark"}));
+    import(&mut s, night(&["Light", "Dark"]));
+    let ext = s.doc().unwrap().variables.collection("Brand").unwrap().clone();
+    let dark = ext.find_mode("Dark").unwrap().id.clone();
+    assert_eq!(var(&s, &ext.id, "bg").overrides.iter().collect::<Vec<_>>(), [&dark]);
+    assert_eq!(hex(value_in(&s, "Theme", "bg", "Dark").as_ref()), "FFFFFF", "the collection it extends stays");
+    // The inherited value again: no override is left, and the value follows the parent.
+    let back = json!({"Theme": {"bg": {"$type": "color", "$value": "#ffffff"}}});
+    import(&mut s, back);
+    assert!(var(&s, &ext.id, "bg").overrides.is_empty());
+    let bg = var(&s, &s.doc().unwrap().variables.collection("Theme").unwrap().id, "bg").id.clone();
+    ex(&mut s, "variable.set", json!({"variable": bg, "mode": "Dark", "value": "#222222"}));
+    assert_eq!(hex(value_in(&s, "Brand", "bg", "Dark").as_ref()), "222222");
+    healthy(&s);
+}
+
+#[test]
+fn an_ambiguous_or_malformed_target_changes_nothing() {
+    let mut s = Session::new();
+    theme_collection(&mut s);
+    let before = s.doc().unwrap().variables.clone();
+    let twice = json!({
+        "Brand": {"primary": {"$type": "color", "$value": "#ff0000"}},
+        "Accent": {"primary": {"$type": "color", "$value": "#0000ff"}}
+    });
+    let e = s.execute("variable.import", &json!({"variables": twice, "collection": "Theme", "mode": "Dark"})).unwrap_err().to_string();
+    assert!(e.contains("ambiguous") && e.contains("primary"), "{e}");
+    let file = night(&["Light", "Dark"]);
+    for target in [
+        json!({"collection": "Theme"}),
+        json!({"mode": "Dark"}),
+        json!({"collection": ["Theme"], "mode": "Dark"}),
+        json!({"collection": "Theme", "mode": "Dim"}),
+    ] {
+        let mut params = target;
+        params["variables"] = file.clone();
+        assert!(s.execute("variable.import", &params).is_err(), "{params}");
+    }
+    assert_eq!(s.doc().unwrap().variables, before);
+}

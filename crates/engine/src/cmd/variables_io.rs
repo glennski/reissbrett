@@ -25,7 +25,7 @@ pub fn specs() -> Vec<CommandSpec> {
         spec!(
             "variable.import",
             "Import variables",
-            "{variables (the local variables JSON, as variable.export writes it: an object, JSON text or a path to a regular file of at most 256 MiB; `variableCollections` and `variables` under `meta` or at the top level; a top-level `textStyles` array, a Reißbrett extension, adds this file's text styles by name with their variable bindings re-pointed; or design tokens in the DTCG format, read when it holds a `$value`: each top-level group a collection, top-level tokens one named Tokens, each token a variable named by its path; color, dimension (px, rem at 16 px), number, fontWeight, duration (ms), fontFamily, strings, booleans and aliases, the modes variable.export lists under $extensions, else this file's collection's default mode; composite tokens are skipped with a warning)}  collections join this file's collection of the same name (values by mode name; new modes and variables are added, a variable of another type is skipped), others are added  → {collections (added), variables (added), updated, styles {added, updated}, warnings (also when it holds no variables, or fewer than its collections list)}",
+            "{variables (the local variables JSON, as variable.export writes it: an object, JSON text or a path to a regular file of at most 256 MiB; `variableCollections` and `variables` under `meta` or at the top level; a top-level `textStyles` array, a Reißbrett extension, adds this file's text styles by name with their variable bindings re-pointed; or design tokens in the DTCG format, read when it holds a `$value`: each top-level group a collection, top-level tokens one named Tokens, each token a variable named by its path; color, dimension (px, rem at 16 px), number, fontWeight, duration (ms), fontFamily, strings, booleans and aliases, the modes variable.export lists under $extensions, else this file's collection's default mode; composite tokens are skipped with a warning), collection? + mode? (ids or names, together: read the values into that one mode of that collection of this file)}  without them, collections join this file's collection of the same name (values by mode name; new modes and variables are added, a variable of another type is skipped), others are added  → {collections (added), variables (added), updated, styles {added, updated}, warnings (also when it holds no variables, or fewer than its collections list)}. With collection and mode: every variable read is matched by name in that collection and takes its value from the mode of the target mode's name, else from its default mode; other modes keep their values, new variables take the value in every mode, a variable of another type is skipped, text styles are not read, and an extended collection overrides what differs from the inherited value (and drops the override where it is equal); names that occur twice refuse the import",
             true,
             import
         ),
@@ -377,20 +377,148 @@ fn dart(vars: &Variables, colls: &[&Collection]) -> String {
     out
 }
 
+/// The one column `collection` and `mode` name, which an import then reads its values into:
+/// (collection, mode, the mode's name).
+fn import_target(doc: &Document, p: &Value) -> Result<Option<(CollectionId, ModeId, String)>> {
+    let cmd = "variable.import";
+    // Checked as given: a malformed target must not fall back to importing the whole file.
+    let Some(c) = p.get("collection") else {
+        return match p.get("mode") {
+            Some(_) => Err(bad(cmd, "`mode` needs a `collection`")),
+            None => Ok(None),
+        };
+    };
+    let c = c.as_str().ok_or_else(|| bad(cmd, "`collection`: a collection id or name"))?;
+    let coll = doc.variables.collection(c).ok_or_else(|| bad(cmd, "no such collection"))?;
+    if is_remote_collection(doc, &coll.id) {
+        return Err(bad(cmd, "a library's collection is read-only"));
+    }
+    let m = p.get("mode").and_then(Value::as_str).and_then(|m| coll.find_mode(m)).ok_or_else(|| bad(cmd, "`mode`: a mode of the collection"))?;
+    Ok(Some((coll.id.clone(), m.id.clone(), m.name.clone())))
+}
+
+/// Read the variables of `src` into one mode of one collection: matched by name, each takes the
+/// value of its own collection's mode of the target's name, else of its default mode. → (added,
+/// updated)
+fn import_into_mode(
+    doc: &mut Document,
+    src: &Variables,
+    (cid, mode, mode_name): &(CollectionId, ModeId, String),
+    warnings: &mut Vec<String>,
+) -> Result<(usize, usize)> {
+    let cmd = "variable.import";
+    // Every name is checked before anything changes.
+    let mut names = BTreeSet::new();
+    for v in &src.variables {
+        if !names.insert(v.name.as_str()) {
+            return Err(bad(cmd, format!("ambiguous import: `{}` is in the file more than once", v.name)));
+        }
+        if doc.variables.variables.iter().filter(|x| x.collection == *cid && x.name == v.name).count() > 1 {
+            return Err(bad(cmd, format!("ambiguous import: the collection has more than one variable named `{}`", v.name)));
+        }
+    }
+    for c in &src.collections {
+        if c.modes.len() > 1 && !c.modes.iter().any(|m| m.name == *mode_name) {
+            let first = c.modes.first().map_or("", |m| m.name.as_str());
+            warnings.push(format!("`{}` has no mode `{mode_name}`: its default mode `{first}` was read", c.name));
+        }
+    }
+    let modes: Vec<ModeId> = doc.variables.collection_by_id(cid).into_iter().flat_map(|c| c.modes.iter().map(|m| m.id.clone())).collect();
+    // Every variable's id here first (aliases point at any of them), then the values.
+    let mut ids: BTreeMap<VariableId, VariableId> = BTreeMap::new();
+    let mut new: BTreeSet<VariableId> = BTreeSet::new();
+    let mut updated = 0usize;
+    for v in &src.variables {
+        match doc.variables.variables.iter().find(|x| x.collection == *cid && x.name == v.name) {
+            Some(x) if x.kind != v.kind => {
+                warnings.push(format!("`{}` is a {} variable in this file: the {} one was skipped", v.name, x.kind.id(), v.kind.id()));
+            }
+            Some(x) => {
+                ids.insert(v.id.clone(), x.id.clone());
+                updated += 1;
+            }
+            None => {
+                let id = doc.new_variable_id();
+                doc.variables.variables.push(Variable {
+                    id: id.clone(),
+                    collection: cid.clone(),
+                    values: modes.iter().map(|m| (m.clone(), VariableValue::default_for(v.kind))).collect(),
+                    extends: None,
+                    overrides: BTreeSet::new(),
+                    ..v.clone()
+                });
+                ids.insert(v.id.clone(), id.clone());
+                new.insert(id);
+            }
+        }
+    }
+    for v in &src.variables {
+        let Some(local) = ids.get(&v.id) else { continue };
+        let Some(source) = src.collections.iter().find(|c| c.id == v.collection) else { continue };
+        let named = source.modes.iter().find(|m| m.name == *mode_name).and_then(|m| v.values.get(&m.id));
+        let Some(val) = named.or_else(|| source.modes.iter().find_map(|m| v.values.get(&m.id))) else { continue };
+        let val = match val {
+            VariableValue::Alias(a) => {
+                let Some(var) = doc.variables.variables.iter().find(|x| x.id == *local) else { continue };
+                let target = ids.get(a).ok_or_else(|| "its alias target wasn't imported".to_string());
+                match target.and_then(|t| super::variables::alias_target_by_id(&doc.variables, var, t)) {
+                    Ok(t) => VariableValue::Alias(t),
+                    Err(e) => {
+                        warnings.push(format!("`{}`: {e}", v.name));
+                        continue;
+                    }
+                }
+            }
+            other => other.clone(),
+        };
+        // What an extended collection inherits: a value of its own is an override, the parent's is not.
+        let parent = doc.variables.get_by_id(local).and_then(|x| x.extends.as_deref());
+        let inherited = parent.map(|p| doc.variables.get_by_id(p).and_then(|x| x.values.get(mode)) == Some(&val));
+        let Some(slot) = doc.variables.variables.iter_mut().find(|x| x.id == *local) else { continue };
+        match inherited {
+            Some(true) => {
+                slot.overrides.remove(mode);
+            }
+            Some(false) => {
+                slot.overrides.insert(mode.clone());
+            }
+            None => {}
+        }
+        if new.contains(local) {
+            slot.values.values_mut().for_each(|x| x.clone_from(&val));
+        } else {
+            slot.values.insert(mode.clone(), val);
+        }
+    }
+    Ok((new.len(), updated))
+}
+
 fn import(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "variable.import";
     let v = super::file::variables_param(cmd, p, true)?
         .ok_or_else(|| bad(cmd, "`variables` (the variables JSON: an object, JSON text or a path) required"))?;
     let doc = s.doc_mut()?;
+    let target = import_target(doc, p)?;
     let tokens = reissbrett_format::dtcg::is_tokens(&v);
     let read = if tokens {
-        // A collection that lists no modes fills the default mode of this file's collection of its name.
-        let default_mode = |name: &str| doc.variables.collections.iter().find(|c| c.name == name)?.modes.first().map(|m| m.name.clone());
+        // A collection that lists no modes fills the target mode, else the default mode of this
+        // file's collection of its name.
+        let default_mode = |name: &str| match &target {
+            Some((_, _, mode)) => Some(mode.clone()),
+            None => doc.variables.collections.iter().find(|c| c.name == name)?.modes.first().map(|m| m.name.clone()),
+        };
         reissbrett_format::dtcg::import(&v, doc.color_profile, &default_mode)
     } else {
         reissbrett_format::rest::read_variables(&v)
     };
     let (src, mut warnings) = read.ok_or_else(|| bad(cmd, "not a variables JSON or design tokens file"))?;
+    if let Some(target) = &target {
+        let (added, updated) = import_into_mode(doc, &src, target, &mut warnings)?;
+        if v.get("textStyles").and_then(Value::as_array).is_some_and(|a| !a.is_empty()) && !tokens {
+            warnings.push("text styles are not read into a single mode".to_string());
+        }
+        return Ok(json!({"collections": 0, "variables": added, "updated": updated, "styles": {"added": 0, "updated": 0}, "warnings": warnings}));
+    }
     // Imported collection → (this file's collection, imported mode → its mode).
     let mut colls: BTreeMap<CollectionId, (CollectionId, BTreeMap<ModeId, ModeId>)> = BTreeMap::new();
     let mut added_colls = 0usize;

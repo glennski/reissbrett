@@ -78,6 +78,14 @@ gets one screen at a time as facts, code and a picture.
   as links, and the notice after copying says so. Scopes and code syntax are not copied, and library
   collections take no paste. CLI and MCP: `variable.copy`, `variable.paste` (no system clipboard
   needed). (RSB-15)
+- **Import a token file into one mode.** In **Local variables**, a mode's header menu (right-click,
+  or Shift+F10 with the header focused) has **Import into this mode…**: a variables JSON or design
+  tokens file fills just that mode, such as Dark, and leaves the others and the text styles alone.
+  Variables are matched by name and take the file's mode of the same name, else its default mode;
+  new ones are added. In an extended collection a different value becomes an override and the
+  inherited value removes it. A type that does not fit is skipped and named; a name that occurs
+  twice refuses the import. CLI and MCP: `variable.import {collection, mode}`. Without them the
+  import is as before. (RSB-16)
 
 ### Changed
 - **A handed-over React screen calls its components.** `dev_screen` no longer writes out every

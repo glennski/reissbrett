@@ -738,7 +738,10 @@ with `nextCursor`, and `readiness` lists the layers' development status.
   clipboard: name, type, description and each mode's value (modes matched by name, else the copied
   default mode's). Aliases and colour calculations arrive as the values they showed; `flattened`
   counts them. A paste is one undo step, and nothing of it is added when the text is damaged, holds
-  more than 10,000 variables or the collection is a library's. `variable.update {codeSyntax: {WEB?,
+  more than 10,000 variables or the collection is a library's. `variable.import {variables,
+  collection, mode}` reads a token file into that one mode only (matched by name; the file's mode of
+  the same name, else its default mode), leaves other modes and text styles alone, and overrides in an
+  extended collection only what differs from the inherited value. `variable.update {codeSyntax: {WEB?,
   iOS?, ANDROID?}}` sets code names (`""` clears); generated CSS uses the Web one, SwiftUI the iOS one and
   Compose the Android one (a variable without one keeps its value there).
 - **Live previews**: `text.preview {command, params}` shows what `style.apply`,

@@ -36,7 +36,9 @@ pub(crate) use inspect::{inspect_section, prop_row};
 pub(crate) use menu::menu_row_width;
 #[cfg(test)]
 pub(crate) use menu::preview_blend;
-pub use menu::{blend_menu, context_popup, menu_check, menu_icon_item, menu_item, menu_item_beside_checks, menu_item_with, menu_popup, menu_row};
+pub use menu::{
+    Menu, blend_menu, context_popup, menu_check, menu_icon_item, menu_item, menu_item_beside_checks, menu_item_with, menu_popup, menu_row,
+};
 pub(crate) use menu::{block, menu_row_lit, menu_style, row, row_rect};
 pub(crate) use paints::shared_range_fills;
 use paints::{appearance, page_variable_modes, paints, variable_modes};

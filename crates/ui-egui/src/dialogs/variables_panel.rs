@@ -4,7 +4,7 @@
 //! value's variable button turns it into an alias of another variable (a library one too).
 //! A collection (this file's or a library's) can be extended: a collection of this file with its
 //! modes and variables, whose overridden values are marked (with a reset). Import and export read
-//! and write the variables JSON (or CSS). Everything goes through `variable.*` / `library.*`
+//! and write the variables JSON (or CSS); a mode header's menu imports a file into that one mode. Everything goes through `variable.*` / `library.*`
 //! commands, so it's undoable and the same over MCP. Selected rows copy and paste (into another
 //! collection or file) with the usual keys and from the row and collection menus.
 
@@ -515,7 +515,7 @@ fn header(app: &mut FigApp, ui: &mut Ui, open: &mut bool) {
         }
     });
     if widgets::button(&mut bar, tr("Import…"), false, true).on_hover_text(tr("Add or update collections from a variables JSON")).clicked() {
-        import_dialog(app);
+        import_dialog(app, None);
     }
     ui.painter().text(pos2(r.min.x + 16.0, r.center().y), Align2::LEFT_CENTER, tr("Local variables"), semibold(13.0), t.text);
     if widgets::icon_button_at(
@@ -556,14 +556,24 @@ pub(crate) fn export_dialog(app: &mut FigApp, format: &str) {
     });
 }
 
-/// Import a variables JSON picked in an open dialog.
-fn import_dialog(app: &mut FigApp) {
-    app.pick_open(tr("Import variables"), &["json"], |app, p| {
-        let Some(r) = app.run("variable.import", json!({"variables": p.to_string_lossy()})) else { return };
+/// Import a variables JSON picked in an open dialog, into one mode where `into` names a collection
+/// and its mode.
+fn import_dialog(app: &mut FigApp, into: Option<(String, String)>) {
+    app.pick_open(tr("Import variables"), &["json"], move |app, p| {
+        let mut params = json!({"variables": p.to_string_lossy()});
+        if let Some((collection, mode)) = &into {
+            params["collection"] = json!(collection);
+            params["mode"] = json!(mode);
+        }
+        let Some(r) = app.run("variable.import", params) else { return };
         let (added, updated) = (r["variables"].as_u64().unwrap_or(0), r["updated"].as_u64().unwrap_or(0));
         let skipped = r["warnings"].as_array().map_or(0, Vec::len);
         let mut msg = trn("Imported {n} new variables, updated {updated}", added as usize, &[("updated", &updated)]);
-        if skipped > 0 {
+        if into.is_some() && skipped > 0 {
+            // Into one mode the reasons matter (a type that clashes, a mode the file lacks): name them.
+            let why: Vec<&str> = r["warnings"].as_array().into_iter().flatten().filter_map(Value::as_str).take(3).collect();
+            msg = format!("{msg}. {}", why.join("; "));
+        } else if skipped > 0 {
             msg = format!("{msg} {}", trn("({n} warnings: some entries were skipped)", skipped, &[]));
         }
         app.toast(msg);
@@ -1162,6 +1172,43 @@ fn finish_drag(app: &mut FigApp, ui: &mut Ui, view: &View, coll: &Collection, st
     }
 }
 
+/// A context menu that the keyboard opens too (Shift+F10 on the focused control), below it. Then the
+/// menu takes the keyboard and gives it back to the control when it closes (a window keeps egui's own
+/// keyboard handling, so [`crate::a11y::popup`] doesn't reach here).
+fn keyboard_context_popup(ui: &Ui, resp: &egui::Response) -> crate::right::Menu {
+    let id = egui::Popup::default_response_id(resp);
+    // Opened from the keyboard: true until the menu has it, then false until the control has it back.
+    let key = id.with("keyboard");
+    let mut state = ui.data(|d| d.get_temp::<bool>(key));
+    if resp.has_focus()
+        && let Some((_, pressed, modifiers)) = crate::a11y::binding_pressed(ui.ctx(), &["view.contextMenu"])
+    {
+        ui.input_mut(|i| i.consume_key(modifiers, pressed));
+        egui::Popup::open_id(ui.ctx(), id);
+        state = Some(true);
+        ui.ctx().request_repaint();
+    } else if egui::Popup::is_id_open(ui.ctx(), id) {
+        if state == Some(true)
+            && let Some(first) = crate::a11y::first_in(ui.ctx(), egui::LayerId::new(egui::Order::Foreground, id))
+        {
+            ui.memory_mut(|m| m.request_focus(first));
+            state = Some(false);
+            ui.ctx().request_repaint();
+        }
+    } else if state.take().is_some() && ui.memory(|m| m.focused()).is_none() {
+        resp.request_focus();
+    }
+    ui.data_mut(|d| match state {
+        Some(v) => {
+            d.insert_temp(key, v);
+        }
+        None => d.remove::<bool>(key),
+    });
+    let menu = crate::right::context_popup(resp);
+    // Opened by the pointer the menu stays where it was pressed.
+    if resp.secondary_clicked() || egui::Popup::position_of_id(ui.ctx(), id).is_some() { menu } else { menu.at(resp.rect.left_bottom()) }
+}
+
 /// Draw a collection's mode header row with rename, duplicate, reorder and delete actions
 /// and an add-mode button when the collection is editable and not extended.
 fn header_row(app: &mut FigApp, ui: &mut Ui, view: &View, coll: &Collection, st: &mut Editor, grid: Grid) {
@@ -1183,7 +1230,7 @@ fn header_row(app: &mut FigApp, ui: &mut Ui, view: &View, coll: &Collection, st:
         let name_pos = pos2(cell.min.x + widgets::INSET, cell.center().y);
         let name_w = cell.width() - 2.0 * widgets::INSET;
         let font = regular(widgets::CONTROL_FONT);
-        if !editable {
+        if !view.editable() {
             let shown = widgets::elide_font(ui, &m.name, name_w, font.clone());
             ui.painter().text(name_pos, Align2::LEFT_CENTER, shown, font, t.text_secondary);
             continue;
@@ -1192,10 +1239,18 @@ fn header_row(app: &mut FigApp, ui: &mut Ui, view: &View, coll: &Collection, st:
         crate::anim::wash(ui, &resp, cell, CornerRadius::same(widgets::FIELD_RADIUS), t.hover);
         let shown = widgets::elide_font(ui, &m.name, name_w, font.clone());
         ui.painter().text(name_pos, Align2::LEFT_CENTER, shown, font, t.text_secondary);
-        if resp.double_clicked() {
+        crate::a11y::named_button(&resp, &m.name);
+        if editable && resp.double_clicked() {
             start_rename(st, target.clone());
         }
-        crate::right::context_popup(&resp).show(|ui| {
+        keyboard_context_popup(ui, &resp).show(|ui| {
+            if menu_item(ui, tr("Import into this mode…"), "") {
+                import_dialog(app, Some((coll.id.clone(), m.id.clone())));
+                ui.close();
+            }
+            if !editable {
+                return;
+            }
             if menu_item(ui, tr("Rename mode"), "") {
                 start_rename(st, target.clone());
                 ui.close();
