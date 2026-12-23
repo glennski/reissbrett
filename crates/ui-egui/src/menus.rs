@@ -17,6 +17,8 @@ mod palette;
 mod select_layer;
 mod tree;
 
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use clipboard::decode_pasted_image;
 pub use clipboard::paste;
 use clipboard::{reissbrett_svg_export, text_layers_text};
 use palette::palette;

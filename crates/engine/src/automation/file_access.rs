@@ -498,7 +498,6 @@ fn size(bytes: u64) -> String {
 /// than `max` is refused before anything is read, so a path a caller gives can't fill memory or
 /// wait forever (#1114). Every whole-file read of a path goes through here.
 pub fn read_capped(path: impl AsRef<Path>, max: u64) -> Result<Vec<u8>> {
-    use std::io::Read as _;
     let path = path.as_ref();
     let p = allow(path, Access::Read)?;
     let refuse = |why: String| EngineError::Other(format!("{}: {why}", path.display()));
@@ -523,12 +522,18 @@ pub fn read_capped(path: impl AsRef<Path>, max: u64) -> Result<Vec<u8>> {
         return Err(refuse(format!("is {}, more than the {} allowed here", size(meta.len()), size(max))));
     }
     let mut bytes = Vec::with_capacity(usize::try_from(meta.len()).unwrap_or(0));
-    f.take(max.saturating_add(1)).read_to_end(&mut bytes).map_err(io(path))?;
     // It grew after it was looked at.
-    if bytes.len() as u64 > max {
+    if !read_within(f, max, &mut bytes).map_err(io(path))? {
         return Err(refuse(format!("grew past the {} allowed here while it was read", size(max))));
     }
     Ok(bytes)
+}
+
+/// Read `r` into `bytes`, never more than one byte past `max`: false when it holds more.
+fn read_within(r: impl std::io::Read, max: u64, bytes: &mut Vec<u8>) -> std::io::Result<bool> {
+    use std::io::Read as _;
+    r.take(max.saturating_add(1)).read_to_end(bytes)?;
+    Ok(bytes.len() as u64 <= max)
 }
 
 /// File `path` opened for reading.

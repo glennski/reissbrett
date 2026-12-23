@@ -397,3 +397,83 @@ fn the_agent_pane_is_never_narrower_than_the_chat_needs() {
     assert!(pane_width(240.0) > 240.0, "wider than the ordinary panel");
     assert_eq!(pane_width(600.0), 600.0, "a wider drag is kept");
 }
+
+fn gif() -> Vec<u8> {
+    let mut out = std::io::Cursor::new(Vec::new());
+    assert!(image::RgbaImage::new(1, 1).write_to(&mut out, image::ImageFormat::Gif).is_ok());
+    out.into_inner()
+}
+
+#[test]
+fn attachment_limits_apply_before_decoding() {
+    let ctx = egui::Context::default();
+    let mut chat = Chat::default();
+    for (format, name) in [(image::ImageFormat::Png, "a.png"), (image::ImageFormat::Jpeg, "a.jpg"), (image::ImageFormat::WebP, "a.webp")] {
+        let mut out = std::io::Cursor::new(Vec::new());
+        image::RgbImage::new(2, 2).write_to(&mut out, format).unwrap();
+        chat.attach_png(&ctx, name.into(), &out.into_inner());
+        assert!(chat.error.is_none(), "{name}: {:?}", chat.error);
+    }
+    let mut bytes = gif();
+    chat.attach_png(&ctx, "small.gif".into(), &bytes);
+    assert_eq!(chat.images.len(), 4);
+    assert!(chat.error.is_none());
+
+    // The same one-pixel GIF, declaring 65,535 × 65,535 pixels in its header.
+    let mut declared = bytes.clone();
+    declared[6..10].fill(0xff);
+    chat.attach_png(&ctx, "declared.gif".into(), &declared);
+    assert!(chat.error.take().unwrap().contains("too large"));
+    declared[6..10].fill(0);
+    chat.attach_png(&ctx, "empty.gif".into(), &declared);
+    assert!(chat.error.take().unwrap().contains("not an image"));
+    chat.attach_png(&ctx, "broken.gif".into(), &bytes[..20]);
+    assert!(chat.error.take().unwrap().contains("not an image"));
+
+    // At the byte limit it is read, one byte past it it is not.
+    bytes.resize(crate::MAX_CLIPBOARD_PNG_BYTES, 0);
+    chat.attach_png(&ctx, "full.gif".into(), &bytes);
+    assert!(chat.error.is_none(), "{:?}", chat.error);
+    bytes.push(0);
+    chat.attach_png(&ctx, "padded.gif".into(), &bytes);
+    assert!(chat.error.take().unwrap().contains("too large"));
+    assert_eq!(chat.images.len(), 5);
+}
+
+/// A dropped file on disk that must not be read whole.
+#[derive(Debug)]
+struct OnDisk(std::path::PathBuf);
+
+impl egui::DroppedFile for OnDisk {
+    fn path(&self) -> &std::path::Path {
+        &self.0
+    }
+
+    fn bytes(&self) -> Result<Vec<u8>, String> {
+        Err("the whole file was read".into())
+    }
+}
+
+#[test]
+fn a_file_dropped_on_the_agent_panel_is_read_within_the_limit() {
+    let dir = std::env::temp_dir().join(format!("reissbrett-chat-drop-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (small, huge) = (dir.join("small.gif"), dir.join("huge.png"));
+    std::fs::write(&small, gif()).unwrap();
+    // Sparse: its length alone is past the limit.
+    std::fs::File::create(&huge).unwrap().set_len(crate::MAX_CLIPBOARD_PNG_BYTES as u64 + 1).unwrap();
+
+    let mut u = crate::layers_drag_tests::Ui::new(reissbrett_engine::Session::new());
+    u.app.ui.left_tab = crate::LeftTab::Agent;
+    u.app.ui.open_left_panel();
+    u.frame(vec![]);
+    let at = egui::Event::PointerMoved(egui::pos2(100.0, 500.0));
+    for path in [small, huge] {
+        let files = vec![Arc::new(OnDisk(path)) as egui::DroppedFileHandle];
+        u.frame_raw(egui::RawInput { events: vec![at.clone()], dropped_files: files, ..Default::default() });
+    }
+    assert_eq!(u.app.chat.images.len(), 1, "{:?}", u.app.chat.error);
+    let error = u.app.chat.error.clone().unwrap_or_default();
+    assert!(error.contains("huge.png") && error.contains("allowed here"), "{error}");
+    let _ = std::fs::remove_dir_all(dir);
+}

@@ -2036,6 +2036,7 @@ status = "draft — needs native review"
 "Show agent cursors" = "Cursor von Agenten anzeigen"
 "Zoom to next frame" = "Auf nächsten Rahmen zoomen"
 "Zoom to previous frame" = "Auf vorherigen Rahmen zoomen"
+"{name} is too large to attach (at most 100 megapixels and 256 MB)." = "{name} ist zu groß zum Anhängen (höchstens 100 Megapixel und 256 MB)."
 
 [commands]
 "align.bottom" = "Unten ausrichten"

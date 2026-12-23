@@ -44,6 +44,9 @@ gets one screen at a time as facts, code and a picture.
   one list.
 - **Variable names.** A variable a design uses keeps its plain name and the primitive it points at
   takes the suffix, instead of `space-20-2`; image fills point at the exported asset files.
+- **Images attached in the Agent panel are limited like a paste.** A file or clipboard image of
+  more than 256 MB, or one that declares more than 100 megapixels, is refused with a message before
+  it takes that much memory; a dropped file is no longer read whole first. (RSB-12)
 
 ### Known gaps
 - Svelte and Angular output is the static markup of a screen, without state or handlers; the native

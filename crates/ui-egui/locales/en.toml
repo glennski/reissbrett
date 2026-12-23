@@ -824,6 +824,7 @@ name = "English"
 "{name}\nDrag onto the canvas, or click to place it in the middle of the view." = "{name}\nDrag onto the canvas, or click to place it in the middle of the view."
 "{name} ({licence})" = "{name} ({licence})"
 "{name} is not an image this app reads: {error}" = "{name} is not an image this app reads: {error}"
+"{name} is too large to attach (at most 100 megapixels and 256 MB)." = "{name} is too large to attach (at most 100 megapixels and 256 MB)."
 "{n} context entries are not part of this copy, which has no place for them. The file you have open keeps them." = { one = "1 context entry is not part of this copy, which has no place for it. The file you have open keeps it.", other = "{n} context entries are not part of this copy, which has no place for them. The file you have open keeps them." }
 "{n} interactions use a transition. The file changes screens at once: transitions, their duration and easing are not exported." = { one = "{n} interaction uses a transition. The file changes screens at once: transitions, their duration and easing are not exported.", other = "{n} interactions use a transition. The file changes screens at once: transitions, their duration and easing are not exported." }
 "{n} of them use Smart Animate. It is not turned into a dissolve: the screen changes at once." = { one = "{n} of them uses Smart Animate. It is not turned into a dissolve: the screen changes at once.", other = "{n} of them use Smart Animate. It is not turned into a dissolve: the screen changes at once." }

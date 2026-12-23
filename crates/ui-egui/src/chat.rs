@@ -1238,8 +1238,12 @@ impl Chat {
             self.error = Some(trf("At most {count} images go with one request.", &[("count", &MAX_IMAGES)]));
             return;
         }
-        let decoded = match image::load_from_memory(bytes) {
+        let decoded = match crate::menus::decode_pasted_image(bytes) {
             Ok(i) => i,
+            Err(image::ImageError::Limits(_)) => {
+                self.error = Some(trf("{name} is too large to attach (at most 100 megapixels and 256 MB).", &[("name", &name)]));
+                return;
+            }
             Err(e) => {
                 self.error = Some(trf("{name} is not an image this app reads: {error}", &[("name", &name), ("error", &e)]));
                 return;
@@ -3931,7 +3935,8 @@ fn take_dropped_images(app: &mut FigApp, ctx: &egui::Context, panel: egui::Rect)
     });
     for f in dropped {
         let name = f.path().file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| tr("Dropped image").to_string());
-        match f.bytes() {
+        // Not `f.bytes()`: that reads a file of any size whole.
+        match reissbrett_engine::file_access::read_capped(f.path(), crate::MAX_CLIPBOARD_PNG_BYTES as u64) {
             Ok(b) => app.chat.attach_png(ctx, name, &b),
             Err(e) => app.chat.error = Some(trf("Can't read {name}: {error}", &[("name", &name), ("error", &e)])),
         }
