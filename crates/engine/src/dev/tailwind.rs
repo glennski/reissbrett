@@ -5,11 +5,11 @@
 //! boxes, and instances inlined with their overrides. Given a mobile frame too, the code is mobile
 //! first: the mobile frame's classes, and the desktop frame's where they differ behind `lg:`.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeSet, HashMap};
 
 use reissbrett_doc::{Document, NodeId, NodeKind, Variable, VariableId, VariableType};
 
-use crate::codegen::{CodeLang, Ctx, Markup, css_var_name, css_var_of, num};
+use crate::codegen::{CodeLang, Ctx, Markup, Union, css_var_name, css_var_of, num};
 use crate::component_codegen::component_type_name;
 use crate::token_roles::{NumberRole, Roles};
 
@@ -486,29 +486,50 @@ pub(crate) fn merge(mobile: Option<&[(String, String)]>, desktop: &[(String, Str
     out
 }
 
-/// The markup walk for `id` in Tailwind mode: (markup, rules by path).
-fn walk(doc: &Document, id: NodeId, calls: bool) -> (String, Vec<(String, String, String)>) {
-    walk_in(doc, id, CodeLang::React, calls)
+/// A Tailwind walk: the markup, its rules by path and the class each layer got.
+struct Walk {
+    markup: String,
+    rules: Vec<(String, String, String)>,
+    classes: Vec<(NodeId, String)>,
 }
 
-/// [`walk`] for the markup of `lang` (React, HTML or Vue). With `calls`, instances are calls of
-/// their component; else they are written out with their overrides.
-fn walk_in(doc: &Document, id: NodeId, lang: CodeLang, calls: bool) -> (String, Vec<(String, String, String)>) {
+/// The markup walk for `id` in Tailwind mode, in `lang` (React, HTML or Vue). With `calls`,
+/// instances are calls of their component; else they are written out with their overrides.
+/// `union` writes another tree's layers into this one.
+fn walk(doc: &Document, id: NodeId, lang: CodeLang, calls: bool, union: Option<(&Union, BTreeSet<NodeId>)>) -> Walk {
     let ctx = Ctx::new(doc, id);
     let mut m = Markup::new(&ctx, lang);
     m.inline = !calls;
     m.fluid = true;
     m.fluid_leaves = 0.5;
     m.tokens.tailwind = true;
+    if let Some((union, apart)) = union {
+        m.merged = union.merged.clone();
+        m.apart = apart;
+    }
     m.node(id, None, 2, "");
-    (m.markup, m.rules)
+    Walk { markup: m.markup, rules: m.rules, classes: m.classes }
+}
+
+impl Walk {
+    /// The layer each rule styles (`true`: a vector's inner picture), in the rules' order.
+    fn layers(&self) -> Vec<Option<(NodeId, bool)>> {
+        let by_class: HashMap<&str, NodeId> = self.classes.iter().map(|(n, c)| (c.as_str(), *n)).collect();
+        let by_path: HashMap<&str, NodeId> = self.rules.iter().filter_map(|(p, c, _)| Some((p.as_str(), *by_class.get(c.as_str())?))).collect();
+        self.rules
+            .iter()
+            .map(|(p, c, _)| {
+                let own = by_class.get(c.as_str()).map(|n| (*n, false));
+                own.or_else(|| by_path.get(p.strip_suffix("/$svg")?).map(|n| (*n, true)))
+            })
+            .collect()
+    }
 }
 
 /// The Tailwind markup of `id` alone, without a component around it: elements with utility
 /// classes in `class`, as HTML or a Vue template (`lang`: HTML or Vue).
 pub fn markup(doc: &Document, id: NodeId, lang: CodeLang) -> String {
-    let (mut markup, rules) = walk_in(doc, id, lang, false);
-    let mut rules = rules;
+    let Walk { mut markup, mut rules, .. } = walk(doc, id, lang, false, None);
     // Longest class names first, so "card" never rewrites inside "card-2"'s attribute.
     rules.sort_by_key(|(_, c, _)| std::cmp::Reverse(c.len()));
     for (_, class, decls) in &rules {
@@ -526,31 +547,59 @@ pub fn code(doc: &Document, id: NodeId, mobile: Option<NodeId>) -> String {
 /// [`code`]; with `calls`, instances call their component (the caller adds the imports).
 pub(crate) fn page(doc: &Document, id: NodeId, mobile: Option<NodeId>, calls: bool) -> String {
     let Some(n) = doc.node(id) else { return String::new() };
-    let (mut markup, rules) = walk(doc, id, calls);
-    let small: Option<BTreeMap<String, Vec<(String, String)>>> =
-        mobile.filter(|m| doc.contains(*m) && *m != id).map(|m| walk(doc, m, calls).1.into_iter().map(|(p, _, d)| (p, classes(&d))).collect());
-    // ponytail: layers only on mobile are listed, not merged in; their place in the tree is ambiguous.
-    let only_mobile: Vec<String> = small
-        .iter()
-        .flat_map(BTreeMap::keys)
-        .filter(|p| !rules.iter().any(|(d, _, _)| d == *p))
-        .map(|p| p.trim_start_matches('/').split('/').map(|seg| seg.rsplit_once('#').map_or(seg, |(n, _)| n)).collect::<Vec<_>>().join(" › "))
-        .take(20)
-        .collect();
+    // Both sizes as one tree: what only the mobile frame has (or shows differently) is written
+    // where it is there, and hidden from the breakpoint.
+    let mobile = mobile.filter(|m| doc.contains(*m) && *m != id);
+    let mut union = Union::default();
+    let side = mobile.map(|m| union.add(&Ctx::new(doc, id), id, m, calls));
+    let desktop = walk(doc, id, CodeLang::React, calls, Some((&union, union.apart(side.iter()))));
+    let layers = desktop.layers();
+    // Each layer's mobile classes, under the layer of the tree written.
+    let small: Option<HashMap<(NodeId, bool), Vec<(String, String)>>> = mobile.zip(side.as_ref()).map(|(m, side)| {
+        let theirs = walk(doc, m, CodeLang::React, calls, None);
+        let found: HashMap<(NodeId, bool), Vec<(String, String)>> =
+            theirs.layers().into_iter().zip(&theirs.rules).filter_map(|(l, (_, _, d))| Some((l?, classes(d)))).collect();
+        let pairs: HashMap<NodeId, NodeId> = side.pairs.iter().copied().collect();
+        layers
+            .iter()
+            .flatten()
+            .filter_map(|(n, svg)| {
+                let theirs = pairs.get(n)?;
+                // A call with nothing to place it has no rule there, but is there.
+                Some(((*n, *svg), found.get(&(*theirs, *svg)).cloned().unwrap_or_default()))
+            })
+            .collect()
+    });
+    let only_small: BTreeSet<NodeId> = union.extras.iter().flat_map(|e| doc.subtree(*e)).collect();
+    let present: BTreeSet<&str> = match &small {
+        Some(small) => {
+            layers.iter().zip(&desktop.rules).filter(|(l, _)| l.is_some_and(|l| small.contains_key(&l))).map(|(_, (p, _, _))| p.as_str()).collect()
+        }
+        None => BTreeSet::new(),
+    };
+    let mut markup = desktop.markup.clone();
     // Longest class names first, so "card" never rewrites inside "card-2"'s attribute.
-    let mut rules = rules;
-    rules.sort_by_key(|(_, c, _)| std::cmp::Reverse(c.len()));
-    let paths: Vec<String> = rules.iter().map(|(p, _, _)| p.clone()).collect();
-    for (path, class, decls) in &rules {
+    let mut rules: Vec<(&(String, String, String), Option<(NodeId, bool)>)> = desktop.rules.iter().zip(layers.iter().copied()).collect();
+    rules.sort_by_key(|((_, c, _), _)| std::cmp::Reverse(c.len()));
+    let paths: Vec<&str> = desktop.rules.iter().map(|(p, _, _)| p.as_str()).collect();
+    for ((path, class, decls), layer) in rules {
         let own = classes(decls);
         // Layer names may contain "/": the parent is the longest other path this one extends.
-        let parent =
-            paths.iter().filter(|p| p.len() < path.len() && path.starts_with(&format!("{p}/"))).max_by_key(|p| p.len()).map_or("", String::as_str);
-        let list = match &small {
+        let parent = paths
+            .iter()
+            .filter(|p| p.len() < path.len() && path.strip_prefix(**p).is_some_and(|rest| rest.starts_with('/')))
+            .max_by_key(|p| p.len())
+            .map_or("", |p| *p);
+        let mine = layer.and_then(|l| small.as_ref()?.get(&l));
+        let list: Vec<String> = match (&small, layer) {
+            (Some(_), Some((n, svg))) if only_small.contains(&n) => {
+                let hide = (!svg && union.extras.contains(&n)).then(|| format!("{BREAKPOINT}:hidden"));
+                mine.into_iter().flatten().map(|(_, c)| c.clone()).chain(hide).collect()
+            }
             // Inside a layer hidden on mobile: desktop's classes as they are.
-            Some(m) if !path.is_empty() && !m.contains_key(parent) => own.into_iter().map(|(_, c)| c).collect(),
-            Some(m) => merge(m.get(path).map(Vec::as_slice), &own),
-            None => own.into_iter().map(|(_, c)| c).collect(),
+            (Some(_), _) if !path.is_empty() && !present.contains(parent) => own.into_iter().map(|(_, c)| c).collect(),
+            (Some(_), _) => merge(mine.map(Vec::as_slice), &own),
+            (None, _) => own.into_iter().map(|(_, c)| c).collect(),
         };
         markup = markup.replace(&format!("className=\"{class}\""), &format!("className=\"{}\"", list.join(" ")));
     }
@@ -570,10 +619,7 @@ pub(crate) fn page(doc: &Document, id: NodeId, mobile: Option<NodeId>, calls: bo
     let imports = if imports.is_empty() { String::new() } else { format!("{}\n\n", imports.join("\n")) };
     let markup = collapse_repeats(&markup);
     let name = component_type_name(&n.name);
-    let mut mode = if small.is_some() { format!(", mobile first; desktop from {BREAKPOINT}") } else { String::new() };
-    if !only_mobile.is_empty() {
-        mode.push_str(&format!(". Only in the mobile frame, add by hand with {BREAKPOINT}:hidden: {}", only_mobile.join(", ")));
-    }
+    let mode = if small.is_some() { format!(", mobile first; desktop from {BREAKPOINT}") } else { String::new() };
     let header = comment_safe(&format!("{} as React + Tailwind CSS v4{mode}. Theme: variable.export {{format: \"tailwind\"}}.", n.name));
     format!("// {header}\n{imports}export function {name}() {{\n  return (\n{markup}  );\n}}\n")
 }

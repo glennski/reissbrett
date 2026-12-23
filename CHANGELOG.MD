@@ -196,6 +196,10 @@ gets one screen at a time as facts, code and a picture.
 - **Component code showed layers a variant doesn't have.** A layer that only some variants have (a
   check mark, a badge, a hint) is now hidden in the others, or written hidden and shown in the
   variant that has it; a text or vector that differs between variants is one layer each. (RSB-4)
+- **Mobile-first code left out what only the phone layout has.** A layer of the mobile frame alone
+  (a status bar) was only named in a comment, to be added by hand, and a text or component call that
+  reads differently on the phone showed the desktop one. Both are now in the code, where the mobile
+  frame has them and hidden from the breakpoint. (RSB-4)
 
 ### Known gaps
 - Svelte and Angular output is the static markup of a screen, without state or handlers; the native
