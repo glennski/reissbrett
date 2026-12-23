@@ -261,6 +261,7 @@ fn decl(key: &str, value: &str) -> Vec<(String, String)> {
         ("display", "flex") => kw("flex"),
         ("display", "block") => kw("block"),
         ("display", "grid") => kw("grid"),
+        ("display", "none") => kw("hidden"),
         ("grid-template-columns", v) => one(format!("grid-cols-{}", arb(v))),
         ("grid-template-rows", v) => one(format!("grid-rows-{}", arb(v))),
         ("row-gap", v) => one(spacing("gap-y", v)),

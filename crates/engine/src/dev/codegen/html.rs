@@ -1,3 +1,5 @@
+use std::collections::{BTreeMap, BTreeSet};
+
 use base64::Engine as _;
 
 use super::css::{Tokens, css_decls_for_markup};
@@ -143,6 +145,83 @@ pub(crate) fn classes(doc: &Document, root: NodeId) -> Vec<(NodeId, String)> {
     out.classes
 }
 
+/// Two trees written as one markup: a component's default variant and another one. Layers are
+/// matched by name, in order, and by what they show (a text, a vector's shape and paint, a
+/// component's call); what only one tree has is written too, and hidden where the other one is shown.
+#[derive(Default)]
+pub(crate) struct Union {
+    /// The children to write under a layer of the base tree, where another tree adds to them.
+    pub merged: BTreeMap<NodeId, Vec<NodeId>>,
+    /// The layers of other trees written into the base tree (the topmost of each).
+    pub extras: BTreeSet<NodeId>,
+}
+
+/// What one of the other trees is to a [`Union`].
+#[derive(Default)]
+pub(crate) struct Side {
+    /// Layers of the union this tree has, each with its own layer for it.
+    pub pairs: Vec<(NodeId, NodeId)>,
+    /// Layers of the base tree it doesn't have (the topmost of each).
+    pub missing: Vec<NodeId>,
+}
+
+impl Union {
+    /// Adds the tree under `other` to the one under `base`. With `calls`, instances are component
+    /// calls, matched whole.
+    pub fn add(&mut self, ctx: &Ctx, base: NodeId, other: NodeId, calls: bool) -> Side {
+        let mut side = Side::default();
+        self.pair(ctx, base, other, calls, 0, &mut side);
+        side
+    }
+
+    /// Every layer written into the union or missing from a side needs an element of its own.
+    pub fn apart<'a>(&'a self, sides: impl Iterator<Item = &'a Side>) -> BTreeSet<NodeId> {
+        self.extras.iter().copied().chain(sides.flat_map(|s| s.missing.iter().copied())).collect()
+    }
+
+    fn pair(&mut self, ctx: &Ctx, base: NodeId, other: NodeId, calls: bool, depth: usize, side: &mut Side) {
+        side.pairs.push((base, other));
+        let (Some(b), Some(o)) = (ctx.doc.node(base), ctx.doc.node(other)) else { return };
+        if ctx.too_deep(depth) || (calls && depth > 0 && matches!(b.kind, NodeKind::Instance { .. })) {
+            return;
+        }
+        let mut kids = self.merged.get(&base).cloned().unwrap_or_else(|| ctx.kids(b));
+        let had = kids.len();
+        let mut used = BTreeSet::new();
+        let mut matched = Vec::new();
+        let mut at = 0;
+        for k in ctx.kids(o) {
+            let Some(kn) = ctx.doc.node(k) else { continue };
+            let shown = ctx.shows(kn, calls);
+            let named = |m: &NodeId| ctx.doc.node(*m).filter(|n| !used.contains(m) && n.name == kn.name);
+            let found = kids.iter().position(|m| named(m).is_some_and(|n| ctx.shows(n, calls) == shown));
+            let into = match found {
+                Some(i) => {
+                    at = i + 1;
+                    kids[i]
+                }
+                None => {
+                    // Beside the layer of its name that shows something else.
+                    at = kids.iter().position(|m| named(m).is_some()).map_or(at, |i| i + 1).min(kids.len());
+                    kids.insert(at, k);
+                    at += 1;
+                    self.extras.insert(k);
+                    k
+                }
+            };
+            used.insert(into);
+            matched.push((into, k));
+        }
+        side.missing.extend(kids.iter().copied().filter(|k| !used.contains(k) && !self.extras.contains(k)));
+        if kids.len() != had {
+            self.merged.insert(base, kids);
+        }
+        for (b, o) in matched {
+            self.pair(ctx, b, o, calls, depth + 1, side);
+        }
+    }
+}
+
 /// Markup being built for a layer tree: HTML (`class`), React JSX (`className`), Vue
 /// (`{{ }}` interpolation, `v-if`, `:attr` bindings) or Leptos `view!` markup (text as Rust
 /// string literals); the last three with component parameters and instances as calls. With its
@@ -172,6 +251,10 @@ pub(crate) struct Markup<'c, 'a> {
     /// Instances as their own (overridden) layers instead of component calls, except those
     /// connected to code (page code).
     pub inline: bool,
+    /// A [`Union`]'s children, in place of a layer's own.
+    pub merged: BTreeMap<NodeId, Vec<NodeId>>,
+    /// Instances written in an element of their own even without declarations, so it can be hidden.
+    pub apart: BTreeSet<NodeId>,
     /// Auto layout frames and text as fluid boxes (`width: 100%` up to their width) for pages.
     pub fluid: bool,
     /// With `fluid`, other layers at least this share of the root's width are fluid too (a
@@ -252,6 +335,8 @@ impl<'c, 'a> Markup<'c, 'a> {
             rules: Vec::new(),
             classes: Vec::new(),
             inline: false,
+            merged: BTreeMap::new(),
+            apart: BTreeSet::new(),
             fluid: false,
             fluid_leaves: f64::INFINITY,
             asset_doc: None,
@@ -330,7 +415,7 @@ impl<'c, 'a> Markup<'c, 'a> {
             if let Some(inner) = inner {
                 // A Vue guard set by `node` rides on the call when there is no wrapper.
                 let guard = if self.lang == CodeLang::Vue { self.v_if.take() } else { None };
-                if decls.is_empty() {
+                if decls.is_empty() && !self.apart.contains(&n.id) {
                     self.markup.push_str(&with_v_if(&inner, guard.as_deref()));
                 } else {
                     let guard = guard.map(|g| format!(" v-if=\"{g}\"")).unwrap_or_default();
@@ -431,7 +516,7 @@ impl<'c, 'a> Markup<'c, 'a> {
         // Children placed at their position (no auto layout, or taken out of it) need this layer to
         // be their reference.
         let places_kids = if n.layout.is_none() {
-            !n.children.is_empty()
+            !n.children.is_empty() || self.merged.contains_key(&n.id)
         } else {
             n.children.iter().any(|c| doc.node(*c).is_some_and(|k| k.child_layout.absolute))
         };
@@ -456,7 +541,7 @@ impl<'c, 'a> Markup<'c, 'a> {
                 self.markup.push_str(&format!("{}{body}</p>\n", open("p")));
             }
             _ => {
-                let kids = self.ctx.kids(n);
+                let kids = self.merged.get(&n.id).cloned().unwrap_or_else(|| self.ctx.kids(n));
                 let slot = self.ctx.param(n, "slot").filter(|_| self.code());
                 let vue = self.lang == CodeLang::Vue;
                 let leptos = self.lang == CodeLang::Leptos;

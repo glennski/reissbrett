@@ -7,12 +7,15 @@
 //! and used by `inspect.code`. A component connected to code (see [`crate::code_connect`]) shows
 //! its real snippet instead.
 
+use std::collections::BTreeMap;
+
 use reissbrett_doc::{Document, NodeId, NodeKind, PropDef};
 use serde_json::{Value, json};
 
 use crate::cmd::CommandSpec;
 use crate::codegen::{
-    CodeLang, Ctx, FLUTTER_IMPORT, Markup, Names, Place, arkui, class_name, compose, flutter, flutter_indent, indent, literal, swift, uno,
+    CodeLang, Ctx, FLUTTER_IMPORT, Markup, Names, Place, Side, Union, arkui, class_name, compose, flutter, flutter_indent, indent, literal, swift,
+    uno,
 };
 use crate::components::{prop_default_value, slot_edited, slots_of, variant_options, variant_props, variant_set};
 use crate::params::{id_of, string, targets};
@@ -896,44 +899,92 @@ fn walk_component(doc: &Document, c: &Component, lang: CodeLang, tailwind: bool)
     let root_class = class_name(&root_name, "component", &mut Names::default());
     let variants: Vec<&Param> = c.params.iter().filter(|p| matches!(p.kind, ParamKind::Variant(_))).collect();
     let attr_names = data_attrs(&variants);
-    let pass = |root: NodeId| {
+    // The other variants, written into the default one's tree: a layer only some variants have is
+    // written once and hidden in the others.
+    let others: Vec<NodeId> = c.set.and_then(|s| doc.node(s)).map(|s| s.children.clone()).unwrap_or_default();
+    let mut union = Union::default();
+    let sides: Vec<(NodeId, Side)> =
+        others.into_iter().filter(|v| *v != c.comp && is_component(doc, *v)).take(64).map(|v| (v, union.add(&ctx, c.comp, v, true))).collect();
+    let apart = union.apart(sides.iter().map(|(_, s)| s));
+    let pass = |root: NodeId, merged: BTreeMap<NodeId, Vec<NodeId>>| {
         let vctx = Ctx { doc, root, comp: Some(c), base: 2 };
         let mut m = Markup::new(&vctx, lang);
         m.tokens.tailwind = tailwind;
         m.root_class = Some(root_class.clone());
+        m.merged = merged;
+        m.apart = apart.clone();
+        if root == c.comp {
+            m.root_attrs = variants
+                .iter()
+                .zip(&attr_names)
+                .map(|(p, attr)| match lang {
+                    CodeLang::Leptos => format!(" {attr}={{{}.as_str()}}", rust_ident(&p.ident)),
+                    CodeLang::Vue => format!(" :{attr}=\"{}\"", p.ident),
+                    _ => format!(" {attr}={{{}}}", p.ident),
+                })
+                .collect();
+        }
         m.node(root, None, 2, "");
-        m.rules
+        (m.markup, m.styles, m.rules, m.classes, m.tokens)
     };
-    let mut m = Markup::new(&ctx, lang);
-    m.tokens.tailwind = tailwind;
-    m.root_class = Some(root_class.clone());
-    m.root_attrs = variants
-        .iter()
-        .zip(&attr_names)
-        .map(|(p, attr)| match lang {
-            CodeLang::Leptos => format!(" {attr}={{{}.as_str()}}", rust_ident(&p.ident)),
-            CodeLang::Vue => format!(" :{attr}=\"{}\"", p.ident),
-            _ => format!(" {attr}={{{}}}", p.ident),
-        })
-        .collect();
-    m.node(c.comp, None, 2, "");
-    // Other variants: what differs from this one, layer by layer.
+    let (markup, mut styles, mut rules, classes, tokens) = pass(c.comp, union.merged.clone());
+    let class_of: BTreeMap<NodeId, String> = classes.into_iter().collect();
+    // Each layer's rule in a tree written by `pass`: its own, and its vector's inner picture.
+    let rules_of = |rules: &[(String, String, String)], class: &str| -> Vec<(String, String, String)> {
+        let Some(path) = rules.iter().find(|(_, c, _)| c == class).map(|(p, _, _)| p.clone()) else { return Vec::new() };
+        let svg = format!("{path}/$svg");
+        rules.iter().filter(|(p, _, _)| *p == path || *p == svg).cloned().collect()
+    };
+    // A layer the default variant doesn't have is hidden until a variant shows it.
+    for id in &union.extras {
+        let Some(class) = class_of.get(id) else { continue };
+        if let Some((_, _, decls)) = rules.iter_mut().find(|(_, c, _)| c == class) {
+            *decls = format!("{}{HIDDEN}", without_display(decls));
+            styles.push_str(&format!(".{class} {{\n  {HIDDEN}}}\n"));
+        }
+    }
     let mut changed = Vec::new();
-    let others: Vec<NodeId> = c.set.and_then(|s| doc.node(s)).map(|s| s.children.clone()).unwrap_or_default();
-    for v in others.into_iter().filter(|v| *v != c.comp && is_component(doc, *v)).take(64) {
-        let Some(vn) = doc.node(v) else { continue };
+    for (v, side) in &sides {
+        let Some(vn) = doc.node(*v) else { continue };
         let pairs = variant_props(&vn.name);
         let attrs: Vec<(String, String)> = variants
             .iter()
             .zip(&attr_names)
             .filter_map(|(p, attr)| pairs.get(&p.prop).map(|val| (attr.clone(), val.replace(['"', '\\'], ""))))
             .collect();
-        for (path, _, decls) in pass(v) {
-            let Some((_, class, _)) = m.rules.iter().find(|(p, _, _)| *p == path) else { continue };
-            changed.push(VariantRule { path, class: class.clone(), attrs: attrs.clone(), decls });
+        let (_, _, own, own_classes, _) = pass(*v, BTreeMap::new());
+        let own_classes: BTreeMap<NodeId, String> = own_classes.into_iter().collect();
+        let mut push = |path: &str, class: &str, decls: String| {
+            changed.push(VariantRule { path: path.to_string(), class: class.to_string(), attrs: attrs.clone(), decls });
+        };
+        for (base, mine) in &side.pairs {
+            let (Some(base_class), Some(own_class)) = (class_of.get(base), own_classes.get(mine)) else { continue };
+            let base_rules = rules_of(&rules, base_class);
+            for (i, (_, _, decls)) in rules_of(&own, own_class).into_iter().enumerate() {
+                let Some((path, class, _)) = base_rules.get(i) else { continue };
+                let mut decls = decls;
+                if i == 0 && union.extras.contains(base) && !decls.contains("display: ") {
+                    decls.push_str("display: block;\n");
+                }
+                push(path, class, decls);
+            }
+        }
+        for gone in &side.missing {
+            let Some(class) = class_of.get(gone) else { continue };
+            if let Some((path, _, _)) = rules.iter().find(|(_, c, _)| c == class) {
+                push(path, class, HIDDEN.to_string());
+            }
         }
     }
-    Walked { root_class, markup: m.markup, rules: m.rules, styles: m.styles, root_rule: m.tokens.root_rule(), variants: changed }
+    Walked { root_class, markup, rules, styles, root_rule: tokens.root_rule(), variants: changed }
+}
+
+/// The declaration that leaves a layer out of a variant.
+const HIDDEN: &str = "display: none;\n";
+
+/// `decls` without the line that says how the layer is displayed.
+fn without_display(decls: &str) -> String {
+    decls.lines().filter(|l| !l.starts_with("display: ")).map(|l| format!("{l}\n")).collect()
 }
 
 /// The props interface and the opening of the function of a React component.
@@ -988,7 +1039,11 @@ pub(crate) fn tailwind_definition(doc: &Document, c: &Component, fill: bool) -> 
         .collect();
     for v in &w.variants {
         let Some((_, _, base)) = w.rules.iter().find(|(p, _, _)| *p == v.path) else { continue };
-        let (base, own) = (crate::tailwind::classes(base), crate::tailwind::classes(&v.decls));
+        let (base, mut own) = (crate::tailwind::classes(base), crate::tailwind::classes(&v.decls));
+        // Hiding a layer changes nothing else about it.
+        if v.decls == HIDDEN {
+            own.extend(base.iter().filter(|(k, _)| k != "display").cloned());
+        }
         let mut add: Vec<String> = own.iter().filter(|(_, c)| !base.iter().any(|(_, b)| b == c)).map(|(_, c)| c.clone()).collect();
         for (k, _) in base.iter().filter(|(k, _)| !own.iter().any(|(o, _)| o == k)) {
             add.extend(crate::tailwind::reset(k).iter().flat_map(|r| r.split_whitespace()).map(String::from));

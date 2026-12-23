@@ -457,3 +457,52 @@ fn components_past_the_limit_are_named_as_not_defined() {
     let out = ex(&mut s, "dev.screen", json!({"id": page, "framework": "react", "styling": "tailwind"}));
     assert!(out["notes"].to_string().contains("not defined, one answer defines at most 100 components"), "{}", out["notes"]);
 }
+
+/// The line of `code` that holds `what`.
+fn line<'a>(code: &'a str, what: &str) -> &'a str {
+    code.lines().find(|l| l.contains(what)).unwrap_or_default()
+}
+
+/// Two variants, `On=Yes` (the default) and `On=No`: a badge only the first has, a note only the
+/// second has, and a hint whose text differs.
+fn uneven_set(s: &mut Session) -> NodeId {
+    let ids = ["Yes", "No"].map(|on| {
+        let y = if on == "Yes" { 0.0 } else { 200.0 };
+        let f = idv(&ex(s, "frame.create", json!({"x": 0, "y": y, "width": 160, "height": 80, "name": format!("On={on}")})));
+        ex(s, "layout.add", json!({"ids": [f], "direction": "vertical"}));
+        let hint = if on == "Yes" { "Picked" } else { "Not picked" };
+        ex(s, "text.create", json!({"text": hint, "x": 0, "y": 0, "parent": f, "props": {"name": "Hint"}}));
+        let extra = if on == "Yes" { ("Badge", "New") } else { ("Note", "Tap to pick") };
+        let holder = idv(&ex(s, "frame.create", json!({"x": 0, "y": 0, "width": 40, "height": 20, "parent": f, "name": extra.0})));
+        ex(s, "layout.add", json!({"ids": [holder], "direction": "horizontal"}));
+        ex(s, "text.create", json!({"text": extra.1, "x": 0, "y": 0, "parent": holder}));
+        idv(&ex(s, "component.create", json!({"ids": [f]})))
+    });
+    let set = idv(&ex(s, "component.combineVariants", json!({"ids": ids})));
+    ex(s, "node.set", json!({"id": set, "props": {"name": "Choice"}}));
+    set
+}
+
+#[test]
+fn a_layer_only_some_variants_have_is_shown_in_those_only() {
+    let mut s = Session::new();
+    let set = uneven_set(&mut s);
+    let out = ex(&mut s, "dev.component", json!({"id": set, "framework": "react", "styling": "tailwind"}));
+    let tsx = file(&out, "Choice.tsx");
+    let hidden = "group-data-[on=No]/choice:hidden";
+    // The default's own layers leave in the other variant; the text that differs is two layers.
+    let badge = tsx.lines().zip(tsx.lines().skip(1)).find(|(_, next)| next.contains(">New<")).map(|(l, _)| l).unwrap_or_default();
+    assert!(badge.contains(hidden), "the badge is hidden in On=No: {tsx}");
+    assert!(line(tsx, ">Picked<").contains(hidden), "{tsx}");
+    // What the other variant alone has is there, hidden until it is that variant.
+    let note = tsx.lines().zip(tsx.lines().skip(1)).find(|(_, next)| next.contains(">Tap to pick<")).map(|(l, _)| l).unwrap_or_default();
+    for l in [note, line(tsx, ">Not picked<")] {
+        let classes = l.split('"').nth(1).unwrap_or_default();
+        assert!(classes.split(' ').any(|c| c == "hidden") && !classes.split(' ').any(|c| c == "flex"), "{l} in {tsx}");
+        assert!(classes.split(' ').any(|c| c.starts_with("group-data-[on=No]/choice:") && (c.ends_with(":flex") || c.ends_with(":block"))), "{l}");
+    }
+    let css = ex(&mut s, "dev.component", json!({"id": set, "framework": "react", "styling": "css"}));
+    let sheet = file(&css, "choice.css");
+    assert!(sheet.contains(".choice[data-on=\"No\"] .badge {\n  display: none;"), "{sheet}");
+    assert!(sheet.contains(".choice[data-on=\"No\"] .note {\n  display: flex;"), "{sheet}");
+}

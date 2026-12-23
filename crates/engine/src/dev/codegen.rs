@@ -36,7 +36,7 @@ pub use css::{CssNames, css_var_name, css_var_of};
 use css::{css, tok};
 pub(crate) use flutter::{FLUTTER_IMPORT, Place, flutter, flutter_indent};
 use html::html;
-pub(crate) use html::{Markup, Names, class_name, classes};
+pub(crate) use html::{Markup, Names, Side, Union, class_name, classes};
 pub(crate) use swift::swift;
 pub(crate) use uno::uno;
 #[cfg(test)]
@@ -347,6 +347,19 @@ impl<'a> Ctx<'a> {
             .filter(|c| self.doc.node(*c).is_some_and(|k| k.visible || self.param(k, "visible").is_some()))
             .take(MAX_CHILDREN)
             .collect()
+    }
+
+    /// What a layer shows that the styles of its element don't say and no parameter sets: two
+    /// layers of one name that differ here are two elements.
+    fn shows(&self, n: &Node, calls: bool) -> String {
+        match &n.kind {
+            NodeKind::Text(t) if self.param(n, "characters").is_none() => t.characters.clone(),
+            NodeKind::Vector { .. } => format!("{:?}{:?}{:?}", n.kind, n.fills, n.strokes),
+            NodeKind::Instance { .. } if calls && self.param(n, "mainComponent").is_none() => {
+                crate::component_codegen::usage(self.doc, n.id, CodeLang::React, 0).unwrap_or_default()
+            }
+            _ => String::new(),
+        }
     }
 
     pub(crate) fn too_deep(&self, depth: usize) -> bool {
