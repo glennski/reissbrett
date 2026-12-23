@@ -543,6 +543,20 @@ fn rows_select_without_an_editor_and_edit_opens_the_pop_up_for_that_entry() {
 }
 
 #[test]
+fn closing_the_pop_up_gives_the_keyboard_back_to_the_row() {
+    let (mut u, [_, free, _], _) = sidebar();
+    let row = egui::Id::unique(("context-row", free));
+    press(&mut u, "Tone");
+    press(&mut u, "Edit");
+    u.frame(vec![key(egui::Key::Escape)]);
+    frames(&mut u);
+    assert_eq!(u.ctx.memory(|m| m.focused()), Some(row), "after Escape");
+    press(&mut u, "Edit");
+    press(&mut u, "Done");
+    assert_eq!(u.ctx.memory(|m| m.focused()), Some(row), "after Done");
+}
+
+#[test]
 fn the_button_under_the_list_places_a_rail_entry_and_then_shows_it() {
     let (mut u, [rail, ..], _) = sidebar();
     press(&mut u, "Principles");

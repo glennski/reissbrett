@@ -146,6 +146,8 @@ pub struct ContextUi {
     /// The card whose header takes the keyboard once it is drawn: Show on canvas from the keyboard
     /// leaves the keyboard on the card, where the arrows move it and Enter opens it.
     pub card_focus: Option<u64>,
+    /// The row the keyboard goes back to once the pop-up is gone.
+    row_focus: Option<u64>,
     pub drag: Option<CardDrag>,
     pub resize: Option<CardResize>,
     /// The Save a copy dialog: which kind of copy is picked while it is open.
@@ -369,7 +371,7 @@ pub fn close_editor(app: &mut FigApp, ctx: &egui::Context) {
     if e.from_card {
         app.ui.context.card_focus = Some(e.id);
     } else {
-        ctx.memory_mut(|m| m.request_focus(row_id(e.id)));
+        app.ui.context.row_focus = Some(e.id);
     }
     ctx.request_repaint();
 }
@@ -497,6 +499,14 @@ pub fn show(app: &mut FigApp, ui: &mut Ui) {
     let mut jump: Option<u64> = None;
     let mut place: Option<&Row> = None;
     let mut open: Option<u64> = None;
+    // egui takes the keyboard from everything below a modal, and the pop-up still counts as one in
+    // the pass after it closed: the row gets it in the first pass without.
+    let back = app.ui.context.row_focus.filter(|_| ctx.memory(|m| m.top_modal_layer()).is_none());
+    if back.is_some() {
+        app.ui.context.row_focus = None;
+    } else if app.ui.context.row_focus.is_some() {
+        ctx.request_repaint();
+    }
     // The list scrolls above what acts on the selection, which stays in reach however long it is.
     let footer = if picked.is_some() { ACTIONS_H } else { 0.0 } + if export { EXPORT_H } else { 0.0 };
     let list_h = (ui.available_height() - footer).max(ROW_H);
@@ -512,6 +522,9 @@ pub fn show(app: &mut FigApp, ui: &mut Ui) {
             if app.ui.context.scroll_to == Some(row.id) {
                 resp.scroll_to_me(None);
                 app.ui.context.scroll_to = None;
+            }
+            if back == Some(row.id) {
+                resp.request_focus();
             }
             if resp.clicked() {
                 toggle = Some(row.id);
