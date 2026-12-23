@@ -20,6 +20,12 @@ impl Server {
         let chunk_bytes = choose_chunk_bytes(client_max, self.limits.snapshot_chunk_bytes);
         let fits = |payload: &[u8]| payload.len() <= data_per_chunk(chunk_bytes);
         let (format, payload) = match catch_up {
+            // The document a lean welcome carries goes in chunks like a whole one (the images it
+            // left out are asked for once it is assembled).
+            CatchUp::Lean { base, images } => {
+                let (base, chunks) = self.chunk_catch_up(id, *base, client_max, packed);
+                return (CatchUp::Lean { base: Box::new(base), images }, chunks);
+            }
             CatchUp::DeltaSnapshot(bytes) if fits(&bytes) => return (CatchUp::DeltaSnapshot(bytes), Vec::new()),
             CatchUp::DeltaSnapshot(bytes) => (SnapshotFormat::Delta, bytes),
             CatchUp::Snapshot(changes) => {

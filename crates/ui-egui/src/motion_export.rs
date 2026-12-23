@@ -65,7 +65,8 @@ fn start(
 /// Asks where to save the GIF or video `params` (of `motion.export`) describe, and starts it. A
 /// call that can't work is said before the save dialog.
 pub(crate) fn save(app: &mut FigApp, mut params: Value, file: String) {
-    if let Err(e) = RenderedExport::prepare(&app.session, &params) {
+    // (`map`: the web's `RenderedExport` can't exist, which would make the pattern irrefutable.)
+    if let Err(e) = RenderedExport::prepare(&app.session, &params).map(drop) {
         app.toast(e.to_string());
         return;
     }

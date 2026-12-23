@@ -258,6 +258,62 @@ so everything an older peer reads is unchanged. A server from before it can't re
 refuses the connection ("that message couldn't be read"): the app then shows the files it has
 recorded as they are, without their state on the server. An older app never sends it.
 
+**The image cache** came later within version 2 the same way (RSB-25). A file that is mostly
+pictures is mostly image bytes, and every welcome used to carry all of them. A client that keeps the
+images it has seen by content hash (the browser build, in IndexedDB) says so with the word
+`image-cache` in its hello's `client_version`; the desktop app doesn't, and gets whole welcomes as
+before. Such a client's welcome is `CatchUp::Lean {base, images}`: `base` is the document (a delta
+snapshot, packed or plain snapshot as the other words say) without the images whose key is a
+content hash, and `images` lists those by key, size and length. The client takes the bytes from its
+cache and asks for the rest with `Images {keys}` (at most 1,024 keys a request; the browser asks for
+at most 8 MiB at a time and has at most 32 MiB on its way, an image bigger than that going alone
+once nothing else is); the server answers with `Images {images, missing, done}` in as many messages
+as its message size limit takes, raw bytes rather than base64, each key once, `missing` naming keys
+the file no longer holds (a batch after the welcome removed them); a key that isn't a content hash
+gets no answer, so the answer fits the limit whatever is asked for. An image too big for one such
+message stays in `base`. A `Lean` inside a `Lean` is refused while it is read. The document and the
+images left out of it share the limits a whole welcome has: the client refuses a lean welcome whose
+`base` and listed images together exceed its message size limit, and one whose delta snapshot and
+listed images (keys and bytes) together exceed the 512 MiB a delta snapshot's reader may build; the
+server sends `base` as a delta snapshot only within that ceiling and as a snapshot otherwise. The
+client holds at most 65,536 messages behind a lean welcome, and no more bytes of them in all than
+its size limit for one message from the server (1 GiB by default). The
+connection holds the welcome and everything after it until every image is there, checks that each
+image is as long as the welcome said and that its bytes hash to its key before keeping or showing
+it (a server that sends anything else ends the join; bytes from the cache that fail the check are
+asked of the server instead, and the browser copies a cached image out of IndexedDB only if it is
+as long as the welcome says, each key once, so a lookup never holds more than the images listed),
+and only then hands the engine the welcome with the images filled in,
+so the engine and the sync client see a whole document as before. Images in later batches are kept
+too. A cache that doesn't answer within 10 s is given up on (every image is asked for). The
+image-less base is small even for a large file, so the server keeps it cached per sequence number
+(up to 16 MiB, like the whole document's). A file opened a second
+time in the same browser moves only what changed. A reconnecting client's catch-up by batches is
+unchanged. The new variants go at the end of their enums, so nothing an older peer reads changes;
+an older server never sends `Lean`, so a new client never asks it for images.
+
+A `base` larger than one chunk travels as `Chunked` inside the `Lean` (see *Chunked snapshots*), and
+the images are asked for once it is assembled. A snapshot the server has to start over is the whole
+document, images included, and the list is dropped.
+
+*What it saves*, measured with the browser's connection against a session server (binary messages,
+server to client, a file of 12 pictures of 1 MiB that don't compress):
+
+| | Bytes received |
+|---|---|
+| Without a cache (the whole welcome) | 16,753,431 |
+| First visit (lean welcome, then every image) | 12,585,179 |
+| Second visit (lean welcome only) | 1,417 |
+
+*How long it is kept, and how much room it takes.* The browser build keeps the bytes in IndexedDB
+(database `reissbrett-images`), under the server's address and the image's hash. There is no expiry
+and no size limit of its own: it is best-effort storage of the site, counts against the site's
+quota, and goes when the browser evicts it or the site's data is cleared. A write the browser aborts
+(its storage is full) empties the cache. It holds image bytes only, no account data, names or
+document structure, but the pictures are unencrypted: on a computer others use, clear the site's
+data. Without IndexedDB, or when the browser refuses it or a write fails, the file opens as before,
+with every image from the server.
+
 **Encoding (decided):** a binary message is a 1-byte wire version followed by **postcard** (serde),
 which is compact and needs no schema files. Property values inside are compact JSON text: the
 document types use tagged and flattened serde forms that only self-describing formats can read
@@ -291,12 +347,13 @@ Client → server:
 | `Admin {code {file, token}}` | A later managing request (with the server key, or the file's owner token on an open hosting connection): a new join code for the link of `file` whose token this is. A link has one code; asking again replaces it. |
 | `Admin {owned {files: [[file, owner]]}}` | A later request, on any open hosting connection (also one that named no file when it opened): what became of the files these `(file id, owner token)` pairs own, at most 200 a request. Answered with `Admin owned`. |
 | `SnapshotAck {snapshot_id, next}` | After a `Welcome` whose catch-up is `Chunked`: this client has every chunk of that snapshot below index `next`, in order (and, with the last one, has checked the whole). The server sends more chunks, then the batches since the snapshot. See *Chunked snapshots*. |
+| `Images {keys}` | Only to a server that sent a `CatchUp::Lean` welcome: the bytes of these images of the file (content-hash keys, at most 1,024; other keys are ignored). Answered with `Images`. |
 
 Server → client:
 
 | Message | Meaning |
 |---|---|
-| `Welcome {session, client_id, seq, catch_up: Snapshot, Delta, Packed, DeltaSnapshot or Chunked, processed, peers, access}` | Join accepted: the full document, or for a reconnecting client the batches it missed; `Packed` is the full document compressed (deflate of the snapshot's postcard bytes), sent only to clients whose hello announced `packed`, which read it back within the size an uncompressed welcome could have had; `DeltaSnapshot` is a direct compressed mirror-delta and deduplicated-vector snapshot (`FCDS` header + version byte + exact inflated length + deflate), sent only to clients whose hello announced `delta-snapshot` (and `design-review`), enforcing inflated-byte, node-count and materialized-memory budgets during streaming decode; what the server did with that client's batches (`processed {last_batch, refused}`); `access` is `edit`, `view` (a view link: every batch is refused) or `comment` (a comment link: a batch is refused unless every change in it is to comment threads: a thread's `put` or `remove`, their order or the whole list). `Chunked {header}` announces the full document as a series of `SnapshotChunk` messages behind the welcome, only to clients whose hello announced `chunked-snapshot=<bytes>` (see *Chunked snapshots*). |
+| `Welcome {session, client_id, seq, catch_up: Snapshot, Delta, Packed, DeltaSnapshot, Chunked or Lean, processed, peers, access}` | Join accepted: the full document, or for a reconnecting client the batches it missed; `Packed` is the full document compressed (deflate of the snapshot's postcard bytes), sent only to clients whose hello announced `packed`, which read it back within the size an uncompressed welcome could have had; `DeltaSnapshot` is a direct compressed mirror-delta and deduplicated-vector snapshot (`FCDS` header + version byte + exact inflated length + deflate), sent only to clients whose hello announced `delta-snapshot` (and `design-review`), enforcing inflated-byte, node-count and materialized-memory budgets during streaming decode; what the server did with that client's batches (`processed {last_batch, refused}`); `access` is `edit`, `view` (a view link: every batch is refused) or `comment` (a comment link: a batch is refused unless every change in it is to comment threads: a thread's `put` or `remove`, their order or the whole list). `Chunked {header}` announces the full document as a series of `SnapshotChunk` messages behind the welcome, only to clients whose hello announced `chunked-snapshot=<bytes>` (see *Chunked snapshots*). |
 | `Changes {seq, author, batch_id, changes}` | Accepted changes, in order, to everyone (the author gets its own back as confirmation). |
 | `Reject {batch_id, reason, fixes: [Change]}` | A batch (or part of it) was invalid: the current values to roll back to. |
 | `Presence {client_id, …}` / `PeerJoined` / `PeerLeft` | Other people's cursors, selections and arrivals. |
@@ -307,6 +364,7 @@ Server → client:
 | `SnapshotChunk {snapshot_id, index, data}` | One bounded piece of the snapshot a `Chunked` welcome announced, in order, at most `window` of them ahead of the client's acknowledgements. |
 | `SnapshotRestart {header}` | The server's log no longer reaches back to the snapshot just sent, so the batches since can't follow it: drop what has arrived and take the chunks of this new snapshot instead. |
 | `SnapshotDone {snapshot_id}` | The client's last acknowledgement of this snapshot came and the log still reaches back to its revision: the client hands on the welcome now, and the batches after it follow. |
+| `Images {images: [{key, width, height, bytes}], missing, done}` | The answer to `Images`, in one or more messages within the size limit (the last `done`): the images' raw bytes, and the keys the file no longer holds. |
 | `Signal {client_id, signal: {kind, text}}` | Someone's cursor chat or spotlight, cleaned by the server; `ready` (about the client itself, after its welcome): signals may be sent; `agent` (about a client that joined as an AI agent: its hello's `client_version` had the word `agent-client`; sent to those who read signals when it joins and to a client that joins later, for each agent here; a client cannot send it). Only to clients whose hello announced `signals`. |
 | `Hosting {open, operator, terms, idle_secs, max_file_mb, expires?}` | The answer to `OpenHosting`, and after a welcome to clients whose hello announced `hosting`: anyone may publish, how to reach the operator, the terms (a URL), how long files published without the key are kept unopened, the largest file, and this file's expiry (seconds since 1970). |
 | `Admin {hosted {file, edit, view, owner, expires?} \| listing [row] \| reports [report] \| blocked [ip]}` | A file published without the key with its links and owner token (shown once), and the answers to the later managing requests. |
@@ -986,7 +1044,8 @@ Decisions, as built:
   up to 16 MiB compressed; breaking `FieldDelta` additions bump the version/capability word),
   `CatchUp::Packed` (`message::pack` / `unpack`: deflate at its fastest level on the hub's thread)
   for older clients that announced `packed`, and uncompressed `CatchUp::Snapshot` for the oldest
-  clients.
+  clients; for clients that announced `image-cache`, any of these without the bytes of its
+  content-addressed images, inside `CatchUp::Lean` (see *The image cache*).
 - **What happened to the batches in flight.** The server remembers per client the last batch id it
   processed and the latest refused ids (at most 1 024). Batches up to that id that the catch-up
   doesn't confirm were refused (the user is told); the others are sent again, in order, keeping

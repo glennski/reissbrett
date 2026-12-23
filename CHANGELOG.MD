@@ -117,6 +117,11 @@ gets one screen at a time as facts, code and a picture.
   returns `results`; a search without `replace` is no longer an undo step. (RSB-19)
 
 ### Changed
+- **Opening a shared file again in the browser loads only what changed.** The web version keeps the
+  images of live files in the browser's storage and asks the server for the ones it lacks, so a file
+  full of pictures no longer downloads them every time. Kept images are checked before use; a browser
+  without storage, or a server or app of an earlier version, works as before. The pictures stay in
+  the browser until its site data is cleared. (RSB-25)
 - **A handed-over React screen calls its components.** `dev_screen` no longer writes out every
   instance's layers: each component is one file with a props interface, the screen imports and calls
   it with the variant, texts and nested variants of that instance, and a component connected to code

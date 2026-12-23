@@ -811,8 +811,11 @@ impl<B: Backend> Hub<B> {
                 let Some(room) = self.rooms.get(&file) else { continue };
                 let mut bytes = None;
                 // One count against the server's budget, and each block's, for every copy of this
-                // message; welcomes aren't counted against blocks.
-                let mut held = Charges { skip_blocks: matches!(msg, ServerMsg::Welcome { .. } | ServerMsg::SnapshotChunk(_)), ..Charges::default() };
+                // message; welcomes (and the images left out of them) aren't counted against blocks.
+                let mut held = Charges {
+                    skip_blocks: matches!(msg, ServerMsg::Welcome { .. } | ServerMsg::SnapshotChunk(_) | ServerMsg::Images { .. }),
+                    ..Charges::default()
+                };
                 for id in to {
                     if let Some((local, inbox)) = room.local.as_ref().filter(|(l, _)| *l == id) {
                         to_local(inbox, *local, &msg);
