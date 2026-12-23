@@ -200,6 +200,9 @@ gets one screen at a time as facts, code and a picture.
   (a status bar) was only named in a comment, to be added by hand, and a text or component call that
   reads differently on the phone showed the desktop one. Both are now in the code, where the mobile
   frame has them and hidden from the breakpoint. (RSB-4)
+- **Mobile-first code stretched layers of a fixed size.** A 300 px illustration on the phone filled
+  the whole width when desktop states that size without a cap. A layer desktop sizes the same, or one
+  placed absolutely, now keeps its width on the phone. (RSB-4)
 
 ### Known gaps
 - Svelte and Angular output is the static markup of a screen, without state or handlers; the native

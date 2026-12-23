@@ -441,16 +441,31 @@ fn zero_padding(sides: [bool; 4]) -> Vec<&'static str> {
     out
 }
 
+/// The pixels of a fixed width class (`w-75`, `w-[337px]`); none for `w-full` and the like.
+fn width_px(class: &str) -> Option<f64> {
+    let v = class.strip_prefix("w-")?;
+    match v.strip_prefix('[') {
+        Some(v) => v.strip_suffix("px]")?.parse().ok(),
+        None => v.parse::<f64>().ok().map(|steps| steps * 4.0),
+    }
+}
+
 /// Mobile classes plus, behind the breakpoint, the desktop ones that differ (and resets for what
 /// desktop leaves unset). A layer missing on mobile is hidden there.
 pub(crate) fn merge(mobile: Option<&[(String, String)]>, desktop: &[(String, String)]) -> Vec<String> {
     let hidden = [("display".to_string(), "hidden".to_string())];
     // A mobile frame's widths are the phone's, not caps: below the breakpoint boxes fill the page.
-    // Except a cap desktop has too: that is the layer's own size (a badge, an avatar), kept at every width.
+    // Except a cap that is the layer's own size (a badge, an avatar, a 300 px illustration): desktop
+    // caps or sizes it the same, or it is placed absolutely. That one is kept at every width.
     let fluid: Vec<(String, String)>;
     let mobile = match mobile {
         Some(m) => {
-            fluid = m.iter().filter(|(k, c)| k != "max-width" || desktop.iter().any(|(_, d)| d == c)).cloned().collect();
+            let placed = m.iter().any(|(_, c)| c == "absolute");
+            let own = |cap: &str| {
+                let size = cap.strip_prefix("max-w-[").and_then(|c| c.strip_suffix("px]")).and_then(|c| c.parse().ok());
+                placed || desktop.iter().any(|(k, d)| d == cap || (k == "width" && size.is_some() && width_px(d) == size))
+            };
+            fluid = m.iter().filter(|(k, c)| k != "max-width" || own(c)).cloned().collect();
             fluid.as_slice()
         }
         None => &hidden,

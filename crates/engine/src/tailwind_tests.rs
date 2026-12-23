@@ -464,3 +464,16 @@ fn mobile_only_and_differing_layers_are_written_where_each_size_has_them() {
     assert!(call("Start").contains("lg:hidden"), "{out}");
     assert!(call("Start on a big screen").split(['"', ' ']).any(|c| c == "hidden"), "{out}");
 }
+
+#[test]
+fn a_layer_keeps_its_own_width_on_mobile() {
+    let mut s = Session::new();
+    let (desk, _) = page(&mut s, "Landing", 1440.0, "horizontal");
+    let (mob, _) = page(&mut s, "Landing mobile", 390.0, "vertical");
+    for frame in [desk, mob] {
+        ex(&mut s, "frame.create", json!({"x": 0, "y": 0, "width": 300, "height": 300, "parent": frame, "name": "Radar"}));
+    }
+    let out = code(&mut s, desk, json!({"mobile": mob}));
+    let radar = out.lines().find(|l| l.contains("h-75")).unwrap_or_default();
+    assert!(radar.split(['"', ' ']).any(|c| c == "max-w-[300px]"), "300 px at both sizes: {out}");
+}
