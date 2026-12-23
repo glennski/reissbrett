@@ -820,3 +820,50 @@ fn a_start_on_every_line_counts_only_where_the_list_starts() {
     let offsets: Vec<u32> = (0..t.paragraph_count()).map(|p| t.para_list(p).start_offset).collect();
     assert_eq!(offsets, [4, 0, 0]);
 }
+
+#[test]
+fn component_cycle_groups_handle_long_chains() {
+    // 100k components, each using the next: no cycle, and no recursion that deep.
+    let n = 100_000u64;
+    let mut uses: std::collections::HashMap<NodeId, Vec<NodeId>> = Default::default();
+    for i in 0..n {
+        uses.entry(NodeId(i)).or_default().push(NodeId(i + 1));
+    }
+    let groups = cycle_groups(&uses);
+    assert_ne!(groups.get(&NodeId(0)), groups.get(&NodeId(1)));
+    // Closing the chain makes every link a cycle; a self-use is one too.
+    uses.entry(NodeId(n)).or_default().push(NodeId(0));
+    uses.entry(NodeId(n + 5)).or_default().push(NodeId(n + 5));
+    uses.entry(NodeId(n + 6)).or_default().push(NodeId(n + 5));
+    let groups = cycle_groups(&uses);
+    assert_eq!(groups.get(&NodeId(0)), groups.get(&NodeId(n)));
+    assert_eq!(groups.get(&NodeId(7)), groups.get(&NodeId(8)));
+    assert_ne!(groups.get(&NodeId(n + 6)), groups.get(&NodeId(n + 5)));
+}
+
+#[test]
+fn a_large_branching_design_system_keeps_its_instances() {
+    // Each component uses the next two (a chain full of diamonds); the last three form a ring.
+    let n = 600usize;
+    let comp = |i: usize, uses: &[usize]| {
+        let children: Vec<Value> = uses
+            .iter()
+            .map(|k| {
+                json!({"id": format!("c{i}i{k}"), "name": format!("{i} uses {k}"), "type": "INSTANCE", "componentId": format!("c{k}"),
+                            "relativeTransform": at(0.0, 0.0), "size": {"x": 10, "y": 10}})
+            })
+            .collect();
+        json!({"id": format!("c{i}"), "name": format!("C{i}"), "type": "COMPONENT", "relativeTransform": at(0.0, 0.0),
+               "size": {"x": 10, "y": 10}, "children": children})
+    };
+    let mut comps: Vec<Value> = (0..n).map(|i| comp(i, &[i + 1, i + 2])).collect();
+    comps.extend([comp(n, &[n + 1]), comp(n + 1, &[n + 2]), comp(n + 2, &[n])]);
+    let (doc, warnings) = one(json!(comps));
+    let instances = doc.nodes().filter(|x| matches!(x.kind, NodeKind::Instance { .. })).count();
+    assert_eq!(instances, 2 * n, "every link into and along the chain is an instance");
+    for ring in [n, n + 1, n + 2] {
+        let next = if ring == n + 2 { n } else { ring + 1 };
+        assert!(matches!(named(&doc, &format!("{ring} uses {next}")).kind, NodeKind::Frame), "{ring}");
+    }
+    assert!(warnings.iter().any(|w| w.contains("inside itself")), "{warnings:?}");
+}

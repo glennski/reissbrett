@@ -50,6 +50,9 @@ gets one screen at a time as facts, code and a picture.
 - **Looking through saved versions keeps your place.** Switching from one version to another keeps
   the page, centre and zoom you are looking at (a version without that page shows one it has), and
   Back to current version returns to the page, selection, centre and zoom you came from. (RSB-14)
+- **Large design systems import faster over the REST API.** Which components would end up inside
+  themselves is now worked out once for the whole file instead of again for every instance. What is
+  imported does not change. (RSB-13)
 
 ### Known gaps
 - Svelte and Angular output is the static markup of a screen, without state or handlers; the native
