@@ -36,6 +36,9 @@ gets one screen at a time as facts, code and a picture.
   on instead of the page the workspace shows.
 
 ### Fixed
+- **Listing commands with a file named failed.** `list_commands` and `dev_commands` now take `file`
+  or `document` like the other MCP tools. The command catalogue is the same for every file, so they
+  open and switch nothing. (RSB-27)
 - **Grid frames were written as rows.** A frame with a grid layout is now a CSS grid with its tracks
   and gaps (and `grid-cols-[…]` in Tailwind); children keep their cell and span.
 - **A layer that fills took a fixed size too.** It now states no width or height of its own along the

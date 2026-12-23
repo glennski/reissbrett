@@ -75,6 +75,28 @@ fn id_schema(desc: &str) -> Value {
 fn ids_schema(desc: &str) -> Value {
     json!({"type": "array", "description": desc, "items": {"anyOf": [{"type": "integer"}, {"type": "string"}]}})
 }
+/// `props` with the `file` and `document` arguments of a tool that lists the command catalogue:
+/// agents name their file on every call, and the catalogue is the same for all of them.
+pub(crate) fn with_file_context(mut props: Value) -> Value {
+    props["file"] = string("Accepted and ignored: the catalogue is global, so no file is chosen or opened");
+    props["document"] = id_schema("Accepted and ignored, as `file`. Give one of the two, not both");
+    props
+}
+/// Check the arguments of [`with_file_context`] as the other tools do, and drop them.
+pub(crate) fn drop_file_context(a: &mut Map<String, Value>) -> Result<(), String> {
+    let file = a.remove("file").filter(|f| !f.is_null());
+    let document = a.remove("document").filter(|d| !d.is_null());
+    if file.as_ref().is_some_and(|f| !f.is_string()) {
+        return Err("`file` must be a file id (a string, from list_files)".into());
+    }
+    if document.as_ref().is_some_and(|d| !d.is_string() && !d.is_u64()) {
+        return Err("`document` must be an open file's id or path".into());
+    }
+    if file.is_some() && document.is_some() {
+        return Err("give `file` or `document`, not both".into());
+    }
+    Ok(())
+}
 fn fields_schema() -> Value {
     json!({"type": "array", "items": {"type": "string", "enum": reissbrett_engine::inspect::NODE_KEYS},
         "description": "Exact, case-sensitive top-level node keys to include at every level, pages too (e.g. name, type, x, fills, characters, pluginData). Omit for all properties; [] keeps only ids and structure. id, children, childCount and the transport's truncated marker are always kept. Selecting visible emits an explicit boolean for every node. Unknown keys are an error."})
@@ -192,12 +214,12 @@ fn tools_without_handover() -> Vec<Value> {
         tool(
             "list_commands",
             "List commands",
-            "List Reißbrett commands: id, label, menu path, shortcut, whether it is undoable, and a parameter description. Every menu item, panel action and shortcut is a command; run one with run_command (or several as one undo step with batch). Most commands act on `ids` when given, else on the selection. Use `filter` to narrow (e.g. \"align\", \"layout\", \"variable\", \"style\", \"component\", \"proto\"). `brief: true` leaves the parameter docs out (a fraction of the size) and matches `filter` against the id, label and menu path only; read one command's parameters from the figcraft://command/{id} resource or by filtering on its id.",
+            "List Reißbrett commands: id, label, menu path, shortcut, whether it is undoable, and a parameter description. Every menu item, panel action and shortcut is a command; run one with run_command (or several as one undo step with batch). Most commands act on `ids` when given, else on the selection. The catalogue is the same for every file: `file` and `document` are accepted, as on the other tools, but choose and open nothing. Use `filter` to narrow (e.g. \"align\", \"layout\", \"variable\", \"style\", \"component\", \"proto\"). `brief: true` leaves the parameter docs out (a fraction of the size) and matches `filter` against the id, label and menu path only; read one command's parameters from the figcraft://command/{id} resource or by filtering on its id.",
             obj(
-                json!({
+                with_file_context(json!({
                     "filter": string("Case-insensitive substring matched against id, label, menu path and (unless brief) parameter docs"),
                     "brief": {"type": "boolean", "description": "One line per command without parameter docs"}
-                }),
+                })),
                 &[],
             ),
             true,
@@ -761,6 +783,11 @@ pub fn call_tool(b: &mut dyn Backend, name: &str, args: &Value) -> ToolResult {
     static TOOLS: std::sync::LazyLock<Vec<Value>> = std::sync::LazyLock::new(tool_definitions);
     if let Some(schema) = TOOLS.iter().find(|t| t.get("name").and_then(Value::as_str) == Some(name)).and_then(|t| t.get("inputSchema"))
         && let Err(e) = refuse_unknown_args(schema, &Value::Object(a.clone()), "")
+    {
+        return ToolResult::error(e);
+    }
+    if name == "list_commands"
+        && let Err(e) = drop_file_context(&mut a)
     {
         return ToolResult::error(e);
     }

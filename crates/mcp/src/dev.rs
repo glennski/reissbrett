@@ -21,7 +21,7 @@ use reissbrett_engine::handoff::{READ_COMMANDS, read_only_refusal};
 use serde_json::{Map, Value, json};
 
 use crate::backend::Backend;
-use crate::tools::ToolResult;
+use crate::tools::{ToolResult, drop_file_context, with_file_context};
 
 /// The tools of the profile. `dev_commands` and `dev_read` of `doc.list` are the only ones that
 /// need no file.
@@ -165,8 +165,8 @@ pub fn tool_definitions() -> Vec<Value> {
         json!({
             "name": "dev_commands",
             "title": "Reading commands",
-            "description": "The reading commands dev_read may run, with their parameter docs.",
-            "inputSchema": {"type": "object", "properties": {"filter": {"type": "string", "description": "Only commands whose id or label contains this"}}, "additionalProperties": false},
+            "description": "The reading commands dev_read may run, with their parameter docs. The catalogue is the same for every file: `file` and `document` are accepted, but choose and open nothing.",
+            "inputSchema": {"type": "object", "properties": with_file_context(json!({"filter": {"type": "string", "description": "Only commands whose id or label contains this"}})), "additionalProperties": false},
             "annotations": {"title": "Reading commands", "readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
         }),
     ]);
@@ -490,6 +490,7 @@ fn dev_read(b: &mut dyn Backend, a: &Map<String, Value>) -> Result<ToolResult, S
 }
 
 fn dev_commands(b: &mut dyn Backend, a: &Map<String, Value>) -> Result<ToolResult, String> {
+    drop_file_context(&mut a.clone())?;
     let filter = match a.get("filter") {
         None | Some(Value::Null) => String::new(),
         Some(Value::String(s)) => s.to_lowercase(),

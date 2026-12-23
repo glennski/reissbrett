@@ -150,6 +150,18 @@ fn the_full_profile_has_the_same_handover_tools() {
 }
 
 #[test]
+fn dev_commands_takes_a_file_context_and_ignores_it() {
+    let mut s = dev_server();
+    let plain = text(&tool(&mut s, "dev_commands", json!({"filter": "dev"})));
+    assert!(plain["commands"].as_array().is_some_and(|c| !c.is_empty()));
+    for context in [json!({"file": "no-such-file", "filter": "dev"}), json!({"document": 999999, "filter": "dev"})] {
+        assert_eq!(text(&tool(&mut s, "dev_commands", context)), plain);
+    }
+    assert_eq!(tool(&mut s, "dev_commands", json!({"file": 1}))["result"]["isError"], true);
+    assert_eq!(tool(&mut s, "dev_commands", json!({"file": "a", "document": 1}))["result"]["isError"], true);
+}
+
+#[test]
 fn a_picture_is_all_the_read_only_profile_may_render() {
     let mut s = dev_server();
     let id = screen_in(&mut s);

@@ -266,6 +266,9 @@ fn a_call_without_a_session_header_reaches_the_workspace_and_a_file_named_in_it_
     let seen = call("inspect_document", json!({"file": p.file}));
     assert!(text(&seen).contains("NoHeaderBox"), "{seen}");
     assert_eq!(call("close_file", json!({"file": p.file}))["isError"], false);
+    // The command catalogue is global: naming a file there is taken and opens nothing.
+    let plain = call("list_commands", json!({"filter": "align"}));
+    assert_eq!(call("list_commands", json!({"file": p.file, "filter": "align"})), plain);
     let status: Value = serde_json::from_str(&text(&call("workspace_status", json!({})))).unwrap();
     assert_eq!(status["open"], json!([]));
     // A tool that names a file and a document at once is refused, not guessed.
@@ -580,6 +583,9 @@ fn the_development_endpoint_offers_reads_only_and_a_token_for_it_cannot_edit() {
     // A read without a file is refused: nothing follows the file in front.
     let unnamed = rpc("tools/call", json!({"name": "dev_spec", "arguments": {"ids": [1]}})).json();
     assert_eq!(unnamed["result"]["isError"], true, "{unnamed}");
+    // The reading commands are the same list with a file named, and nothing is opened for it.
+    let commands = |args: Value| rpc("tools/call", json!({"name": "dev_commands", "arguments": args})).json()["result"].clone();
+    assert_eq!(commands(json!({"file": p.file, "filter": "dev"})), commands(json!({"filter": "dev"})));
     // The token has no scope for the editing endpoint.
     let denied = post(addr, &token, None, &json!({"jsonrpc": "2.0", "id": 1, "method": "ping"}));
     assert_eq!(denied.status, 403);
