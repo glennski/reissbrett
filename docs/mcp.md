@@ -393,9 +393,12 @@ on the server, an id from `list_files`; `document` elsewhere, an id from
 open in the session, because the profile opens nothing, and a branch that is not there is an
 error, never the main file in its place) and which layers (`ids`) or `page`. Nothing follows the tab
 in front or the selection, so two agents, or an agent and a person, never read each other's state.
-A call without a file is refused. Every answer carries a `snapshot` (the file, its branch and
-where its history stands: the live revision of a shared file, the latest saved version, whether
-there are unsaved changes), so an agent can see which state it read.
+A call that reads a file is refused without one. Which state was read is in the answer:
+`dev_overview`, `dev_tokens`, `dev_component`, `dev_screen` and `dev_assets` say its `revision`;
+`dev_target`, `dev_spec`, `dev_preview` and `dev_changes` say a `snapshot` (the file, its branch and
+where its history stands: that revision as `revision.content`, the live revision of a shared file,
+the latest saved version, whether there are unsaved changes); `dev_read` answers what its command
+answers.
 
 **`dev_target`** says which of the named layers exist in that state and which are gone
 (`status: ok | missing | empty`); a layer that is gone is reported, never replaced.

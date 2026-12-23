@@ -157,8 +157,12 @@ and a file from before has none and behaves as it did.
 - **Invitations are records, not mail.** `POST /files/{id}/invitations {email, role}` keeps a
   pending invitation for that address (lower-cased; one per address; at most 100 people and
   invitations a file; 14 days). **This server sends no email and has no SMTP setting**: nothing tells the
-  person. They find the file when an account with that address signs in and asks for its files
-  (`GET /files`, `GET /me`) or opens it, which accepts the invitation (it becomes a member). Every
+  person. An invitation is accepted (the account becomes a member) when an account with that address
+  asks for its files (`GET /files` or `GET /me`, as the web client and the desktop app do) or joins
+  the file's live session by its id. Signing in alone doesn't accept it, and neither do the MCP
+  tools: `list_files` leaves the file out and `open_file` refuses it, and a token with only the scope
+  `mcp` can't call the API. Somebody who only uses MCP runs `reissbrett-cli login` and
+  `files list` once ([integration guide](integration.md#sign-in-and-rights)). Every
   answer says so (`mail_delivery: false`; each invitation has `delivery: "not_configured"`), and the Share
   panel says so next to the Invite button; the owner tells the person, for example with the link
   to the file. An expired invitation stays in the list so the owner can send it again (which renews it).

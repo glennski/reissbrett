@@ -23,7 +23,8 @@ endpoint of this server.
   other than `same-origin` or `none`) is `403`, on every route. There is no CORS: only the OAuth
   metadata documents may be read from another origin.
 - **Body sizes.** A request body is at most 1 MiB; only the snapshot upload of `POST /api/v1/files`
-  may be as large as a file the server keeps.
+  may be as large as a file the server keeps. A larger one is `413` with the plain text `too large`,
+  on every route, before the request is looked at.
 - **Headers on every answer:** `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`,
   `Cache-Control: no-store` (unless the route sets its own).
 
@@ -90,7 +91,7 @@ Bodies are JSON objects with `Content-Type: application/json` (else `415`). Erro
 | 405 | `method_not_allowed` | the route doesn't take this method (`Allow` header) |
 | 409 | `limit_reached` | the account has as many files as it may |
 | 409 | `duplicate` | the person already has that access or invitation |
-| 413 | `too_large` | a cover over the limit |
+| 413 | `too_large` | a cover over the limit (a body over 1 MiB is `413` in plain text, without `error`) |
 | 415 | `unsupported_media_type` | not `application/json` |
 | 429 | `too_many_attempts` | too many failed sign-ins or renewals |
 | 500 | `server_error` | the server's log says why |
@@ -102,7 +103,7 @@ Bodies are JSON objects with `Content-Type: application/json` (else `415`). Erro
 | `POST /api/v1/session` | `{email, password, client?}` | `200` `{access_token, refresh_token, token_type: "Bearer", expires_in, account: {id, name, email, admin}}`. For first-party clients. 10 failures per address or 5 per account in 15 minutes: `429` |
 | `POST /api/v1/session/refresh` | `{refresh_token}` | `200`, a new pair as above without `account`. 30 failures per address in 15 minutes: `429` |
 | `DELETE /api/v1/session` | none | `204`; revokes the presented credential (a bearer token ends its whole pair) |
-| `GET /api/v1/me` | none | `200` `{id, name, email, admin, csrf?}` (`csrf` for the cookie only). Accepts pending invitations for the account's address |
+| `GET /api/v1/me` | none | `200` `{id, name, email, admin, csrf?}` (`csrf` for the cookie only). Accepts pending invitations for the account's address, as `GET /api/v1/files` does |
 | `GET /api/v1/ws-ticket` | none | `200` `{ticket, expires_in}` for one WebSocket connection |
 
 ### Files
@@ -124,7 +125,7 @@ draws one: the app that has the file open makes it and sends it.
 | Request | Body | Answer |
 |---|---|---|
 | `GET /api/v1/files/{id}/access` | none | `200` `{file, role, can_manage, people: [{account, name, email?, role, you}], invitations: [{id, email, role, created, expires, state, delivery, resent}], mail_delivery}`. Anyone with a role may ask; only the owner sees addresses and invitations |
-| `POST /api/v1/files/{id}/invitations` | `{email, role}` | `201`, the invitation. `role` is `view`, `comment` or `edit`. The server sends no email (`delivery: "not_configured"`): the file appears when that address signs in |
+| `POST /api/v1/files/{id}/invitations` | `{email, role}` | `201`, the invitation. `role` is `view`, `comment` or `edit`. The server sends no email (`delivery: "not_configured"`). The account with that address accepts it with `GET /api/v1/files` or `/me`, not by signing in or over MCP |
 | `PATCH /api/v1/files/{id}/invitations/{invitation}` | `{role}` | `200`, the invitation |
 | `POST /api/v1/files/{id}/invitations/{invitation}/resend` | none | `200`, the invitation, renewed |
 | `DELETE /api/v1/files/{id}/invitations/{invitation}` | none | `204` |
@@ -179,6 +180,7 @@ required: the workspace belongs to the account and the app.
 |---|---|
 | 401 | no token, or a wrong, expired or revoked one (`WWW-Authenticate: Bearer resource_metadata=…`) |
 | 403 | a token without the needed scope (`error="insufficient_scope"`), or an `Origin` that isn't the server's |
+| 413 | a request over 1 MiB (plain text `too large`) |
 | 429 | more than 240 requests a minute per token (`Retry-After: 30`) |
 | 503 | an earlier call is still running after 120 seconds, the workspace ended, or the server has no room for another |
 

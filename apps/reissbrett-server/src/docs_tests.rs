@@ -2,16 +2,18 @@
 //! reference is generated from the servers' own `tools/list`, the HTTP reference is compared with
 //! the route tables, and the request examples of the integration guide are run.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use reissbrett_engine::file_access::Roots;
 use reissbrett_mcp::{Profile, Server};
 use serde_json::{Value, json};
 
-use crate::oauth_tests::{connect, request, serve};
-use crate::test_util::TempDir;
+use crate::accounts::Accounts;
+use crate::config::Config;
+use crate::oauth_tests::{PASSWORD, connect, request, serve};
+use crate::test_util::{TempDir, config};
 
 fn repo(path: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..").join(path)
@@ -386,25 +388,199 @@ fn said(reply: &Value) -> String {
     error.or_else(|| reply.pointer("/result/content/0/text").and_then(Value::as_str)).unwrap_or_default().to_string()
 }
 
+/// Where the requests of an example block go, and what its placeholders stand for by now.
+struct Runner {
+    name: String,
+    to: To,
+    /// `<KEY>` in a later request.
+    values: BTreeMap<&'static str, String>,
+}
+
+enum To {
+    Local(Box<Server>),
+    /// `/mcp/dev` of a server, with a token made by the password sign-in. The `Running` keeps it up.
+    Remote {
+        server: Box<crate::Running>,
+        bearer: String,
+    },
+}
+
+impl Runner {
+    /// `dev` in the name: the read-only profile. `attach`: the same on an app that has
+    /// `ridgeline-app.figcraft` open. `server`: the read-only endpoint of a server whose account
+    /// has that file.
+    fn new(name: &str, dir: &Path) -> Runner {
+        let (read_root, write_root) = (slashes(&dir.join("read")), slashes(&dir.join("write")));
+        let mut values = BTreeMap::from([("<READ_ROOT>", read_root.clone()), ("<WRITE_ROOT>", write_root.clone())]);
+        let to = if name == "server" {
+            let (server, bearer) = server_with_the_example(dir);
+            To::Remote { server: Box::new(server), bearer }
+        } else {
+            let roots = Roots::new(std::slice::from_ref(&read_root), &[write_root]).unwrap();
+            let mut server = Server::headless().with_roots(Some(roots));
+            if name == "attach" {
+                let opened = call(&mut server, "open_file", json!({"path": format!("{read_root}/ridgeline-app.figcraft")}));
+                values.insert("<DOCUMENT>", opened["document"]["id"].to_string());
+            }
+            let profile = if name == "attach" || name.contains("dev") { Profile::DevRead } else { Profile::Full };
+            To::Local(Box::new(server.with_profile(profile)))
+        };
+        Runner { name: name.into(), to, values }
+    }
+
+    fn send(&mut self, line: &str, doc: &str) -> Option<Value> {
+        let mut line = line.to_string();
+        for (key, value) in &self.values {
+            line = line.replace(key, value);
+        }
+        let message: Value = serde_json::from_str(&line).unwrap_or_else(|e| panic!("{doc}: {e} in {line}"));
+        let reply = match &mut self.to {
+            To::Local(server) => server.handle(message)?,
+            To::Remote { server, bearer } => {
+                let headers = [("Content-Type", "application/json"), ("Authorization", bearer.as_str())];
+                let r = request(server.addr(), "POST", "/mcp/dev", &headers, line.as_bytes());
+                assert_eq!(r.status, 200, "{doc}: {line}\n{}", r.text());
+                r.json()
+            }
+        };
+        self.learn(&reply);
+        Some(reply)
+    }
+
+    /// What a reader copies from an answer into the next request.
+    fn learn(&mut self, reply: &Value) {
+        let Some(data) = reply.pointer("/result/content/0/text").and_then(Value::as_str) else { return };
+        let Ok(data) = serde_json::from_str::<Value>(data) else { return };
+        let id_of = |list: &Value, name: &str| list.as_array().into_iter().flatten().find(|x| x["name"] == name).map(|x| x["id"].to_string());
+        if let Some(file) = data.pointer("/files/0/id").and_then(Value::as_str) {
+            self.values.insert("<FILE>", file.into());
+        }
+        if let Some(id) = id_of(&data["components"], "Trail card") {
+            self.values.insert("<COMPONENT>", id);
+        }
+        let screen = data["pages"].as_array().into_iter().flatten().find_map(|p| id_of(&p["screens"], "Trail — Light"));
+        if let Some(id) = screen {
+            self.values.insert("<SCREEN>", id);
+        }
+        if let Some(revision) = data["revision"].as_str() {
+            self.values.insert("<REVISION>", revision.into());
+        }
+    }
+}
+
+fn slashes(path: &Path) -> String {
+    path.to_string_lossy().replace('\\', "/")
+}
+
+/// A tool call of the full profile; its data.
+fn call(server: &mut Server, tool: &str, arguments: Value) -> Value {
+    let reply = server.handle(json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": tool, "arguments": arguments}})).unwrap();
+    assert_eq!(reply.pointer("/result/isError"), Some(&json!(false)), "{tool}: {reply}");
+    serde_json::from_str(reply.pointer("/result/content/0/text").and_then(Value::as_str).unwrap()).unwrap()
+}
+
+/// A server with one account that has `ridgeline-app.figcraft`, and the `Authorization` of its
+/// password sign-in.
+fn server_with_the_example(dir: &Path) -> (crate::Running, String) {
+    let cfg = Config { accounts: true, data: dir.join("data"), ..config(dir) };
+    std::fs::create_dir_all(&cfg.data).unwrap();
+    Accounts::open(&cfg.data).unwrap().add("Ada", "ada@example.com", PASSWORD, true, crate::store::now()).unwrap();
+    let server = crate::start(&cfg).unwrap();
+    let json_type = [("Content-Type", "application/json")];
+    let body = json!({"email": "ada@example.com", "password": PASSWORD}).to_string();
+    let signed_in = request(server.addr(), "POST", "/api/v1/session", &json_type, body.as_bytes()).json();
+    let bearer = format!("Bearer {}", signed_in["access_token"].as_str().unwrap());
+
+    let mut session = reissbrett_engine::Session::empty();
+    session.execute("file.open", &json!({"path": repo("examples/ridgeline-app.figcraft")})).unwrap();
+    let snapshot = reissbrett_collab::Replica::new(session.doc().unwrap().clone()).snapshot().unwrap();
+    let headers = [("Content-Type", "application/vnd.figcraft.snapshot"), ("Authorization", bearer.as_str())];
+    let made = request(server.addr(), "POST", "/api/v1/files?name=Ridgeline", &headers, &reissbrett_collab::message::encode(&snapshot).unwrap());
+    assert_eq!(made.status, 201, "{}", made.text());
+    (server, bearer)
+}
+
+/// A sample answer shows nothing the real one hasn't: each member of an object is in the real
+/// object, each entry of a list fits one of the real entries.
+fn fits(sample: &Value, real: &Value) -> bool {
+    match (sample, real) {
+        (Value::Object(s), Value::Object(r)) => s.iter().all(|(k, v)| r.get(k).is_some_and(|r| fits(v, r))),
+        (Value::Array(s), Value::Array(r)) => s.iter().all(|v| r.iter().any(|r| fits(v, r))),
+        (Value::Object(_) | Value::Array(_), _) => false,
+        _ => true,
+    }
+}
+
+/// What each `dev_*` tool answers about `ridgeline-app.figcraft`, after a saved version and one
+/// renamed screen, for the samples.
+fn real_answers(dir: &Path) -> BTreeMap<&'static str, Value> {
+    let read_root = slashes(&dir.join("read"));
+    let roots = Roots::new(std::slice::from_ref(&read_root), &[slashes(&dir.join("write"))]).unwrap();
+    let mut server = Server::headless().with_roots(Some(roots));
+    let opened = call(&mut server, "open_file", json!({"path": format!("{read_root}/ridgeline-app.figcraft")}));
+    let version = call(&mut server, "run_command", json!({"command": "file.saveVersion", "params": {"name": "Before review"}}));
+    call(&mut server, "run_command", json!({"command": "node.set", "params": {"ids": [178], "name": "Trail"}}));
+    let mut server = server.with_profile(Profile::DevRead);
+    let d = opened["document"]["id"].clone();
+    let asked = [
+        ("dev_changes", json!({"document": d, "base": version["id"]})),
+        ("dev_overview", json!({"document": d})),
+        ("dev_tokens", json!({"document": d})),
+        ("dev_component", json!({"document": d, "id": 29, "framework": "react", "styling": "tailwind"})),
+        ("dev_screen", json!({"document": d, "id": 178, "framework": "react", "styling": "tailwind"})),
+        ("dev_assets", json!({"document": d, "ids": [178]})),
+        ("dev_target", json!({"document": d, "ids": [178, 99999]})),
+        ("dev_spec", json!({"document": d, "ids": [29], "depth": 1})),
+        ("dev_preview", json!({"document": d, "id": 178, "width": 768})),
+        ("dev_read", json!({"document": d, "command": "page.list"})),
+        ("dev_commands", json!({"filter": "dev.changes"})),
+    ];
+    asked
+        .into_iter()
+        .map(|(tool, arguments)| {
+            let reply =
+                server.handle(json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": tool, "arguments": arguments}})).unwrap();
+            assert_eq!(reply.pointer("/result/isError"), Some(&json!(false)), "{tool}: {reply}");
+            // The manifest of the assets is the first text; a screen's picture and its caption come
+            // before its data.
+            let mut texts = reply["result"]["content"].as_array().unwrap().iter().filter_map(|c| c["text"].as_str());
+            let data = if tool == "dev_assets" { texts.next() } else { texts.next_back() }.unwrap();
+            (tool, serde_json::from_str(data).unwrap())
+        })
+        .collect()
+}
+
 /// Every `json` and `jsonl` example parses, and the requests of a block marked `<!-- run: NAME -->`
-/// run against a headless server (`dev` in the name: the read-only profile): all blocks of one
-/// NAME in one session, in order. A block marked `<!-- run: NAME, refused: TEXT -->` must be
-/// refused with TEXT in the message; every other request must succeed.
+/// run (see [`Runner::new`]): all blocks of one NAME in one session, in order. A block marked
+/// `<!-- run: NAME, refused: TEXT -->` must be refused with TEXT in the message; every other
+/// request must succeed. A `json` block marked `<!-- sample: TOOL -->` is an abridged answer of
+/// that tool.
 #[test]
 fn the_json_examples_of_the_public_docs_are_valid_and_the_marked_requests_run() {
+    let mut samples = BTreeSet::new();
     for doc in ["docs/integration.md", "docs/http-api.md"] {
         let markdown = read(doc);
         let dir = TempDir::new("docs-run");
         let (read_root, write_root) = (dir.path().join("read"), dir.path().join("write"));
         std::fs::create_dir_all(&read_root).unwrap();
         std::fs::create_dir_all(&write_root).unwrap();
-        // The file the quickstarts tell the reader to copy into the read root.
-        std::fs::copy(repo("examples/ridgeline-onboarding.figcraft"), read_root.join("ridgeline-onboarding.figcraft")).unwrap();
-        let path = |p: &PathBuf| p.to_string_lossy().replace('\\', "/");
-        let mut servers: Vec<(String, Server)> = Vec::new();
+        // The files the guide tells the reader to use.
+        for example in ["ridgeline-onboarding.figcraft", "ridgeline-app.figcraft"] {
+            std::fs::copy(repo("examples").join(example), read_root.join(example)).unwrap();
+        }
+        let mut runners: Vec<Runner> = Vec::new();
+        let mut real = BTreeMap::new();
         for (info, comment, body) in blocks(&markdown) {
             if info == "json" {
-                serde_json::from_str::<Value>(&body).unwrap_or_else(|e| panic!("{doc}: {e} in\n{body}"));
+                let value: Value = serde_json::from_str(&body).unwrap_or_else(|e| panic!("{doc}: {e} in\n{body}"));
+                if let Some(tool) = comment.strip_prefix("sample:").map(str::trim) {
+                    if real.is_empty() {
+                        real = real_answers(dir.path());
+                    }
+                    let real = real.get(tool).unwrap_or_else(|| panic!("{doc}: no `{tool}` to compare with"));
+                    assert!(fits(&value, real), "{doc}: the sample of `{tool}` shows what the answer hasn't:\n{real}");
+                    samples.insert(tool.to_string());
+                }
             }
             if info != "jsonl" {
                 continue;
@@ -415,16 +591,15 @@ fn the_json_examples_of_the_public_docs_are_valid_and_the_marked_requests_run() 
                 None => (run, None),
             };
             for line in body.lines().filter(|l| !l.trim().is_empty()) {
-                let line = line.replace("<READ_ROOT>", &path(&read_root)).replace("<WRITE_ROOT>", &path(&write_root));
-                let message: Value = serde_json::from_str(&line).unwrap_or_else(|e| panic!("{doc}: {e} in {line}"));
-                let Some(name) = name else { continue };
-                if !servers.iter().any(|(n, _)| n == name) {
-                    let roots = Roots::new(&[path(&read_root)], &[path(&write_root)]).unwrap();
-                    let profile = if name.contains("dev") { Profile::DevRead } else { Profile::Full };
-                    servers.push((name.into(), Server::headless().with_roots(Some(roots)).with_profile(profile)));
+                let Some(name) = name else {
+                    serde_json::from_str::<Value>(line).unwrap_or_else(|e| panic!("{doc}: {e} in {line}"));
+                    continue;
+                };
+                if !runners.iter().any(|r| r.name == name) {
+                    runners.push(Runner::new(name, dir.path()));
                 }
-                let server = &mut servers.iter_mut().find(|(n, _)| n == name).unwrap().1;
-                let Some(reply) = server.handle(message) else { continue };
+                let runner = runners.iter_mut().find(|r| r.name == name).unwrap();
+                let Some(reply) = runner.send(line, doc) else { continue };
                 let failed = reply.get("error").is_some() || reply.pointer("/result/isError") == Some(&json!(true));
                 match refused {
                     Some(text) => assert!(failed && said(&reply).contains(text), "{doc}: {line}\nshould be refused with `{text}`: {reply}"),
@@ -433,4 +608,9 @@ fn the_json_examples_of_the_public_docs_are_valid_and_the_marked_requests_run() 
             }
         }
     }
+    let documented: Vec<&str> = samples.iter().map(String::as_str).collect();
+    let mut tools: Vec<String> =
+        offers()[1].tools.iter().filter_map(|t| t["name"].as_str()).filter(|n| n.starts_with("dev_")).map(String::from).collect();
+    tools.sort();
+    assert_eq!(documented, tools, "a sample answer for each dev_* tool");
 }
