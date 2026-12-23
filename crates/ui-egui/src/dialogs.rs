@@ -318,7 +318,8 @@ fn about_body(ui: &mut egui::Ui, t: &Tokens) {
 /// shortcuts see it (it doesn't deselect), like a system dialog: from one of its fields too. A menu
 /// open over the dialog (Preferences ▸ Interface size) takes the first Escape and closes alone.
 pub fn keys(app: &mut FigApp, ctx: &Context) {
-    if !app.ui.fig_import_retries.is_empty() || egui::Popup::is_any_open(ctx) {
+    // The context editor is an egui modal, which closes on Escape itself.
+    if !app.ui.fig_import_retries.is_empty() || egui::Popup::is_any_open(ctx) || app.ui.context.popup_open() {
         return;
     }
     if !open(&app.ui) || !ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
@@ -385,6 +386,7 @@ pub(crate) fn open(u: &crate::UiState) -> bool {
         || !u.fig_import_retries.is_empty()
         || u.missing_fonts.is_some()
         || u.context.copy.is_some()
+        || u.context.popup_open()
         || u.file_conflict.is_some()
         || u.shortcuts_import.is_some()
         || u.plugins_manage.confirm.is_some()
@@ -432,6 +434,7 @@ pub fn show(app: &mut FigApp, ctx: &Context) {
         }
     }
     preferences::show(app, ctx);
+    crate::context_panel::popup(app, ctx);
     crate::shortcuts_panel::show(app, ctx);
     if let Some((mut find, mut replace)) = app.ui.find.clone() {
         let mut open = true;

@@ -59,6 +59,12 @@ gets one screen at a time as facts, code and a picture.
   they are and are told apart by ids; `facts.components` lists each instance with its variant,
   properties, overrides and code connection. The `implement_design` prompt and the copied agent prompt
   ask for a selected component as a component, and for a screen's components before its code. (RSB-1)
+- **One context editor, in a pop-up or in the card.** Edit in the Context tab or on a small card
+  opens the editor in a pop-up; a card of at least 560×320 screen points is edited where it lies.
+  Both are the same editor with the same toolbar, Markdown view, cursor and undo history. Open on
+  canvas shows the entry's card, placing it first if it has none; Done, Escape or a click outside
+  close it and give the keyboard back to the row or card. The editor no longer unfolds inside the
+  list. (RSB-7)
 - **Context cards look like the design.** A card is larger (440×198 screen points until resized),
   with an icon tile, the title, where it sits, the text and an Edit button. Cards of existing files
   take the new default size at their stored position. (RSB-6)

@@ -1,6 +1,6 @@
 //! The Context tab and the cards on the canvas, driven through egui headless: the rail tab lists
-//! every entry with the state its icon stands for, an entry opens in the one editor, typing is one
-//! undo step, Show on canvas switches the page and brings the card into view, a bound card follows
+//! every entry with the state its icon stands for, an entry opens in the one editor (a pop-up, or
+//! inside a large card), typing is one undo step, Show on canvas switches the page and brings the card into view, a bound card follows
 //! its layer, and Save a copy says what a copy without context leaves out.
 
 use egui::{Event, Pos2};
@@ -306,10 +306,10 @@ fn f6_on_the_canvas_steps_through_the_card_headers() {
 #[test]
 fn each_cards_buttons_name_the_card() {
     let (mut u, ..) = ui_with_entries();
-    for name in ["Edit Tone in the Context tab", "More for Tone", "Edit Note in the Context tab", "More for Note"] {
+    for name in ["Edit Tone", "More for Tone", "Edit Note", "More for Note"] {
         assert!(node(&mut u, name).is_some(), "a button named {name}");
     }
-    assert!(node(&mut u, "Edit in the Context tab").is_none(), "no two cards share one button name");
+    assert!(node(&mut u, "Edit").is_none(), "no two cards share one button name");
 }
 
 #[test]
@@ -325,7 +325,9 @@ fn a_preview_exposes_headings_and_list_items_to_a_screen_reader() {
     let nodes = tree(&mut u);
     let heading = nodes.iter().find(|n| n.role() == Role::Heading && n.label() == Some("Big")).expect("a heading named Big");
     assert_eq!(heading.level(), Some(1));
-    let items: Vec<_> = nodes.iter().filter(|n| n.role() == Role::ListItem).filter_map(|n| n.label()).collect();
+    let mut items: Vec<_> = nodes.iter().filter(|n| n.role() == Role::ListItem).filter_map(|n| n.label()).collect();
+    // The tree lists its nodes in no particular order.
+    items.sort_unstable();
     assert_eq!(items, ["one", "two"]);
     assert!(nodes.iter().all(|n| n.label() != Some("•")), "the bullet is not read out on its own");
 }
@@ -412,4 +414,101 @@ fn a_card_is_resized_by_its_grip_and_not_moved_by_its_text() {
     u.frame(vec![key(egui::Key::ArrowRight)]);
     u.frame(vec![]);
     assert_eq!(entry(&u).size, Some([508.0, 238.0]), "the arrows resize");
+}
+
+/// A card with room for it, or not, `[width, height]` large, at the top left of the canvas.
+fn ui_with_card(size: [f64; 2]) -> (Ui, u64) {
+    let mut s = Session::new();
+    let id = ex(&mut s, "context.add", json!({"title": "Plan", "markdown": "start", "x": 0, "y": 0}))["id"].as_u64().unwrap();
+    ex(&mut s, "context.resize", json!({"id": id, "width": size[0], "height": size[1]}));
+    let mut u = Ui::new(s);
+    u.ctx.enable_accesskit();
+    let p = u.app.to_page(u.app.canvas.rect.min + egui::vec2(20.0, 20.0));
+    ex(&mut u.app.session, "context.move", json!({"id": id, "x": p.x, "y": p.y}));
+    for _ in 0..3 {
+        u.frame(vec![]);
+    }
+    (u, id)
+}
+
+fn frames(u: &mut Ui) {
+    for _ in 0..3 {
+        u.frame(vec![]);
+    }
+}
+
+fn text_of(u: &Ui, id: u64) -> String {
+    u.app.session.doc().unwrap().context_entry(id).unwrap().markdown.clone()
+}
+
+#[test]
+fn a_small_card_edits_in_the_pop_up_and_closing_returns_the_keyboard_to_it() {
+    let (mut u, id) = ui_with_card([440.0, 198.0]);
+    let tab = u.app.ui.left_tab;
+    let (edit, _) = node(&mut u, "Edit Plan").expect("the card's Edit button");
+    click(&mut u, edit);
+    frames(&mut u);
+    assert_eq!(u.app.inspect()["context"]["editor"], json!("popup"));
+    assert_eq!(u.app.ui.left_tab, tab, "the sidebar stays as it is");
+    u.frame(vec![Event::Text(" more".into())]);
+    assert_eq!(text_of(&u, id), "start", "typing waits in the editor");
+    let (done, _) = node(&mut u, "Done").expect("Done");
+    click(&mut u, done);
+    frames(&mut u);
+    assert_eq!(u.app.inspect()["context"]["editor"], json!(null));
+    assert!(text_of(&u, id).contains(" more"), "closing keeps what was typed");
+    assert_eq!(u.ctx.memory(|m| m.focused()), Some(egui::Id::unique(("context_card_head", id))), "back on the card");
+}
+
+#[test]
+fn a_large_card_is_edited_in_place_and_shrinking_it_goes_on_in_the_pop_up() {
+    let (mut u, id) = ui_with_card([600.0, 360.0]);
+    let (edit, _) = node(&mut u, "Edit Plan").expect("the card's Edit button");
+    click(&mut u, edit);
+    frames(&mut u);
+    assert_eq!(u.app.inspect()["context"]["editor"], json!("card"));
+    assert!(node(&mut u, "Bold").is_some() && node(&mut u, "Done").is_some(), "the toolbar and Done are in the card");
+    u.frame(vec![Event::Text(" inline".into())]);
+    // The same text, not yet in the document, goes on in the pop-up.
+    ex(&mut u.app.session, "context.resize", json!({"id": id, "width": 300, "height": 200}));
+    frames(&mut u);
+    assert_eq!(u.app.inspect()["context"]["editor"], json!("popup"));
+    assert!(u.app.inspect()["context"]["text"].as_str().is_some_and(|t| t.contains(" inline")));
+    u.frame(vec![key(egui::Key::Escape)]);
+    frames(&mut u);
+    assert_eq!(u.app.inspect()["context"]["editor"], json!(null), "Escape closes");
+    assert!(text_of(&u, id).contains(" inline"));
+}
+
+#[test]
+fn escape_closes_the_editor_in_the_card() {
+    let (mut u, id) = ui_with_card([600.0, 360.0]);
+    let (edit, _) = node(&mut u, "Edit Plan").expect("the card's Edit button");
+    click(&mut u, edit);
+    frames(&mut u);
+    u.frame(vec![Event::Text(" inline".into())]);
+    u.frame(vec![key(egui::Key::Escape)]);
+    frames(&mut u);
+    assert_eq!(u.app.inspect()["context"]["editor"], json!(null));
+    assert!(text_of(&u, id).contains(" inline"));
+}
+
+#[test]
+fn open_on_canvas_places_the_same_entry_and_long_text_leaves_done_in_reach() {
+    let (mut u, [rail, ..], _) = ui_with_entries();
+    ex(&mut u.app.session, "context.edit", json!({"id": rail, "markdown": "line\n\n".repeat(200)}));
+    u.screen = egui::vec2(900.0, 500.0);
+    frames(&mut u);
+    crate::context_panel::open_editor(&mut u.app, rail);
+    frames(&mut u);
+    let (done, _) = node(&mut u, "Done").expect("Done");
+    let (bold, _) = node(&mut u, "Bold").expect("the toolbar");
+    assert!(done.y < 500.0 && bold.y > 0.0 && bold.y < done.y, "both stay in the window: {bold:?} {done:?}");
+    let (open, _) = node(&mut u, "Open on canvas").expect("Open on canvas");
+    click(&mut u, open);
+    frames(&mut u);
+    assert_eq!(u.app.inspect()["context"]["editor"], json!(null));
+    let doc = u.app.session.doc().unwrap();
+    assert_eq!(doc.context.len(), 3, "no copy");
+    assert!(matches!(doc.context_site(doc.context_entry(rail).unwrap()), reissbrett_doc::ContextSite::Canvas { .. }));
 }

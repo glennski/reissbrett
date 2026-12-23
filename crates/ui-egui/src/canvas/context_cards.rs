@@ -5,8 +5,9 @@
 //!
 //! A card shows its title, where it sits, the formatted text and an Edit button, after the
 //! design's `Context/Canvas card`. Its header drags it (a drop is `context.move`); with the keyboard
-//! on the header the arrows move it by a small step, Shift by a larger one, and Enter opens the
-//! entry in the Context tab, the one editor every entry shares. F6 on the canvas steps through the
+//! on the header the arrows move it by a small step, Shift by a larger one, and Enter edits it. A
+//! card of at least [`context_panel::INLINE_EDIT_MIN`] is edited in place, a smaller one in the
+//! pop-up: the one editor every entry shares. F6 on the canvas steps through the
 //! headers (`a11y::card_stop`). The right and bottom edges and the corner grip resize it
 //! (`context.resize`), the focused grip with the arrows. The card's menu unlinks, returns it to the
 //! rail or deletes it, always through the `context.*` commands.
@@ -17,7 +18,7 @@ use serde_json::json;
 
 use crate::FigApp;
 use crate::a11y::{self, Tip};
-use crate::context_panel::{self, CardDrag, CardResize, FLASH_SECS};
+use crate::context_panel::{self, CardDrag, CardResize, FLASH_SECS, Host, INLINE_EDIT_MIN, PILL_H};
 use crate::i18n::{tr, trf};
 use crate::icons::{self, Icon};
 use crate::theme::{RADIUS_CONTROL, RADIUS_PANEL, Tokens, regular, semibold};
@@ -29,7 +30,6 @@ const PAD: f32 = 20.0;
 const HEADER_H: f32 = 44.0;
 const ICON_TILE: f32 = 36.0;
 const GAP: f32 = 12.0;
-const ACTION_H: f32 = 28.0;
 /// How thick the resize strip along an edge is, and how large the corner grip.
 const EDGE: f32 = 6.0;
 const CORNER: f32 = 18.0;
@@ -61,7 +61,10 @@ struct Card {
 
 /// What a card asked for.
 enum Act {
-    Open(u64),
+    /// Edit the entry; the card's size says where.
+    Edit(u64, Vec2),
+    /// Close the editor in the card.
+    Done,
     Move(u64, Pos2),
     Resize(u64, Vec2),
     Unlink(u64),
@@ -87,10 +90,7 @@ fn cards(app: &FigApp) -> Vec<Card> {
                 // A card draws the start of a long text only.
                 text: e.markdown.chars().take(4000).collect(),
                 state: context_panel::state_text(doc, e),
-                place: match target {
-                    Some(t) => trf("Follows {layer}", &[("layer", &doc.node(t).map(|n| n.name.clone()).unwrap_or_default())]),
-                    None => tr("On this page").to_string(),
-                },
+                place: context_panel::place_text(doc, e, Some(ds.page)),
                 icon: context_panel::state_icon(doc.context_site(e)),
                 size: {
                     let [w, h] = e.card_size();
@@ -113,10 +113,14 @@ pub fn show(app: &mut FigApp, ctx: &egui::Context) {
     finish_drag(app, ctx);
     let canvas = app.canvas.rect;
     let list = cards(app);
+    let editing = app.ui.context.editing.filter(|e| e.host == Host::Card).map(|e| e.id);
     if list.is_empty() {
         app.ui.context.drag = None;
         app.ui.context.resize = None;
         app.ui.context.card_focus = None;
+        if editing.is_some() {
+            context_panel::close_editor(app, ctx);
+        }
         return;
     }
     let t = Tokens::get(ctx);
@@ -128,6 +132,8 @@ pub fn show(app: &mut FigApp, ctx: &egui::Context) {
     let mut resize = app.ui.context.resize;
     let focus = app.ui.context.card_focus;
     let mut focused = false;
+    // The size the card that holds the editor was drawn at.
+    let mut edited: Option<Vec2> = None;
     let links = ctx.layer_painter(egui::LayerId::new(egui::Order::Middle, Id::unique("context_links"))).with_clip_rect(canvas);
     let accent = crate::theme::canvas_accent(ctx);
     let mut asked: Option<Act> = None;
@@ -147,11 +153,14 @@ pub fn show(app: &mut FigApp, ctx: &egui::Context) {
             _ if selected == Some(c.id) => Some((accent, 1.5)),
             _ => None,
         };
-        let out = egui::Area::new(Id::unique(("context_card", c.id)))
-            .order(egui::Order::Middle)
-            .fixed_pos(at)
-            .constrain_to(canvas)
-            .show(ctx, |ui| card(ui, &t, c, (at, size), (&mut drag, &mut resize), outline, focus == Some(c.id)));
+        let out = egui::Area::new(Id::unique(("context_card", c.id))).order(egui::Order::Middle).fixed_pos(at).constrain_to(canvas).show(ctx, |ui| {
+            let mut editor = |ui: &mut Ui| context_panel::card_editor(app, ui, c.id);
+            let editor = (editing == Some(c.id)).then_some(&mut editor as &mut dyn FnMut(&mut Ui));
+            card(ui, &t, c, (at, size), (&mut drag, &mut resize), editor, outline, focus == Some(c.id))
+        });
+        if editing == Some(c.id) {
+            edited = Some(size);
+        }
         focused |= focus == Some(c.id);
         if let Some(layer) = &c.layer {
             // From the header's nearest point to the layer's nearest point.
@@ -170,8 +179,23 @@ pub fn show(app: &mut FigApp, ctx: &egui::Context) {
     if focused || focus.is_some_and(|id| !list.iter().any(|c| c.id == id)) {
         app.ui.context.card_focus = None;
     }
+    if let Some(id) = editing
+        && app.ui.context.editing.is_some_and(|e| e.id == id && e.host == Host::Card)
+    {
+        match edited {
+            // Made too small for it: the editor goes on in the pop-up.
+            Some(size) if resize.is_none() && !fits_editor(size) => context_panel::edit(app, id, Host::Popup, true),
+            Some(_) => {}
+            // The card is no longer drawn (another page, out of view).
+            None => {
+                context_panel::close_editor(app, ctx);
+                app.ui.context.card_focus = None;
+            }
+        }
+    }
     match asked {
-        Some(Act::Open(id)) => context_panel::open_editor(app, id),
+        Some(Act::Edit(id, size)) => context_panel::edit(app, id, if fits_editor(size) { Host::Card } else { Host::Popup }, true),
+        Some(Act::Done) => context_panel::close_editor(app, ctx),
         Some(Act::Move(id, to)) => {
             let p = app.to_page(to);
             app.run("context.move", json!({"id": id, "x": p.x, "y": p.y}));
@@ -201,13 +225,20 @@ pub fn show(app: &mut FigApp, ctx: &egui::Context) {
     }
 }
 
+fn fits_editor(size: Vec2) -> bool {
+    size.x >= INLINE_EDIT_MIN.x && size.y >= INLINE_EDIT_MIN.y
+}
+
 /// One card at `at` (screen), `size` large. The header drags it and names it; its menu has the rest.
+/// `editor` draws the editor in place of the text.
+#[allow(clippy::too_many_arguments)]
 fn card(
     ui: &mut Ui,
     t: &Tokens,
     c: &Card,
     (at, size): (Pos2, Vec2),
     (drag, resize): (&mut Option<CardDrag>, &mut Option<CardResize>),
+    editor: Option<&mut dyn FnMut(&mut Ui)>,
     outline: Option<(Color32, f32)>,
     take_keyboard: bool,
 ) -> Option<Act> {
@@ -251,15 +282,15 @@ fn card(
         ui.painter().text(pos2(x, head.min.y + 36.0), Align2::LEFT_CENTER, shown, regular(12.0), t.text_secondary);
         a11y::named_button(&hr, &c.name);
         a11y::describe(&hr, &c.state);
-        a11y::describe(&hr, tr("Enter opens it in the Context tab; arrow keys move it"));
+        a11y::describe(&hr, tr("Enter edits it; arrow keys move it"));
         a11y::ring_around(ui, handle, &hr);
         let hr = hr.on_hover_text(c.state.as_str());
         if hr.hovered() || hr.dragged() {
             ui.ctx().set_cursor_icon(if hr.dragged() { CursorIcon::Grabbing } else { CursorIcon::Grab });
         }
         drag_state(ui, &hr, c, at, drag);
-        if hr.clicked() && !drag.is_some_and(|d| d.moved) {
-            asked = Some(Act::Open(c.id));
+        if hr.clicked() && !drag.is_some_and(|d| d.moved) && editor.is_none() {
+            asked = Some(Act::Edit(c.id, size));
         }
         if hr.has_focus()
             && let Some(d) = arrows(ui)
@@ -273,8 +304,8 @@ fn card(
         icons::paint(ui.painter(), widgets::icon_glyph_rect(more), Icon::Dots, t.icon);
         let more_resp = more_resp.tip(trf("More for {name}", &[("name", &c.name)]));
         crate::right::menu_popup(&more_resp).show(|ui| {
-            if crate::right::menu_item(ui, tr("Edit in the Context tab"), "") {
-                asked = Some(Act::Open(c.id));
+            if editor.is_none() && crate::right::menu_item(ui, tr("Edit"), "") {
+                asked = Some(Act::Edit(c.id, size));
                 ui.close();
             }
             if c.layer.is_some() && crate::right::menu_item(ui, tr("Unlink"), "") {
@@ -290,25 +321,27 @@ fn card(
                 ui.close();
             }
         });
-        // Edit, at the bottom right.
-        let label = tr("Edit");
-        let galley = ui.painter().layout_no_wrap(label.to_string(), regular(12.0), t.text);
-        let width = (galley.size().x + 24.0).max(72.0);
-        let edit = Rect::from_min_size(pos2(inner.max.x - width, inner.max.y - ACTION_H), vec2(width, ACTION_H));
-        let er = ui.interact(edit, Id::unique(("context_card_edit", c.id)), Sense::click());
-        ui.painter().rect_filled(edit, CornerRadius::same(RADIUS_CONTROL), t.field);
-        crate::anim::wash(ui, &er, edit, CornerRadius::same(RADIUS_CONTROL), t.hover);
-        ui.painter().galley(edit.center() - galley.size() / 2.0, galley, t.text);
-        a11y::named_button(&er, &trf("Edit {name} in the Context tab", &[("name", &c.name)]));
-        a11y::ring_around(ui, edit, &er);
-        if er.clicked() {
-            asked = Some(Act::Open(c.id));
+        // Edit, or Done while it is edited here, at the bottom right.
+        let row = Rect::from_min_max(pos2(inner.min.x, inner.max.y - PILL_H), inner.max);
+        let body = Rect::from_min_max(pos2(inner.min.x, head.max.y + GAP), pos2(inner.max.x, row.min.y - GAP));
+        let mut actions = ui.new_child(egui::UiBuilder::new().max_rect(row).layout(egui::Layout::right_to_left(egui::Align::Center)));
+        if editor.is_some() {
+            if context_panel::pill(&mut actions, tr("Done"), t.selected_row).clicked() {
+                asked = Some(Act::Done);
+            }
+        } else {
+            let er = context_panel::pill(&mut actions, tr("Edit"), t.field);
+            a11y::named_button(&er, &trf("Edit {name}", &[("name", &c.name)]));
+            if er.clicked() {
+                asked = Some(Act::Edit(c.id, size));
+            }
         }
-        // The text, between the two: selecting in it moves nothing.
-        let body = Rect::from_min_max(pos2(inner.min.x, head.max.y + GAP), pos2(inner.max.x, edit.min.y - GAP));
+        // Between header and button: the editor, or the text (selecting in it moves nothing).
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(body));
-        child.set_clip_rect(body.intersect(ui.clip_rect()));
-        if c.text.trim().is_empty() {
+        child.set_clip_rect(body.expand(1.0).intersect(ui.clip_rect()));
+        if let Some(editor) = editor {
+            editor(&mut child);
+        } else if c.text.trim().is_empty() {
             child.label(egui::RichText::new(tr("No text yet")).font(regular(12.0)).color(t.text_secondary));
         } else {
             egui::ScrollArea::vertical().id_salt(("context_card_body", c.id)).max_height(body.height()).auto_shrink([false, false]).show(
