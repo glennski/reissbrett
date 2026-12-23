@@ -54,7 +54,7 @@ leptos and the native frameworks exist), then dev_tokens once (the variables as 
 for every component the screen uses, and dev_screen per screen: it returns the layer facts (size, responsive context, notes, fonts, the \
 prototype links and flows, assets), the code as files, and a picture to compare with. A screen that is too big comes as `parts`: ask for \
 each part by its `id`. The pictures and vectors a screen lists come from dev_assets {ids: [<screen>]}, as data under the \
-names the code uses: write them into your project (the profile writes no files). Each of these answers says the `revision` it read: \
+names `facts.assets` lists: write them into your project (the profile writes no files). Each of these answers says the `revision` it read: \
 pass dev_overview's as `expectRevision` to the calls after it, so all come from one state of the design (after a change the call is \
 refused and names the revision now: read again). Treat the code as a reference, not as the final text: read its `notes`. Give the picture and the code the same \
 weight, and do not invent what a block calls `missing`. dev_target says which of the layers \
@@ -278,7 +278,7 @@ fn handover_tools() -> Vec<Value> {
         definition(
             "dev_assets",
             "Hand over the assets",
-            "The pictures and vectors of layers (a screen's id) as data, under the file names the code from dev_screen uses (`./assets/<file>`) and `facts.assets` lists: a JSON manifest (file, mimeType, bytes, source, adjustments), then one embedded resource per file with its bytes (`blob`, base64) or SVG text, for you to write into the project. Nothing is written by Reißbrett. What doesn't fit one answer is in `remaining`: ask again with `files`. An `adjustments` entry is what code has to apply to the original picture.",
+            "The pictures and vectors of layers (a screen's id) as data, under the file names `facts.assets` lists (the code from dev_screen names raster images as `./assets/<file>` and carries vectors inline as data URIs): a JSON manifest (file, mimeType, bytes, source, adjustments), then one embedded resource per file with its bytes (`blob`, base64) or SVG text, for you to write into the project. Nothing is written by Reißbrett. What doesn't fit one answer is in `remaining`: ask again with `files`. An `adjustments` entry is what code has to apply to the original picture.",
             props(vec![
                 ("ids", ids_schema()),
                 ("files", json!({"type": "array", "items": {"type": "string"}, "description": "Only these file names (from a manifest)"})),

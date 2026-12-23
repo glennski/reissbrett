@@ -209,36 +209,11 @@ at most 64 layers; at most 1900 characters.
 
 ## JSON API (`/api/v1`)
 
-Auth: the session cookie (every scope), or a bearer access token (`Authorization: Bearer fct_…`)
-with the scope `files` (any other token gets `403 insufficient_scope`; only `DELETE /session`,
-which ends the presented credential, takes a token of any scope). Every request
-signed in by the cookie that isn't a `GET` also needs the `X-CSRF` header (`GET /me` gives its
-value as `csrf`), and any cookie-signed request a browser says another site started
-(`Sec-Fetch-Site` other than `same-origin`/`none`) is refused. Bodies are JSON
-(`Content-Type: application/json`, else `415`). Errors are `{"error": "<code>", "message":
-"<text>"}`: `unauthorized` (401, a bearer token also gets `WWW-Authenticate: Bearer
-error="invalid_token"`), `forbidden`/`csrf`/`insufficient_scope` (403), `not_found` (404; also for another account's
-file), `method_not_allowed` (405), `unsupported_media_type` (415), `bad_request` (400),
-`invalid_credentials` (401), `invalid_grant` (401), `too_many_attempts` (429), `limit_reached`
-(409, the account's file count), `refused` (400, the reason in `message`), `server_error` (500).
-
-| Request | Answer |
-|---|---|
-| `GET /me` | `{id, name, email, admin, csrf?}` (`csrf`: for the cookie only) |
-| `POST /session` `{email, password, client?}` | `{access_token, refresh_token, token_type: "Bearer", expires_in, account: {id, name, email, admin}}` for first-party clients (the desktop app's "server URL + email + password" sign-in). Rate-limited with the sign-in page's counters (10 failures an address, 5 an account in 15 minutes) |
-| `POST /session/refresh` `{refresh_token}` | a new pair, as above without `account` (30 failed refreshes an address in 15 minutes lock that address out) |
-| `DELETE /session` | `204`; revokes the presented credential (a bearer token ends its whole pair; the cookie's session also clears the cookie) |
-| `GET /ws-ticket` | `{ticket, expires_in}` |
-| `GET /files` | `[{id, name, bytes, updated, shared, role}]` of the account's files and those others gave it a role in, the last changed first; `role` is `owner`, `edit`, `comment` or `view`. Pending invitations for the account's address are accepted first |
-| `POST /files` `{name?}` | `201` with the new file as above (empty, named `Untitled` without a name); the document is an empty one with a first page the engine opens like any |
-| `POST /files?name=…` with `Content-Type: application/vnd.figcraft.snapshot` | `201`, the new file: the body is `reissbrett_collab::message::encode` of a document's snapshot (the changes that build it), which the server checks as it does a published file and keeps as the file's first state **with its ids as they are**: how the desktop app puts a file from the computer, or one made offline, in the account. The only request whose body may be larger than 1 MiB (up to the server's file limit) |
-| `PATCH /files/{id}` `{name}` | `200`, the file; renames it in the list (the document inside keeps its own name) |
-| `DELETE /files/{id}` | `204`; deletes it for good, and whoever is in it is disconnected |
-| `GET /files/{id}/cover[?since=N]` | `200`: `{version, png}` (base64 PNG), `{version, unchanged: true}` when `since` is the kept version, or `{version: 0}` when the file has no cover; `404` for a file that isn't the account's (see "Covers") |
-| `POST /files/{id}/cover` `{png}` | `200 {version}`; keeps the base64 PNG as the file's cover, an empty `png` removes it; `400` for a picture that is not a PNG that decodes within the limits, `413` far over them |
-
-A file's content never goes over this API: clients open its id over the WebSocket like any live
-session (snapshot + log, resume, merge).
+The routes, their authentication, bodies, answers and errors are in the
+[HTTP reference](http-api.md#json-api-apiv1). A file's content never goes over this API: clients
+open its id over the WebSocket like any live session (snapshot + log, resume, merge). Every request
+signed in by the cookie that isn't a `GET` needs the `X-CSRF` header, and a cookie-signed request a
+browser says another site started is refused; a bearer token needs the scope `files`.
 
 ### Covers
 
@@ -264,8 +239,8 @@ is. A client can't make the server put another site's name in a document or a ch
 
 | Endpoint | What it does |
 |---|---|
-| `GET /.well-known/oauth-authorization-server` | RFC 8414 metadata: issuer, `authorization_endpoint`, `token_endpoint`, `registration_endpoint`, scopes `files mcp`, response type `code`, grants `authorization_code` and `refresh_token`, auth method `none`, challenge method `S256`, `authorization_response_iss_parameter_supported` |
-| `GET /.well-known/oauth-protected-resource` (also `…/mcp`) | RFC 9728 metadata: `resource` is `<base>/mcp`, `authorization_servers`, `scopes_supported` `["mcp"]`, bearer in the header |
+| `GET /.well-known/oauth-authorization-server` | RFC 8414 metadata: issuer, `authorization_endpoint`, `token_endpoint`, `registration_endpoint`, scopes `files mcp mcp.dev`, response type `code`, grants `authorization_code`, `refresh_token` and the device code, auth method `none`, challenge method `S256`, `authorization_response_iss_parameter_supported` |
+| `GET /.well-known/oauth-protected-resource` (also `…/mcp`) | RFC 9728 metadata: `resource` is `<base>/mcp`, `authorization_servers`, `scopes_supported` `["mcp"]`, bearer in the header. `…/mcp/dev` is the same for the read-only endpoint |
 | `POST /oauth/register` | RFC 7591, JSON, **public clients only**: `token_endpoint_auth_method` is absent, `none`, `client_secret_post` or `client_secret_basic` (Claude asks for `client_secret_post`), and the answer says `none` and carries no secret; `private_key_jwt` and the like are `invalid_client_metadata`. One to five redirect URIs (at most 512 bytes each): `https`, or `http` to `localhost`, `127.0.0.1` or `[::1]`; no user information, no fragment. A name (100 characters, whitespace collapsed), scopes (words this server doesn't know, such as Claude's `claudeai`, are left out; none known: all), grant and response types it can have. 10 registrations per address per 15 minutes (only kept ones count); at most 500 clients are kept in `oauth-clients.json` (the oldest client nobody holds a credential for makes room, else `503`) |
 | `GET/POST /oauth/authorize` | needs the web session, else `303 /login?next=<the whole request>`. Checks the client, the redirect URI (exact; a loopback URI matches on host, path and query, any port), `response_type=code`, `code_challenge` with `S256` only, scopes the client may have (words it may not have or the server doesn't know, such as `offline_access`, are left out, and the token answer says what was granted; none left: all of them), `resource` (when sent: this server's `/mcp` or base, with or without a trailing slash, in any case). A client or redirect that doesn't check out is told to the person on a page, never redirected to; any other error goes to the client (`error`, `state`, `iss`). The consent page names the client, the account, what each scope means and where the browser goes back to; *Allow*/*Deny* post the same fields with the session's CSRF value. Its CSP lets the form end only at `self` and the client's own origin (a redirect after a form is checked against `form-action`), and it can't be framed |
 | `POST /oauth/device_authorization` | RFC 8628, form-encoded `client_id` and `scope`: for programs with no browser. Only the pre-registered client `reissbrett-cli` may use it (`unauthorized_client` for any other). Answers `{device_code, user_code (BCDF-GHJK), verification_uri, verification_uri_complete, expires_in: 600, interval: 5}`. 20 requests per address per 15 minutes |
@@ -277,7 +252,7 @@ A code (`fcc_…`) is single use, lives 60 seconds, is kept in memory (hash only
 client, redirect URI, challenge, account and scope. It is used up the first time it is presented,
 whatever comes of it; presented again it ends the tokens it made (`invalid_grant`). Access tokens
 last an hour and refresh tokens 90 days, rotated on use; each credential carries the scopes it was
-granted (`files`: list, open and edit the account's files; `mcp`: use `/mcp`) and the client it
+granted (`files`: list, open and edit the account's files; `mcp`: use `/mcp`; `mcp.dev`, granted only when asked for by name: use the read-only `/mcp/dev`) and the client it
 was made for; a credential without scopes (first-party, from before them) is all of them. The desktop
 app's client `reissbrett-desktop` is built in: redirects `http://127.0.0.1/callback`,
 `http://[::1]/callback` and `http://localhost/callback` on any port. There is no revocation endpoint
@@ -289,7 +264,8 @@ endpoints (there is no CORS on them; the metadata documents allow any origin).
 bearer token with scope `mcp`; without one it answers `401` with `WWW-Authenticate: Bearer
 resource_metadata="<base>/.well-known/oauth-protected-resource"` (plus `error="invalid_token"` for
 a token that is wrong, ran out or was revoked), and `403` `insufficient_scope` for a token without
-`mcp`. Tools act on the token's account only, through a headless engine session (one per MCP
+`mcp`. `POST /mcp/dev` serves the read-only development profile (scope `mcp.dev` or `mcp`; see
+[mcp.md](mcp.md#read-only-development-profile-mcpdev-mcp---dev)). Tools act on the token's account only, through a headless engine session (one per MCP
 workspace, on a thread of its own: one for each account and OAuth client, not for each connection) that joins the file's live session, so people in the browser see
 the agent's edits live. The server's MCP has **no** file-system access: its session runs with an
 empty set of automation roots (every path is refused, every network is off) and the one server it
@@ -355,7 +331,7 @@ starts a new session.
   `account.disconnect` / `account.status` exist in the engine, so automation does the same.
 - **Command line**: `reissbrett-cli login SERVER` signs in with a device code (`POST
   /oauth/device_authorization`, the person confirms at `/oauth/device`, client `reissbrett-cli`), for
-  places with no browser, such as the server's own container; see [`cli.md`](cli.md#login-server-logout-whoami-files-listcreate).
+  places with no browser, such as the server's own container; see [`cli.md`](cli.md#login-server-logout-whoami-files-listcreaterenderexportrun).
   Built: see [`connect-account.md`](connect-account.md). The client is tested against this server,
   not a stand-in (`desktop_client_tests.rs`: password sign-in, the browser flow with a person's
   browser played by the test, a restart that renews with a rotated refresh token, the file list,

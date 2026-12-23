@@ -5,6 +5,10 @@ design with it: create and edit layers, run any menu command, inspect the result
 it as a PNG. It speaks newline-delimited JSON-RPC 2.0 over stdio (MCP protocol `2025-06-18`;
 `2025-03-26` and `2024-11-05` clients are accepted too).
 
+To connect a client, start with the [integration guide](integration.md): quickstarts, sign-in,
+rights, errors. Every tool, resource and prompt with its parameters, per profile, is in the
+generated [MCP reference](mcp-tools.md).
+
 Incoming lines are limited to **32 MiB before the newline**, including whitespace. The limit is
 enforced while reading: an oversized or unterminated frame stops at the first excess byte, returns
 JSON-RPC error `-32600` (`message too large`, null id), and closes the stdio session without reading
@@ -307,7 +311,8 @@ log says what each step saw (`event=oauth_register`, `oauth_allowed`, `oauth_tok
 `mcp_token_refused`).
 
 **What the agent can do.** Everything the other tools do in a design (create, inspect, comments,
-screenshots, exports as data, `run_command`), on **your account's files only**: `list_files`
+screenshots, exports as data, `run_command`), on **your account's files only** (its own and those
+it was invited to, within the role it has there; `GET /api/v1/files` says which): `list_files`
 lists them, `open_file {file}` opens one as the file in front (once: asked again it says
 `reused: true`), `create_file {name}` makes a new one, `close_file {file}` lets go of one, and
 `resolve_link {link}` reads a link copied from the Share panel (a file, branch, page, layers and
@@ -335,8 +340,10 @@ profile is the same server with only the tools that read, so connecting an agent
 change, save, open or delete anything. It is three separate walls, so a mistake in one does not
 open the others:
 
-1. **Its tools.** `tools/list` offers only `dev_target`, `dev_spec`, `dev_preview`, `dev_changes`,
-   `dev_read` and `dev_commands` (and, on the server, `list_files` and `workspace_status`). There
+1. **Its tools.** `tools/list` offers only the [handover tools](#handing-a-design-over-to-code)
+   (`dev_overview`, `dev_screen`, `dev_component`, `dev_assets`, `dev_tokens`), `dev_target`,
+   `dev_spec`, `dev_preview`, `dev_changes`, `dev_read` and `dev_commands` (and, on the server,
+   `list_files` and `workspace_status`). There
    is no `run_command`, `batch`, `create_node`, `set_properties`, `open_file`, `save_file`, `undo`,
    screenshot or pointer tool, no resource and no prompt.
 2. **Its backend.** Every call runs on a backend that passes only `engine.commands`,
@@ -358,9 +365,10 @@ kept apart from the app's editing one.
 claude mcp add --transport http reissbrett-dev https://YOUR-SERVER/mcp/dev
 ```
 
-**On this computer.** `reissbrett-cli mcp --dev` serves the same tools on stdio over a headless
-session (both automation roots are still required, as without `--dev`), over the open window
-(`--attach PORT`) or, with the ArtCraft Launcher's agents switch on, over the open app:
+**On this computer.** `reissbrett-cli mcp --dev` serves the same tools on stdio over the open
+window (`--attach PORT`) or, with the ArtCraft Launcher's agents switch on, over the open app.
+Without either it runs a session without a window, which has **nothing to read**: the profile
+opens no file and the command line takes none. (Both automation roots are still required there.)
 
 ```sh
 claude mcp add reissbrett-dev -- /path/to/reissbrett-cli mcp --dev --automation-read-root DIR --automation-write-root DIR
@@ -778,6 +786,8 @@ a later step can use `{"$step": 0, "field": "ids/0"}` to target the first match.
 
 ## Tools
 
+Parameters and types are in the generated [MCP reference](mcp-tools.md).
+
 | Tool | What it does |
 |---|---|
 | `list_commands {filter?, brief?, file?, document?}` | Every command: id, label, menu, shortcut, undoable, params doc. The catalogue is global: `file` (on a server) and `document` are accepted so a call that names its file like the others works, but they choose and open nothing; give one, not both. `dev_commands` of the read-only profile takes them the same way. `brief: true` leaves the params docs out (a fraction of the size, for scanning all commands) and matches `filter` against the id, label and menu only; one command's params come from `figcraft://command/{id}` (#2534). |
@@ -785,11 +795,14 @@ a later step can use `{"$step": 0, "field": "ids/0"}` to target the first match.
 | `batch {commands: [{command, params}], label?}` | Several commands as one undo step (`command.batch`), which keeps one copy of the document however many steps there are (an `edit.undo` step undoes the batch's edits so far together); all-or-nothing for open documents and their document state. Failed inner commands are removed from the journal; preferences, clipboard, tool state and UI requests are not rolled back. A step can use what an earlier step returned: name it with `"as": "card"` and `{"$ref": "card"}` anywhere in a later step's params becomes the `id` in its result (`{"$step": n}` does the same by zero-based position); `"field"` takes another key or a slash path such as `ids/0` (see Step references below). |
 | `create_node {type, x, y, width, height, parent, index, name, text, path, props, fields?, outline?}` | Create a frame, rectangle, ellipse, polygon, star, line, arrow, text, vector, section, component or slice; returns `{id, node}`. `warnings` reports a fontStyle that draws in another face. `fields` / `outline` shrink `node` as they do for `get_node`; a bad option is an error and creates nothing. |
 | `set_properties {ids, props, fields?, outline?}` | `node.set` on layers (geometry, fills, strokes, effects, corner radius, auto layout, sizing, constraints, masks (`isMask`, `maskType: alpha\|vector\|luminance`), handoff status (`devStatus: none\|readyForDev\|completed`; marking again clears "Changed"), a section's `sectionContentsHidden`, text…); returns the updated layers (up to 20), which `fields` / `outline` shrink as they do for `get_node`; a bad option is an error and sets nothing. |
-| `create_node {type, x, y, width, height, parent, index, name, text, path, props, children}` | Create a frame, rectangle, ellipse, polygon, star, line, arrow, text, vector, section, component or slice; returns `{id, node}`. `warnings` reports a fontStyle that draws in another face. `children` makes the layers inside it in the same call and undo step: each takes the same keys but `parent`, its own `children` included, and the result's `children` mirrors the tree (`[{id, children?}, …]`), so a batch step names any of them with a `field` path such as `children/1/id`. A refused child is named by its place (`children[1].children[0]: …`) and nothing is made (#2185). |
-| `set_properties {ids, props}` | `node.set` on layers (geometry, fills, strokes, effects, corner radius, auto layout, sizing, constraints, masks (`isMask`, `maskType: alpha\|vector\|luminance`), handoff status (`devStatus: none\|readyForDev\|completed`; marking again clears "Changed"), a section's `sectionContentsHidden`, text…); returns the updated layers. |
 | `inspect_document {depth, allPages, fields?, outline?}` | The document as JSON (its `id`, layer tree, styles, selection, history); `fields` selects layer properties, `outline: true` gives a compact tree (below). The tools that act on a document also take `document` (see Naming the document below). |
 | `get_node {id, depth, fields?, outline?}` | One layer as JSON; takes the same `fields` and `outline` options; `pluginData` (`{key: value}`, values as strings) when the layer or page has layer data written with `set_properties {props: {pluginData}}`. |
 | `design_context {ids?, scope?, depth?, maxNodes?, compact?, fields?, derived?, absoluteBounds?, modes?, aliases?, maxBytes?}` | Everything needed to build a design in one read: see [Design context](#design-context). |
+| `dev_overview {page?, skipHelpers?, expectRevision?}` | What there is to build: screens, components, flows, tokens, output formats and the `revision`: see [Handing a design over to code](#handing-a-design-over-to-code). |
+| `dev_tokens {format?, collections?, maxBytes?, expectRevision?}` | The variables as CSS, SCSS, Tailwind, DTCG, JSON or Dart. |
+| `dev_component {id, framework?, styling?, maxBytes?, expectRevision?}` | A component: properties, variants, use and code. |
+| `dev_screen {id, framework?, styling?, outline?, image?, responsive?, maxBytes?, expectRevision?}` | A screen: facts, code as files and a picture. |
+| `dev_assets {ids, files?, maxBytes?, expectRevision?}` | The pictures and vectors of layers as data; nothing is written. |
 | `export_assets {ids?, dir?, dryRun?}` | Write the selection's images and vectors into `dir` as files named by their content: see [Asset handoff](#asset-handoff). |
 | `compare_design {image, id?, density?, tolerance?}` | Compare a capture of the built page with a frame, on this computer: see [Visual verification](#visual-verification). |
 | `component_mappings {ids?, unmapped?, root?}` | Which code component each design component is: `import`, `name`, `source` (and `sourceFound` under `root`, default the server's folder), a ready `snippet`, `properties` with variants, and `values` that need translating. |
@@ -824,8 +837,7 @@ the same text block, which stays for clients that read only text. A client that 
 functions, such as Code Mode or programmatic tool calling, reads the shape from the schema instead of
 guessing it. `list_commands` returns `{commands: [{id, label, menu, shortcut, undoable, params?}]}`.
 Only the stable keys are described and every object allows more: `fields` and `outline` change which
-layer keys appear, and keys are added without a version change. The writing tools have none. The
-schemas add about 3.3 KB to `tools/list` (49.4 KB in all, 24 tools).
+layer keys appear, and keys are added without a version change. The writing tools have none.
 
 ### Design context
 
@@ -990,7 +1002,7 @@ their answers to about 60,000 bytes (`maxBytes`) and never cut a tree from the t
 | Tool | What it gives |
 |---|---|
 | `dev_overview` | The pages and their screens (id, size, viewport, layers, links), the components with how often screens use them, the flows (start screen and what it reaches), the variables and styles, and the output formats with how far each goes. A few KB, whatever the file's size. |
-| `dev_assets` | The pictures and vectors of a screen as data, under the names the code uses: see [Asset handoff](#asset-handoff). |
+| `dev_assets` | The pictures and vectors of a screen as data, under the manifest's names (the code names the pictures and inlines the vectors): see [Asset handoff](#asset-handoff). |
 | `dev_tokens` | The variables as `css` (custom properties), `scss` (variables plus the `:root` block), `tailwind` (`@theme`), `dtcg`, `json` or `dart`, in every mode. Ask once, keep it: the code of the screens uses these names. |
 | `dev_component` | A component, its set or an instance: properties, variants, where screens use it, the code connection and the code for it (React: the shared definition with its props). |
 | `dev_screen` | One frame: `facts` (size, responsive context, annotations, components with their code connection, fonts, prototype links and flows, assets to export), the code as `files`, and a PNG of the screen to compare with (`image: false` leaves it out). A screen over `maxBytes` comes as `parts`, the frames it is made of with their size; ask for each by its `id`. Without a `framework` it returns the layer outline only. |
@@ -1053,8 +1065,10 @@ The code is chosen with `framework` and `styling`:
 Some details an agent can rely on: a frame with a grid layout is written as a CSS grid with its
 tracks; a layer that fills its parent takes its size from the parent and states no width of its own;
 a layer with a positioned child gets `position: relative`; three or more identical siblings in
-Tailwind are one list (`Array.from`); image fills point at `./assets/<hash>.<ext>`, the files
-`dev_assets` returns and `export_assets` writes; a variable the design uses keeps its plain name, the primitive it points at
+Tailwind are one list (`Array.from`); raster image fills point at `./assets/<hash>.<ext>`, the files
+`dev_assets` returns and `export_assets` writes, while vectors are inline `data:image/svg+xml` URIs in
+the web code (React, HTML, Vue, Leptos), which needs no SVG files (by design: `dev_assets` still
+delivers them, under their manifest names); a variable the design uses keeps its plain name, the primitive it points at
 takes a suffix. With `responsive` (default) a React and Tailwind screen is built mobile-first from
 the frame the designer marked as its mobile version. Every answer carries `notes` telling the agent
 the code is a reference to adapt to the project. `dev_screen`'s picture needs a backend that can

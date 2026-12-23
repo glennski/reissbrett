@@ -23,6 +23,10 @@ gets one screen at a time as facts, code and a picture.
   built mobile-first from the frame marked as its mobile version), annotations, components with
   their code connection, fonts, assets, and the prototype: what a layer does on click or hover, which
   screen it reaches, and the flows. `dev.spec` has the same as a `prototype` block per layer.
+- **Documentation for integrators.** An [integration guide](docs/integration.md) says which
+  interface to use and has local and remote quickstarts, sign-in and rights, design handoff, errors,
+  limits and what changed since 0.21.1. A [tool reference](docs/mcp-tools.md) generated from the MCP
+  server and an [HTTP reference](docs/http-api.md) are checked against the software by tests. (RSB-26)
 - **Say which frames are app screens.** The Inspect tab's Implementation section, and
   `dev.setImplementation`, mark a frame or section as an app screen or as a helper that isn't to be
   built. `dev_overview`, `dev_screen` and `design_context` report it as `implementation`
@@ -34,9 +38,10 @@ gets one screen at a time as facts, code and a picture.
   `absoluteBounds`, `modes` and `aliases` choose more or less; `truncated.remaining` names the layers
   still to ask for. Without `compact` the answer is as before. (RSB-28)
 - **Get a design's pictures over the connection.** `dev_assets` (command `dev.assets`), in the full
-  and the read-only development profile, returns the images and SVGs of a screen as files under the
-  names the generated code uses, without writing anything on Reißbrett's side; `implement_design` and
-  the code notes point to it. (RSB-2)
+  and the read-only development profile, returns the images and SVGs of a screen as files, without
+  writing anything on Reißbrett's side; `implement_design` and the code notes point to it. The
+  generated web code names the raster images as these files are named and carries SVGs inline as
+  data URIs. (RSB-2)
 - **A handover stays on one design state.** `dev_overview`, `dev_tokens`, `dev_component`,
   `dev_screen` and `dev_assets` say the `revision` they read; with `expectRevision` a later call is
   refused, naming the revision now, if the design changed in between, and a screen's facts, code and
