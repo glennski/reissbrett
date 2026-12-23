@@ -41,6 +41,12 @@ gets one screen at a time as facts, code and a picture.
   `dev_screen` and `dev_assets` say the `revision` they read; with `expectRevision` a later call is
   refused, naming the revision now, if the design changed in between, and a screen's facts, code and
   picture are always of the same one. (RSB-3)
+- **Export the animation.** A motion clip leaves the editor as versioned JSON, as CSS `@keyframes`
+  for the class names of the generated HTML, or as an animated SVG: **Export** ▸ Animation, or
+  `motion.export {format: json|css|svg, clip?, ids?, path?}` from the CLI and MCP. Position, size,
+  turn, opacity, corner radius, colour and text size keep their easing; what a format cannot show is
+  named in `warnings`, and a call that would animate nothing is refused. The document is not changed.
+  (RSB-23)
 - **Resize context cards.** A card on the canvas is resized at its right or bottom edge or its
   corner grip (with the grip focused, the arrow keys), in one undo step, and keeps the size with the
   file. CLI and MCP: `context.resize`. (RSB-6)

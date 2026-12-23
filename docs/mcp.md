@@ -2258,7 +2258,46 @@ what the layer holds. It writes nothing: the layers keep their own values, and t
 the rules of `node.set`. `file.export`, `file.exportSvg` and `file.exportLayers` take `motionClip` (an
 id or name; the file's only clip when there is just one) and `motionTime` (ms, default 0) for a **still
 frame** of that moment and report it as `motion: {clip, name, time, still: true}`. The CLI has
-`--motion-time` and `--motion-clip` for `export` and `render`. Nothing here plays the animation.
+`--motion-time` and `--motion-clip` for `export` and `render`. None of these animate; `motion.export`
+does.
+
+#### Exporting the animation
+
+`motion.export {format, clip?, ids?, path?}` writes one clip, as the file `path` or as base64 `data`
+(`format` may come from the extension of `path`). It does not change the document, and it is the same
+command the Export dialog, the CLI (`reissbrett-cli run`) and MCP (`run_command`) use. The result is
+`{format, clip, layers, warnings, bytes, path | data}`: `layers` counts the animated layers and
+`warnings` says what was left out or approximated. When nothing would animate (no clip, no live
+track, or only values the layers already have) the call is refused with the reason instead of writing a
+still file. `clip` is needed when the file has several.
+
+- **`json`** is the data itself: a versioned file (`"format": "reissbrett.motion", "version": 1`),
+  described by [`schemas/motion-1.schema.json`](schemas/motion-1.schema.json). Per layer and property:
+  the keyframes with times in ms, the values (px, degrees counter-clockwise, opacity 0 to 1, sRGB
+  colours), the easing as CSS writes it, and the layer's own value as `base`. A property without a track
+  is not listed and keeps the layer's value. Tracks that are not live (deleted layer, property this
+  version doesn't know or the layer doesn't have, no keyframes) are left out and named in `warnings`.
+  `ids` limits it to those layers and what is inside them.
+- **`css`** is one `@keyframes` rule per layer and property and one class rule per layer. The class
+  names are those of the HTML code of the same layers (`inspect.code`, `dev.screen` with
+  `framework: "html"`) with the layer's top-level frame (or `ids`) as the root. Position and turn are
+  written as `translate` and `rotate` on top of that code's `left`, `top` and `transform`; the rest as
+  `width`, `height`, `border-radius`, `opacity`, `font-size` and `color` or `background-color` (as
+  `oklab()`, so colours mix as on the canvas). Easing is `animation-timing-function` where the value
+  follows one curve, else steps of 1/60 s (for example the position of a layer turning about its
+  centre). Only layers with tracks are written: layers that auto layout or constraints move along are
+  named in `warnings`, as are a vector's fill and corner radius (the code draws it as an image).
+- **`svg`** is an SVG of `ids` (default: the top layers of the current page) as the clip starts, animated
+  with SMIL: transforms for position and turn, `opacity`, and the shapes' `d`, `fill` and
+  `fill-opacity` for size, corner radius, colour and text size, including what auto layout and
+  constraints make of them. A viewer without SMIL (and a design tool importing the file) shows the
+  first frame. The picture is as large as the layers at any point of the clip. SMIL has no overshoot
+  and no `steps()`, so those are written as keys, and an outline follows its curve to within half a
+  pixel. Effects the SVG export draws as images, gradient and
+  image fills and spread shadows keep their size from the start (`warnings` says when), and with
+  `svgOutlineText: false` live text does not change size. The other SVG options of `file.export` apply.
+
+Neither GIF nor video is written.
 
 **Deleted layers.** A track whose layer is deleted is kept and reads `state: "orphaned"` (the other
 states are `live`, `unsupported` for a property or value this build doesn't know and `inapplicable`,
@@ -2271,7 +2310,7 @@ there are none), a file without them is unchanged, and they reopen with the same
 each change is one undo step; a peer of an older build that doesn't read them gets the rest of every
 batch.
 
-What a format without motion drops: SVG, PDF, Android Vector Drawable, PNG, JPG, WebP, `.fig` and
+What a format without motion drops: the still SVG of `file.export`, PDF, Android Vector Drawable, PNG, JPG, WebP, `.fig` and
 Penpot exports hold the layers at rest, and so does a compatibility copy
 (`file.saveCopy {compat: true}`, also in its versions and branches). `motion.loss` lists the clips
 they leave out, and the results of those exports and of the compatibility copy carry the same list as

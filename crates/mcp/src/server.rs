@@ -65,7 +65,7 @@ are read-only, and context.get reads one by its `<library id>/<entry id>`). \
 Motion: keyframe animation lives in clips of tracks (a layer and a property: x, y, width, height, rotation, \
 opacity, cornerRadius, fill, fontSize) of keyframes with an easing. motion.list shows them, motion.keyframe.set {clip, \
 node, property, time, value, easing} sets one, motion.evaluate {clip, time} reads the values as of a time without \
-changing a layer, and file.export {motionClip, motionTime} writes a still frame. SVG, PDF, raster, .fig and Penpot \
+changing a layer, file.export {motionClip, motionTime} writes a still frame, and motion.export {format: json|css|svg} the animation itself. SVG, PDF, raster, .fig and Penpot \
 exports hold no animation: their results say so in motionLoss. \
 Resources: figcraft://document, figcraft://node/{id}, figcraft://command/{id}, figcraft://comments, \
 figcraft://context, figcraft://context/{id}, figcraft://context/node/{id}. \

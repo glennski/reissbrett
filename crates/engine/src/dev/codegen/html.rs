@@ -135,6 +135,14 @@ pub(super) fn html(doc: &Document, id: NodeId) -> String {
     format!("{}\n<style>\n{css}</style>\n", out.markup)
 }
 
+/// The class the HTML code of `root` gives each of its layers.
+pub(crate) fn classes(doc: &Document, root: NodeId) -> Vec<(NodeId, String)> {
+    let ctx = Ctx::new(doc, root);
+    let mut out = Markup::new(&ctx, CodeLang::Html);
+    out.node(root, None, 0, "");
+    out.classes
+}
+
 /// Markup being built for a layer tree: HTML (`class`), React JSX (`className`), Vue
 /// (`{{ }}` interpolation, `v-if`, `:attr` bindings) or Leptos `view!` markup (text as Rust
 /// string literals); the last three with component parameters and instances as calls. With its
@@ -159,6 +167,8 @@ pub(crate) struct Markup<'c, 'a> {
     /// Each layer's path in the tree (names with sibling counts), class and declarations, so
     /// variants can be compared layer by layer.
     pub rules: Vec<(String, String, String)>,
+    /// The class each layer got, so other stylesheets (motion) can name the same elements.
+    pub classes: Vec<(NodeId, String)>,
     /// Instances as their own (overridden) layers instead of component calls, except those
     /// connected to code (page code).
     pub inline: bool,
@@ -240,6 +250,7 @@ impl<'c, 'a> Markup<'c, 'a> {
             v_if: None,
             class_prefix: None,
             rules: Vec::new(),
+            classes: Vec::new(),
             inline: false,
             fluid: false,
             fluid_leaves: f64::INFINITY,
@@ -388,6 +399,7 @@ impl<'c, 'a> Markup<'c, 'a> {
                 }
             }
         };
+        self.classes.push((n.id, class.clone()));
         let pad = self.pad(depth);
         let attr = if self.lang == CodeLang::React { "className" } else { "class" };
         // How it sits in its parent: in the flex flow, or placed at its position.

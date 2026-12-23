@@ -20,6 +20,8 @@
 mod import;
 pub use import::{ImportError, Imported, import_svg, import_svg_with_notes, looks_like_svg};
 
+use std::collections::BTreeMap;
+
 use base64::Engine as _;
 use craft_svg::write::{SVG_NS, SvgWriter, Tag};
 #[cfg(test)]
@@ -63,6 +65,29 @@ impl Default for SvgOptions {
     }
 }
 
+/// What an animated export adds to the drawing (`motion.export`). With one, every shape of a layer
+/// is also reported as a [`Shape`], so the values it takes over time can be read back.
+#[derive(Clone, Debug, Default)]
+pub struct Motion {
+    /// Layers drawn inside a group of their own, with its opacity and the markup it starts with
+    /// (`<animate>` elements).
+    pub groups: BTreeMap<NodeId, (Option<f64>, String)>,
+    /// Markup written inside one shape of a layer, keyed like [`Shape`].
+    pub shapes: BTreeMap<(NodeId, usize), String>,
+}
+
+/// The geometry and paint one shape element of a layer was written with.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Shape {
+    pub layer: NodeId,
+    /// Counts the shapes of the layer, in the order they are written.
+    pub index: usize,
+    /// In the layer's own coordinates.
+    pub d: String,
+    pub fill: Option<String>,
+    pub fill_opacity: Option<String>,
+}
+
 struct NodePaint<'a> {
     node: &'a Node,
     xf: Affine,
@@ -97,6 +122,27 @@ struct W<'a> {
     next_suffix: std::collections::HashMap<String, usize>,
     /// The `<image>` written to `defs` per image key, so paints of one image share its bytes.
     images: std::collections::HashMap<String, String>,
+    motion: Option<&'a Motion>,
+    /// The layer being written, the number of shapes each has so far, and those shapes.
+    current: Option<NodeId>,
+    counts: BTreeMap<NodeId, usize>,
+    shapes: Vec<Shape>,
+}
+
+/// End a shape's start tag: empty, or holding the animation of this shape.
+macro_rules! end_shape {
+    ($tag:expr, $writer:expr, $anim:expr) => {
+        match $anim {
+            Some(markup) => {
+                $tag.open();
+                $writer.raw(&markup);
+                $writer.close();
+            }
+            None => {
+                $tag.empty();
+            }
+        }
+    };
 }
 
 fn clip_url(clip: &str) -> String {
@@ -484,7 +530,41 @@ impl W<'_> {
     fn node(&mut self, id: NodeId, xf: Affine, depth: usize) {
         // What the renderer draws for this layer (images of its effects, pattern cells) and its
         // pattern sources go on from its depth: one cap for the whole export (#1082).
-        reissbrett_render::at_layer_depth(depth, || self.layer(id, xf, depth));
+        reissbrett_render::at_layer_depth(depth, || {
+            let outer = self.current.replace(id);
+            match self.motion.and_then(|m| m.groups.get(&id)) {
+                Some((opacity, markup)) => {
+                    // The clip around the layer stays where it is while the layer moves inside it.
+                    let clip = self.clip.take();
+                    self.open_clip(clip.as_deref());
+                    self.body.tag("g").attr_opt("opacity", opacity.map(num)).open();
+                    self.body.raw(markup);
+                    self.layer(id, xf, depth);
+                    self.body.close();
+                    self.close_clip(clip.as_deref());
+                    self.clip = clip;
+                }
+                None => self.layer(id, xf, depth),
+            }
+            self.current = outer;
+        });
+    }
+
+    /// Note a shape of the current layer, and the markup that animates it.
+    fn shape(&mut self, d: &str, paint: Option<&PaintAttrs>) -> Option<String> {
+        let motion = self.motion?;
+        let layer = self.current?;
+        let count = self.counts.entry(layer).or_default();
+        let index = *count;
+        *count += 1;
+        self.shapes.push(Shape {
+            layer,
+            index,
+            d: d.to_string(),
+            fill: paint.map(|p| p.paint.clone()),
+            fill_opacity: paint.and_then(|p| p.opacity.clone()),
+        });
+        motion.shapes.get(&(layer, index)).cloned()
     }
 
     fn open_clip(&mut self, clip: Option<&str>) {
@@ -565,7 +645,9 @@ impl W<'_> {
                 for p in fills {
                     if let Some(a) = self.paint_attr(p, w, h) {
                         self.open_clip(paint_clip.as_deref());
-                        a.apply_fill(self.body.tag("path").attr("transform", matrix(xf)).attr("d", path_d(path))).empty();
+                        let d = path_d(path);
+                        let anim = self.shape(&d, Some(&a));
+                        end_shape!(a.apply_fill(self.body.tag("path").attr("transform", matrix(xf)).attr("d", d)), self.body, anim);
                         self.close_clip(paint_clip.as_deref());
                     }
                 }
@@ -587,9 +669,11 @@ impl W<'_> {
                         for p in paints {
                             if let Some(a) = self.paint_attr(p, pw, ph) {
                                 self.open_clip(paint_clip.as_deref());
-                                a.apply_fill(self.body.tag("path").attr("transform", matrix(xf * frame)).attr("d", path_d(&region_path)))
-                                    .attr_opt("fill-rule", fr)
-                                    .empty();
+                                let d = path_d(&region_path);
+                                let anim = self.shape(&d, Some(&a));
+                                let tag =
+                                    a.apply_fill(self.body.tag("path").attr("transform", matrix(xf * frame)).attr("d", d)).attr_opt("fill-rule", fr);
+                                end_shape!(tag, self.body, anim);
                                 self.close_clip(paint_clip.as_deref());
                             }
                         }
@@ -600,7 +684,10 @@ impl W<'_> {
                 for p in &n.fills {
                     if let Some(a) = self.paint_attr(p, w, h) {
                         self.open_clip(paint_clip.as_deref());
-                        a.apply_fill(self.body.tag("path").attr("transform", matrix(xf)).attr("d", path_d(path))).attr_opt("fill-rule", fr).empty();
+                        let d = path_d(path);
+                        let anim = self.shape(&d, Some(&a));
+                        let tag = a.apply_fill(self.body.tag("path").attr("transform", matrix(xf)).attr("d", d)).attr_opt("fill-rule", fr);
+                        end_shape!(tag, self.body, anim);
                         self.close_clip(paint_clip.as_deref());
                     }
                 }
@@ -652,10 +739,17 @@ impl W<'_> {
         {
             // Its own clip, within the clips around it.
             let cid = self.id("clip");
-            let mut cp = p.clone();
-            cp.apply_affine(xf);
             self.defs.tag("clipPath").attr("id", &cid).attr_opt("clip-path", kid_clip.as_deref().map(clip_url)).open();
-            self.defs.tag("path").attr("d", path_d(&cp)).empty();
+            if self.motion.is_some() {
+                // In the frame's own coordinates, so an animated size is told apart from a move.
+                let d = path_d(p);
+                let anim = self.shape(&d, None);
+                end_shape!(self.defs.tag("path").attr("transform", matrix(xf)).attr("d", d), self.defs, anim);
+            } else {
+                let mut cp = p.clone();
+                cp.apply_affine(xf);
+                self.defs.tag("path").attr("d", path_d(&cp)).empty();
+            }
             self.defs.close();
             kid_clip = Some(cid);
         }
@@ -748,7 +842,13 @@ impl W<'_> {
             for p in &n.strokes {
                 if let Some(a) = self.paint_attr(p, n.width, n.height) {
                     self.open_clip(paint_clip);
-                    a.apply_fill(self.body.tag("path").attr("transform", matrix(xf)).attr("d", path_d(&area))).attr_opt("fill-rule", fr).empty();
+                    let d = path_d(&area);
+                    let anim = self.shape(&d, Some(&a));
+                    end_shape!(
+                        a.apply_fill(self.body.tag("path").attr("transform", matrix(xf)).attr("d", d)).attr_opt("fill-rule", fr),
+                        self.body,
+                        anim
+                    );
                     self.close_clip(paint_clip);
                 }
             }
@@ -927,14 +1027,17 @@ impl W<'_> {
         for p in &n.strokes {
             if let Some(a) = self.paint_attr(p, n.width, n.height) {
                 for piece in &pieces {
-                    a.apply_stroke(out.tag("path").attr("transform", matrix(xf)).attr("d", &piece.d).attr("fill", "none"))
+                    // Only its outline is animated: the paint of a stroke isn't.
+                    let anim = self.shape(&piece.d, None);
+                    let tag = a
+                        .apply_stroke(out.tag("path").attr("transform", matrix(xf)).attr("d", &piece.d).attr("fill", "none"))
                         .attr("stroke-width", num(w))
                         .attr_opt("stroke-linecap", cap)
                         .attr_opt("stroke-linejoin", join)
                         .attr_opt("stroke-miterlimit", miter.as_deref())
                         .attr_opt("stroke-dasharray", piece.dasharray.as_deref())
-                        .attr_opt("stroke-dashoffset", piece.dashoffset.as_deref())
-                        .empty();
+                        .attr_opt("stroke-dashoffset", piece.dashoffset.as_deref());
+                    end_shape!(tag, out, anim);
                 }
             }
         }
@@ -1270,6 +1373,15 @@ pub fn export_svg(doc: &Document, ids: &[NodeId], opts: &SvgOptions) -> Option<S
 /// Like [`export_svg`], with an actionable error when the visible subtree is too deep. No partial
 /// SVG is returned; the depth limit is relative to each exported root, not the document's page.
 pub fn try_export_svg(doc: &Document, ids: &[NodeId], opts: &SvgOptions) -> Result<String, SvgError> {
+    write_svg(doc, ids, opts, None).map(|(svg, _)| svg)
+}
+
+/// [`try_export_svg`] with `motion` added to the drawing, and the shapes it was made of.
+pub fn try_export_svg_motion(doc: &Document, ids: &[NodeId], opts: &SvgOptions, motion: &Motion) -> Result<(String, Vec<Shape>), SvgError> {
+    write_svg(doc, ids, opts, Some(motion))
+}
+
+fn write_svg(doc: &Document, ids: &[NodeId], opts: &SvgOptions, motion: Option<&Motion>) -> Result<(String, Vec<Shape>), SvgError> {
     check_export_depth(doc, ids)?;
     let bounds: Rect = match opts.bounds {
         Some(b) if [b.x0, b.y0, b.x1, b.y1].iter().all(|v| v.is_finite()) => b,
@@ -1289,6 +1401,10 @@ pub fn try_export_svg(doc: &Document, ids: &[NodeId], opts: &SvgOptions) -> Resu
         used_ids: Default::default(),
         next_suffix: Default::default(),
         images: Default::default(),
+        motion,
+        current: None,
+        counts: Default::default(),
+        shapes: Vec::new(),
     };
     for id in ids {
         let parent_xf = doc.node(*id).and_then(|n| n.parent).map(|p| doc.world_transform(p)).unwrap_or(Affine::IDENTITY);
@@ -1313,7 +1429,7 @@ pub fn try_export_svg(doc: &Document, ids: &[NodeId], opts: &SvgOptions) -> Resu
     out.close();
     let mut svg = out.finish();
     svg.push('\n');
-    Ok(svg)
+    Ok((svg, w.shapes))
 }
 
 /// Text layer `n`'s glyph outlines grouped by style, each with the fills it paints in (its own, else

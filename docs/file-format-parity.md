@@ -233,7 +233,8 @@ Keyframe animation that travels with a file (clips of tracks of keyframes), RSB-
 | Newer files | a block of a later version opens with what this build understands: a clip or track that can't be read is skipped, a property or value this build doesn't know stays in its track as `unsupported`. |
 | Limits | at most 64 clips, 512 tracks per clip, 1000 keyframes per track, names of 200 characters, 3600000 ms; a file is cut to them, a live-session peer past them is refused, keyframes past a clip's end and unordered times are repaired. |
 | Versions and branches | a version's snapshot keeps the clips as saved. |
-| SVG, PDF, Android Vector Drawable, PNG, JPG, WebP | draw the layers at rest, or a still frame (`motionClip`, `motionTime`; CLI `--motion-time`); results report `motionLoss` and `motionWarning` when the file has clips. No animated export (GIF, video, Lottie, CSS or SVG animation) exists yet. |
+| SVG, PDF, Android Vector Drawable, PNG, JPG, WebP | draw the layers at rest, or a still frame (`motionClip`, `motionTime`; CLI `--motion-time`); results report `motionLoss` and `motionWarning` when the file has clips. |
+| Animated export | `motion.export` writes a clip as versioned JSON ([schema](schemas/motion-1.schema.json)), CSS `@keyframes` or SVG animated with SMIL ([what each holds](mcp.md#exporting-the-animation)). No GIF, video or Lottie export exists yet. |
 | `.fig`, `.penpot` | experimental exports leave the clips out and say so (`warnings`, and `motionLoss`; `motion.loss` beforehand). |
 | `.figcraft` compatibility copy | `file.saveCopy {path, compat: true}` writes the file, its versions and its branches without clips and returns `motionLoss`; the file you have open keeps them. |
 
