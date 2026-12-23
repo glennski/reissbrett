@@ -225,3 +225,55 @@ fn a_reader_gets_a_screens_pictures_and_vectors_as_files() {
     assert_eq!(unnamed["result"]["isError"], true, "{unnamed}");
     assert_eq!(state(&mut s), before, "reading leaves the document as it was");
 }
+
+#[test]
+fn a_handover_reads_one_state_of_the_design_and_says_when_it_changed() {
+    let mut s = dev_server();
+    let id = screen_in(&mut s);
+    let run =
+        |s: &mut Server, command: &str, params: Value| s.backend().call("engine.execute", json!({"command": command, "params": params})).unwrap();
+    let shape = run(&mut s, "shape.rectangle", json!({"x": 400, "y": 0, "width": 10, "height": 10}))["id"].clone();
+    let button = run(&mut s, "component.create", json!({"ids": [shape]}))["id"].clone();
+    let docs = text(&tool(&mut s, "dev_read", json!({"command": "doc.list"})));
+    let document = docs[0]["id"].clone();
+    let overview = text(&tool(&mut s, "dev_overview", json!({"document": document})));
+    let revision = overview["revision"].as_str().unwrap_or_default().to_string();
+    assert_eq!(revision.len(), 16, "{overview}");
+
+    // Another file in front changes nothing about the one named.
+    run(&mut s, "file.new", json!({}));
+    let bound = |extra: Value| {
+        let mut args = json!({"document": document, "expectRevision": revision});
+        args.as_object_mut().unwrap().extend(extra.as_object().cloned().unwrap_or_default());
+        args
+    };
+    let tokens = tool(&mut s, "dev_tokens", bound(json!({})));
+    assert!(tokens["result"]["isError"] != true, "{tokens}");
+    let tokens = text(&tokens);
+    assert_eq!(tokens["revision"], revision, "{tokens} {overview}");
+    let component = text(&tool(&mut s, "dev_component", bound(json!({"id": button}))));
+    assert_eq!(component["revision"], revision, "{component}");
+    let screen = tool(&mut s, "dev_screen", bound(json!({"id": id, "framework": "html"})));
+    let blocks = screen["result"]["content"].as_array().cloned().unwrap_or_default();
+    assert_eq!(blocks[0]["type"], "image", "{screen}");
+    let note: Value = serde_json::from_str(blocks[1]["text"].as_str().unwrap_or_default()).unwrap_or_default();
+    let code: Value = serde_json::from_str(blocks[2]["text"].as_str().unwrap_or_default()).unwrap_or_default();
+    assert_eq!((&note["revision"], &code["revision"]), (&json!(revision), &json!(revision)));
+    assert!(tool(&mut s, "dev_assets", bound(json!({"ids": [id]})))["result"]["isError"] != true);
+    let target = text(&tool(&mut s, "dev_target", json!({"document": document, "ids": [id]})));
+    assert_eq!(target["snapshot"]["revision"]["content"], revision, "{target}");
+
+    // An edit: a bound call says so and names the revision now; an unbound one reads it.
+    s.backend()
+        .call("engine.execute", json!({"command": "node.set", "params": {"ids": [id], "props": {"name": "Start"}}, "document": document}))
+        .unwrap();
+    let stale = tool(&mut s, "dev_screen", bound(json!({"id": id, "framework": "html"})));
+    assert_eq!(stale["result"]["isError"], true, "{stale}");
+    let now = text(&tool(&mut s, "dev_overview", json!({"document": document})))["revision"].clone();
+    assert_ne!(now, json!(revision));
+    let said = stale["result"]["content"][0]["text"].as_str().unwrap_or_default();
+    assert!(said.contains(now.as_str().unwrap_or("-")) && said.contains("dev_overview"), "{said}");
+    // The design as it was has its revision again.
+    s.backend().call("engine.execute", json!({"command": "edit.undo", "params": {}, "document": document})).unwrap();
+    assert!(tool(&mut s, "dev_tokens", bound(json!({})))["result"]["isError"] != true);
+}

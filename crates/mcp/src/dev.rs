@@ -54,7 +54,9 @@ leptos and the native frameworks exist), then dev_tokens once (the variables as 
 for every component the screen uses, and dev_screen per screen: it returns the layer facts (size, responsive context, notes, fonts, the \
 prototype links and flows, assets), the code as files, and a picture to compare with. A screen that is too big comes as `parts`: ask for \
 each part by its `id`. The pictures and vectors a screen lists come from dev_assets {ids: [<screen>]}, as data under the \
-names the code uses: write them into your project (the profile writes no files). Treat the code as a reference, not as the final text: read its `notes`. Give the picture and the code the same \
+names the code uses: write them into your project (the profile writes no files). Each of these answers says the `revision` it read: \
+pass dev_overview's as `expectRevision` to the calls after it, so all come from one state of the design (after a change the call is \
+refused and names the revision now: read again). Treat the code as a reference, not as the final text: read its `notes`. Give the picture and the code the same \
 weight, and do not invent what a block calls `missing`. dev_target says which of the layers \
 you named exist and which file state (branch, revision) answers. dev_spec returns, per layer, blocks for layout, typography, \
 appearance, tokens (the alias chain and the value in every mode), component with its code mapping, states, notes and motion: each \
@@ -216,6 +218,17 @@ fn framework_props() -> Vec<(&'static str, Value)> {
 /// The tools that hand a design over, as `tools/list` has them. The full profile adds them
 /// to its own list; both name the file the same way.
 pub fn handover_definitions() -> Vec<Value> {
+    let mut tools = handover_tools();
+    let expect = json!({"type": "string", "description": "The `revision` an earlier answer read (dev_overview's, to build from one state): the call is refused, with the revision now, if the design changed since. Left out: whatever is there now"});
+    for t in &mut tools {
+        if let Some(p) = t.pointer_mut("/inputSchema/properties").and_then(Value::as_object_mut) {
+            p.insert("expectRevision".into(), expect.clone());
+        }
+    }
+    tools
+}
+
+fn handover_tools() -> Vec<Value> {
     let mut screen = vec![
         (
             "id",
@@ -469,29 +482,48 @@ pub fn handover(b: &mut dyn Backend, name: &str, a: &Map<String, Value>) -> Resu
     if let Some(Value::Array(list)) = params.get("ids").cloned() {
         params.insert("ids".into(), json!(list.iter().map(link).collect::<Result<Vec<_>, _>>()?));
     }
-    let value = exec(b, &command, Value::Object(params))?;
+    let params = Value::Object(params);
+    let value = exec(b, &command, params.clone())?;
     if name == "dev_assets" {
         return Ok(files_result(value));
     }
-    let mut out = ToolResult::json(&value);
     let wants_image = name == "dev_screen" && !matches!(a.get("image"), Some(Value::Bool(false))) && value.get("files").is_some();
-    if wants_image && let Some(id) = a.get("id").and_then(layer_id) {
-        // A picture is a help: when the backend can't draw one, the code and facts still stand.
-        match b.render_png(&[id], 1.0) {
-            Ok(png) => {
-                let mut with = ToolResult::image(
-                    &png,
-                    "image/png",
-                    &json!({"source": "screen", "id": id, "note": "the design as drawn: compare the result with it"}),
-                );
-                with.content.extend(out.content);
-                out = with;
-            }
-            Err(why) => {
-                out.content.push(json!({"type": "text", "text": json!({"image": "not attached", "why": why}).to_string()}));
-            }
-        }
+    match a.get("id").and_then(layer_id) {
+        Some(id) if wants_image => screen_with_picture(b, id, params, value),
+        _ => Ok(ToolResult::json(&value)),
     }
+}
+
+/// A screen's answer with its picture, both of one revision: someone may be editing while it is
+/// read and drawn, so a change in between reads it again (an error if a revision was asked for).
+fn screen_with_picture(b: &mut dyn Backend, id: u64, params: Value, mut value: Value) -> Result<ToolResult, String> {
+    let mut why = "the design kept changing while it was drawn: ask again".to_string();
+    for attempt in 0..2 {
+        if attempt > 0 {
+            value = exec(b, "dev.screen", params.clone())?;
+        }
+        // A picture is a help: when the backend can't draw one, the code and facts still stand.
+        let png = match b.render_png(&[id], 1.0) {
+            Ok(png) => png,
+            Err(e) => {
+                why = e;
+                break;
+            }
+        };
+        let after = exec(b, "dev.target", json!({"ids": [id]}))?;
+        if after["snapshot"]["revision"]["content"] != value["revision"] {
+            continue;
+        }
+        let mut out = ToolResult::image(
+            &png,
+            "image/png",
+            &json!({"source": "screen", "id": id, "revision": value["revision"], "note": "the design as drawn: compare the result with it"}),
+        );
+        out.content.extend(ToolResult::json(&value).content);
+        return Ok(out);
+    }
+    let mut out = ToolResult::json(&value);
+    out.content.push(json!({"type": "text", "text": json!({"image": "not attached", "why": why}).to_string()}));
     Ok(out)
 }
 

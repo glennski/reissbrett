@@ -344,9 +344,9 @@ pub fn specs() -> Vec<CommandSpec> {
         spec!(
             "dev.assets",
             "Read assets",
-            "{ids (the layers), files? [names from the manifest, to fetch only those], maxBytes? (default 4 MiB of data, at most 7 MiB)}  the pictures and vectors of those layers as data, under the names file.exportAssets and the generated code use; nothing is written  → {assets: [{file, mimeType, bytes, hash, source, format, width?, height?, layers, adjustments?, data (base64) | text (SVG)}], skipped, unknown?, remaining? [{file, bytes}] (ask again with files), tooLarge? [{file, bytes, why}], truncated?}",
+            "{ids (the layers), files? [names from the manifest, to fetch only those], maxBytes? (default 4 MiB of data, at most 7 MiB), expectRevision?}  the pictures and vectors of those layers as data, under the names file.exportAssets and the generated code use; nothing is written  → {revision, assets: [{file, mimeType, bytes, hash, source, format, width?, height?, layers, adjustments?, data (base64) | text (SVG)}], skipped, unknown?, remaining? [{file, bytes}] (ask again with files), tooLarge? [{file, bytes, why}], truncated?}",
             false,
-            dev_assets
+            |s, p| crate::handoff::at_revision(s, "dev.assets", p, dev_assets)
         ),
     ]
 }

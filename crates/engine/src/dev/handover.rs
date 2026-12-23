@@ -17,6 +17,7 @@ use serde_json::{Map, Value, json};
 use crate::cmd::CommandSpec;
 use crate::codegen::CodeLang;
 use crate::component_codegen::component_type_name;
+use crate::handoff::at_revision;
 use crate::params::{get, id_of, string};
 use crate::shared_components::Shared;
 use crate::{Result, Session, bad, spec};
@@ -1435,30 +1436,30 @@ pub fn specs() -> Vec<CommandSpec> {
         spec!(
             "dev.overview",
             "Handover overview",
-            "{page? (id or name; default every page), skipHelpers? (leave out the frames marked not for implementation; they are listed by id as `helpers`)} → {version, document, pages [{id, name, screens [{id, name, role, implementation (screen|helper|unmarked), devStatus, width, height, viewport?, group?, section?, layers, interactions}]}], components [{id, name, type, role, used, properties?, variants?, variantIds?, connectedToCode?}], flows [{name, start, screens}], sizesOfOneScreen, tokens {collections, styles}, formats {code [{framework, styling, default, maturity}], tokens}, howTo}",
+            "{page? (id or name; default every page), skipHelpers? (leave out the frames marked not for implementation; they are listed by id as `helpers`), expectRevision? (the `revision` of an earlier answer: refused if the design changed since)} → {version, revision, document, pages [{id, name, screens [{id, name, role, implementation (screen|helper|unmarked), devStatus, width, height, viewport?, group?, section?, layers, interactions}]}], components [{id, name, type, role, used, properties?, variants?, variantIds?, connectedToCode?}], flows [{name, start, screens}], sizesOfOneScreen, tokens {collections, styles}, formats {code [{framework, styling, default, maturity}], tokens}, howTo}",
             false,
-            overview
+            |s, p| at_revision(s, "dev.overview", p, overview)
         ),
         spec!(
             "dev.screen",
             "Hand over a screen",
-            "{id (a frame), framework? (react|html|vue|svelte|angular|leptos|swiftui|compose|flutter|arkui|uno), styling? (react: tailwind|css|css-modules|scss-modules; html and vue: css|tailwind; the default is the framework's first), outline? (the layer outline; default when no framework), responsive? (default true: mobile-first Tailwind from the marked mobile frame), maxBytes? (default 60000)} → {version, screen {role}, page, format?, files [{path, language, content}] | parts [{id, name, bytes, fits}] (React: the screen, then one shared file per component it uses), components? [{id, name, connected, file | import}], notes, outline?, facts {size, responsive, notes, components [{id, name, role, instances, codeConnect, uses [{id, variant?, properties?, overrides?}]}], missingComponents?, fonts, prototype {outgoing, incoming, flows}, assets}}",
+            "{id (a frame), framework? (react|html|vue|svelte|angular|leptos|swiftui|compose|flutter|arkui|uno), styling? (react: tailwind|css|css-modules|scss-modules; html and vue: css|tailwind; the default is the framework's first), outline? (the layer outline; default when no framework), responsive? (default true: mobile-first Tailwind from the marked mobile frame), maxBytes? (default 60000), expectRevision?} → {version, revision, screen {role}, page, format?, files [{path, language, content}] | parts [{id, name, bytes, fits}] (React: the screen, then one shared file per component it uses), components? [{id, name, connected, file | import}], notes, outline?, facts {size, responsive, notes, components [{id, name, role, instances, codeConnect, uses [{id, variant?, properties?, overrides?}]}], missingComponents?, fonts, prototype {outgoing, incoming, flows}, assets}}",
             false,
-            screen
+            |s, p| at_revision(s, "dev.screen", p, screen)
         ),
         spec!(
             "dev.component",
             "Hand over a component",
-            "{id (a component, a component set or an instance), framework?, styling? (as dev.screen), maxBytes?} → {version, component {id, role}, instance?, properties, variants, usedBy {instances, screens}, connectedToCode?, format?, files [{path, language, content}], components?, notes}",
+            "{id (a component, a component set or an instance), framework?, styling? (as dev.screen), maxBytes?, expectRevision?} → {version, revision, component {id, role}, instance?, properties, variants, usedBy {instances, screens}, connectedToCode?, format?, files [{path, language, content}], components?, notes}",
             false,
-            component
+            |s, p| at_revision(s, "dev.component", p, component)
         ),
         spec!(
             "dev.tokens",
             "Hand over the design tokens",
-            "{format? (css|scss|tailwind|dtcg|json|dart; default css), collections? (names or ids), maxBytes?} → {version, format, text, bytes, use, warnings?, truncated?}",
+            "{format? (css|scss|tailwind|dtcg|json|dart; default css), collections? (names or ids), maxBytes?, expectRevision?} → {version, revision, format, text, bytes, use, warnings?, truncated?}",
             false,
-            tokens
+            |s, p| at_revision(s, "dev.tokens", p, tokens)
         ),
     ]
 }

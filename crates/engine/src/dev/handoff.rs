@@ -170,6 +170,45 @@ fn target(s: &Session, cmd: &str, p: &Value) -> Result<Target> {
     Err(bad(cmd, "name the layers: `ids` (or `page`). Developer reads never follow the selection or the page shown"))
 }
 
+/// What identifies the design as it is now: a hash of its pages, layers, styles, variables,
+/// context and images. Who looks at it, in which tab or session, doesn't change it; the same
+/// design has the same revision again (after an undo, or opened anew).
+pub(crate) fn revision(doc: &Document) -> String {
+    let mut value = serde_json::to_value(doc).unwrap_or(Value::Null);
+    if let Some(o) = value.as_object_mut() {
+        // The id counter, the page last shown and the talk about the design aren't the design.
+        for key in ["next_id", "current_page", "comments", "document_colors"] {
+            o.remove(key);
+        }
+    }
+    let hash = reissbrett_format::content_hash(value.to_string().as_bytes());
+    hash.get(..16).unwrap_or(&hash).to_string()
+}
+
+/// A read of a handover: it says which `revision` it read, and with `expectRevision` it is refused
+/// when the design is another one by now.
+pub(crate) fn at_revision(s: &mut Session, cmd: &str, p: &Value, read: fn(&mut Session, &Value) -> Result<Value>) -> Result<Value> {
+    let doc = s.doc()?;
+    let now = revision(doc);
+    match get(p, "expectRevision") {
+        None | Some(Value::Null) => {}
+        Some(Value::String(want)) if *want == now => {}
+        Some(Value::String(want)) => {
+            return Err(bad(
+                cmd,
+                format!(
+                    "the design changed: you expect revision {want}, `{}` is at revision {now} now. Read again what you build from (dev_overview, then dev_tokens, dev_component, dev_screen and dev_assets) and pass expectRevision \"{now}\"",
+                    doc.name
+                ),
+            ));
+        }
+        Some(_) => return Err(bad(cmd, "expectRevision: the `revision` of an earlier answer")),
+    }
+    let mut out = read(s, p)?;
+    out["revision"] = json!(now);
+    Ok(out)
+}
+
 /// Which document state a read comes from: the file, its branch and where its history stands.
 fn snapshot(s: &Session) -> Result<Value> {
     let ds = s.ds()?;
@@ -183,7 +222,7 @@ fn snapshot(s: &Session) -> Result<Value> {
         "document": ds.doc.name,
         // `null`: the main file.
         "branch": branch.unwrap_or(Value::Null),
-        "revision": {"live": live, "latestSavedVersion": saved, "unsavedChanges": ds.is_dirty()},
+        "revision": {"content": revision(&ds.doc), "live": live, "latestSavedVersion": saved, "unsavedChanges": ds.is_dirty()},
         "consistency": "one read of one document state: every block of this answer comes from it",
     }))
 }

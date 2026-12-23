@@ -982,6 +982,18 @@ so they add no screen, and the gallery a variant's main component sits in is not
 (with the `component` set, and no screen) or `scroll`. Instances count with the interactions they
 inherit from their main component, as the prototype plays them.
 
+**One state of the design.** A handover is several calls, and the design can change between them.
+`dev_overview`, `dev_tokens`, `dev_component`, `dev_screen` and `dev_assets` each say the `revision`
+they read: a 16-digit hash of the pages, layers, styles, variables, context and images. It is the same
+in every tab and session of the same design, and the same again after an undo; comments and the page
+shown don't change it. Pass `expectRevision` (the `revision` of `dev_overview`) to the calls that
+follow: if the design is another one by now, the call is an error that names the revision now and
+what to read again. Nothing is kept or frozen, and calls without it read what is there.
+`dev_screen`'s facts, code and picture are of one revision: an edit made while the picture is drawn
+reads the screen again. `dev_target` and `dev_spec` report the same value as
+`snapshot.revision.content`. Name the file (`document`, on a server `file`) and the `branch` in every
+call: which tab is in front doesn't matter.
+
 Screens and components say what they are with `role` (`screen`, `component`, `componentSet`,
 `variant`, `instance` or `layer`), and ids tell layers of one name apart. Only real components are
 reused: a frame that repeats stays a frame until it is made one (`component.create`).

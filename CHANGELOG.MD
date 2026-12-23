@@ -37,6 +37,10 @@ gets one screen at a time as facts, code and a picture.
   and the read-only development profile, returns the images and SVGs of a screen as files under the
   names the generated code uses, without writing anything on Reißbrett's side; `implement_design` and
   the code notes point to it. (RSB-2)
+- **A handover stays on one design state.** `dev_overview`, `dev_tokens`, `dev_component`,
+  `dev_screen` and `dev_assets` say the `revision` they read; with `expectRevision` a later call is
+  refused, naming the revision now, if the design changed in between, and a screen's facts, code and
+  picture are always of the same one. (RSB-3)
 - **Copy prompt for a coding agent.** Edit ▸ Copy as, and the canvas context menu, put words on the
   clipboard that send an agent to these tools with the selected layer's link (`edit.copyForAgent`; it
   needs the clipboard, so it has no headless form).
