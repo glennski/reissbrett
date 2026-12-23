@@ -533,10 +533,20 @@ pub fn render_area_moved(doc: &Document, ids: &[NodeId], page_layers: &[NodeId],
     area_at(doc, ids, Some((page_layers, by)), b, scale, 0.0)
 }
 
-fn area_at(doc: &Document, ids: &[NodeId], over: Option<(&[NodeId], (f64, f64))>, b: Rect, scale: f64, time: f64) -> Option<Pixmap> {
+/// The scale a render of an area draws at, and the pixels `b` takes at it.
+fn area_size(b: Rect, scale: f64) -> (f64, (f64, f64)) {
     let scale = if scale.is_finite() && scale > 0.0 { scale.min(64.0) } else { 1.0 };
-    let w = (b.width() * scale - 1e-6).ceil().max(1.0);
-    let h = (b.height() * scale - 1e-6).ceil().max(1.0);
+    let side = |length: f64| (length * scale - 1e-6).ceil().max(1.0);
+    (scale, (side(b.width()), side(b.height())))
+}
+
+/// The size in pixels [`render_area_over`] draws `b` at `scale`, whether or not it can.
+pub fn area_pixels(b: Rect, scale: f64) -> (f64, f64) {
+    area_size(b, scale).1
+}
+
+fn area_at(doc: &Document, ids: &[NodeId], over: Option<(&[NodeId], (f64, f64))>, b: Rect, scale: f64, time: f64) -> Option<Pixmap> {
+    let (scale, (w, h)) = area_size(b, scale);
     if !(w <= 16_384.0 && h <= 16_384.0 && b.x0.is_finite() && b.y0.is_finite()) {
         return None;
     }

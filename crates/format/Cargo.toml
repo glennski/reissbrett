@@ -45,6 +45,9 @@ craft-develop = { workspace = true }
 craft-color-transform = { workspace = true }
 craft-geom = { workspace = true }
 craft-heif = { workspace = true }
+# The motion export's MP4 (H.264) and WebM (VP9) writers (`video_write`), left out of the browser.
+craft-video = { workspace = true, features = ["h264-encode", "vp9-encode"] }
+craft-media = { workspace = true, features = ["matroska"] }
 
 [dev-dependencies]
 # Tests make their own clips (`video::test_clip`).

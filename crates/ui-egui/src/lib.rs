@@ -42,6 +42,7 @@ pub mod icons;
 pub mod live;
 pub mod loading;
 pub mod menus;
+mod motion_export;
 pub mod notice_card;
 pub mod notices;
 mod packed;
@@ -851,6 +852,8 @@ pub struct UiState {
     pub auto_save_at: Option<(f64, u64)>,
     /// Files being encoded for auto-save on threads of their own (tab `uid`).
     pub auto_saving: Vec<(u64, AutoSaveEncoding)>,
+    /// The GIF or video export under way.
+    pub(crate) motion_export: Option<motion_export::Running>,
     /// The Assets panel shows the libraries view (publish this file, enabled libraries).
     pub libraries: bool,
     /// Keyboard navigation: the region with the keyboard, keyboard mode (F6, Tab).
@@ -1018,6 +1021,7 @@ impl Default for UiState {
             next_refresh_retry: 0.0,
             auto_save_at: None,
             auto_saving: Vec::new(),
+            motion_export: None,
             libraries: false,
             nav: a11y::Nav::default(),
             plugins_window: false,

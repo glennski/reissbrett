@@ -197,7 +197,7 @@ fn what_is_left_out_is_said_and_nothing_to_animate_is_refused() {
     let other = idv(&ex(&mut s, "shape.rectangle", json!({"x": 300, "y": 0, "width": 10, "height": 10})));
     let c = clip(&mut s, "One");
     assert!(refused(&mut s, json!({"format": "css"})).contains("no animation to export"));
-    assert!(refused(&mut s, json!({"format": "gif"})).contains("json|css|svg"));
+    assert!(refused(&mut s, json!({"format": "lottie"})).contains("json|css|svg|gif|mp4|webm"));
     key(&mut s, c, r, "fill", 0, json!("#000000"), "linear");
     key(&mut s, c, r, "x", 500, json!(0), "linear");
     // The layer's own value all along: data for JSON, but nothing CSS or SVG would animate.
@@ -250,4 +250,149 @@ fn a_path_writes_the_file_and_names_the_format() {
     assert_eq!(r["format"], "svg");
     assert!(std::fs::read_to_string(&path).unwrap().starts_with("<svg"));
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A white 100 x 60 frame with a red 20 x 20 square that moves 80 px right over 500 ms.
+fn moving(looping: bool) -> (Session, NodeId, NodeId, u64) {
+    let mut s = Session::new();
+    let frame = idv(&ex(&mut s, "node.create", json!({"type": "frame", "x": 0, "y": 0, "width": 100, "height": 60, "name": "Screen"})));
+    let square = idv(&ex(&mut s, "shape.rectangle", json!({"x": 0, "y": 20, "width": 20, "height": 20, "parent": frame, "name": "Square"})));
+    ex(&mut s, "node.set", json!({"id": square, "fill": "#FF0000"}));
+    let c = ex(&mut s, "motion.clip.create", json!({"name": "Slide", "duration": 500, "loop": looping}))["id"].as_u64().unwrap();
+    key(&mut s, c, square, "x", 0, json!(0), "linear");
+    key(&mut s, c, square, "x", 500, json!(80), "linear");
+    (s, frame, square, c)
+}
+
+fn bytes(r: &Value) -> Vec<u8> {
+    base64::engine::general_purpose::STANDARD.decode(r["data"].as_str().unwrap()).unwrap()
+}
+
+/// The square's left edge at `t` ms, as `motion.evaluate` reads the clip.
+fn left(s: &mut Session, clip: u64, t: u32) -> u32 {
+    ex(s, "motion.evaluate", json!({"clip": clip, "time": t}))["values"][0]["value"].as_f64().unwrap().round() as u32
+}
+
+/// Whether the picture shows the square with its left edge at `x`, on white.
+fn square_at(rgba: &[u8], x: u32) -> bool {
+    let at = |px: u32| &rgba[((30 * 100 + px) * 4) as usize..][..3];
+    let red = |px| matches!(at(px), [r, g, b] if *r > 200 && *g < 70 && *b < 70);
+    let white = |px| at(px).iter().all(|c| *c > 230);
+    red(x + 2) && red(x + 17) && (x < 4 || white(x - 3)) && (x + 24 > 99 || white(x + 23))
+}
+
+fn gif_frames(data: &[u8]) -> Vec<(u32, image::RgbaImage)> {
+    use image::AnimationDecoder as _;
+    let frames = image::codecs::gif::GifDecoder::new(std::io::Cursor::new(data)).unwrap().into_frames().collect_frames().unwrap();
+    frames.into_iter().map(|f| (f.delay().numer_denom_ms().0 / f.delay().numer_denom_ms().1, f.into_buffer())).collect()
+}
+
+#[test]
+fn a_gif_shows_the_clip_at_its_frame_rate_and_repeats_as_chosen() {
+    let (mut s, frame, _, c) = moving(false);
+    let before = serde_json::to_value(s.doc().unwrap()).unwrap();
+    let r = ex(&mut s, "motion.export", json!({"format": "gif", "fps": 10, "ids": [frame]}));
+    assert_eq!((r["frames"].as_u64(), r["width"].as_u64(), r["height"].as_u64(), r["loop"].as_bool()), (Some(5), Some(100), Some(60), Some(false)));
+    let data = bytes(&r);
+    assert!(!data.windows(11).any(|w| w == b"NETSCAPE2.0"), "a clip that plays once makes a GIF that plays once");
+    let frames = gif_frames(&data);
+    assert_eq!(frames.iter().map(|f| f.0).collect::<Vec<_>>(), [100; 5]);
+    // The start, the frames in between and, in the last frame, the end of the clip.
+    for ((_, picture), t) in frames.iter().zip([0, 100, 200, 300, 500]) {
+        let x = left(&mut s, c, t);
+        assert!(square_at(picture.as_raw(), x), "at {t} ms the square is at {x}");
+    }
+    assert_eq!(serde_json::to_value(s.doc().unwrap()).unwrap(), before, "exporting leaves the document alone");
+
+    // Repeating, the last frame stops short of the end, which is the start again. 20 fps: 50 ms.
+    let r = ex(&mut s, "motion.export", json!({"format": "gif", "fps": 20, "loop": true}));
+    let data = bytes(&r);
+    assert!(data.windows(11).any(|w| w == b"NETSCAPE2.0"));
+    let frames = gif_frames(&data);
+    assert_eq!((frames.len(), frames[9].0), (10, 50));
+    let x = left(&mut s, c, 450);
+    assert!(square_at(frames[9].1.as_raw(), x), "{x}");
+}
+
+#[test]
+fn mp4_and_webm_carry_the_frames_of_the_clip() {
+    let (mut s, _, _, c) = moving(false);
+    let r = ex(&mut s, "motion.export", json!({"format": "mp4", "fps": 10}));
+    assert_eq!((r["frames"].as_u64(), r["fps"].as_u64(), r["width"].as_u64()), (Some(5), Some(10), Some(100)));
+    assert_eq!(r["warnings"], json!([]));
+    let clip = reissbrett_format::video::Clip::open(std::sync::Arc::new(bytes(&r))).expect("an H.264 MP4");
+    assert!((clip.timing().0 - 0.5).abs() < 0.01, "{:?}", clip.timing());
+    let mut player = reissbrett_format::video::Player::new(clip).unwrap();
+    for (frame, t) in [(0, 0), (2, 200), (4, 500)] {
+        let picture = player.frame_at(f64::from(frame) * 0.1 + 0.05).unwrap();
+        let x = left(&mut s, c, t);
+        assert!(square_at(&picture.rgba, x), "frame {frame} shows {t} ms");
+    }
+
+    let r = ex(&mut s, "motion.export", json!({"format": "webm", "fps": 10, "quality": 40}));
+    let data = bytes(&r);
+    assert!(data.starts_with(&[0x1a, 0x45, 0xdf, 0xa3]), "a WebM starts with the EBML header");
+    assert_eq!((r["frames"].as_u64(), r["height"].as_u64()), (Some(5), Some(60)));
+}
+
+#[test]
+fn what_cannot_be_drawn_is_refused_before_a_file_is_written() {
+    let (mut s, frame, square, c) = moving(false);
+    for (params, why) in [
+        (json!({"format": "gif", "fps": 51}), "`fps`"),
+        (json!({"format": "mp4", "fps": 61}), "`fps`"),
+        (json!({"format": "gif", "quality": 0}), "quality"),
+        (json!({"format": "mp4", "loop": true}), "`loop` is for GIF"),
+        (json!({"format": "gif", "scale": 0}), "`scale`"),
+        (json!({"format": "svg", "fps": 10}), "`fps` is for gif"),
+        (json!({"format": "gif", "ids": [frame, square]}), "one layer"),
+    ] {
+        let e = refused(&mut s, params.clone());
+        assert!(e.contains(why), "{params}: {e}");
+    }
+
+    // Stopping it writes no file.
+    let dir = std::env::temp_dir().join(format!("reissbrett-motion-stop-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("stopped.gif");
+    let job = crate::cmd::motion::RenderedExport::prepare(&s, &json!({"path": path.to_string_lossy()})).unwrap();
+    assert!(job.run(&mut |_, _| false).unwrap_err().to_string().contains("stopped"));
+    assert!(!path.exists());
+    let mut last = (0, 0);
+    let job = crate::cmd::motion::RenderedExport::prepare(&s, &json!({"path": path.to_string_lossy(), "fps": 10})).unwrap();
+    job.run(&mut |done, all| {
+        last = (done, all);
+        true
+    })
+    .unwrap();
+    assert_eq!((last, gif_frames(&std::fs::read(&path).unwrap()).len()), ((10, 10), 5));
+    std::fs::remove_dir_all(&dir).unwrap();
+
+    // Too large for H.264's levels, for a picture's side, and in frames.
+    ex(&mut s, "node.set", json!({"id": frame, "width": 8000, "height": 8000}));
+    let e = refused(&mut s, json!({"format": "mp4", "fps": 60}));
+    assert!(e.contains("H.264 has no level"), "{e}");
+    ex(&mut s, "node.set", json!({"id": frame, "width": 9000, "height": 60}));
+    let e = refused(&mut s, json!({"format": "webm"}));
+    assert!(e.contains("a side"), "{e}");
+    ex(&mut s, "motion.clip.duration", json!({"clip": c, "duration": 3_600_000}));
+    let e = refused(&mut s, json!({"format": "gif"}));
+    assert!(e.contains("frames"), "{e}");
+}
+
+#[test]
+fn the_frame_is_the_only_animated_one_or_has_to_be_named() {
+    let (mut s, frame, _, c) = moving(true);
+    let other = idv(&ex(&mut s, "node.create", json!({"type": "frame", "x": 200, "y": 0, "width": 50, "height": 50, "name": "Other"})));
+    let e = refused(&mut s, json!({"format": "gif", "ids": [other]}));
+    assert!(e.contains("no animation"), "{e}");
+    let dot = idv(&ex(&mut s, "shape.rectangle", json!({"x": 10, "y": 10, "width": 10, "height": 10, "parent": other, "name": "Dot"})));
+    key(&mut s, c, dot, "opacity", 0, json!(1), "linear");
+    let e = refused(&mut s, json!({"format": "gif"}));
+    assert!(e.contains("`ids` is needed") && e.contains("Screen") && e.contains("Other"), "{e}");
+    // A track that holds the layer's own value animates nothing.
+    let e = refused(&mut s, json!({"format": "gif", "ids": [other]}));
+    assert!(e.contains("changes nothing"), "{e}");
+    let r = ex(&mut s, "motion.export", json!({"format": "gif", "ids": [frame], "fps": 10}));
+    assert!(warnings(&r).contains("not among the exported ones"), "{r}");
 }

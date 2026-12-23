@@ -47,6 +47,11 @@ gets one screen at a time as facts, code and a picture.
   turn, opacity, corner radius, colour and text size keep their easing; what a format cannot show is
   named in `warnings`, and a call that would animate nothing is refused. The document is not changed.
   (RSB-23)
+- **GIF and video of a motion clip.** A frame of the clip is written as an animated GIF, an MP4
+  (H.264) or a WebM (VP9), at a chosen frame rate, quality and size, the GIF repeating or playing
+  once: **Export** ▸ Animation, or `motion.export {format: gif|mp4|webm, fps?, quality?, loop?, scale?}`.
+  The window stays usable and shows the progress with a **Cancel** button. Exports too large to draw
+  or encode are refused before they start. Desktop and CLI; no sound. (RSB-24)
 - **Resize context cards.** A card on the canvas is resized at its right or bottom edge or its
   corner grip (with the grip focused, the arrow keys), in one undo step, and keeps the size with the
   file. CLI and MCP: `context.resize`. (RSB-6)

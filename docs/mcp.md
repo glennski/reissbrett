@@ -2263,7 +2263,7 @@ does.
 
 #### Exporting the animation
 
-`motion.export {format, clip?, ids?, path?}` writes one clip, as the file `path` or as base64 `data`
+`motion.export {format, clip?, ids?, path?}` writes one clip (`format`: `json`, `css`, `svg`, `gif`, `mp4` or `webm`), as the file `path` or as base64 `data`
 (`format` may come from the extension of `path`). It does not change the document, and it is the same
 command the Export dialog, the CLI (`reissbrett-cli run`) and MCP (`run_command`) use. The result is
 `{format, clip, layers, warnings, bytes, path | data}`: `layers` counts the animated layers and
@@ -2297,7 +2297,32 @@ still file. `clip` is needed when the file has several.
   image fills and spread shadows keep their size from the start (`warnings` says when), and with
   `svgOutlineText: false` live text does not change size. The other SVG options of `file.export` apply.
 
-Neither GIF nor video is written.
+**GIF and video.** `gif`, `mp4` (H.264) and `webm` (VP9) draw one layer, usually a frame, as the
+canvas shows it at each frame's time. `ids` names it; without `ids` it is the only top-level layer of
+a page that holds something the clip animates (of the current page, when it has one), and with
+several the call is refused and names them.
+
+| Param | Meaning |
+|---|---|
+| `fps` | frames a second: GIF 1 to 50 (default 25; players slow down faster ones), MP4 and WebM 1 to 60 (default 30) |
+| `quality` | 1 to 100, default 80: how hard the video is compressed; for a GIF, how closely the colours are sampled |
+| `loop` | GIF only: repeat or play once; default as the clip does |
+| `scale` | the size, 1 by default |
+
+The result is `{format, clip, frame: {id, name}, frames, fps, width, height, warnings, bytes, path | data}`
+(a GIF also says `loop`). The picture is as large as the layer at any point of the clip. What repeats
+(a GIF with `loop`, a video of a looping clip) stops one frame short of the end, which is the start
+again; what plays once shows the end state in its last frame. A video has no sound and no
+transparency (see-through parts show over white, and `warnings` says so), and an odd width or height
+is coded one pixel larger. A GIF's pixels are opaque or clear.
+
+Refused before anything is drawn or written: more than 3600 frames (GIF 1000), more than 2 billion
+pixels over all frames (GIF 256 million), a side over 8192 px, and a size and rate H.264 has no level
+for. A clip that leaves every frame alike is refused too. The file is written whole or not at all.
+In the desktop app, an export from the dialog or the control channel runs on its own thread, with a
+progress card and a Cancel button, and one at a time; `batch` and the CLI wait for it. A control
+request is answered when the file is done: give a long export a `timeoutMs`, or the transport stops
+waiting after 60 s while the export goes on. The browser version has no encoders and says so.
 
 **Deleted layers.** A track whose layer is deleted is kept and reads `state: "orphaned"` (the other
 states are `live`, `unsupported` for a property or value this build doesn't know and `inapplicable`,

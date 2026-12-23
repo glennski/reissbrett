@@ -10,10 +10,13 @@
 //! (`reissbrett_collab::Entry::Motion`). A track of a layer that was deleted is kept, inert, and
 //! listed with `state: "orphaned"` so that undoing the delete brings the animation back
 //! (`motion.prune` removes them). `motion.export` writes a clip as JSON, CSS or animated SVG
-//! ([`export`]); the image and file exports do not animate: [`loss`] lists what they leave out, and
+//! ([`export`]) or as GIF or video ([`render`]); the image and file exports do not animate: [`loss`] lists what they leave out, and
 //! their results carry it as `motionLoss`.
 
 mod export;
+mod render;
+
+pub use render::{RenderedExport, is_rendered_export};
 
 use std::collections::BTreeMap;
 
@@ -710,7 +713,7 @@ pub fn specs() -> Vec<CommandSpec> {
         spec!(
             "motion.export",
             "Export motion",
-            "{format (json|css|svg; or from the extension of `path`), clip? (an id or name; needed when there are several), ids? (layers to export, with what is inside them; default: json and css every animated layer, svg the top layers of the current page), path? (else returns base64 `data`), svgOutlineText?, svgIdAttribute?, svgSimplifyStroke?, contentsOnly?, includeBoundingBox? (svg, as for file.export)}  writes a motion clip: versioned JSON (the tracks as they are, docs/schemas/motion-1.schema.json), CSS @keyframes for the class names of the layers' HTML code, or an SVG animated with SMIL → {format, clip, layers (animated), warnings (what is left out or approximated), bytes, path | data}. Refused when nothing would animate. The document is not changed",
+            "{format (json|css|svg|gif|mp4|webm; or from the extension of `path`), clip? (an id or name; needed when there are several), ids? (layers to export, with what is inside them; default: json and css every animated layer, svg the top layers of the current page; gif, mp4 and webm take one layer, the frame, default the only animated top-level one), path? (else returns base64 `data`), fps? (gif 1-50, default 25; mp4 and webm 1-60, default 30), quality? (1-100, default 80; gif, mp4, webm), loop? (gif: repeat or play once; default the clip's), scale? (gif, mp4, webm), svgOutlineText?, svgIdAttribute?, svgSimplifyStroke?, contentsOnly?, includeBoundingBox? (svg, as for file.export)}  writes a motion clip: versioned JSON (the tracks as they are, docs/schemas/motion-1.schema.json), CSS @keyframes for the class names of the layers' HTML code, an SVG animated with SMIL, or one frame as an animated GIF, H.264 MP4 or VP9 WebM (desktop and CLI; no sound) → {format, clip, layers (animated) | frame, frames, fps, width, height, warnings (what is left out or approximated), bytes, path | data}. Refused when nothing would animate, or when the frames would be too large. The document is not changed",
             false,
             export::export
         ),

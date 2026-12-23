@@ -35,6 +35,8 @@ mod sketch_api;
 mod streaming_save;
 pub mod thumbnail;
 pub mod video;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod video_write;
 pub mod xd;
 
 pub use density::{pixel_density, placed_size};

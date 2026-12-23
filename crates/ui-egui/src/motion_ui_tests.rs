@@ -444,3 +444,78 @@ fn a_move_of_the_playhead_from_the_keyboard_is_a_live_region_and_one_from_the_po
     u.app.ui.motion.live = false;
     assert!(!time_is_live(&mut u), "a scrub or playback does not make the display chatter");
 }
+
+/// A save dialog that answers with a path in a folder of the test's own.
+struct SaveInto(std::path::PathBuf);
+
+impl crate::Services for SaveInto {
+    fn pick_save(&mut self, _title: &str, name: &str, _exts: &[&str]) -> crate::DialogFuture {
+        Box::pin(std::future::ready(Some(self.0.join(name))))
+    }
+}
+
+fn folder(name: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("reissbrett-motion-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+#[test]
+fn a_gif_is_written_off_the_ui_thread_and_said_when_done() {
+    let (mut u, _, c) = setup();
+    let dir = folder("dialog");
+    u.app.services = Box::new(SaveInto(dir.clone()));
+    crate::motion_export::save(&mut u.app, serde_json::json!({"format": "gif", "clip": c, "fps": 10}), "Slide.gif".into());
+    for _ in 0..500 {
+        u.frame(vec![]);
+        if u.app.ui.toast.as_ref().is_some_and(|t| t.0.contains("Slide.gif")) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let said = u.app.ui.toast.as_ref().map(|t| t.0.clone());
+    assert!(said.as_deref().is_some_and(|t| t.contains("Slide.gif")), "{said:?}");
+    assert!(std::fs::read(dir.join("Slide.gif")).unwrap().starts_with(b"GIF89a"));
+    assert!(u.app.ui.motion_export.is_none());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_control_request_for_a_video_is_answered_when_the_file_is_written() {
+    use crate::control::ControlRequest;
+    let (mut u, _, _) = setup();
+    let (inside, outside) = (folder("inside"), folder("outside"));
+    let roots =
+        std::sync::Arc::new(reissbrett_engine::file_access::Roots::new(&[inside.display().to_string()], &[inside.display().to_string()]).unwrap());
+    let request = |u: &mut Ui, path: &std::path::Path| {
+        let (reply, rx) = std::sync::mpsc::channel();
+        let params = serde_json::json!({"command": "motion.export", "params": {"path": path.to_string_lossy(), "fps": 10}});
+        let roots = Some(roots.clone());
+        u.app.control_queue.push(ControlRequest { id: 1.into(), method: "engine.execute".into(), params, reply, state: Default::default(), roots });
+        // The window's own frame routes a request for it, after that frame's tick.
+        u.frame(vec![]);
+        rx
+    };
+    let rx = request(&mut u, &outside.join("no.mp4"));
+    assert!(rx.try_recv().unwrap().result.is_err(), "outside the request's folders: refused at once");
+    assert!(u.app.ui.motion_export.is_none());
+
+    let rx = request(&mut u, &inside.join("slide.mp4"));
+    // Taken on, not answered: the frames are drawn on a thread of their own.
+    assert!(u.app.ui.motion_export.is_some() && rx.try_recv().is_err());
+    let mut reply = None;
+    for _ in 0..500 {
+        u.frame(vec![]);
+        if let Ok(r) = rx.try_recv() {
+            reply = Some(r.result);
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert_eq!(reply.unwrap().unwrap()["frames"], 10);
+    assert!(inside.join("slide.mp4").exists() && !outside.join("no.mp4").exists());
+    for dir in [inside, outside] {
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}

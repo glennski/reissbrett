@@ -824,6 +824,12 @@ fn route_queued(app: &mut FigApp, ctx: &Context, viewport: egui::ViewportId, now
     if !r.begin() {
         return;
     }
+    // Drawing and encoding a GIF or video takes a while: it runs on its own thread and replies then.
+    if crate::motion_export::takes(&r) {
+        crate::motion_export::answer(app, r);
+        ctx.request_repaint();
+        return;
+    }
     // Every control-channel gesture is fenced from the user's system clipboard (the flag is
     // restored so a batch already in a frame's raw input keeps its own provenance).
     let before = app.control_synthetic;
@@ -1552,7 +1558,7 @@ fn document_of(p: &Value) -> Option<&Value> {
 
 /// Run `f` with the request's `document` in front and the user's tab back afterwards, else on the
 /// tab in front (the same swap a command run in the background makes).
-fn in_document<T>(app: &mut FigApp, p: &Value, f: impl FnOnce(&mut Session) -> Result<T, String>) -> Result<T, String> {
+pub(crate) fn in_document<T>(app: &mut FigApp, p: &Value, f: impl FnOnce(&mut Session) -> Result<T, String>) -> Result<T, String> {
     let Some(target) = document_of(p) else { return f(&mut app.session) };
     let forward = app.session.bring_forward(target).map_err(|e| e.to_string())?;
     let r = f(&mut app.session);

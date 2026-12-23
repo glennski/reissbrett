@@ -1,4 +1,5 @@
-//! `motion.export`: a motion clip as versioned JSON, CSS keyframes or animated SVG (RSB-23).
+//! `motion.export`: a motion clip as versioned JSON, CSS keyframes or animated SVG (RSB-23); GIF and
+//! video are in [`super::render`].
 //!
 //! JSON holds the tracks as they are (`docs/schemas/motion-1.schema.json`). CSS and SVG are
 //! derived from the document as it looks at a time ([`super::document_at`]), so they show what the
@@ -18,6 +19,7 @@ use reissbrett_doc::{
 use reissbrett_geom::{Affine, Easing, Point, Rect};
 use serde_json::{Value, json};
 
+use super::render::{RenderedExport, format_of};
 use super::{base_value, clip_param, document_at};
 use crate::cmd::file::{drawn_layers, export_area, export_setting};
 use crate::params::{get, req_targets, string};
@@ -39,23 +41,17 @@ const NUM: char = '\u{1}';
 
 pub(super) fn export(s: &mut Session, p: &Value) -> Result<Value> {
     let path = string(p, "path");
-    let format = string(p, "format")
-        .or_else(|| path.as_deref().and_then(|p| std::path::Path::new(p).extension()).map(|e| e.to_string_lossy().into_owned()))
-        .map(|f| f.to_ascii_lowercase());
-    let format = match format.as_deref() {
+    let format = match format_of(p).as_deref() {
         Some(f @ ("json" | "css" | "svg")) => f.to_string(),
-        _ => return Err(bad(CMD, "`format`: json|css|svg (or a `path` with that extension)")),
+        Some("gif" | "mp4" | "webm") => return RenderedExport::prepare(s, p)?.run(&mut |_, _| true),
+        _ => return Err(bad(CMD, "`format`: json|css|svg|gif|mp4|webm (or a `path` with that extension)")),
     };
+    // Options of the formats drawn frame by frame.
+    if let Some(key) = ["fps", "quality", "loop", "scale"].iter().find(|k| get(p, k).is_some_and(|v| !v.is_null())) {
+        return Err(bad(CMD, format!("`{key}` is for gif, mp4 and webm, not {format}")));
+    }
     let doc = s.doc()?;
-    let cid = match clip_param(CMD, doc, p)? {
-        Some(c) => c,
-        None => match doc.motion.as_slice() {
-            [c] => c.id,
-            [] => return Err(bad(CMD, "the file has no motion clip: there is no animation to export")),
-            _ => return Err(bad(CMD, "`clip` (a clip id or name) is required: the file has several clips (motion.list lists them)")),
-        },
-    };
-    let clip = doc.motion_clip(cid).cloned().ok_or_else(|| bad(CMD, "no clip"))?;
+    let clip = pick_clip(doc, p)?;
     let named = match get(p, "ids") {
         Some(Value::Array(a)) if a.is_empty() => None,
         Some(_) => Some(req_targets(CMD, s, p)?),
@@ -75,29 +71,7 @@ pub(super) fn export(s: &mut Session, p: &Value) -> Result<Value> {
         _ => None,
     };
     let scope: Option<BTreeSet<NodeId>> = ids.as_ref().map(|ids| ids.iter().flat_map(|i| doc.subtree(*i)).collect());
-    let mut tracks = Vec::new();
-    for t in &clip.tracks {
-        let who = doc.node(t.node).map_or_else(|| format!("layer {} (deleted)", t.node), |n| n.name.clone());
-        let why = match doc.motion_track_state(t) {
-            MotionTrackState::Orphaned => Some("its layer was deleted"),
-            MotionTrackState::Unsupported => Some("this version doesn't know the property"),
-            MotionTrackState::Inapplicable => Some("the layer has no such property"),
-            MotionTrackState::Live if t.keyframes.is_empty() => Some("it has no keyframes"),
-            MotionTrackState::Live if !t.prop().is_some_and(|p| t.keyframes.iter().all(|k| k.value.fits(p))) => {
-                Some("its values don't fit the property")
-            }
-            MotionTrackState::Live if scope.as_ref().is_some_and(|s| !s.contains(&t.node)) => Some("the layer is not among the exported ones"),
-            MotionTrackState::Live => None,
-        };
-        match why {
-            Some(why) => warnings.push(format!("{who}: its {} track is left out ({why})", t.property)),
-            None => tracks.push(t.clone()),
-        }
-    }
-    if tracks.is_empty() {
-        let why = if warnings.is_empty() { "it has no tracks".to_string() } else { warnings.join("; ") };
-        return Err(bad(CMD, format!("clip \"{}\" has no animation to export: {why}", clip.name)));
-    }
+    let tracks = usable_tracks(doc, &clip, scope.as_ref(), &mut warnings)?;
 
     let (text, layers) = match format.as_str() {
         "json" => to_json(doc, &clip, &tracks, &mut warnings)?,
@@ -124,6 +98,53 @@ pub(super) fn export(s: &mut Session, p: &Value) -> Result<Value> {
         None => out["data"] = json!(base64::engine::general_purpose::STANDARD.encode(text.as_bytes())),
     }
     Ok(out)
+}
+
+/// The clip `clip` names, else the file's only one.
+pub(super) fn pick_clip(doc: &Document, p: &Value) -> Result<MotionClip> {
+    let cid = match clip_param(CMD, doc, p)? {
+        Some(c) => c,
+        None => match doc.motion.as_slice() {
+            [c] => c.id,
+            [] => return Err(bad(CMD, "the file has no motion clip: there is no animation to export")),
+            _ => return Err(bad(CMD, "`clip` (a clip id or name) is required: the file has several clips (motion.list lists them)")),
+        },
+    };
+    doc.motion_clip(cid).cloned().ok_or_else(|| bad(CMD, "no clip"))
+}
+
+/// The tracks of `clip` an export can show (of the layers in `scope`, when given); the others are
+/// named in `warnings`. Refused when none is left.
+pub(super) fn usable_tracks(
+    doc: &Document,
+    clip: &MotionClip,
+    scope: Option<&BTreeSet<NodeId>>,
+    warnings: &mut Vec<String>,
+) -> Result<Vec<MotionTrack>> {
+    let mut tracks = Vec::new();
+    for t in &clip.tracks {
+        let who = doc.node(t.node).map_or_else(|| format!("layer {} (deleted)", t.node), |n| n.name.clone());
+        let why = match doc.motion_track_state(t) {
+            MotionTrackState::Orphaned => Some("its layer was deleted"),
+            MotionTrackState::Unsupported => Some("this version doesn't know the property"),
+            MotionTrackState::Inapplicable => Some("the layer has no such property"),
+            MotionTrackState::Live if t.keyframes.is_empty() => Some("it has no keyframes"),
+            MotionTrackState::Live if !t.prop().is_some_and(|p| t.keyframes.iter().all(|k| k.value.fits(p))) => {
+                Some("its values don't fit the property")
+            }
+            MotionTrackState::Live if scope.is_some_and(|s| !s.contains(&t.node)) => Some("the layer is not among the exported ones"),
+            MotionTrackState::Live => None,
+        };
+        match why {
+            Some(why) => warnings.push(format!("{who}: its {} track is left out ({why})", t.property)),
+            None => tracks.push(t.clone()),
+        }
+    }
+    if tracks.is_empty() {
+        let why = if warnings.is_empty() { "it has no tracks".to_string() } else { warnings.join("; ") };
+        return Err(bad(CMD, format!("clip \"{}\" has no animation to export: {why}", clip.name)));
+    }
+    Ok(tracks)
 }
 
 fn live_tracks<'a>(doc: &'a Document, clip: &'a MotionClip) -> impl Iterator<Item = &'a MotionTrack> {

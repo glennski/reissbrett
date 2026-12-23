@@ -371,6 +371,8 @@ impl FigApp {
     /// frame that hides it, expire and remove it at the deadline. It slides in, runs down in a ring
     /// round its icon and slides out for its last moments.
     pub(super) fn toast_ui(&mut self, ctx: &egui::Context) {
+        // Above the toast, which comes below whatever floats there.
+        crate::motion_export::show(self, ctx);
         let kind = self.ui.toast_kind;
         let motion = !self.reduce_motion();
         let Some((msg, clock)) = &mut self.ui.toast else { return };
