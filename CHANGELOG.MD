@@ -64,6 +64,12 @@ gets one screen at a time as facts, code and a picture.
   `context.list`, named with their library and version and kept apart from the file's own entries;
   they are read-only there and are not copied. Publishing again updates them, and unchecking one
   takes it back. CLI and MCP: `library.publish {context}`. (RSB-22)
+- **Look at a variant before you insert it.** A click on a component set in **Assets** opens a
+  preview: switch between the variants, then **Insert instance** places the one you see, or cancel
+  and nothing changes. A library set with an update you have not accepted shows the copy the file
+  already has, which is what gets inserted; if the components change while the preview is open, it
+  closes and asks you to open it again. A new menu in the panel narrows the list to this file or
+  one library, and the search now reads component descriptions as well as names. (RSB-21)
 
 ### Changed
 - **A handed-over React screen calls its components.** `dev_screen` no longer writes out every

@@ -30,7 +30,7 @@ accounts).
 | Select matching layers across variants, and edit them together | partial | Q in a design file selects them; `component.multiEditVariants` (Object menu) sends an edit of one to the others ([mcp](mcp.md)); the variant frames themselves are not changed together, and tree changes stay in their variant |
 | Descriptions | done | |
 | Instance swap: panel, Alt-drop from Assets | done | the panel keeps overrides on same-named layers, an Alt-drop from Assets only text layers' |
-| Assets panel: folders by page, frame and slash names (fold away), thumbnails, search, drag into frames and auto layout slots | done | virtualized; `component.list` gives each one's `folder` |
+| Assets panel: folders by page, frame and slash names (fold away), thumbnails, search over names and descriptions, a source filter (all libraries, this file, one library), a variant preview before a set is inserted, drag into frames and auto layout slots | done | virtualized; `component.list` gives each one's `folder` |
 | Hidden from publishing: a leading `.` or `_` in the name | done | the name decides both ways (adding the prefix takes a published component out, removing it brings it back); Hide when publishing in the Assets panel's context menu and Libraries ▸ Hide when publishing (see [ui-parity](ui-parity.md)) |
 | Instances pasted into other files follow their mains | done | missing main restorable |
 | Component playground (try properties without placing) | partial | variant, boolean, text and instance-swap properties in the Inspect tab (the swap menu lists the preferred components first, then every component in the file, as in the Design panel) and `component.playground`; slots have no control there yet |

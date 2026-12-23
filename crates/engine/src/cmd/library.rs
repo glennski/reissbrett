@@ -102,7 +102,7 @@ pub fn specs() -> Vec<CommandSpec> {
         spec!(
             "library.place",
             "Place library component",
-            "{library (id, name or path), component (id or name of a published component, set or variant), x?, y? (page point; default the view's centre)}",
+            "{library (id, name or path), component (id or name of a published component, set or variant), x?, y? (page point; default the view's centre), snapshot? (set by the app's variant preview: places nothing when the library was published again since the preview was opened)}",
             true,
             place
         ),
@@ -835,12 +835,37 @@ fn accept(s: &mut Session, p: &Value) -> Result<Value> {
     }))
 }
 
+/// What exactly library snapshot `doc` holds, as `library.place {snapshot}` takes it: a version
+/// number alone can be published twice (publish, undo, edit, publish again).
+pub fn snapshot_tag(doc: &Document) -> String {
+    let mut bytes = serde_json::to_vec(doc).unwrap_or_default();
+    // Images are kept apart from the document's JSON, and a library file's image keys aren't
+    // checked against their bytes when read: the bytes themselves count.
+    for (key, image) in &doc.images {
+        let digest = image.bytes().map_or_else(|| "missing".to_string(), |b| reissbrett_format::image_hash(&b));
+        bytes.extend_from_slice(format!("|{key}:{}x{}:{digest}", image.width, image.height).as_bytes());
+    }
+    reissbrett_format::image_hash(&bytes)
+}
+
 fn place(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "library.place";
-    let (_, lib, key) = component_arg(s, cmd, p)?;
+    // A check that is present but null or malformed is refused, never skipped.
+    let snapshot = p.get("snapshot").map(|v| v.as_str().ok_or_else(|| bad(cmd, "`snapshot` must be a string"))).transpose()?;
+    let (link, lib, key) = component_arg(s, cmd, p)?;
+    // Checked against the snapshot that is placed from, so nothing published since can slip in.
+    if snapshot.is_some_and(|t| t != snapshot_tag(&lib.doc)) {
+        return Err(EngineError::Other(format!("\"{}\" was published again: look at it again before placing", link.name)));
+    }
     let (cx, cy) = s.ds().map(|d| (d.view.cx, d.view.cy))?;
     let (x, y) = (num(p, "x").unwrap_or(cx), num(p, "y").unwrap_or(cy));
-    let map = import(s.doc_mut()?, &lib, &[key], false)?;
+    place_from(s, &lib, key, x, y)
+}
+
+/// Import and place from an already read publication, in the caller's edit (`library.place`; the
+/// Assets preview runs it on a scratch copy of the file).
+pub fn place_from(s: &mut Session, lib: &PublishedLibrary, key: NodeId, x: f64, y: f64) -> Result<Value> {
+    let map = import(s.doc_mut()?, lib, &[key], false)?;
     let local = map.get(&key).copied().ok_or_else(|| EngineError::Other("the component didn't import".into()))?;
     let mut out = super::component::place(s, &json!({"component": local, "x": x, "y": y}))?;
     out["component"] = json!(local);

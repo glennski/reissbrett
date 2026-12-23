@@ -1,8 +1,9 @@
 //! The Assets tab: components as thumbnail tiles filed in folders (their page, the frames holding
-//! them, then the slashes in their names; a folder folds away), searched, clicked to place or
-//! dragged onto the canvas to drop an instance into the frame or auto layout slot under the pointer
-//! (with Alt held, onto an instance to swap it), and styles (click to apply to the selection), for
-//! this file and for every enabled library, with a "Library updates available" banner. The
+//! them, then the slashes in their names; a folder folds away), searched by name or description,
+//! clicked to place (for sets, preview a variant and confirm) or dragged onto the canvas to drop an
+//! instance into the frame or auto layout slot under the pointer (with Alt held, onto an instance to
+//! swap it), and styles (click to apply to the selection), for this file and for every enabled
+//! library, or one of them alone, with a "Library updates available" banner. The
 //! libraries view publishes this file as a library (to the file, or to its server for the team,
 //! with how other files use it), enables library files and team libraries (by a share link), and
 //! swaps one library for another.
@@ -76,14 +77,24 @@ struct Tile {
     set: bool,
     /// Kept out of the library this file publishes (its name starts with `.` or `_`).
     hidden: bool,
+    /// The component's or set's description (empty when none).
+    description: String,
 }
 
 impl Tile {
-    /// Asset `id` of `doc` with its folder (the folders joined).
-    fn new(doc: &Document, id: NodeId, name: &str, set: bool) -> (String, Self) {
+    /// Asset `id` of `doc` with its folder (the folders joined), when the search `q` is in its
+    /// name or its description.
+    fn found(doc: &Document, id: NodeId, name: &str, set: bool, q: &str) -> Option<(String, Self)> {
+        let description = match doc.node(id).map(|n| &n.kind) {
+            Some(NodeKind::Component { description, .. } | NodeKind::ComponentSet { description }) => description.clone(),
+            _ => String::new(),
+        };
+        if !matches(name, q) && !matches(&description, q) {
+            return None;
+        }
         let (folders, label) = library::asset_folder(doc, id);
         let label = if label.is_empty() { name.to_string() } else { label };
-        (folders.join(" / "), Self { id, name: name.to_string(), label, set, hidden: library::hidden_name(name) })
+        Some((folders.join(" / "), Self { id, name: name.to_string(), label, set, hidden: library::hidden_name(name), description }))
     }
 }
 
@@ -135,9 +146,13 @@ struct Section {
     styles: Vec<StyleRow>,
 }
 
-/// What the panel lists; rebuilt only when the document, the search or a library changes.
+/// The tab, its revision, the search, the source chosen and the libraries' state.
+type ListingKey = (u64, u64, String, Option<Source>, u64);
+
+/// What the panel lists; rebuilt only when the file in front, its document, the search, the
+/// source filter or a library changes.
 struct Listing {
-    key: (u64, String, u64),
+    key: ListingKey,
     local: Vec<Folder>,
     local_styles: Vec<StyleRow>,
     libraries: Vec<Section>,
@@ -152,6 +167,8 @@ struct Thumbs {
     map: HashMap<(Source, NodeId), Option<egui::TextureHandle>>,
     docs: HashMap<Source, Arc<Document>>,
     checked_at: f64,
+    /// The uid of the tab the local thumbnails were rendered for.
+    local_uid: u64,
 }
 
 /// A component being dragged out of the panel.
@@ -164,6 +181,9 @@ struct AssetDrag {
 
 /// What the user did in the list this frame.
 enum Act {
+    Preview(Source, NodeId),
+    /// What the open preview showed changed under it, which closed it.
+    Changed,
     Place(Source, NodeId),
     Drag(AssetDrag),
     Style(Source, String),
@@ -267,26 +287,38 @@ fn libraries_key(app: &FigApp, doc: &Document) -> u64 {
     h.finish()
 }
 
-fn build_listing(app: &FigApp, doc: &Document, q: &str, key: (u64, String, u64)) -> Listing {
-    let local = library::local_components(doc)
-        .into_iter()
-        .filter_map(|id| {
-            doc.node(id).filter(|n| matches(&n.name, q)).map(|n| Tile::new(doc, id, &n.name, matches!(n.kind, NodeKind::ComponentSet { .. })))
-        })
-        .collect();
-    let local_styles = library::local_styles(doc).filter(|s| matches(&s.name, q)).map(StyleRow::of).collect();
+fn build_listing(app: &FigApp, doc: &Document, q: &str, only: Option<&Source>, key: ListingKey) -> Listing {
+    let shows = |s: &Source| only.is_none_or(|o| o == s);
+    // Another source chosen: this file's assets aren't even walked.
+    let (local, local_styles) = if shows(&Source::Local) {
+        let local = library::local_components(doc)
+            .into_iter()
+            .filter_map(|id| {
+                let n = doc.node(id)?;
+                Tile::found(doc, id, &n.name, matches!(n.kind, NodeKind::ComponentSet { .. }), q)
+            })
+            .collect();
+        (foldered("", local), library::local_styles(doc).filter(|s| matches(&s.name, q)).map(StyleRow::of).collect())
+    } else {
+        (Vec::new(), Vec::new())
+    };
     let mut updates = 0;
     let mut libraries = Vec::new();
     for l in &doc.libraries.enabled {
+        let shown = shows(&Source::Library(l.id.clone()));
         let mut sec = Section { id: l.id.clone(), name: l.name.clone(), doc: None, error: None, tiles: Vec::new(), styles: Vec::new() };
         match app.session.libraries.cached(&l.path) {
             Some(Ok(lib)) if lib.manifest.id == l.id => {
+                // Updates are of the file, whichever source is listed.
                 updates += library::pending(doc, lib).count();
+                if !shown {
+                    continue;
+                }
                 let m = &lib.manifest;
                 sec.name = m.name.clone();
                 sec.tiles = foldered(
                     &l.id,
-                    m.components.iter().filter(|a| a.published && matches(&a.name, q)).map(|a| Tile::new(&lib.doc, a.id, &a.name, a.set)).collect(),
+                    m.components.iter().filter(|a| a.published).filter_map(|a| Tile::found(&lib.doc, a.id, &a.name, a.set, q)).collect(),
                 );
                 sec.styles =
                     lib.doc.styles.iter().filter(|s| m.style(&s.id).is_some_and(|x| x.published) && matches(&s.name, q)).map(StyleRow::of).collect();
@@ -296,12 +328,12 @@ fn build_listing(app: &FigApp, doc: &Document, q: &str, key: (u64, String, u64))
             Some(Err(e)) => sec.error = Some(e.to_string()),
             None => {}
         }
-        // While searching, libraries without a match stay out of the way.
-        if q.is_empty() || !sec.tiles.is_empty() || !sec.styles.is_empty() {
+        // While searching, libraries without a match stay out of the way, unless it is the one chosen.
+        if shown && (q.is_empty() || only.is_some() || !sec.tiles.is_empty() || !sec.styles.is_empty()) {
             libraries.push(sec);
         }
     }
-    Listing { key, local: foldered("", local), local_styles, libraries, updates }
+    Listing { key, local, local_styles, libraries, updates }
 }
 
 /// Re-read enabled library files that changed on disk (throttled), every logic tick whether or not
@@ -362,6 +394,70 @@ fn search_row(app: &mut FigApp, ui: &mut Ui, w: f32) -> String {
         app.ui.libraries = true;
     }
     filter.trim().to_lowercase()
+}
+
+/// The last `k` parts of path or link `p`, joined by `/`.
+fn ending(p: &str, k: usize) -> String {
+    let parts: Vec<&str> = p.split(['/', '\\']).filter(|s| !s.is_empty()).collect();
+    parts.iter().skip(parts.len().saturating_sub(k)).copied().collect::<Vec<_>>().join("/")
+}
+
+/// The shortest ending of `p` (its file name, then its folders up to the whole path) that none of
+/// `others` ends with.
+fn distinct_ending(p: &str, others: &[String]) -> String {
+    let n = p.split(['/', '\\']).filter(|s| !s.is_empty()).count();
+    (1..n).find(|&k| others.iter().all(|o| ending(o, k) != ending(p, k))).map_or_else(|| p.to_string(), |k| ending(p, k))
+}
+
+/// The library choice under the search field: every source, this file or one enabled library;
+/// returns the one chosen (None: all). A chosen library that is no longer enabled falls back to all.
+/// Libraries sharing a name show their file (or team link) too, with as many of its folders as
+/// tell it apart. A file without libraries has nothing to choose.
+fn source_row(ui: &mut Ui, doc: &Document, w: f32) -> Option<Source> {
+    let listed = &doc.libraries.enabled;
+    if listed.is_empty() {
+        return None;
+    }
+    let id = Id::unique("asset_source_filter");
+    let links: Vec<(Source, String)> = listed
+        .iter()
+        .map(|l| {
+            let twins: Vec<String> = listed.iter().filter(|o| o.name == l.name && o.id != l.id).map(|o| shown_path(&o.path)).collect();
+            let name = if twins.is_empty() {
+                l.name.clone()
+            } else {
+                trf("{name} ({file})", &[("name", &l.name), ("file", &distinct_ending(&shown_path(&l.path), &twins))])
+            };
+            (Source::Library(l.id.clone()), name)
+        })
+        .collect();
+    let mut chosen: Option<Source> = ui.data(|d| d.get_temp(id)).filter(|s: &Source| *s == Source::Local || links.iter().any(|(l, _)| l == s));
+    let all = tr("All libraries");
+    let options: Vec<(Option<Source>, &str)> =
+        [(None, all), (Some(Source::Local), tr("This file"))].into_iter().chain(links.iter().map(|(s, n)| (Some(s.clone()), n.as_str()))).collect();
+    let label = options.iter().find(|(s, _)| *s == chosen).map_or(all, |(_, n)| *n).to_string();
+    let (row, _) = ui.allocate_exact_size(vec2(w, 36.0), Sense::hover());
+    let r = Rect::from_min_max(pos2(row.min.x + 12.0, row.min.y + 4.0), pos2(row.max.x - 12.0, row.max.y - 4.0));
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(r));
+    let resp = crate::widgets::dropdown(&mut child, &label, r.width(), Some(Icon::Library));
+    crate::a11y::combo(&resp, tr("Library"), &label, crate::a11y::menu_open(&resp));
+    crate::right::menu_popup(&resp).show(|ui| {
+        for (s, n) in &options {
+            if crate::right::menu_check(ui, *s == chosen, n, "") {
+                chosen = s.clone();
+                ui.close();
+            }
+        }
+    });
+    ui.data_mut(|d| match &chosen {
+        Some(s) => {
+            d.insert_temp(id, s.clone());
+        }
+        None => {
+            d.remove::<Source>(id);
+        }
+    });
+    chosen
 }
 
 /// "Library updates available" with a button that pulls them in.
@@ -505,15 +601,26 @@ fn tiles(ui: &mut Ui, w: f32, src: &Source, list: &[Tile], thumbs: &Thumbs, want
                     }
                 });
             }
-            let resp = resp.on_hover_text(trf(
-                "{name}\nDrag onto the canvas, or click to place in the middle of the view.\nHold Alt (Option) while dropping onto an instance to swap it.",
-                &[("name", &item.name)],
-            ));
+            if item.label == item.name {
+                crate::a11y::named_button(&resp, &item.label);
+            } else {
+                crate::a11y::named_button(&resp, &format!("{} ({})", item.label, item.name));
+            }
+            // The name heads the tooltip, with the description under it.
+            let heading = if item.description.is_empty() { item.name.clone() } else { format!("{}\n{}", item.name, item.description) };
+            let tip = if item.set {
+                tr_noop("{name}\nDrag onto the canvas, or click to preview variants.\nHold Alt (Option) while dropping onto an instance to swap it.")
+            } else {
+                tr_noop(
+                    "{name}\nDrag onto the canvas, or click to place in the middle of the view.\nHold Alt (Option) while dropping onto an instance to swap it.",
+                )
+            };
+            let resp = resp.on_hover_text(trf(tip, &[("name", &heading)]));
             if resp.drag_started() {
                 *act = Some(Act::Drag(AssetDrag { src: src.clone(), component: item.id, set: item.set }));
             }
             if resp.clicked() {
-                *act = Some(Act::Place(src.clone(), item.id));
+                *act = Some(if item.set { Act::Preview(src.clone(), item.id) } else { Act::Place(src.clone(), item.id) });
             }
         }
     }
@@ -606,6 +713,178 @@ fn render_thumbs(ui: &Ui, w: f32, thumbs: &mut Thumbs, wanted: &[(Source, NodeId
     }
 }
 
+/// The open variant preview: the choice and its image, only for the snapshot the user inspected.
+#[derive(Clone)]
+struct Preview {
+    /// The tile that opened it, which takes the focus back.
+    tile: (Source, NodeId),
+    /// Where `set` lives, and so what places the variant.
+    src: Source,
+    doc: Arc<Document>,
+    set: NodeId,
+    variant: NodeId,
+    image: Option<egui::TextureHandle>,
+    /// Tab, revision, page and view centre the preview instance was placed for.
+    destination: (u64, u64, NodeId, f64, f64),
+}
+
+/// The file's own copy of library set `set`: `library.place` keeps placing from it until the
+/// library's update is accepted, so the preview shows and places that copy.
+fn imported_set(doc: &Document, src: &Source, set: NodeId) -> Option<NodeId> {
+    let Source::Library(lib) = src else { return None };
+    doc.libraries
+        .components
+        .iter()
+        .filter(|r| r.library == *lib && doc.contains(r.root))
+        .find_map(|r| r.ids.get(&set).copied().filter(|l| doc.contains(*l)))
+}
+
+/// Place a throwaway instance of `variant` where the real one will go, so its layout, variables
+/// and styles settle under the same parent. Only the scratch session takes the edit.
+fn preview_instance(session: &reissbrett_engine::Session, src: &Source, variant: NodeId) -> Option<(Arc<Document>, NodeId)> {
+    let ds = session.ds().ok()?;
+    let mut scratch = reissbrett_engine::Session::new();
+    let destination = scratch.ds_mut().ok()?;
+    destination.doc = ds.doc.clone();
+    destination.page = ds.page;
+    let (x, y) = (ds.view.cx, ds.view.cy);
+    let placed = match src {
+        Source::Local => scratch.execute("instance.place", &json!({"component": variant, "x": x, "y": y})).ok()?,
+        Source::Library(id) => {
+            let link = library::find_link(&ds.doc, id)?;
+            let lib = session.libraries.cached(&link.path)?.ok()?;
+            let placed = reissbrett_engine::cmd::library::place_from(&mut scratch, lib, variant, x, y).ok()?;
+            reissbrett_engine::normalize(scratch.doc_mut().ok()?, &ds.doc);
+            placed
+        }
+    };
+    Some((scratch.ds().ok()?.doc.clone(), reissbrett_engine::params::id_of(&placed["id"])?))
+}
+
+/// The open preview owns the editor's keys, through the frame that closes it.
+pub(crate) fn previewing(ctx: &egui::Context) -> bool {
+    let now = ctx.cumulative_frame_nr();
+    ctx.data(|d| d.get_temp::<u64>(Id::unique("asset_preview_frame")) == Some(now))
+}
+
+/// Show the variant preview that `act` opens or that is open. On Insert, `act` places the chosen
+/// variant and the snapshot it was chosen from is returned.
+fn preview(
+    ui: &Ui,
+    session: &reissbrett_engine::Session,
+    sources: &[(Source, Arc<Document>)],
+    listing: &Listing,
+    act: &mut Option<Act>,
+) -> Option<Arc<Document>> {
+    let id = Id::unique("asset_preview");
+    let opening = matches!(act, Some(Act::Preview(..)));
+    let ds = session.ds().ok()?;
+    let destination = (ds.uid, ds.revision, ds.page, ds.view.cx, ds.view.cy);
+    let mut p = if let Some(Act::Preview(src, set)) = act {
+        let tile = (src.clone(), *set);
+        let (_, file) = sources.first()?;
+        let (src, set) = match imported_set(file, src, *set) {
+            Some(local) => (Source::Local, local),
+            None => (src.clone(), *set),
+        };
+        let (_, doc) = sources.iter().find(|(s, _)| *s == src)?;
+        let variant = reissbrett_engine::components::default_variant(doc, set)?;
+        Preview { tile, src, doc: doc.clone(), set, variant, image: None, destination }
+    } else {
+        ui.data(|d| d.get_temp::<Preview>(id))?
+    };
+    let frame = ui.ctx().cumulative_frame_nr();
+    ui.data_mut(|d| d.insert_temp(Id::unique("asset_preview_frame"), frame));
+    if !opening {
+        // An imported copy supplies the image, but its library must still offer the opening tile.
+        let offered = match &p.tile.0 {
+            Source::Library(lib) if p.src == Source::Local => listing
+                .libraries
+                .iter()
+                .find(|l| l.id == *lib)
+                .is_some_and(|l| l.tiles.iter().flat_map(|folder| &folder.tiles).any(|t| t.id == p.tile.1 && t.set)),
+            _ => true,
+        };
+        match sources.iter().find(|(s, _)| *s == p.src).filter(|_| ds.uid == p.destination.0 && offered) {
+            Some((_, now)) if Arc::ptr_eq(now, &p.doc) => {}
+            // A library saved moments ago is read again on a refresh: the same content, kept on.
+            Some((_, now)) if **now == *p.doc => p.doc = now.clone(),
+            _ => {
+                ui.data_mut(|d| d.remove::<Preview>(id));
+                ui.memory_mut(|m| m.request_focus(Id::unique(("asset", &p.tile.0, p.tile.1.0))));
+                if act.is_none() {
+                    *act = Some(Act::Changed);
+                }
+                return None;
+            }
+        }
+    }
+    let doc = &p.doc;
+    let set = doc.node(p.set)?;
+    let response = egui::Modal::new(id).show(ui.ctx(), |ui| {
+        let t = Tokens::get(ui.ctx());
+        let screen = ui.ctx().content_rect();
+        ui.set_width((screen.width() - 32.0).clamp(0.0, 320.0));
+        ui.add(egui::Label::new(egui::RichText::new(&set.name).strong()).truncate()).on_hover_text(&set.name);
+        let (rect, image) = ui.allocate_exact_size(vec2(ui.available_width(), (screen.height() * 0.3).min(200.0)), Sense::hover());
+        ui.painter().rect_filled(rect, CornerRadius::same(6), t.field);
+        let previous = p.variant;
+        egui::ScrollArea::vertical().max_height((screen.height() * 0.3).min(180.0)).show(ui, |ui| {
+            for node in set.children.iter().filter_map(|id| doc.node(*id)).filter(|n| matches!(n.kind, NodeKind::Component { .. })) {
+                let choice = ui.selectable_value(&mut p.variant, node.id, &node.name);
+                if opening && node.id == previous {
+                    choice.request_focus();
+                    choice.scroll_to_me(None);
+                }
+            }
+        });
+        if opening || previous != p.variant || p.destination != destination {
+            p.destination = destination;
+            p.image = preview_instance(session, &p.src, p.variant)
+                .and_then(|(doc, instance)| thumbnail(ui.ctx(), &doc, instance, rect.height() * ui.ctx().pixels_per_point()));
+        }
+        if let Some(tex) = &p.image {
+            let size = tex.size_vec2();
+            let fit = (rect.width() / size.x).min(rect.height() / size.y);
+            ui.painter().image(
+                tex.id(),
+                Rect::from_center_size(rect.center(), size * fit),
+                Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0)),
+                Color32::WHITE,
+            );
+            if let Some(node) = doc.node(p.variant) {
+                crate::a11y::image(&image, &node.name);
+            }
+        } else {
+            ui.painter().text(rect.center(), Align2::CENTER_CENTER, tr("Preview unavailable"), regular(11.0), t.text_secondary);
+        }
+        ui.horizontal_wrapped(|ui| {
+            let cancel = crate::widgets::button(ui, tr("Cancel"), false, true);
+            let insert = crate::widgets::button(ui, tr("Insert instance"), true, true);
+            (cancel.clicked(), insert.clicked())
+        })
+        .inner
+    });
+    let (cancel, insert) = response.inner;
+    if cancel || insert || response.should_close() {
+        ui.data_mut(|d| d.remove::<Preview>(id));
+        if insert {
+            // The keyboard goes on to the canvas (`show`), where Undo takes the insertion back.
+            ui.memory_mut(|m| {
+                if let Some(f) = m.focused() {
+                    m.surrender_focus(f);
+                }
+            });
+            *act = Some(Act::Place(p.src, p.variant));
+            return Some(p.doc);
+        }
+        ui.memory_mut(|m| m.request_focus(Id::unique(("asset", &p.tile.0, p.tile.1.0))));
+    } else {
+        ui.data_mut(|d| d.insert_temp(id, p));
+    }
+    None
+}
+
 /// Draw the Assets panel: repaint every `LIBRARY_REFRESH` while the file has libraries (so a
 /// library changed on disk shows; the app's tick reads it), switch to the libraries view when
 /// asked, otherwise cache a listing keyed by revision, query and library state, render local and
@@ -622,14 +901,17 @@ pub fn show(app: &mut FigApp, ui: &mut Ui) {
     let w = ui.available_width();
     let Ok(ds) = app.session.ds() else { return };
     let doc = ds.doc.clone();
-    let revision = ds.revision;
+    let (uid, revision) = (ds.uid, ds.revision);
     let q = search_row(app, ui, w);
-    let key = (revision, q.clone(), libraries_key(app, &doc));
+    let only = source_row(ui, &doc, w);
+    let local = only.as_ref().is_none_or(|s| *s == Source::Local);
+    // Two open files can share a revision, a search and libraries: the tab's uid tells them apart.
+    let key = (uid, revision, q.clone(), only.clone(), libraries_key(app, &doc));
     let listing_id = Id::unique("asset_listing");
     let listing = match ui.data(|d| d.get_temp::<Arc<Listing>>(listing_id)) {
         Some(l) if l.key == key => l,
         _ => {
-            let l = Arc::new(build_listing(app, &doc, &q, key));
+            let l = Arc::new(build_listing(app, &doc, &q, only.as_ref(), key));
             ui.data_mut(|d| d.insert_temp(listing_id, l.clone()));
             l
         }
@@ -638,6 +920,12 @@ pub fn show(app: &mut FigApp, ui: &mut Ui) {
         updates_banner(app, ui, w, listing.updates);
     }
     let mut thumbs: Thumbs = ui.data(|d| d.get_temp(Id::unique("asset_thumbs"))).unwrap_or_default();
+    if thumbs.local_uid != uid {
+        // Another file came to the front: its components may reuse the last one's node ids.
+        thumbs.local_uid = uid;
+        thumbs.map.retain(|(s, _), _| *s != Source::Local);
+        thumbs.docs.remove(&Source::Local);
+    }
     let mut sources: Vec<(Source, Arc<Document>)> = vec![(Source::Local, doc.clone())];
     sources.extend(listing.libraries.iter().filter_map(|l| l.doc.clone().map(|d| (Source::Library(l.id.clone()), d))));
     invalidate_thumbs(ui, &mut thumbs, &sources);
@@ -646,25 +934,29 @@ pub fn show(app: &mut FigApp, ui: &mut Ui) {
     let collapsed: HashSet<String> = ui.data(|d| d.get_temp(collapsed_id)).unwrap_or_default();
     let mut act = None;
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-        title(ui, w, tr("Local components"));
-        if listing.local.is_empty() {
-            if q.is_empty() {
-                let keys = crate::toolbar::pretty_shortcut(crate::shortcuts::shortcut("component.create").unwrap_or(""));
-                hint(ui, &trf("No components yet. Select layers and press {keys}.", &[("keys", &keys)]));
-            } else {
-                hint(ui, tr("No matching components"));
+        if local {
+            title(ui, w, tr("Local components"));
+            if listing.local.is_empty() {
+                if q.is_empty() {
+                    let keys = crate::toolbar::pretty_shortcut(crate::shortcuts::shortcut("component.create").unwrap_or(""));
+                    hint(ui, &trf("No components yet. Select layers and press {keys}.", &[("keys", &keys)]));
+                } else {
+                    hint(ui, tr("No matching components"));
+                }
             }
-        }
-        folders(ui, w, &Source::Local, &listing.local, !q.is_empty(), &collapsed, &thumbs, &mut wanted, &mut act);
-        crate::widgets::separator(ui);
-        ui.add_space(4.0);
-        title(ui, w, tr("Local styles"));
-        if listing.local_styles.is_empty() {
-            hint(ui, if q.is_empty() { tr("No styles yet.") } else { tr("No matching styles") });
-        }
-        style_rows(ui, w, &Source::Local, &listing.local_styles, &mut act);
-        for sec in &listing.libraries {
+            folders(ui, w, &Source::Local, &listing.local, !q.is_empty(), &collapsed, &thumbs, &mut wanted, &mut act);
             crate::widgets::separator(ui);
+            ui.add_space(4.0);
+            title(ui, w, tr("Local styles"));
+            if listing.local_styles.is_empty() {
+                hint(ui, if q.is_empty() { tr("No styles yet.") } else { tr("No matching styles") });
+            }
+            style_rows(ui, w, &Source::Local, &listing.local_styles, &mut act);
+        }
+        for (i, sec) in listing.libraries.iter().enumerate() {
+            if local || i > 0 {
+                crate::widgets::separator(ui);
+            }
             ui.add_space(4.0);
             let open = !q.is_empty() || !collapsed.contains(&sec.id);
             if fold_title(ui, w, &sec.name, open, false) {
@@ -681,6 +973,9 @@ pub fn show(app: &mut FigApp, ui: &mut Ui) {
                 crate::loading::busy_line(ui, tr("Reading the library…"));
                 continue;
             }
+            if !q.is_empty() && sec.tiles.is_empty() && sec.styles.is_empty() {
+                hint(ui, tr("No matching assets"));
+            }
             let src = Source::Library(sec.id.clone());
             folders(ui, w, &src, &sec.tiles, !q.is_empty(), &collapsed, &thumbs, &mut wanted, &mut act);
             style_rows(ui, w, &src, &sec.styles, &mut act);
@@ -690,13 +985,19 @@ pub fn show(app: &mut FigApp, ui: &mut Ui) {
     let drag = ui.data(|d| d.get_temp::<AssetDrag>(drag_id()));
     let tex = drag.as_ref().and_then(|d| thumbs.map.get(&(d.src.clone(), d.component)).cloned().flatten());
     ui.data_mut(|d| d.insert_temp(Id::unique("asset_thumbs"), thumbs));
+    let shown = preview(ui, &app.session, &sources, &listing, &mut act);
     match act {
         Some(Act::Drag(d)) => ui.data_mut(|m| {
             m.insert_temp(drag_id(), d);
         }),
         Some(Act::Place(src, id)) => {
             let (cx, cy) = app.session.ds().map(|d| (d.view.cx, d.view.cy)).unwrap_or((0.0, 0.0));
-            place(app, &src, id, cx, cy);
+            // From the preview, a library places only the content it showed.
+            let snapshot = shown.as_ref().filter(|_| matches!(src, Source::Library(_))).map(|d| reissbrett_engine::cmd::library::snapshot_tag(d));
+            place(app, &src, id, cx, cy, snapshot);
+            if shown.is_some() {
+                app.ui.nav.go(crate::a11y::Region::Canvas);
+            }
         }
         Some(Act::Style(src, style)) => apply_style(app, &src, &style),
         Some(Act::Hide(id, on)) => {
@@ -711,18 +1012,23 @@ pub fn show(app: &mut FigApp, ui: &mut Ui) {
             }
             ui.data_mut(|d| d.insert_temp(collapsed_id, c));
         }
-        None => {}
+        Some(Act::Changed) => app.toast(tr("The components changed while the preview was open. Open it again to see them.")),
+        Some(Act::Preview(..)) | None => {}
     }
     let libs: HashMap<String, Arc<Document>> = listing.libraries.iter().filter_map(|l| l.doc.clone().map(|d| (l.id.clone(), d))).collect();
     drag_feedback(app, ui, &doc, &libs, tex);
 }
 
-/// Place component `id` of `src` centred on page point (`x`, `y`).
-fn place(app: &mut FigApp, src: &Source, id: NodeId, x: f64, y: f64) {
-    let (cmd, params) = match src {
+/// Place component `id` of `src` centred on page point (`x`, `y`); from a library, only from the
+/// content `snapshot` tags when one is given.
+fn place(app: &mut FigApp, src: &Source, id: NodeId, x: f64, y: f64, snapshot: Option<String>) {
+    let (cmd, mut params) = match src {
         Source::Local => ("instance.place", json!({"component": id, "x": x, "y": y})),
         Source::Library(lib) => ("library.place", json!({"library": lib, "component": id, "x": x, "y": y})),
     };
+    if let (Some(t), Some(o)) = (snapshot, params.as_object_mut()) {
+        o.insert("snapshot".into(), t.into());
+    }
     if !crate::menus::dev_mode_refuses(app, cmd) {
         app.run(cmd, params);
     }
@@ -798,7 +1104,7 @@ fn drag_feedback(app: &mut FigApp, ui: &mut Ui, doc: &Document, libs: &HashMap<S
         ov.swap_target = None;
         match (swap, at, slot) {
             (Some(_), Some((pt, _)), _) => swap_at(app, &drag.src, drag.component, pt.x, pt.y),
-            (None, _, Some((pt, _))) => place(app, &drag.src, drag.component, pt.x, pt.y),
+            (None, _, Some((pt, _))) => place(app, &drag.src, drag.component, pt.x, pt.y, None),
             _ => {}
         }
     }
@@ -1389,3 +1695,6 @@ pub(crate) fn cached_thumbnails(ctx: &egui::Context) -> Vec<NodeId> {
     out.sort();
     out
 }
+
+#[cfg(test)]
+mod tests;
