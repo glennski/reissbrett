@@ -88,15 +88,33 @@ pub(crate) fn copy_link(app: &mut FigApp, id: reissbrett_doc::NodeId) {
 }
 
 /// What `edit.copyForAgent` puts on the clipboard: the words that send a coding agent to the
-/// Reißbrett tools with this layer, in the order the handover tools want to be used.
-pub(crate) fn agent_prompt(name: &str, id: reissbrett_doc::NodeId) -> String {
+/// Reißbrett tools with this layer, in the order the handover tools want to be used. A `component`
+/// selection (a component, set, variant or instance) is built as that component, not as a screen.
+pub(crate) fn agent_prompt(name: &str, id: reissbrett_doc::NodeId, component: bool) -> String {
+    let (what, steps) = if component {
+        (
+            "component",
+            format!(
+                "dev_overview first, then dev_tokens and dev_component {{\"id\": {id}}} for the component, in the framework and styling this \
+project uses. Build it as one reusable component with its properties and variants, not as a screen",
+                id = id.0
+            ),
+        )
+    } else {
+        (
+            "design",
+            format!(
+                "dev_overview first, then dev_tokens, then dev_screen {{\"id\": {id}}} without a framework for its facts, dev_component for \
+each component they list, and only then dev_screen for the screen's code, in the framework and styling this project uses. Build every \
+component once and call it wherever the screen uses it",
+                id = id.0
+            ),
+        )
+    };
     format!(
-        "Build the Reißbrett design \"{name}\" ({link}) in this project. Use the Reißbrett MCP server: dev_overview first, then dev_tokens, \
-dev_component for each component it uses and dev_screen {{\"id\": {id}}} for the screen, in the framework and styling this project uses \
-(or the implement_design prompt). Treat the code it returns as a reference, read its notes, and compare the result with the picture it \
-comes with.",
+        "Build the Reißbrett {what} \"{name}\" ({link}) in this project. Use the Reißbrett MCP server: {steps} (or the implement_design \
+prompt). Treat the code it returns as a reference, read its notes, and compare the result with the design.",
         link = id.link(),
-        id = id.0,
     )
 }
 
@@ -226,8 +244,13 @@ pub fn invoke(app: &mut FigApp, id: &str) {
         }
         "edit.copyForAgent" => {
             if let Some(id) = app.session.selection().first().copied().or_else(|| app.session.page().ok()) {
-                let name = app.session.doc().ok().and_then(|d| d.node(id).map(|n| n.name.clone())).unwrap_or_default();
-                app.clipboard_set_text(&agent_prompt(&name, id));
+                let node = app.session.doc().ok().and_then(|d| d.node(id));
+                let component = node.is_some_and(|n| {
+                    use reissbrett_doc::NodeKind::{Component, ComponentSet, Instance};
+                    matches!(n.kind, Component { .. } | ComponentSet { .. } | Instance { .. })
+                });
+                let name = node.map(|n| n.name.clone()).unwrap_or_default();
+                app.clipboard_set_text(&agent_prompt(&name, id, component));
                 app.toast(tr("Prompt for a coding agent copied"));
             }
         }
@@ -794,6 +817,20 @@ pub fn popups(app: &mut FigApp, ctx: &egui::Context) {
 
 /// The context menu's Copy as submenu: its key in the tree, and the marker row in the entries.
 const COPY_AS: &str = "Copy as";
+
+#[cfg(test)]
+mod agent_prompt_tests {
+    use super::agent_prompt;
+
+    #[test]
+    fn a_component_selection_asks_for_the_component_and_a_frame_for_its_screen() {
+        let component = agent_prompt("Button", reissbrett_doc::NodeId(7), true);
+        assert!(component.contains("dev_component {\"id\": 7}") && !component.contains("dev_screen"), "{component}");
+        let screen = agent_prompt("Home", reissbrett_doc::NodeId(8), false);
+        let (parts, code) = (screen.find("dev_component").unwrap(), screen.rfind("dev_screen").unwrap());
+        assert!(screen.contains("dev_screen {\"id\": 8}") && parts < code, "components before the screen's code: {screen}");
+    }
+}
 
 #[cfg(test)]
 mod plugin_gate_tests {

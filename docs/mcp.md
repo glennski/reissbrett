@@ -914,7 +914,7 @@ their answers to about 60,000 bytes (`maxBytes`) and never cut a tree from the t
 |---|---|
 | `dev_overview` | The pages and their screens (id, size, viewport, layers, links), the components with how often screens use them, the flows (start screen and what it reaches), the variables and styles, and the output formats with how far each goes. A few KB, whatever the file's size. |
 | `dev_tokens` | The variables as `css` (custom properties), `scss` (variables plus the `:root` block), `tailwind` (`@theme`), `dtcg`, `json` or `dart`, in every mode. Ask once, keep it: the code of the screens uses these names. |
-| `dev_component` | A component, its set or an instance: properties, variants, where screens use it, the code connection and the code for it. |
+| `dev_component` | A component, its set or an instance: properties, variants, where screens use it, the code connection and the code for it (React: the shared definition with its props). |
 | `dev_screen` | One frame: `facts` (size, responsive context, annotations, components with their code connection, fonts, prototype links and flows, assets to export), the code as `files`, and a PNG of the screen to compare with (`image: false` leaves it out). A screen over `maxBytes` comes as `parts`, the frames it is made of with their size; ask for each by its `id`. Without a `framework` it returns the layer outline only. |
 
 A flow lists what the viewer reaches from its start: the screens a "Navigate to" leads to, on any
@@ -923,6 +923,22 @@ so they add no screen, and the gallery a variant's main component sits in is not
 `facts.prototype` every action with a target says its `to.role`: `screen`, `overlay`, `variant`
 (with the `component` set, and no screen) or `scroll`. Instances count with the interactions they
 inherit from their main component, as the prototype plays them.
+
+Screens and components say what they are with `role` (`screen`, `component`, `componentSet`,
+`variant`, `instance` or `layer`), and ids tell layers of one name apart. Only real components are
+reused: a frame that repeats stays a frame until it is made one (`component.create`).
+`facts.components` lists each component a screen uses with its instances: the `variant` each shows,
+its `properties` as they apply, the layers it `overrides` and the code connection (or that there is
+none).
+
+React code calls components instead of copying their layers. A component connected to code is its
+snippet and import; every other one is written once, as a file of its own (`Button.tsx`) with a props
+interface, which the screen imports. What instances change that the design has no property for (a
+text, a shown or hidden layer, the variant of a nested instance) becomes a prop of that file, so two
+screens get the same definition. The file is not changed by this. Changes a prop cannot say (a fill,
+a height) are listed in `notes`. When the component files don't fit in `maxBytes`, the screen comes
+alone and `components` names the ids to ask `dev_component` for. The other frameworks write out or
+call instances as `inspect.code` does, without shared files.
 
 The code is chosen with `framework` and `styling`:
 
@@ -947,7 +963,8 @@ read-only profile the only rendering it allows is a PNG that comes back as data,
 
 In the app, Edit ▸ Copy as ▸ Copy prompt for a coding agent (`edit.copyForAgent`, also in the
 canvas context menu) puts words on the clipboard that send an agent to these tools with the
-selected layer's link.
+selected layer's link. For a component, set, variant or instance they ask for that component
+(`dev_component`); for anything else for the screen, after its components.
 
 ### Compact layer trees
 

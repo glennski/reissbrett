@@ -30,6 +30,14 @@ gets one screen at a time as facts, code and a picture.
   assets and behaviour with the new tools.
 
 ### Changed
+- **A handed-over React screen calls its components.** `dev_screen` no longer writes out every
+  instance's layers: each component is one file with a props interface, the screen imports and calls
+  it with the variant, texts and nested variants of that instance, and a component connected to code
+  stays the project's own. What no prop can say is listed in the notes. (RSB-1)
+- **Roles and instances in the handover.** Screens, components, sets, variants and instances say what
+  they are and are told apart by ids; `facts.components` lists each instance with its variant,
+  properties, overrides and code connection. The `implement_design` prompt and the copied agent prompt
+  ask for a selected component as a component, and for a screen's components before its code. (RSB-1)
 - **The read-only development profile may render a picture.** `ui.render` without a `path` is allowed
   there, so `dev_screen` can attach a PNG; writing a file or capturing a window is still refused.
 - **`design_context` points at the new tools** in its description, and names the page the layers are

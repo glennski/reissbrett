@@ -85,6 +85,7 @@ pub use dev::devinspect;
 pub use dev::handoff;
 pub use dev::handover;
 pub use dev::responsive;
+pub(crate) use dev::shared_components;
 pub use dev::tailwind;
 pub use dev::visual_compare;
 pub use extensions::plugin_directory;

@@ -355,11 +355,11 @@ impl<'a> Ctx<'a> {
 
     /// A call for an instance below the root (`None` for other layers, or a missing main), with
     /// the CSS its slot content generated.
-    fn call(&self, n: &Node, lang: CodeLang, depth: usize) -> Option<(String, String)> {
+    fn call(&self, n: &Node, lang: CodeLang, depth: usize, tailwind: bool) -> Option<(String, String)> {
         if n.id == self.root || !matches!(n.kind, NodeKind::Instance { .. }) {
             return None;
         }
-        crate::component_codegen::usage_with_styles(self.doc, n.id, lang, depth)
+        crate::component_codegen::usage_with_styles(self.doc, n.id, lang, depth, tailwind)
     }
 }
 

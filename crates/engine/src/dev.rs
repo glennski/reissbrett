@@ -11,5 +11,6 @@ pub mod devinspect;
 pub mod handoff;
 pub mod handover;
 pub mod responsive;
+pub mod shared_components;
 pub mod tailwind;
 pub mod visual_compare;

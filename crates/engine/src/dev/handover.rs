@@ -18,6 +18,7 @@ use crate::cmd::CommandSpec;
 use crate::codegen::CodeLang;
 use crate::component_codegen::component_type_name;
 use crate::params::{get, id_of, string};
+use crate::shared_components::Shared;
 use crate::{Result, Session, bad, spec};
 
 /// What an answer may weigh in bytes unless `maxBytes` says otherwise (about 15,000 tokens).
@@ -261,38 +262,119 @@ fn split_html(code: &str) -> (&str, &str) {
     }
 }
 
+/// React code split into its files for `styling`; `path` is the component file.
+fn react_files(path: String, code: &str, styling: &str, notes: &mut Vec<String>) -> Vec<File> {
+    let (tsx, css) = split_stylesheet(code);
+    match (styling, css) {
+        ("css", Some((css_name, css))) => vec![
+            File { path, language: "tsx", content: tsx.to_string() },
+            File { path: css_name.to_string(), language: "css", content: css.to_string() },
+        ],
+        ("css-modules" | "scss-modules", Some((css_name, css))) => {
+            let ext = if styling == "scss-modules" { "scss" } else { "css" };
+            let module = css_name.trim_end_matches(".css").to_string() + &format!(".module.{ext}");
+            let note = "The stylesheet reads the design tokens as custom properties: dev_tokens {format: \"scss\"} writes them as $variables and as the same custom properties on :root.";
+            if ext == "scss" && !notes.iter().any(|n| n == note) {
+                notes.push(note.into());
+            }
+            vec![
+                File { path, language: "tsx", content: to_css_module(tsx, css_name, &module) },
+                File { path: module, language: ext_language(ext), content: css.to_string() },
+            ]
+        }
+        _ => vec![File { path, language: "tsx", content: code.to_string() }],
+    }
+}
+
+/// An instance handed over on its own: a component that calls the shared one.
+fn instance_part(shared: &Shared, id: NodeId) -> Option<String> {
+    shared.doc.node(id).filter(|n| matches!(n.kind, NodeKind::Instance { .. }))?;
+    let call = crate::component_codegen::usage(&shared.doc, id, CodeLang::React, 2)?;
+    Some(format!("export function {}Part() {{\n  return (\n{call}  );\n}}\n", type_name(&shared.doc, id)))
+}
+
+/// The files of one shared component: none for one that is connected to code.
+fn definition_files(shared: &Shared, owner: NodeId, styling: &str, notes: &mut Vec<String>) -> Vec<File> {
+    let doc = &shared.doc;
+    if crate::code_connect::link(doc, owner, CodeLang::React).is_some() {
+        return Vec::new();
+    }
+    let Some(c) = crate::component_codegen::main_of(doc, owner).and_then(|m| crate::component_codegen::describe(doc, m)) else {
+        return Vec::new();
+    };
+    let fill = shared.resized.contains(&owner);
+    let path = format!("{}.tsx", c.type_name);
+    let mut files = if styling == "tailwind" {
+        vec![File { path, language: "tsx", content: crate::component_codegen::tailwind_definition(doc, &c, fill) }]
+    } else {
+        let code = crate::component_codegen::definition(doc, &c, CodeLang::React);
+        react_files(path, &code, styling, notes)
+    };
+    if let Some(f) = files.first_mut() {
+        f.content = crate::code_connect::with_imports(&shared.imports(&f.content), std::mem::take(&mut f.content));
+    }
+    files
+}
+
+/// The shared components of an answer: what each id is called and where it comes from.
+fn references(shared: &Shared) -> Vec<Value> {
+    shared
+        .owners
+        .iter()
+        .filter_map(|o| {
+            let name = shared.doc.node(*o)?.name.clone();
+            Some(match crate::code_connect::link(&shared.doc, *o, CodeLang::React) {
+                Some(l) => json!({"id": o, "name": name, "connected": true, "import": crate::code_connect::import_line(l, CodeLang::React)}),
+                None => json!({"id": o, "name": name, "connected": false, "file": format!("{}.tsx", shared.name(*o))}),
+            })
+        })
+        .collect()
+}
+
+/// What an agent should know about the components of an answer: which have no code connection, and
+/// what their props do not say.
+fn component_notes(shared: &Shared, notes: &mut Vec<String>) {
+    let unmapped: Vec<String> = shared
+        .owners
+        .iter()
+        .filter(|o| crate::code_connect::link(&shared.doc, **o, CodeLang::React).is_none())
+        .map(|o| format!("{} (#{o})", shared.name(*o)))
+        .collect();
+    if !unmapped.is_empty() {
+        notes.push(format!(
+            "No code is connected to: {}. Each is one shared component, written once and called with its props: build it once in the project, or connect it to the project's own component (codeConnect.set) and read again.",
+            unmapped.join(", ")
+        ));
+    }
+    if !shared.left_out.is_empty() {
+        let list: Vec<String> = shared.left_out.iter().take(20).map(|(i, what)| format!("#{i} {what}")).collect();
+        let more = shared.left_out.len().saturating_sub(20);
+        let more = if more > 0 { format!(" and {more} more") } else { String::new() };
+        notes.push(format!("Instance changes the props do not say (compare with the picture): {}{more}.", list.join("; ")));
+    }
+}
+
 /// The code of `id` in `framework` with `styling`. `mobile` is a mobile frame of the same screen
-/// for mobile-first Tailwind code.
-fn generate(doc: &Document, id: NodeId, framework: &Framework, styling: &str, mobile: Option<NodeId>) -> Generated {
+/// for mobile-first Tailwind code. With `shared` (React), `doc` is its document and instances call
+/// their shared component.
+fn generate(doc: &Document, id: NodeId, framework: &Framework, styling: &str, mobile: Option<NodeId>, shared: Option<&Shared>) -> Generated {
     let name = type_name(doc, id);
     let mut notes: Vec<String> = Vec::new();
     let mut files: Vec<File> = Vec::new();
     let mut responsive = false;
     match (framework.id, styling) {
         ("react", "tailwind") => {
-            files.push(File { path: file_name(doc, id, "tsx"), language: "tsx", content: crate::tailwind::code(doc, id, mobile) });
+            let content = match shared {
+                Some(sh) => instance_part(sh, id).unwrap_or_else(|| crate::tailwind::page(doc, id, mobile, true)),
+                None => crate::tailwind::code(doc, id, mobile),
+            };
+            files.push(File { path: file_name(doc, id, "tsx"), language: "tsx", content });
             responsive = mobile.is_some();
             notes.push("Theme: dev_tokens {format: \"tailwind\"} writes the @theme block these utility names read.".into());
         }
         ("react", _) => {
-            let code = crate::codegen::code_for(doc, id, CodeLang::React);
-            let (tsx, css) = split_stylesheet(&code);
-            match (styling, css) {
-                ("css", Some((css_name, css))) => {
-                    files.push(File { path: file_name(doc, id, "tsx"), language: "tsx", content: tsx.to_string() });
-                    files.push(File { path: css_name.to_string(), language: "css", content: css.to_string() });
-                }
-                ("css-modules" | "scss-modules", Some((css_name, css))) => {
-                    let ext = if styling == "scss-modules" { "scss" } else { "css" };
-                    let module = css_name.trim_end_matches(".css").to_string() + &format!(".module.{ext}");
-                    files.push(File { path: file_name(doc, id, "tsx"), language: "tsx", content: to_css_module(tsx, css_name, &module) });
-                    files.push(File { path: module, language: ext_language(ext), content: css.to_string() });
-                    if ext == "scss" {
-                        notes.push("The stylesheet reads the design tokens as custom properties: dev_tokens {format: \"scss\"} writes them as $variables and as the same custom properties on :root.".into());
-                    }
-                }
-                _ => files.push(File { path: file_name(doc, id, "tsx"), language: "tsx", content: code }),
-            }
+            let code = shared.and_then(|sh| instance_part(sh, id)).unwrap_or_else(|| crate::codegen::code_for(doc, id, CodeLang::React));
+            files = react_files(file_name(doc, id, "tsx"), &code, styling, &mut notes);
             if mobile.is_some() {
                 notes.push("Only the Tailwind code folds a mobile frame in; this code is the one size you asked for, and the responsive rules are in `facts`.".into());
             }
@@ -350,6 +432,9 @@ fn generate(doc: &Document, id: NodeId, framework: &Framework, styling: &str, mo
             );
         }
     }
+    if let (Some(sh), Some(f)) = (shared, files.first_mut()) {
+        f.content = crate::code_connect::with_imports(&sh.imports(&f.content), std::mem::take(&mut f.content));
+    }
     Generated { files, notes, responsive }
 }
 
@@ -359,10 +444,113 @@ fn ext_language(ext: &str) -> &'static str {
 
 // ---------------------------------------------------------------- the file's parts
 
+/// What a layer is to whoever builds it: a `screen` (a top-level frame), a `component`, a
+/// `componentSet`, a `variant` of a set, an `instance` of one of them, or any other `layer`.
+fn role_of(doc: &Document, id: NodeId) -> &'static str {
+    let Some(n) = doc.node(id) else { return "layer" };
+    match n.kind {
+        NodeKind::ComponentSet { .. } => "componentSet",
+        NodeKind::Component { .. } if crate::components::variant_set(doc, id).is_some() => "variant",
+        NodeKind::Component { .. } => "component",
+        NodeKind::Instance { .. } => "instance",
+        NodeKind::Frame if n.parent.and_then(|p| doc.node(p)).is_some_and(|p| matches!(p.kind, NodeKind::Page { .. } | NodeKind::Section { .. })) => {
+            "screen"
+        }
+        _ => "layer",
+    }
+}
+
+/// An id with the layer's name: names repeat, ids tell them apart.
+fn id_name(doc: &Document, id: NodeId) -> Value {
+    json!({"id": id, "name": doc.node(id).map(|n| n.name.clone())})
+}
+
+/// One instance: the variant it shows, the values of its component's properties as they apply,
+/// and the layers it changes.
+fn instance_json(doc: &Document, id: NodeId) -> Option<Value> {
+    let n = doc.node(id)?;
+    let NodeKind::Instance { component, .. } = &n.kind else { return None };
+    let mut out = json!({"id": id, "name": n.name, "role": "instance"});
+    if let Some(outer) = doc.ancestors(id).into_iter().find(|a| doc.node(*a).is_some_and(|k| matches!(k.kind, NodeKind::Instance { .. }))) {
+        out["inside"] = json!(outer);
+    }
+    if crate::components::variant_set(doc, *component).is_some() {
+        out["variant"] = id_name(doc, *component);
+    }
+    let described = crate::component_codegen::main_of(doc, id).and_then(|m| crate::component_codegen::describe(doc, m));
+    if let Some(c) = described
+        && let Some(values) = crate::component_codegen::instance_values(doc, id, &c)
+        && !values.is_empty()
+    {
+        let props: Map<String, Value> = c
+            .params
+            .iter()
+            .zip(values)
+            .map(|(p, (name, v))| match p.kind {
+                crate::component_codegen::ParamKind::InstanceSwap => (name, id_of(&v).map_or(Value::Null, |i| id_name(doc, i))),
+                _ => (name, v),
+            })
+            .collect();
+        out["properties"] = Value::Object(props);
+    }
+    // Its own layers: a nested instance lists its changes itself.
+    let mut changed = Vec::new();
+    let mut stack = vec![id];
+    while let Some(l) = stack.pop() {
+        let Some(k) = doc.node(l) else { continue };
+        if l != id && matches!(k.kind, NodeKind::Instance { .. }) {
+            continue;
+        }
+        if !k.overrides.is_empty() && changed.len() < 30 {
+            let mut v = json!({"id": l, "name": k.name, "changed": k.overrides});
+            if let NodeKind::Text(t) = &k.kind
+                && k.overrides.contains("characters")
+            {
+                v["text"] = json!(t.characters.chars().take(300).collect::<String>());
+            }
+            changed.push(v);
+        }
+        stack.extend(k.children.iter().rev().copied());
+    }
+    if !changed.is_empty() {
+        out["overrides"] = Value::Array(changed);
+    }
+    Some(out)
+}
+
+/// The components `tree` is made of, each once with its instances; and the instances whose
+/// component is gone.
+fn used_components(doc: &Document, tree: &[NodeId]) -> (Vec<Value>, Vec<Value>) {
+    let mut used: BTreeMap<NodeId, Vec<NodeId>> = BTreeMap::new();
+    let mut missing = Vec::new();
+    for n in tree {
+        if !doc.node(*n).is_some_and(|k| matches!(k.kind, NodeKind::Instance { .. })) {
+            continue;
+        }
+        match crate::code_connect::owner(doc, *n) {
+            Some(o) => used.entry(o).or_default().push(*n),
+            None => missing.push(id_name(doc, *n)),
+        }
+    }
+    let list = used
+        .into_iter()
+        .filter_map(|(owner, instances)| {
+            let c = doc.node(owner)?;
+            let uses: Vec<Value> = instances.iter().take(50).filter_map(|i| instance_json(doc, *i)).collect();
+            let mut v = json!({"id": owner, "name": c.name, "role": role_of(doc, owner), "instances": instances.len(), "uses": uses});
+            let links: Vec<Value> =
+                c.code_links.iter().map(|l| json!({"language": l.language, "name": l.name, "importPath": l.import_path})).collect();
+            v["codeConnect"] = if links.is_empty() { json!("none: no code is connected to this component") } else { Value::Array(links) };
+            Some(v)
+        })
+        .collect();
+    (list, missing)
+}
+
 /// A layer's size and the version of a design it is marked as, if any.
 fn screen_json(doc: &Document, id: NodeId) -> Option<Value> {
     let n = doc.node(id)?;
-    let mut out = json!({"id": id, "name": n.name, "type": n.kind.type_name(), "width": n.width, "height": n.height});
+    let mut out = json!({"id": id, "name": n.name, "type": n.kind.type_name(), "role": role_of(doc, id), "width": n.width, "height": n.height});
     if let Some(v) = crate::responsive::viewport_of(n) {
         out["viewport"] = json!(v);
         out["group"] = json!(crate::responsive::group_of(n));
@@ -425,14 +613,15 @@ fn components_overview(doc: &Document) -> Vec<Value> {
         if !top {
             continue;
         }
-        let mut v =
-            json!({"id": n.id, "name": n.name, "type": n.kind.type_name(), "used": uses.get(&n.id).copied().unwrap_or(0), "page": doc.page_of(n.id)});
+        let mut v = json!({"id": n.id, "name": n.name, "type": n.kind.type_name(), "role": role_of(doc, n.id), "used": uses.get(&n.id).copied().unwrap_or(0), "page": doc.page_of(n.id)});
         let props = crate::cmd::component::describe_props(doc, n.id);
         if let Some(p) = props.get("properties").filter(|p| p.as_array().is_some_and(|a| !a.is_empty())) {
             v["properties"] = p.clone();
         }
         if matches!(n.kind, NodeKind::ComponentSet { .. }) {
-            v["variants"] = json!(n.children.iter().filter_map(|c| doc.node(*c)).map(|c| c.name.clone()).take(64).collect::<Vec<_>>());
+            let variants: Vec<&reissbrett_doc::Node> = n.children.iter().filter_map(|c| doc.node(*c)).take(64).collect();
+            v["variants"] = json!(variants.iter().map(|c| c.name.clone()).collect::<Vec<_>>());
+            v["variantIds"] = json!(variants.iter().map(|c| c.id).collect::<Vec<_>>());
         }
         if !n.code_links.is_empty() {
             v["connectedToCode"] = json!(true);
@@ -685,7 +874,7 @@ fn overview(s: &mut Session, p: &Value) -> Result<Value> {
         "howTo": [
             "1. Pick a framework and styling from `formats` and keep them for the whole project.",
             "2. dev_tokens {format}: the design tokens as a stylesheet, once.",
-            "3. dev_component {id, framework, styling} for each component in `components` that the screens use: build each once.",
+            "3. dev_component {id, framework, styling} for each component in `components` that the screens use: build each once. Only what `role` calls a component or componentSet is shared; a frame that repeats is not one until someone makes it one (component.create).",
             "4. dev_screen {id, framework, styling} for each screen: a picture, the facts the code cannot say (flow, notes, other sizes) and the code. Build it from the components of step 3.",
             "5. Check the result against the design with compare_design. Report what you approximated or could not check.",
         ],
@@ -765,7 +954,10 @@ fn outline(doc: &Document, id: NodeId, max_lines: usize, max_depth: usize) -> (S
         if let NodeKind::Instance { component, .. } = &n.kind
             && let Some(c) = doc.node(*component)
         {
-            line.push_str(&format!(" -> {}", c.name));
+            match crate::components::variant_set(doc, *component).and_then(|s| doc.node(s)) {
+                Some(set) => line.push_str(&format!(" -> {} #{} ({} #{})", set.name, set.id, c.name, c.id)),
+                None => line.push_str(&format!(" -> {} #{}", c.name, c.id)),
+            }
         }
         if let NodeKind::Text(t) = &n.kind {
             let text: String = t.characters.chars().filter(|c| !c.is_control()).take(40).collect();
@@ -813,33 +1005,20 @@ fn facts(s: &mut Session, id: NodeId) -> Result<Value> {
         facts.insert("notes".into(), Value::Array(notes));
     }
     // Components the screen is made of: what to import instead of building again.
-    let mut used: BTreeMap<NodeId, (usize, String)> = BTreeMap::new();
+    let (components, missing) = used_components(doc, &tree);
+    if !components.is_empty() {
+        facts.insert("components".into(), Value::Array(components));
+    }
+    if !missing.is_empty() {
+        facts.insert("missingComponents".into(), Value::Array(missing));
+    }
     let mut fonts: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     for n in &tree {
-        let Some(node) = doc.node(*n) else { continue };
-        match &node.kind {
-            NodeKind::Instance { component, .. } => {
-                let set = doc
-                    .node(*component)
-                    .and_then(|c| c.parent)
-                    .filter(|p| doc.node(*p).is_some_and(|p| matches!(p.kind, NodeKind::ComponentSet { .. })))
-                    .unwrap_or(*component);
-                let name = doc.node(set).map(|c| c.name.clone()).unwrap_or_default();
-                used.entry(set).or_insert((0, name)).0 += 1;
+        if let Some(NodeKind::Text(t)) = doc.node(*n).map(|n| &n.kind) {
+            for (_, _, style) in t.spans() {
+                fonts.entry(style.font_family.clone()).or_default().insert(style.font_style.clone());
             }
-            NodeKind::Text(t) => {
-                for (_, _, style) in t.spans() {
-                    fonts.entry(style.font_family.clone()).or_default().insert(style.font_style.clone());
-                }
-            }
-            _ => {}
         }
-    }
-    if !used.is_empty() {
-        facts.insert(
-            "components".into(),
-            json!(used.iter().map(|(id, (count, name))| json!({"id": id, "name": name, "instances": count})).collect::<Vec<_>>()),
-        );
     }
     if !fonts.is_empty() {
         facts.insert("fonts".into(), json!(fonts.iter().map(|(f, st)| json!({"family": f, "styles": st})).collect::<Vec<_>>()));
@@ -898,14 +1077,23 @@ fn bytes_of(g: &Generated) -> usize {
 
 /// The children of `id` (and theirs, where one is still too big) that fit `budget` on their own:
 /// the parts to ask for one by one.
-fn parts_of(doc: &Document, id: NodeId, framework: &Framework, styling: &str, budget: usize, depth: usize, out: &mut Vec<Value>) {
+fn parts_of(
+    doc: &Document,
+    id: NodeId,
+    framework: &Framework,
+    styling: &str,
+    budget: usize,
+    depth: usize,
+    out: &mut Vec<Value>,
+    shared: Option<&Shared>,
+) {
     let Some(n) = doc.node(id) else { return };
     for c in n.children.iter().copied().filter(|c| doc.node(*c).is_some_and(|k| k.visible)) {
-        let size = bytes_of(&generate(doc, c, framework, styling, None));
+        let size = bytes_of(&generate(doc, c, framework, styling, None, shared));
         let kind = doc.node(c).map(|k| k.kind.type_name()).unwrap_or_default();
         let has_kids = doc.node(c).is_some_and(|k| !k.children.is_empty());
         if size > budget && has_kids && depth < 4 {
-            parts_of(doc, c, framework, styling, budget, depth + 1, out);
+            parts_of(doc, c, framework, styling, budget, depth + 1, out, shared);
         } else {
             out.push(json!({"id": c, "name": doc.node(c).map(|k| k.name.clone()), "type": kind, "bytes": size, "fits": size <= budget}));
         }
@@ -928,11 +1116,23 @@ fn screen(s: &mut Session, p: &Value) -> Result<Value> {
     let mut out = json!({"version": 1, "screen": screen_json(doc, id), "page": doc.page_of(id).and_then(|pg| doc.node(pg)).map(|pg| json!({"id": pg.id, "name": pg.name}))});
     if let Some((f, styling)) = format {
         let mobile = if responsive && f.id == "react" && styling == "tailwind" { mobile_version(doc, id) } else { None };
-        let code = generate(doc, id, f, styling, mobile);
+        let shared = (f.id == "react").then(|| crate::shared_components::prepare(doc, &[Some(id), mobile].into_iter().flatten().collect::<Vec<_>>()));
+        let shared = shared.as_ref();
+        let source = shared.map_or(doc, |sh| &sh.doc);
+        let code = generate(source, id, f, styling, mobile, shared);
         out["format"] =
             json!({"framework": f.id, "styling": styling, "maturity": f.stylings.iter().find(|(s, _)| *s == styling).map(|(_, m)| m.id())});
         let mut notes = code.notes.clone();
         notes.push("Reference code: adapt it to the project's own components, tokens and conventions. Layers of the design you reuse as components (see `facts.components`) should be imports in the project, not rebuilt here.".into());
+        let used = facts.get("components").is_some();
+        match shared {
+            Some(sh) if !sh.owners.is_empty() => {
+                out["components"] = Value::Array(references(sh));
+                component_notes(sh, &mut notes);
+            }
+            None if used => notes.push("Shared component files come with React. For this format build each of `facts.components` once (dev_component) and use it for all of its instances.".into()),
+            _ => {}
+        }
         if code.responsive {
             notes.push("Mobile first: the classes without a prefix are the mobile frame's, those behind lg: the desktop frame's. Other sizes and the designer's breakpoints are in `facts.responsive` and `facts.notes`.".into());
         }
@@ -940,10 +1140,23 @@ fn screen(s: &mut Session, p: &Value) -> Result<Value> {
             notes.push("Pictures are read from ./assets/<file>: run export_assets {ids: [<this screen>], dir: <the project's assets folder>} and keep the file names (`facts.assets` lists them).".into());
         }
         if bytes_of(&code) <= budget {
-            out["files"] = Value::Array(code.files.iter().map(File::json).collect());
+            let mut files: Vec<Value> = code.files.iter().map(File::json).collect();
+            if let Some(sh) = shared {
+                let defs = Generated {
+                    files: sh.owners.iter().flat_map(|o| definition_files(sh, *o, styling, &mut notes)).collect(),
+                    notes: Vec::new(),
+                    responsive: false,
+                };
+                if bytes_of(&code) + bytes_of(&defs) <= budget {
+                    files.extend(defs.files.iter().map(File::json));
+                } else {
+                    notes.push(format!("The shared component files ({} bytes) do not fit in this answer: read each with dev_component {{id, framework, styling}} (ids in `components`).", bytes_of(&defs)));
+                }
+            }
+            out["files"] = Value::Array(files);
         } else {
             let mut parts = Vec::new();
-            parts_of(doc, id, f, styling, budget, 0, &mut parts);
+            parts_of(source, id, f, styling, budget, 0, &mut parts, shared);
             out["files"] = Value::Null;
             out["parts"] = Value::Array(parts);
             notes.push(format!("The code of this screen is {} bytes, more than the {budget} you can read in one answer. Ask for each of `parts` with dev_screen {{id, framework, styling}} and put them together under the outline; a part with `fits: false` is one layer that is larger by itself: raise `maxBytes`.", bytes_of(&code)));
@@ -980,17 +1193,28 @@ fn component(s: &mut Session, p: &Value) -> Result<Value> {
             n.parent.filter(|p| doc.node(*p).is_some_and(|p| matches!(p.kind, NodeKind::ComponentSet { .. }))).unwrap_or(comp)
         }
         Some(n) if matches!(n.kind, NodeKind::ComponentSet { .. }) => comp,
-        _ => return Err(bad(cmd, "`id` must be a component, a component set or an instance")),
+        _ => {
+            let what = doc.node(id).map_or_else(String::new, |n| format!("#{id} \"{}\" is a {}, ", n.name, n.kind.type_name().to_lowercase()));
+            return Err(bad(
+                cmd,
+                format!(
+                    "`id` must be a component, a component set or an instance: {what}not a component. Hand it over with dev.screen (dev_screen), or make it a component first (component.create {{ids: [{id}]}})."
+                ),
+            ));
+        }
     };
     let node = doc.node(set).ok_or_else(|| bad(cmd, "no such component"))?;
-    let mut out = json!({"version": 1, "component": {"id": set, "name": node.name, "type": node.kind.type_name()}});
+    let mut out = json!({"version": 1, "component": {"id": set, "name": node.name, "type": node.kind.type_name(), "role": role_of(doc, set)}});
+    if let Some(i) = instance_json(doc, id) {
+        out["instance"] = i;
+    }
     out["properties"] = crate::cmd::component::describe_props(doc, set).get("properties").cloned().unwrap_or(Value::Null);
     let variants: Vec<NodeId> = if matches!(node.kind, NodeKind::ComponentSet { .. }) { node.children.clone() } else { vec![set] };
     out["variants"] = json!(
         variants
             .iter()
             .filter_map(|v| doc.node(*v))
-            .map(|v| json!({"id": v.id, "name": v.name, "width": v.width, "height": v.height}))
+            .map(|v| json!({"id": v.id, "name": v.name, "role": role_of(doc, v.id), "width": v.width, "height": v.height}))
             .collect::<Vec<_>>()
     );
     // Where it is used.
@@ -1010,13 +1234,49 @@ fn component(s: &mut Session, p: &Value) -> Result<Value> {
     if !node.code_links.is_empty() {
         out["connectedToCode"] = json!(node.code_links.iter().map(crate::code_connect::link_fields).collect::<Vec<_>>());
     }
-    if let Some((f, styling)) = format {
+    if let Some((f, styling)) = format
+        && f.id == "react"
+        && crate::code_connect::link(doc, set, CodeLang::React).is_none()
+    {
+        // The same shared definitions dev.screen hands over, the one asked for first.
+        let shared = crate::shared_components::prepare(doc, &[set]);
+        let mut notes = Vec::new();
+        if styling == "tailwind" {
+            notes.push("Theme: dev_tokens {format: \"tailwind\"} writes the @theme block these utility names read.".to_string());
+        }
+        let own = definition_files(&shared, set, styling, &mut notes);
+        let nested: Vec<File> =
+            shared.owners.iter().filter(|o| **o != set).flat_map(|o| definition_files(&shared, *o, styling, &mut notes)).collect();
+        out["format"] =
+            json!({"framework": f.id, "styling": styling, "maturity": f.stylings.iter().find(|(s, _)| *s == styling).map(|(_, m)| m.id())});
+        out["components"] = Value::Array(references(&shared));
+        component_notes(&shared, &mut notes);
+        let size = |files: &[File]| files.iter().map(|f| f.content.len() + f.path.len() + 40).sum::<usize>();
+        if size(&own) > budget {
+            out["files"] = Value::Null;
+            notes.push(format!(
+                "The code is {} bytes, more than the {budget} you can read in one answer: raise `maxBytes`, or read the variants one by one.",
+                size(&own)
+            ));
+        } else {
+            let mut files: Vec<Value> = own.iter().map(File::json).collect();
+            if size(&own) + size(&nested) <= budget {
+                files.extend(nested.iter().map(File::json));
+            } else {
+                notes.push(
+                    "The components nested in this one do not fit in this answer: read each with dev_component (ids in `components`).".to_string(),
+                );
+            }
+            out["files"] = Value::Array(files);
+        }
+        out["notes"] = json!(notes);
+    } else if let Some((f, styling)) = format {
         let parametric = matches!(
             (f.id, styling),
             ("react", "css" | "css-modules" | "scss-modules") | ("vue", "css") | ("leptos", _) | ("swiftui" | "compose" | "flutter" | "arkui", _)
         );
         let target = if parametric { set } else { crate::components::default_variant(doc, set).unwrap_or(set) };
-        let code = generate(doc, target, f, styling, None);
+        let code = generate(doc, target, f, styling, None, None);
         out["format"] =
             json!({"framework": f.id, "styling": styling, "maturity": f.stylings.iter().find(|(s, _)| *s == styling).map(|(_, m)| m.id())});
         let mut notes = code.notes.clone();
@@ -1147,21 +1407,21 @@ pub fn specs() -> Vec<CommandSpec> {
         spec!(
             "dev.overview",
             "Handover overview",
-            "{page? (id or name; default every page)} → {version, document, pages [{id, name, screens [{id, name, width, height, viewport?, group?, section?, layers, interactions, devStatus?}]}], components [{id, name, type, used, properties?, variants?, connectedToCode?}], flows [{name, start, screens}], sizesOfOneScreen, tokens {collections, styles}, formats {code [{framework, styling, default, maturity}], tokens}, howTo}",
+            "{page? (id or name; default every page)} → {version, document, pages [{id, name, screens [{id, name, role, width, height, viewport?, group?, section?, layers, interactions, devStatus?}]}], components [{id, name, type, role, used, properties?, variants?, variantIds?, connectedToCode?}], flows [{name, start, screens}], sizesOfOneScreen, tokens {collections, styles}, formats {code [{framework, styling, default, maturity}], tokens}, howTo}",
             false,
             overview
         ),
         spec!(
             "dev.screen",
             "Hand over a screen",
-            "{id (a frame), framework? (react|html|vue|svelte|angular|leptos|swiftui|compose|flutter|arkui|uno), styling? (react: tailwind|css|css-modules|scss-modules; html and vue: css|tailwind; the default is the framework's first), outline? (the layer outline; default when no framework), responsive? (default true: mobile-first Tailwind from the marked mobile frame), maxBytes? (default 60000)} → {version, screen, page, format?, files [{path, language, content}] | parts [{id, name, bytes, fits}], notes, outline?, facts {size, responsive, notes, components, fonts, prototype {outgoing, incoming, flows}, assets}}",
+            "{id (a frame), framework? (react|html|vue|svelte|angular|leptos|swiftui|compose|flutter|arkui|uno), styling? (react: tailwind|css|css-modules|scss-modules; html and vue: css|tailwind; the default is the framework's first), outline? (the layer outline; default when no framework), responsive? (default true: mobile-first Tailwind from the marked mobile frame), maxBytes? (default 60000)} → {version, screen {role}, page, format?, files [{path, language, content}] | parts [{id, name, bytes, fits}] (React: the screen, then one shared file per component it uses), components? [{id, name, connected, file | import}], notes, outline?, facts {size, responsive, notes, components [{id, name, role, instances, codeConnect, uses [{id, variant?, properties?, overrides?}]}], missingComponents?, fonts, prototype {outgoing, incoming, flows}, assets}}",
             false,
             screen
         ),
         spec!(
             "dev.component",
             "Hand over a component",
-            "{id (a component, a component set or an instance), framework?, styling? (as dev.screen), maxBytes?} → {version, component, properties, variants, usedBy {instances, screens}, connectedToCode?, format?, files [{path, language, content}], notes}",
+            "{id (a component, a component set or an instance), framework?, styling? (as dev.screen), maxBytes?} → {version, component {id, role}, instance?, properties, variants, usedBy {instances, screens}, connectedToCode?, format?, files [{path, language, content}], components?, notes}",
             false,
             component
         ),

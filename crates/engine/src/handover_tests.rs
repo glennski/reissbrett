@@ -226,3 +226,157 @@ fn design_context_names_the_page_the_layers_are_on() {
     let out = ex(&mut s, "inspect.designContext", json!({"ids": [home]}));
     assert_ne!(out["document"]["page"]["name"], "Elsewhere", "{}", out["document"]);
 }
+
+/// The layer called `name` under `root`.
+fn layer(s: &Session, root: NodeId, name: &str) -> NodeId {
+    let doc = s.doc().unwrap();
+    doc.subtree(root).into_iter().find(|i| *i != root && doc.node(*i).is_some_and(|n| n.name == name)).unwrap()
+}
+
+/// A component set of two variants, each with one text layer called "Label".
+fn variant_set(s: &mut Session, name: &str, prop: &str, values: [&str; 2], y: f64) -> (NodeId, [NodeId; 2]) {
+    let ids = [0, 1].map(|i| {
+        let f = idv(&ex(
+            s,
+            "frame.create",
+            json!({"x": 2000, "y": y + i as f64 * 100.0, "width": 120, "height": 40, "name": format!("{prop}={}", values[i])}),
+        ));
+        ex(s, "text.create", json!({"text": "Go", "x": 0, "y": 0, "parent": f, "props": {"name": "Label"}}));
+        ex(s, "node.set", json!({"id": f, "props": {"fill": if i == 0 { "#112233" } else { "#445566" }}}));
+        idv(&ex(s, "component.create", json!({"ids": [f]})))
+    });
+    let set = idv(&ex(s, "component.combineVariants", json!({"ids": ids})));
+    ex(s, "node.set", json!({"id": set, "props": {"name": name}}));
+    (set, ids)
+}
+
+fn file<'a>(out: &'a Value, path: &str) -> &'a str {
+    out["files"].as_array().into_iter().flatten().find(|f| f["path"] == path).and_then(|f| f["content"].as_str()).unwrap_or_default()
+}
+
+fn used(out: &Value, id: NodeId) -> &Value {
+    out["facts"]["components"].as_array().into_iter().flatten().find(|c| c["id"] == id.0).unwrap_or(&Value::Null)
+}
+
+#[test]
+fn two_screens_call_one_shared_component_with_their_own_variant_and_text() {
+    let mut s = Session::new();
+    let (set, [primary, quiet]) = variant_set(&mut s, "Button", "Kind", ["Primary", "Quiet"], 0.0);
+    let screen = |s: &mut Session, name: &str, x: f64, component: NodeId, text: &str| {
+        let f = idv(&ex(s, "frame.create", json!({"x": x, "y": 0, "width": 390, "height": 600, "name": name})));
+        ex(s, "layout.add", json!({"ids": [f], "direction": "vertical"}));
+        let i = idv(&ex(s, "instance.create", json!({"component": component, "parent": f, "x": 0, "y": 0})));
+        let label = layer(s, i, "Label");
+        ex(s, "node.set", json!({"id": label, "props": {"characters": text}}));
+        (f, i)
+    };
+    let (save, first) = screen(&mut s, "Save", 0.0, primary, "Save file");
+    let (cancel, second) = screen(&mut s, "Cancel", 500.0, quiet, "Not now");
+    // A plain frame that only shares the component's name stays a frame.
+    let lookalike = idv(&ex(&mut s, "frame.create", json!({"x": 1000, "y": 0, "width": 120, "height": 40, "name": "Button"})));
+
+    let react = json!({"framework": "react", "styling": "tailwind"});
+    let with = |id: NodeId| {
+        let mut p = react.clone();
+        p["id"] = json!(id);
+        p
+    };
+    let a = ex(&mut s, "dev.screen", with(save));
+    let b = ex(&mut s, "dev.screen", with(cancel));
+    let (page_a, page_b) = (file(&a, "Save.tsx"), file(&b, "Cancel.tsx"));
+    for (page, text) in [(page_a, "Save file"), (page_b, "Not now")] {
+        assert!(page.contains("import { Button } from \"./Button\";"), "{page}");
+        assert!(page.contains("<Button ") && page.contains(&format!("label=\"{text}\"")), "{page}");
+        assert!(!page.contains("<p "), "the button is called, not built again: {page}");
+    }
+    assert!(page_b.contains("kind=\"Quiet\""), "{page_b}");
+    let definition = file(&a, "Button.tsx");
+    assert!(
+        definition.contains("export function Button({") && definition.contains("kind = \"Primary\"") && definition.contains("{label}"),
+        "{definition}"
+    );
+    assert!(definition.contains("data-[Kind=Quiet]:") || definition.contains("data-[kind=Quiet]:"), "{definition}");
+    assert_eq!(definition, file(&b, "Button.tsx"), "one definition for both screens");
+    assert!(a["notes"].to_string().contains("No code is connected to: Button"), "{}", a["notes"]);
+    // The facts tell set, variant and instance apart by id.
+    for (out, instance, variant, kind) in [(&a, first, primary, "Primary"), (&b, second, quiet, "Quiet")] {
+        let c = used(out, set);
+        assert_eq!(c["role"], "componentSet", "{c}");
+        let one = &c["uses"][0];
+        assert_eq!((one["id"].as_u64(), one["role"].as_str()), (Some(instance.0), Some("instance")), "{c}");
+        assert_eq!(one["variant"]["id"], variant.0, "{c}");
+        assert_eq!(one["properties"]["Kind"], kind, "{c}");
+        assert!(one["overrides"].to_string().contains("characters"), "{c}");
+        assert!(c["codeConnect"].as_str().is_some_and(|m| m.starts_with("none")), "{c}");
+        assert_eq!(out["screen"]["role"], "screen");
+    }
+    let overview = ex(&mut s, "dev.overview", json!({}));
+    let listed = overview["components"].as_array().into_iter().flatten().find(|c| c["id"] == set.0).cloned().unwrap_or_default();
+    assert_eq!((listed["role"].as_str(), listed["variantIds"].clone()), (Some("componentSet"), json!([primary, quiet])), "{listed}");
+    // The set, a variant and an instance all lead to the same definition; a frame does not.
+    let own = ex(&mut s, "dev.component", with(set));
+    assert_eq!(file(&own, "Button.tsx"), definition, "{own}");
+    let from_instance = ex(&mut s, "dev.component", with(second));
+    assert_eq!((from_instance["component"]["id"].as_u64(), from_instance["instance"]["variant"]["id"].as_u64()), (Some(set.0), Some(quiet.0)));
+    let refused = s.execute("dev.component", &json!({"id": lookalike})).unwrap_err().to_string();
+    assert!(refused.contains("is a frame") && refused.contains("component.create"), "{refused}");
+}
+
+#[test]
+fn a_nested_variant_and_a_wider_instance_are_props_of_the_one_outer_component() {
+    let mut s = Session::new();
+    let (_, [formatted, markdown]) = variant_set(&mut s, "Toolbar", "Mode", ["Formatted", "Markdown"], 0.0);
+    let f = idv(&ex(&mut s, "frame.create", json!({"x": 3000, "y": 0, "width": 400, "height": 200, "name": "Editor"})));
+    ex(&mut s, "layout.add", json!({"ids": [f], "direction": "vertical"}));
+    ex(&mut s, "text.create", json!({"text": "Untitled", "x": 0, "y": 0, "parent": f, "props": {"name": "Heading"}}));
+    ex(&mut s, "instance.create", json!({"component": formatted, "parent": f, "x": 0, "y": 0}));
+    let editor = idv(&ex(&mut s, "component.create", json!({"ids": [f]})));
+    let mut screens = Vec::new();
+    for (name, x) in [("Direct", 0.0), ("Popup", 900.0)] {
+        let page = idv(&ex(&mut s, "frame.create", json!({"x": x, "y": 0, "width": 800, "height": 600, "name": name})));
+        let i = idv(&ex(&mut s, "instance.create", json!({"component": editor, "parent": page, "x": 10, "y": 10})));
+        screens.push((page, i));
+    }
+    let popup = screens[1].1;
+    let bar = layer(&s, popup, "Toolbar");
+    ex(&mut s, "instance.setProperties", json!({"ids": [bar], "properties": {"Mode": "Markdown"}}));
+    let heading = layer(&s, popup, "Heading");
+    ex(&mut s, "node.set", json!({"id": heading, "props": {"characters": "Notes"}}));
+    ex(&mut s, "node.set", json!({"id": popup, "props": {"width": 600}}));
+
+    let code = |s: &mut Session, id: NodeId| ex(s, "dev.screen", json!({"id": id, "framework": "react", "styling": "tailwind"}));
+    let direct = code(&mut s, screens[0].0);
+    let pop = code(&mut s, screens[1].0);
+    let other = file(&direct, "Direct.tsx");
+    assert!(other.contains("<Editor />") && other.contains("w-[400px]"), "the editor fills its place, so each place says its width: {other}");
+    let page = file(&pop, "Popup.tsx");
+    assert!(page.contains("toolbar={<Toolbar mode=\"Markdown\" />}") && page.contains("heading=\"Notes\""), "{page}");
+    assert!(page.contains("w-[600px]"), "the wider instance keeps its width: {page}");
+    let definition = file(&pop, "Editor.tsx");
+    assert!(definition.contains("toolbar = <Toolbar />") && definition.contains("{toolbar}"), "{definition}");
+    assert!(definition.contains("import { Toolbar } from \"./Toolbar\";"), "{definition}");
+    assert_eq!(definition, file(&direct, "Editor.tsx"), "one editor for both screens");
+    assert!(!file(&pop, "Toolbar.tsx").is_empty(), "{pop}");
+    // Both screens name the same component id, and the nested variant of each.
+    for (out, variant) in [(&direct, formatted), (&pop, markdown)] {
+        assert_eq!(used(out, editor)["id"], editor.0, "{out}");
+        assert!(out["facts"]["components"].to_string().contains(&format!("\"variant\":{{\"id\":{},", variant.0)), "{out}");
+    }
+}
+
+#[test]
+fn a_connected_component_stays_the_projects_own() {
+    let mut s = Session::new();
+    let (set, [primary, _]) = variant_set(&mut s, "Button", "Kind", ["Primary", "Quiet"], 0.0);
+    ex(&mut s, "codeConnect.set", json!({"id": set, "language": "react", "importPath": "@/ui/button", "name": "UiButton"}));
+    let page = idv(&ex(&mut s, "frame.create", json!({"x": 0, "y": 0, "width": 390, "height": 600, "name": "Home"})));
+    ex(&mut s, "instance.create", json!({"component": primary, "parent": page, "x": 0, "y": 0}));
+    for styling in ["tailwind", "css"] {
+        let out = ex(&mut s, "dev.screen", json!({"id": page, "framework": "react", "styling": styling}));
+        let code = file(&out, "Home.tsx");
+        assert_eq!(code.matches("import { UiButton } from \"@/ui/button\";").count(), 1, "{code}");
+        assert!(code.contains("<UiButton "), "{code}");
+        assert!(out["files"].as_array().into_iter().flatten().all(|f| f["path"] != "Button.tsx"), "{out}");
+        assert_eq!(used(&out, set)["codeConnect"][0]["importPath"], "@/ui/button", "{out}");
+    }
+}

@@ -193,7 +193,7 @@ fn flutter_fill_boxes(doc: &Document, n: &Node, depth: &mut usize, close: &mut V
 fn flutter_call(ctx: &Ctx, n: &Node, depth: usize) -> Option<String> {
     match ctx.param(n, "mainComponent").filter(|_| n.id != ctx.root) {
         Some(p) => Some(p.ident.clone()),
-        None => ctx.call(n, CodeLang::Flutter, depth).map(|(code, _)| code),
+        None => ctx.call(n, CodeLang::Flutter, depth, false).map(|(code, _)| code),
     }
 }
 

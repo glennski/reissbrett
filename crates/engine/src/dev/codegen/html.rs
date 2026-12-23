@@ -307,9 +307,15 @@ impl<'c, 'a> Markup<'c, 'a> {
             let (inner, css) = match self.ctx.param(n, "mainComponent") {
                 Some(p) if self.lang == CodeLang::Vue => (Some(format!("{}<component :is=\"{}\" />\n", self.pad(at), self.ident(p))), String::new()),
                 Some(p) => (Some(format!("{}{{{}{run}}}\n", self.pad(at), self.ident(p))), String::new()),
-                None => self.ctx.call(n, self.lang, at).map_or((None, String::new()), |(code, css)| (Some(code), css)),
+                None => self.ctx.call(n, self.lang, at, self.tokens.tailwind).map_or((None, String::new()), |(code, css)| (Some(code), css)),
             };
             self.styles.push_str(&css);
+            // Shared definitions: a component instances resize fills its place, so the place says
+            // how wide each instance is.
+            let decls = match n.plugin_data.get(crate::shared_components::WIDTH) {
+                Some(w) => format!("{decls}width: {w};\n"),
+                None => decls.to_string(),
+            };
             if let Some(inner) = inner {
                 // A Vue guard set by `node` rides on the call when there is no wrapper.
                 let guard = if self.lang == CodeLang::Vue { self.v_if.take() } else { None };
@@ -318,7 +324,7 @@ impl<'c, 'a> Markup<'c, 'a> {
                 } else {
                     let guard = guard.map(|g| format!(" v-if=\"{g}\"")).unwrap_or_default();
                     self.markup.push_str(&format!("{pad}<div {attr}=\"{class}\"{guard}>\n{inner}{pad}</div>\n"));
-                    self.rule(path, class, decls.to_string());
+                    self.rule(path, class, decls);
                 }
                 return true;
             }

@@ -367,7 +367,7 @@ pub fn classes(decls: &str) -> Vec<(String, String)> {
 }
 
 /// The utility that undoes a mobile class at the breakpoint when desktop sets nothing for it.
-fn reset(key: &str) -> Option<String> {
+pub(crate) fn reset(key: &str) -> Option<String> {
     // Border widths by side: `border-t-width` → `border-t-0`.
     if let Some(side) = key.strip_prefix("border").and_then(|k| k.strip_suffix("-width")) {
         return Some(format!("border{side}-0"));
@@ -486,15 +486,16 @@ pub(crate) fn merge(mobile: Option<&[(String, String)]>, desktop: &[(String, Str
 }
 
 /// The markup walk for `id` in Tailwind mode: (markup, rules by path).
-fn walk(doc: &Document, id: NodeId) -> (String, Vec<(String, String, String)>) {
-    walk_in(doc, id, CodeLang::React)
+fn walk(doc: &Document, id: NodeId, calls: bool) -> (String, Vec<(String, String, String)>) {
+    walk_in(doc, id, CodeLang::React, calls)
 }
 
-/// [`walk`] for the markup of `lang` (React, HTML or Vue).
-fn walk_in(doc: &Document, id: NodeId, lang: CodeLang) -> (String, Vec<(String, String, String)>) {
+/// [`walk`] for the markup of `lang` (React, HTML or Vue). With `calls`, instances are calls of
+/// their component; else they are written out with their overrides.
+fn walk_in(doc: &Document, id: NodeId, lang: CodeLang, calls: bool) -> (String, Vec<(String, String, String)>) {
     let ctx = Ctx::new(doc, id);
     let mut m = Markup::new(&ctx, lang);
-    m.inline = true;
+    m.inline = !calls;
     m.fluid = true;
     m.fluid_leaves = 0.5;
     m.tokens.tailwind = true;
@@ -505,7 +506,7 @@ fn walk_in(doc: &Document, id: NodeId, lang: CodeLang) -> (String, Vec<(String, 
 /// The Tailwind markup of `id` alone, without a component around it: elements with utility
 /// classes in `class`, as HTML or a Vue template (`lang`: HTML or Vue).
 pub fn markup(doc: &Document, id: NodeId, lang: CodeLang) -> String {
-    let (mut markup, rules) = walk_in(doc, id, lang);
+    let (mut markup, rules) = walk_in(doc, id, lang, false);
     let mut rules = rules;
     // Longest class names first, so "card" never rewrites inside "card-2"'s attribute.
     rules.sort_by_key(|(_, c, _)| std::cmp::Reverse(c.len()));
@@ -518,10 +519,15 @@ pub fn markup(doc: &Document, id: NodeId, lang: CodeLang) -> String {
 
 /// React + Tailwind for `id` (with `mobile`, mobile first with desktop classes behind `lg:`).
 pub fn code(doc: &Document, id: NodeId, mobile: Option<NodeId>) -> String {
+    page(doc, id, mobile, false)
+}
+
+/// [`code`]; with `calls`, instances call their component (the caller adds the imports).
+pub(crate) fn page(doc: &Document, id: NodeId, mobile: Option<NodeId>, calls: bool) -> String {
     let Some(n) = doc.node(id) else { return String::new() };
-    let (mut markup, rules) = walk(doc, id);
+    let (mut markup, rules) = walk(doc, id, calls);
     let small: Option<BTreeMap<String, Vec<(String, String)>>> =
-        mobile.filter(|m| doc.contains(*m) && *m != id).map(|m| walk(doc, m).1.into_iter().map(|(p, _, d)| (p, classes(&d))).collect());
+        mobile.filter(|m| doc.contains(*m) && *m != id).map(|m| walk(doc, m, calls).1.into_iter().map(|(p, _, d)| (p, classes(&d))).collect());
     // ponytail: layers only on mobile are listed, not merged in; their place in the tree is ambiguous.
     let only_mobile: Vec<String> = small
         .iter()
@@ -549,7 +555,7 @@ pub fn code(doc: &Document, id: NodeId, mobile: Option<NodeId>) -> String {
     }
     // Imports of the instances written as their connected code component, once each.
     let mut imports: Vec<String> = Vec::new();
-    for i in doc.subtree(id).into_iter().take(20_000) {
+    for i in doc.subtree(id).into_iter().take(if calls { 0 } else { 20_000 }) {
         if i != id
             && doc.node(i).is_some_and(|k| matches!(k.kind, NodeKind::Instance { .. }))
             && let Some(l) = crate::code_connect::link(doc, i, CodeLang::React)
