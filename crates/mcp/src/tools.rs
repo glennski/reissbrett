@@ -444,12 +444,13 @@ fn tools_without_handover() -> Vec<Value> {
         tool(
             "screenshot",
             "Screenshot",
-            "Look at the design: renders the given layers (or the whole current page, with its background) to PNG and returns it as image content, plus its size and the scale used. The image is scaled down to fit `maxSize` pixels. With `path`, the PNG is written to that file (inside the automation write root) and the result is JSON text only, with the path, size and scale: use it where image blocks are not accepted, as in programmatic tool calling. With `window: true` (or a window id from `inspect_ui`'s `windows`) and an attached app, captures that app window including the UI instead.",
+            "Look at the design: renders the given layers (or the whole current page, with its background) to PNG and returns it as image content, plus its size and the scale used. Several `ids` are one picture over their common bounds at one scale, so layers far apart come out small: pass `separate: true` for one picture per layer (at most 8), each scaled on its own and followed by its id and name. The image is scaled down to fit `maxSize` pixels. With `path`, the PNG is written to that file (inside the automation write root) and the result is JSON text only, with the path, size and scale: use it where image blocks are not accepted, as in programmatic tool calling. With `window: true` (or a window id from `inspect_ui`'s `windows`) and an attached app, captures that app window including the UI instead.",
             obj(
                 json!({
                     "ids": ids_schema("Layers to render (default: the whole current page)"),
                     "scale": num("Requested scale (default 1; reduced to fit maxSize)"),
-                    "maxSize": int("Largest side in pixels (default 1600)"),
+                    "maxSize": int("Largest side in pixels (default 1600); with separate, of each picture"),
+                    "separate": boolean("One picture per id instead of one of all (needs ids; not with path or window)"),
                     "path": string("Write the PNG to this file (inside the automation write root) and return JSON text instead of an image block"),
                     "window": {"description": "Capture the app window: true for the one in front, or a window id (attached app only; headless renders the page)", "anyOf": [{"type": "boolean"}, {"type": "integer"}]},
                 }),
@@ -1411,9 +1412,89 @@ fn render_shot(b: &mut dyn Backend, ids: &[u64], scale: f64, path: Option<&str>)
     Ok((None, (side("width"), side("height"))))
 }
 
+/// Most pictures one `screenshot {separate}` call returns.
+const MAX_SHOTS: usize = 8;
+
+/// Renders `ids` (none: the page) at `scale`, or smaller so the longer side of the picture is at
+/// most `max` pixels. Returns the shot and the scale used. `measured` are the layers in it.
+fn fitted_shot(b: &mut dyn Backend, ids: &[u64], measured: &[u64], mut scale: f64, max: f64, path: Option<&str>) -> Result<(Shot, f64), String> {
+    if let Some((x0, y0, x1, y1)) = bounds_of(b, measured) {
+        let side = (x1 - x0).max(y1 - y0).max(1e-6);
+        scale = scale.min(max / side);
+    }
+    let mut shot = render_shot(b, ids, scale, path)?;
+    // Layer bounds leave out effects (shadows) and overflow of unclipped frames, but the render
+    // includes them: shrink to the measured image until it fits `max` (rounding can add a pixel).
+    for _ in 0..4 {
+        let side = f64::from(shot.1.0.max(shot.1.1));
+        if side <= max {
+            break;
+        }
+        scale *= max / side;
+        shot = render_shot(b, ids, scale, path)?;
+    }
+    Ok((shot, scale))
+}
+
+/// The layer's name; an error names a layer that isn't there, so that none is left out unsaid.
+fn shot_name(b: &mut dyn Backend, id: u64) -> Result<String, String> {
+    let n = b.call("node.get", json!({"id": id, "depth": 0})).map_err(|e| format!("layer {id}: {e}"))?;
+    Ok(n.get("name").and_then(Value::as_str).unwrap_or_default().to_string())
+}
+
+/// `screenshot {separate: true}`: one picture per layer, each at its own scale, each followed by
+/// the JSON that says which layer it shows. All of them or an error.
+fn separate_shots(b: &mut dyn Backend, ids: &[u64], scale: f64, mut max: f64) -> Result<ToolResult, String> {
+    let mut layers: Vec<(u64, String)> = Vec::new();
+    let mut repeated = Vec::new();
+    for id in ids {
+        if layers.iter().any(|(known, _)| known == id) {
+            repeated.push(*id);
+        } else {
+            layers.push((*id, shot_name(b, *id)?));
+        }
+    }
+    if layers.is_empty() {
+        return Err("`separate` needs `ids`: the layers to picture".into());
+    }
+    if layers.len() > MAX_SHOTS {
+        return Err(format!("`separate` returns at most {MAX_SHOTS} pictures a call, not {}: ask for the rest in further calls", layers.len()));
+    }
+    let limit = MAX_RESPONSE - ENVELOPE_RESERVE;
+    // Together the pictures must fit one message: all of them smaller, rather than some left out.
+    for _ in 0..6 {
+        let mut content = Vec::new();
+        let mut size = 0;
+        for (id, name) in &layers {
+            let ((bytes, (w, h)), used) = fitted_shot(b, &[*id], &[*id], scale, max, None).map_err(|e| format!("layer {id}: {e}"))?;
+            let bytes = bytes.ok_or("the backend returned no picture")?;
+            let info = json!({"source": "layer", "id": id, "name": name, "scale": used, "width": w, "height": h});
+            let shot = ToolResult::image(&bytes, "image/png", &info);
+            size += shot.content.iter().map(wire_size).sum::<usize>();
+            content.extend(shot.content);
+        }
+        if size <= limit {
+            if !repeated.is_empty() {
+                content.push(json!({"type": "text", "text": json!({"repeatedIdsPicturedOnce": repeated}).to_string()}));
+            }
+            return Ok(ToolResult { content, is_error: false, structured: None });
+        }
+        max = (max * 0.7).max(16.0);
+    }
+    Err("the pictures are too large for one message: pass a smaller `maxSize` or fewer `ids`".into())
+}
+
 fn screenshot(b: &mut dyn Backend, a: &Map<String, Value>) -> Result<ToolResult, String> {
     let path = s_arg(a, "path")?;
     let id = a.get("window").and_then(Value::as_u64);
+    let separate = match a.get("separate") {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(v)) => *v,
+        Some(_) => return Err("`separate` must be a boolean".into()),
+    };
+    if separate && (path.is_some() || !matches!(a.get("window"), None | Some(Value::Null | Value::Bool(false)))) {
+        return Err("`separate` returns image blocks of layers: it takes neither `path` nor `window`".into());
+    }
     if (id.is_some() || matches!(a.get("window"), Some(Value::Bool(true)))) && b.has_ui() {
         if let Some(path) = path {
             let mut params = json!({"path": path});
@@ -1436,29 +1517,28 @@ fn screenshot(b: &mut dyn Backend, a: &Map<String, Value>) -> Result<ToolResult,
         return Err("`scale` must be positive".into());
     }
     let ids = ids_arg(a, "ids")?.unwrap_or_default();
+    if separate {
+        return separate_shots(b, &ids, req, max);
+    }
+    for id in &ids {
+        shot_name(b, *id)?;
+    }
     let measured = if ids.is_empty() { page_children(b)? } else { ids.clone() };
-    let mut scale = req;
-    if let Some((x0, y0, x1, y1)) = bounds_of(b, &measured) {
-        let side = (x1 - x0).max(y1 - y0).max(1e-6);
-        scale = scale.min(max / side);
-    }
-    let (mut bytes, (mut w, mut h)) = render_shot(b, &ids, scale, path)?;
-    // Layer bounds leave out effects (shadows) and overflow of unclipped frames, but the render
-    // includes them: shrink to the measured image until it fits `maxSize` (rounding can add a pixel).
-    for _ in 0..4 {
-        let side = f64::from(w.max(h));
-        if side <= max {
-            break;
-        }
-        scale *= max / side;
-        (bytes, (w, h)) = render_shot(b, &ids, scale, path)?;
-    }
+    let ((bytes, (w, h)), scale) = fitted_shot(b, &ids, &measured, req, max, path)?;
     let source = if ids.is_empty() { "page" } else { "layers" };
-    match (bytes, path) {
-        (Some(bytes), _) => {
-            Ok(ToolResult::image(&bytes, "image/png", &json!({"source": source, "ids": ids, "scale": scale, "width": w, "height": h})))
+    let mut info = json!({"source": source, "ids": ids, "scale": scale, "width": w, "height": h});
+    if ids.iter().any(|id| Some(id) != ids.first()) {
+        info["note"] = json!("one picture of all these layers over their common bounds, at one scale; separate: true gives each its own picture");
+        if let Some((x0, y0, x1, y1)) = bounds_of(b, &ids) {
+            info["bounds"] = json!({"x": x0, "y": y0, "width": x1 - x0, "height": y1 - y0});
         }
-        (None, path) => Ok(ToolResult::json(&json!({"source": source, "ids": ids, "scale": scale, "width": w, "height": h, "path": path}))),
+    }
+    match bytes {
+        Some(bytes) => Ok(ToolResult::image(&bytes, "image/png", &info)),
+        None => {
+            info["path"] = json!(path);
+            Ok(ToolResult::json(&info))
+        }
     }
 }
 

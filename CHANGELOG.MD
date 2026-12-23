@@ -54,6 +54,9 @@ gets one screen at a time as facts, code and a picture.
   on instead of the page the workspace shows.
 
 ### Fixed
+- **Screenshots of layers far apart can be read.** `screenshot {separate: true}` returns one picture
+  per layer with its id and name, each at its own scale; a picture of several layers together now says
+  so and gives their common bounds, and an id that is not in the file is an error. (RSB-29)
 - **Galleries showed up as screens of a flow.** A click that only swaps a component's variant or
   scrolls no longer adds a screen to the flows of `dev_overview` and `dev_screen`. Overlay frames say
   `role: "overlay"`, every prototype action says what its target is, and a link defined on a main
