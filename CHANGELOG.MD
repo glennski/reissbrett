@@ -28,6 +28,11 @@ gets one screen at a time as facts, code and a picture.
   built. `dev_overview`, `dev_screen` and `design_context` report it as `implementation`
   (`unmarked` where nobody said) beside the development status, and `dev_overview {skipHelpers: true}`
   leaves the helpers out. (RSB-30)
+- **A compact design context.** `design_context {compact: true}` lists only the auto layout settings
+  that take effect, variables as the values they resolve to in the modes in effect, and a component
+  used more than once in `definitions`, each instance as what differs from it. `fields`, `derived`,
+  `absoluteBounds`, `modes` and `aliases` choose more or less; `truncated.remaining` names the layers
+  still to ask for. Without `compact` the answer is as before. (RSB-28)
 - **Copy prompt for a coding agent.** Edit ▸ Copy as, and the canvas context menu, put words on the
   clipboard that send an agent to these tools with the selected layer's link (`edit.copyForAgent`; it
   needs the clipboard, so it has no headless form).

@@ -81,6 +81,8 @@ pub fn output_schema(name: &str) -> Option<Value> {
                 "responsive": {"type": "object"},
                 "missing": {"type": "array", "items": object_of(json!({"what": {"type": "string"}, "why": {"type": "string"}}), &[])},
                 "truncated": {"type": "object"},
+                "compact": {"type": "object", "description": "With compact: true, what is left out and how to read definitions"},
+                "definitions": {"type": "object", "description": "With compact: true, the layers of components used more than once, by component id"},
             }),
             &["target", "nodes"],
         ),

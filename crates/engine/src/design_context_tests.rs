@@ -449,3 +449,197 @@ fn stated_screen_sizes_come_with_the_context() {
     assert_eq!(marked["responsive"]["rules"][0]["text"], "Sidebar becomes a drawer below 768 px");
     assert!(!says(&marked), "{marked}");
 }
+
+/// A 1440 × 900 screen of 36 layers: a top bar, a list of cards and three instances of a button.
+/// Returns (screen, main button, instances).
+fn dense_screen(s: &mut Session) -> (u64, u64, Vec<u64>) {
+    let b = node(s, json!({"type": "frame", "name": "Button", "x": 2000, "y": 0, "width": 120, "height": 40, "props": {"fill": "#2255EE"}}));
+    s.execute("node.set", &json!({"ids": [b], "props": {"layout": {"mode": "horizontal"}, "padding": [8, 16, 8, 16], "gap": 8, "cornerRadius": 8}}))
+        .unwrap();
+    node(s, json!({"type": "rectangle", "parent": b, "name": "Icon", "width": 16, "height": 16}));
+    node(s, json!({"type": "text", "parent": b, "name": "Label", "text": "Button"}));
+    let main = id(&s.execute("component.create", &json!({"ids": [b]})).unwrap());
+    let screen = node(s, json!({"type": "frame", "name": "Orders", "width": 1440, "height": 900, "props": {"fill": "#FFFFFF"}}));
+    s.execute("node.set", &json!({"ids": [screen], "props": {"layout": {"mode": "vertical"}, "gap": 16, "padding": [24, 24, 24, 24]}})).unwrap();
+    let bar = node(s, json!({"type": "frame", "parent": screen, "name": "Bar", "width": 1392, "height": 64}));
+    s.execute("node.set", &json!({"ids": [bar], "props": {"layout": {"mode": "horizontal"}, "gap": 12}})).unwrap();
+    let mut instances = Vec::new();
+    for label in ["Save", "Share", "Delete"] {
+        let i = id(&s.execute("instance.create", &json!({"component": main, "parent": bar})).unwrap());
+        let text = s.execute("node.get", &json!({"id": i})).unwrap()["children"][1]["id"].as_u64().unwrap();
+        s.execute("node.set", &json!({"ids": [text], "props": {"characters": label}})).unwrap();
+        instances.push(i);
+    }
+    for row in 0..6 {
+        let card = node(s, json!({"type": "frame", "parent": screen, "name": format!("Card {row}"), "width": 1392, "height": 96}));
+        s.execute("node.set", &json!({"ids": [card], "props": {"layout": {"mode": "horizontal"}, "gap": 8}})).unwrap();
+        for part in 0..3 {
+            node(s, json!({"type": "text", "parent": card, "name": format!("Cell {part}"), "text": "Value"}));
+        }
+    }
+    node(s, json!({"type": "rectangle", "parent": screen, "name": "Divider", "width": 1392, "height": 1}));
+    (screen, main, instances)
+}
+
+/// A compact instance put back together: its definition with what the entry changes.
+fn rebuilt(definition: &Value, entry: &Value) -> Value {
+    fn lay(base: &Value, change: &Value, out: &mut Value) {
+        for section in ["explicit", "derived", "tokens"] {
+            let mut map = base.get(section).and_then(Value::as_object).cloned().unwrap_or_default();
+            for key in change["unset"][section].as_array().into_iter().flatten() {
+                map.remove(key.as_str().unwrap());
+            }
+            map.extend(change.get(section).and_then(Value::as_object).cloned().unwrap_or_default());
+            if !map.is_empty() {
+                out[section] = Value::Object(map);
+            }
+        }
+    }
+    fn layer(base: &Value, entry: &Value) -> Value {
+        let at = base["id"].clone();
+        let change = entry["overrides"].as_array().into_iter().flatten().find(|o| o["layer"] == at && o.get("children").is_none());
+        let mine = &entry["layers"][at.to_string()];
+        let mut out = json!({"id": mine, "name": base["name"], "type": base["type"]});
+        lay(base, change.unwrap_or(&Value::Null), &mut out);
+        let kids: Vec<Value> = base["children"].as_array().into_iter().flatten().map(|c| layer(c, entry)).collect();
+        if !kids.is_empty() {
+            out["children"] = json!(kids);
+        }
+        out
+    }
+    let mut out = json!({"id": entry["id"], "name": entry["name"], "type": entry["type"]});
+    lay(definition, entry, &mut out);
+    out["children"] = json!(definition["children"].as_array().unwrap().iter().map(|c| layer(c, entry)).collect::<Vec<_>>());
+    out
+}
+
+#[test]
+fn a_compact_screen_says_each_repeated_component_once_and_loses_nothing() {
+    let mut s = session();
+    let (screen, main, instances) = dense_screen(&mut s);
+    let full = context(&mut s, json!({"ids": [screen]}));
+    let small = context(&mut s, json!({"ids": [screen], "compact": true}));
+    assert_eq!(full["target"]["layers"], 36);
+    assert_eq!(small["target"]["layers"], 36);
+    println!("design context of the 36-layer screen: {} bytes detailed, {} compact", full.to_string().len(), small.to_string().len());
+    assert!(small.to_string().len() * 4 < full.to_string().len() * 3);
+
+    assert_eq!(small["definitions"].as_object().unwrap().len(), 1);
+    let definition = &small["definitions"][main.to_string()];
+    assert_eq!(definition["children"].as_array().unwrap().len(), 2);
+    let refs = only(&small)["children"][0]["children"].as_array().unwrap();
+    assert_eq!(refs.len(), 3);
+    for (entry, (instance, label)) in refs.iter().zip(instances.iter().zip(["Save", "Share", "Delete"])) {
+        assert_eq!((entry["id"].as_u64(), entry["instanceOf"].as_u64()), (Some(*instance), Some(main)));
+        assert!(entry.get("children").is_none(), "{entry}");
+        assert_eq!(entry["overrides"][0]["path"], "Label");
+        assert_eq!(entry["overrides"][0]["explicit"]["characters"], label);
+    }
+
+    // Against the full context of the same settings, each reference gives the instance back.
+    let inline = context(&mut s, json!({"ids": [instances[1]], "compact": true}));
+    let mut want = only(&inline).clone();
+    let explicit = want["explicit"].as_object_mut().unwrap();
+    explicit.remove("mainComponent");
+    explicit.remove("mainComponentName");
+    explicit.remove("componentProperties");
+    let got = rebuilt(definition, &refs[1]);
+    // Where an instance lies alone and in the screen is the same: both are in the bar.
+    assert_eq!(got, want);
+}
+
+#[test]
+fn compact_layouts_list_only_what_takes_effect() {
+    let mut s = session();
+    let (f, _, _) = card(&mut s);
+    let grid = node(&mut s, json!({"type": "frame", "name": "Grid", "width": 200, "height": 100}));
+    s.execute("node.set", &json!({"ids": [grid], "props": {"layout": {"mode": "grid"}}})).unwrap();
+    let v = context(&mut s, json!({"ids": [f, grid], "compact": true}));
+    let column = v["nodes"][0]["explicit"]["layout"].as_object().unwrap();
+    for key in ["gridColumns", "gridRows", "columnTracks", "rowTracks", "contentAlign", "crossGap"] {
+        assert!(!column.contains_key(key), "{key}: {column:?}");
+    }
+    assert_eq!(column["gap"], 12.0);
+    assert_eq!(column["wrap"], false);
+    let cells = v["nodes"][1]["explicit"]["layout"].as_object().unwrap();
+    assert_eq!(cells["gridColumns"], 2);
+    assert!(cells.contains_key("columnTracks") && cells.contains_key("crossGap"), "{cells:?}");
+    assert!(!cells.contains_key("wrap"), "{cells:?}");
+
+    let (frame, title) = (&v["nodes"][0], &v["nodes"][0]["children"][0]);
+    assert!(frame["derived"].get("absoluteBounds").is_none());
+    assert!(title["derived"].get("x").is_none() && title["derived"]["width"].is_number(), "{title}");
+    assert!(v["compact"]["coordinates"].is_string());
+    // The detailed form is as before.
+    let full = context(&mut s, json!({"ids": [f]}));
+    assert!(only(&full)["explicit"]["layout"].get("gridColumns").is_some());
+    assert!(full.get("compact").is_none() && full.get("definitions").is_none());
+}
+
+#[test]
+fn fields_derived_and_bounds_choose_what_a_layer_says() {
+    let mut s = session();
+    let (f, _, _) = card(&mut s);
+    let v = context(&mut s, json!({"ids": [f], "fields": ["layout", "characters", "width"]}));
+    let frame = only(&v);
+    assert_eq!((frame["id"].as_u64(), frame["name"].as_str(), frame["type"].as_str()), (Some(f), Some("Card"), Some("FRAME")));
+    assert_eq!(frame["explicit"].as_object().unwrap().keys().collect::<Vec<_>>(), ["layout", "width"]);
+    assert_eq!(frame["children"][0]["explicit"].as_object().unwrap().keys().collect::<Vec<_>>(), ["characters"]);
+    assert!(frame.get("derived").is_none(), "{frame}");
+
+    let v = context(&mut s, json!({"ids": [f], "derived": false}));
+    assert!(only(&v).get("derived").is_none(), "{v}");
+    let v = context(&mut s, json!({"ids": [f], "compact": true, "absoluteBounds": true}));
+    assert!(only(&v)["derived"]["absoluteBounds"].is_object(), "{v}");
+
+    for bad in [json!({"fields": ["colour"]}), json!({"compact": "yes"}), json!({"modes": ["Dark"]})] {
+        assert!(s.execute("inspect.designContext", &bad).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn compact_variables_resolve_in_the_modes_in_effect_or_asked_for() {
+    let mut s = session();
+    let theme = s.execute("variable.createCollection", &json!({"name": "Theme", "modes": ["Light", "Dark"]})).unwrap()["id"].clone();
+    let make = |s: &mut Session, params: Value| s.execute("variable.create", &params).unwrap()["id"].as_str().unwrap().to_string();
+    let grey = make(&mut s, json!({"collection": theme, "name": "grey", "type": "color", "values": {"Light": "#FFFFFF", "Dark": "#101010"}}));
+    let surface = make(&mut s, json!({"collection": theme, "name": "surface", "type": "color"}));
+    s.execute("variable.set", &json!({"variable": surface, "mode": "Light", "value": {"alias": grey}})).unwrap();
+    s.execute("variable.set", &json!({"variable": surface, "mode": "Dark", "value": {"alias": grey}})).unwrap();
+    let f = node(&mut s, json!({"type": "frame", "width": 10, "height": 10, "props": {"fill": {"$var": surface}}}));
+
+    let v = context(&mut s, json!({"ids": [f], "compact": true}));
+    assert_eq!(v["variables"].as_object().unwrap().len(), 1, "the alias target is not listed: {v}");
+    let entry = &v["variables"][surface.as_str()];
+    assert_eq!((entry["name"].as_str(), entry["type"].as_str()), (Some("surface"), Some("color")));
+    assert_eq!(entry["modes"], json!([{"mode": "Light", "resolved": "#FFFFFF"}]));
+
+    s.execute("variable.setMode", &json!({"ids": [f], "collection": theme, "mode": "Dark"})).unwrap();
+    let v = context(&mut s, json!({"ids": [f], "compact": true}));
+    assert_eq!(v["variables"][surface.as_str()]["modes"], json!([{"mode": "Dark", "resolved": "#101010"}]));
+
+    let v = context(&mut s, json!({"ids": [f], "compact": true, "modes": ["Light", "Dark"], "aliases": true}));
+    let modes = v["variables"][surface.as_str()]["modes"].as_array().unwrap();
+    assert_eq!(modes.len(), 2);
+    assert!(modes[0]["value"].to_string().contains(&grey), "{modes:?}");
+    assert!(v["variables"].get(grey.as_str()).is_some());
+    assert!(s.execute("inspect.designContext", &json!({"ids": [f], "compact": true, "modes": ["Sepia"]})).is_err());
+
+    // A file can hold an alias of a variable that isn't there: that is said, not left empty.
+    s.doc_mut().unwrap().variables.variables.retain(|x| x.id != grey);
+    let v = context(&mut s, json!({"ids": [f], "compact": true}));
+    assert_eq!(v["variables"][surface.as_str()]["modes"][0]["unresolved"], true, "{v}");
+    assert!(v["missing"].as_array().unwrap().iter().any(|m| m["id"] == surface), "{v}");
+}
+
+#[test]
+fn a_budget_names_what_is_left_to_read() {
+    let mut s = session();
+    let (screen, _, _) = dense_screen(&mut s);
+    let v = context(&mut s, json!({"ids": [screen], "compact": true, "maxNodes": 5}));
+    assert!(v["truncated"]["layersLeftOut"].as_u64().unwrap() > 0);
+    let remaining = v["truncated"]["remaining"].as_array().unwrap();
+    assert!(!remaining.is_empty());
+    let next = context(&mut s, json!({"ids": [remaining[0]], "compact": true}));
+    assert_eq!(only(&next)["id"], remaining[0]);
+}

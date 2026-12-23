@@ -331,13 +331,19 @@ fn tools_without_handover() -> Vec<Value> {
         tool(
             "design_context",
             "Design context",
-            "Everything needed to build a design, in one read: the selection (or `ids`, or `scope`) as a tree where each layer separates `explicit` values the designer set, `derived` ones layout worked out and `unsupported` ones CSS can't say directly, plus the variables, styles, components, fonts and assets it uses and what the design leaves `missing`. Implement connected instances with their `code`, never by rebuilding their layers. Large trees come back with `truncated`: ask again for the parts you need. To build a whole screen or component in code, use dev_overview, dev_screen and dev_component: they size their answers for an agent client and give code, facts and a picture.",
+            "Everything needed to build a design, in one read: the selection (or `ids`, or `scope`) as a tree where each layer separates `explicit` values the designer set, `derived` ones layout worked out and `unsupported` ones CSS can't say directly, plus the variables, styles, components, fonts and assets it uses and what the design leaves `missing`. Pass compact: true unless you need every stored setting: only the auto layout settings that take effect, variables as resolved values, and a component used more than once written once in `definitions` with each instance as its differences from it. Implement connected instances with their `code`, never by rebuilding their layers. Large trees come back with `truncated`: ask again for the ids in its `remaining`. To build a whole screen or component in code, use dev_overview, dev_screen and dev_component: they size their answers for an agent client and give code, facts and a picture.",
             obj(
                 json!({
                     "ids": ids_schema("Layers (default the selection)"),
                     "scope": {"type": "string", "enum": ["selection", "page", "document"], "description": "What to read without ids (default the selection, or the page when nothing is selected)"},
                     "depth": int("How deep the tree goes (default 32)"),
                     "maxNodes": int("Most layers in the tree (default 2000)"),
+                    "compact": boolean("The short form (recommended): effective settings only, no absoluteBounds, variables resolved in the modes in effect, repeated components once"),
+                    "fields": {"type": "array", "items": {"type": "string", "enum": reissbrett_engine::inspect::NODE_KEYS}, "description": "Only these layer properties, as in get_node; id, name, type, children, tokens, code and unsupported are always kept"},
+                    "derived": boolean("The sizes and positions layout worked out (default true)"),
+                    "absoluteBounds": boolean("Page coordinates of each layer (default true; false with compact)"),
+                    "modes": {"type": "array", "items": {"type": "string"}, "description": "With compact: resolve variables in these modes instead of the ones in effect"},
+                    "aliases": boolean("With compact: also each variable's stored value and the variables an alias reads"),
                     "maxBytes": int("The largest message your client reads (default 8 MiB): fewer layers come back to fit")
                 }),
                 &[],
@@ -587,7 +593,9 @@ fn design_context(b: &mut dyn Backend, a: &Map<String, Value>) -> Result<ToolRes
         }
         let layers = value.get("target").and_then(|t| t.get("layers")).and_then(Value::as_u64).unwrap_or(0);
         if layers <= 1 {
-            return Err(format!("one layer's context is larger than {budget} bytes: call get_node with `fields` instead"));
+            return Err(format!(
+                "one layer's context is larger than {budget} bytes: pass `compact: true` or `fields`, or call get_node with `fields`"
+            ));
         }
         params.insert("maxNodes".into(), json!(layers / 2));
     }

@@ -769,7 +769,7 @@ a later step can use `{"$step": 0, "field": "ids/0"}` to target the first match.
 | `set_properties {ids, props}` | `node.set` on layers (geometry, fills, strokes, effects, corner radius, auto layout, sizing, constraints, masks (`isMask`, `maskType: alpha\|vector\|luminance`), handoff status (`devStatus: none\|readyForDev\|completed`; marking again clears "Changed"), a section's `sectionContentsHidden`, text…); returns the updated layers. |
 | `inspect_document {depth, allPages, fields?, outline?}` | The document as JSON (its `id`, layer tree, styles, selection, history); `fields` selects layer properties, `outline: true` gives a compact tree (below). The tools that act on a document also take `document` (see Naming the document below). |
 | `get_node {id, depth, fields?, outline?}` | One layer as JSON; takes the same `fields` and `outline` options; `pluginData` (`{key: value}`, values as strings) when the layer or page has layer data written with `set_properties {props: {pluginData}}`. |
-| `design_context {ids?, scope?, depth?, maxNodes?, maxBytes?}` | Everything needed to build a design in one read: see [Design context](#design-context). |
+| `design_context {ids?, scope?, depth?, maxNodes?, compact?, fields?, derived?, absoluteBounds?, modes?, aliases?, maxBytes?}` | Everything needed to build a design in one read: see [Design context](#design-context). |
 | `export_assets {ids?, dir?, dryRun?}` | Write the selection's images and vectors into `dir` as files named by their content: see [Asset handoff](#asset-handoff). |
 | `compare_design {image, id?, density?, tolerance?}` | Compare a capture of the built page with a frame, on this computer: see [Visual verification](#visual-verification). |
 | `component_mappings {ids?, unmapped?, root?}` | Which code component each design component is: `import`, `name`, `source` (and `sourceFound` under `root`, default the server's folder), a ready `snippet`, `properties` with variants, and `values` that need translating. |
@@ -814,7 +814,7 @@ schemas add about 3.3 KB to `tools/list` (49.4 KB in all, 24 tools).
 | `assets` | What `inspect.assets` lists, for the layers in the tree |
 | `responsive` | What the designer stated about other screen sizes, as `responsive.list` gives it for the target: `explicit`, `versions`, `rules`. Nothing is inferred from names or sizes |
 | `missing` | `{what, why}`: what the design doesn't specify. Says that the file stores no breakpoints unless `responsive` is `explicit` |
-| `truncated` | When `depth` or `maxNodes` cut the tree, or `maxBytes` made the tool ask for fewer layers: `layersLeftOut`, `assetsLeftOut`, `depth`, `maxNodes`; and `variables` when aliases went deeper than the 10,000 variables followed |
+| `truncated` | When `depth` or `maxNodes` cut the tree, or `maxBytes` made the tool ask for fewer layers: `layersLeftOut`, `assetsLeftOut`, `depth`, `maxNodes`, `remaining` (the first 100 ids still to ask for); and `variables` when aliases went deeper than the 10,000 variables followed |
 
 Each layer in `nodes` has `id`, `name`, `type` and:
 
@@ -831,6 +831,41 @@ Each layer in `nodes` has `id`, `name`, `type` and:
 
 Values are the file's own. Nothing is converted to CSS or guessed. Hidden layers are in the tree, with
 `visible: false` in `explicit`.
+
+#### Compact form
+
+Without further parameters every layer lists all its stored settings, and every variable every mode.
+An agent that builds a screen should pass `compact: true`:
+
+- **Auto layout** lists what takes effect in the frame's mode: no grid fields in a row or column,
+  `crossGap` and `contentAlign` only when it wraps, no `wrap` or `contentAlign` in a grid, and
+  `strokesIncluded` only with a visible stroke.
+- **Geometry**: `x` and `y` are relative to the parent. `absoluteBounds` and the positions an auto
+  layout decides are left out; derived sizes, rotation and grid cells stay.
+- **Variables**: only those bound directly, each with `resolved` in the modes in effect on the layers
+  that use them. Where one mode gives two values, `in` says the modes of the other collections. A
+  variable that resolves to nothing says `unresolved` and is in `missing`.
+- **Repeated components**: a component that two or more instances in the tree are built from is in
+  `definitions`, by its id. Each such instance is `{id, name, type, instanceOf, properties?, explicit?,
+  derived?, tokens?, unset?, layers, overrides?}`: take the definition, drop the keys `unset` lists,
+  lay the entry's `explicit`, `derived` and `tokens` over it, then do the same with each of
+  `overrides` for the definition layer it names (`layer`, `path`). `layers` maps the definition's
+  layer ids to this instance's. An override with `children` replaces that layer's children (a swapped
+  or filled one). Connected instances are not listed there: they give their `code`.
+
+`compact` in the result repeats what was left out. Further parameters, with or without `compact`
+unless noted:
+
+| Parameter | Effect |
+|---|---|
+| `fields` | Only these layer keys, as in `get_node`. `id`, `name`, `type`, `children`, `tokens`, `code` and `unsupported` are always kept |
+| `derived: false` | No derived sizes and positions (rotation and grid cells stay) |
+| `absoluteBounds` | Page coordinates; on by default, off with `compact` |
+| `modes` (compact) | Mode names to resolve in, instead of the ones in effect |
+| `aliases: true` (compact) | Also each mode's stored `value`, and the variables an alias reads |
+
+For a 1440 × 900 screen of 36 layers with three instances of a button, the compact answer is 12.4 KB
+and the detailed one 17.8 KB. Most of what remains is text layers that aren't components.
 
 ### Asset handoff
 
