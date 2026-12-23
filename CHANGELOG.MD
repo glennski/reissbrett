@@ -47,6 +47,9 @@ gets one screen at a time as facts, code and a picture.
 - **Images attached in the Agent panel are limited like a paste.** A file or clipboard image of
   more than 256 MB, or one that declares more than 100 megapixels, is refused with a message before
   it takes that much memory; a dropped file is no longer read whole first. (RSB-12)
+- **Looking through saved versions keeps your place.** Switching from one version to another keeps
+  the page, centre and zoom you are looking at (a version without that page shows one it has), and
+  Back to current version returns to the page, selection, centre and zoom you came from. (RSB-14)
 
 ### Known gaps
 - Svelte and Angular output is the static markup of a screen, without state or handlers; the native

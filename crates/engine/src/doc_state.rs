@@ -151,6 +151,8 @@ pub struct VersionPreview {
     pub(crate) doc: Arc<Document>,
     pub(crate) selection: Vec<NodeId>,
     pub(crate) page: NodeId,
+    /// The view's centre and zoom when the first version was shown.
+    pub(crate) view: (f64, f64, f64),
 }
 
 /// Why edits are refused while a version is shown.
@@ -393,32 +395,33 @@ impl DocState {
 
     /// Show `version` in place of the document (or switch to it from another preview).
     pub fn start_preview(&mut self, id: &str, name: &str, time: u64, doc: Arc<Document>) {
-        self.end_preview();
-        self.preview = Some(VersionPreview {
-            id: id.to_string(),
-            name: name.to_string(),
-            time,
-            doc: std::mem::replace(&mut self.doc, doc),
-            selection: std::mem::take(&mut self.selection),
-            page: self.page,
-        });
-        self.page = Some(self.page)
-            .filter(|pg| self.doc.pages.contains(pg))
-            .or_else(|| self.doc.current_page.filter(|pg| self.doc.pages.contains(pg)))
-            .or_else(|| self.doc.first_page())
-            .unwrap_or(self.page);
+        let shown = std::mem::replace(&mut self.doc, doc);
+        let selected = std::mem::take(&mut self.selection);
+        // Switching versions only swaps what is shown: the live state stays put aside, and the
+        // page and view stay those of the preview.
+        let (live, selection, page, view) = match self.preview.take() {
+            Some(p) => (p.doc, p.selection, p.page, p.view),
+            None => (shown, selected, self.page, (self.view.cx, self.view.cy, self.view.zoom)),
+        };
+        self.preview = Some(VersionPreview { id: id.to_string(), name: name.to_string(), time, doc: live, selection, page, view });
+        if !self.doc.pages.contains(&self.page) {
+            // The version lacks the page: show one it has, where its content is.
+            self.page = self.doc.current_page.filter(|pg| self.doc.pages.contains(pg)).or_else(|| self.doc.first_page()).unwrap_or(self.page);
+            self.zoom_to_fit();
+        }
         self.text_edit = None;
         self.vector_edit = None;
         self.interaction = None;
         self.revision += 1;
     }
 
-    /// End a version preview, putting the document, selection and page back. False when none.
+    /// End a version preview, putting the document, selection, page and view back. False when none.
     pub fn end_preview(&mut self) -> bool {
         let Some(p) = self.preview.take() else { return false };
         self.doc = p.doc;
         self.selection = p.selection;
         self.page = p.page;
+        (self.view.cx, self.view.cy, self.view.zoom) = p.view;
         self.text_edit = None;
         self.vector_edit = None;
         self.interaction = None;

@@ -2116,7 +2116,9 @@ design it replaces is first kept as an autosave unless a version of it was just 
 `version.delete {id | index}` and
 `version.duplicate {id | index}` (opens the version as a new document tab).
 `version.preview {id | index}` shows a version in place of the document, read-only: edits, undo and
-gestures are refused until `version.restore` keeps it or `version.exitPreview` goes back. Saving,
+gestures are refused until `version.restore` keeps it or `version.exitPreview` goes back. Going on
+to another version keeps the page and view you are looking at (a version without that page shows one
+it has); going back to the current version restores its page, selection, centre and zoom. Saving,
 closing or saving a version ends the preview first, and `version.list` marks the shown version
 `previewing`. Indexes are validated
 (a negative or out-of-range index is an error). A file keeps at most 100 versions.
