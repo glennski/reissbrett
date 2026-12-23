@@ -46,7 +46,7 @@ impl FigApp {
     fn save_download(&mut self, keep: Option<&str>) {
         let Some(r) = self.run("file.saveAs", json!({"data": true})) else { return };
         let name = keep.unwrap_or_else(|| r["name"].as_str().unwrap_or_default()).to_string();
-        match self.deliver_document(&name, &r) {
+        match self.deliver_document(&name, &r, keep.is_none()) {
             Delivery::Saved => {
                 self.run("file.markSaved", json!({}));
                 dialogs::file_saved(self, &r);
@@ -58,12 +58,12 @@ impl FigApp {
 
     /// [`download`](Self::download) for the document's own file (`file.saveAs {data: true}`'s
     /// result), through [`Services::deliver_document`] with the file as it is now.
-    fn deliver_document(&mut self, name: &str, result: &Value) -> Delivery {
+    fn deliver_document(&mut self, name: &str, result: &Value, save_as: bool) -> Delivery {
         use base64::Engine as _;
         let bytes = result["data"].as_str().and_then(|d| base64::engine::general_purpose::STANDARD.decode(d).ok());
         let file = self.session.docs.get(reissbrett_engine::branches::file_tab(&self.session)).map(FileSnapshot::of);
         let delivery = match (bytes, file) {
-            (Some(bytes), Some(file)) => self.services.deliver_document(name, &bytes, file),
+            (Some(bytes), Some(file)) => self.services.deliver_document(name, &bytes, file, save_as),
             _ => Delivery::Refused,
         };
         if delivery == Delivery::Refused {
@@ -113,7 +113,7 @@ impl FigApp {
                 // Refused because the file changed under the tab: the window offers the ways out.
                 crate::file_conflict::after_refused_save(self);
             }
-        } else if let Some(name) = self.services.host_file().filter(|n| is_document_file(n)) {
+        } else if let Some(name) = self.session.docs.get(tab).and_then(|d| self.services.host_file(d.uid)).filter(|n| is_document_file(n)) {
             // A host-opened document is saved as the file the host gave: the host updates that file.
             self.save_download(Some(&name));
         } else {

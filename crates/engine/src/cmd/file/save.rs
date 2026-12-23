@@ -87,6 +87,11 @@ impl FileSnapshot {
         Ok(self)
     }
 
+    /// The uid of the tab the snapshot was taken of.
+    pub fn uid(&self) -> u64 {
+        self.uid
+    }
+
     pub fn of(ds: &DocState) -> Self {
         Self {
             uid: ds.uid,

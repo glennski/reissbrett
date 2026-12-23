@@ -53,6 +53,11 @@ gets one screen at a time as facts, code and a picture.
 - **Large design systems import faster over the REST API.** Which components would end up inside
   themselves is now worked out once for the whole file instead of again for every instance. What is
   imported does not change. (RSB-13)
+- **Embedded web editor: Save As and same-named tabs.** Save As now always reaches the host page
+  as `saveAs: true`, also when the name did not change. Only the tab the host's file opened as (or
+  the one a Save As made) saves under that name, so a second tab of the same name is a new file
+  instead of silently replacing the host's, and an export never takes the host's file over. Not
+  tried in a browser against a real host page. (RSB-11)
 
 ### Known gaps
 - Svelte and Angular output is the static markup of a screen, without state or handlers; the native

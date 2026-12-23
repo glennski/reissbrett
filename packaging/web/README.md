@@ -183,7 +183,7 @@ unsaved changes. Two opt-in transports carry the same messages:
 |---|---|---|
 | `reissbrett:ready` | app → page | `version`, `appVersion`: the app is running and listening; send a file now |
 | `reissbrett:open` | page → app | `name`, `bytes` (an `ArrayBuffer` or `Uint8Array`): open like File › Open (a payload over the browser open limit of 512 MB is refused; anything malformed is ignored) |
-| `reissbrett:save` | app → page | `name`, `saveAs`, `bytes` (a transferred `ArrayBuffer`), and `id` for a document save to a page that confirms saves (below): every file the app would otherwise download. The page stores it and reports failures itself. `saveAs` says whether the file becomes the document's file: `false` after Save of the file the page sent, under its own name; `true` for a document file (`.figcraft`, `.json`) under a name the page didn't send — Save As, or a Save of a document the page never sent — after which the next Save carries that name with `false`; `false` for copies and exports that don't become the document (rendered images, SVG, PDF, `.fig` copies, the variables exports) |
+| `reissbrett:save` | app → page | `name`, `saveAs`, `bytes` (a transferred `ArrayBuffer`), and `id` for a document save to a page that confirms saves (below): every file the app would otherwise download. The page stores it and reports failures itself. `saveAs` says whether the file becomes the document's file: `false` after Save of the file the page sent, by the tab it opened as, under its own name; `true` after Save As, even under the same name, and after a Save of any other tab (a document the page never sent, or a second file of the same name), after which the next Save of that tab carries that name with `false`; `false` for copies and exports that don't become the document (rendered images, SVG, PDF, `.fig` copies, the variables exports) |
 | `reissbrett:saved` | page → app | `id`: the page stored the `reissbrett:save` that carried this `id` (only with confirmed saves) |
 | `reissbrett:dirty` | app → page | `dirty`: unsaved changes appeared or went away |
 | `reissbrett:failed` | app → page | `error`, and `id` for a save the page didn't confirm in time: the app couldn't start (no WebGPU or WebGL2, for example), or that save counts as not stored |
@@ -193,7 +193,10 @@ unsaved changes. Two opt-in transports carry the same messages:
 Files reach the page through the app's download service, the path this web build saves by: Save As
 (and a Save of a document with no file yet), the `.fig` copy, the export panel and its dialog,
 Export frames as PDF, plugin output and the variables export (Variables panel ▸ Export…). In host
-mode each arrives as `reissbrett:save` instead of a download.
+mode each arrives as `reissbrett:save` instead of a download. Only the tab the page's file opened
+as (or the one a Save As handed over) is saved under that file's name: a new file, or another
+document opened since, saves as a new file (`saveAs: true`) under its own name, even when that name
+is the same. A copy or export never takes the page's file over.
 
 In host mode the app starts with no document (the home screen), so the page sends the file to edit
 and guards leaving the page while changes are unsaved. `&author=` on the URL names the user for
