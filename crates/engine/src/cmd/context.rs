@@ -385,8 +385,11 @@ pub fn specs() -> Vec<CommandSpec> {
                 } else {
                     ContextPlacement::Rail
                 };
+                let now = web_time::SystemTime::now().duration_since(web_time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+                let uid = s.ds()?.uid;
                 let n = s.doc_mut()?.new_context_id();
-                s.doc_mut()?.context.push(ContextEntry { id: n, title, markdown, placement, size: None });
+                let stamp = reissbrett_format::image_hash(format!("{now}|{uid}|{n}|{markdown}").as_bytes()).get(..16).map(str::to_string);
+                s.doc_mut()?.context.push(ContextEntry { id: n, title, markdown, placement, size: None, stamp });
                 let doc = s.doc()?;
                 let e = doc.context_entry(n).ok_or_else(|| bad(cmd, "entry vanished"))?;
                 Ok(json!({"id": n, "entry": entry_json(doc, e, true)}))

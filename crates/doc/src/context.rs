@@ -73,6 +73,10 @@ pub struct ContextEntry {
     /// the entry, so placing, linking and returning to the rail keep it.
     #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "lenient_size")]
     pub size: Option<[f64; 2]>,
+    /// Set once when the entry is made. Ids are reused after a delete, so a publication knows an
+    /// entry again by id and stamp (entries from before 0.22.0 have none).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stamp: Option<String>,
 }
 
 impl ContextEntry {

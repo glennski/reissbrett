@@ -870,6 +870,20 @@ fn context_entries_are_published_only_when_chosen() {
     }
 }
 
+/// A deleted entry's id is taken again by the next one, which was never chosen.
+#[test]
+fn a_note_that_reuses_a_published_id_is_not_chosen() {
+    let mut lib = Session::new();
+    context_id(&mut lib, json!({"title": "Voice", "markdown": "Be brief."}));
+    let old = context_id(&mut lib, json!({"markdown": "Use 8."}));
+    ex(&mut lib, "library.publish", json!({"context": [1, old]}));
+    ex(&mut lib, "context.remove", json!({"id": old}));
+    assert_eq!(context_id(&mut lib, json!({"markdown": "call Sam back"})), old);
+    let offered = ex(&mut lib, "library.list", json!({"assets": true}))["publishable"]["context"].clone();
+    assert_eq!((offered[0]["selected"].clone(), offered[1]["selected"].clone()), (json!(true), json!(false)));
+    assert_eq!(ex(&mut lib, "library.publish", json!({}))["context"], 1);
+}
+
 /// Files using the library get the chosen entries apart from their own, read-only.
 #[test]
 fn published_guidelines_are_read_only_and_keep_apart_from_local_entries() {

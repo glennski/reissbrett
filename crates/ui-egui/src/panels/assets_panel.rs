@@ -1187,7 +1187,8 @@ fn libraries_view(app: &mut FigApp, ui: &mut Ui) {
 /// background, reset the form on success, and report when the file is unsaved so other files
 /// cannot yet use it.
 fn publish_form(app: &mut FigApp, ui: &mut Ui, w: f32, doc: &Document) {
-    let form_id = Id::unique("asset_publish_form");
+    // One form per open file: a tick or a description of one file says nothing about another.
+    let form_id = Id::unique(("asset_publish_form", app.session.ds().ok().map(|d| d.uid)));
     let mut form: PublishForm = ui.data(|d| d.get_temp(form_id)).unwrap_or_default();
     title(ui, w, tr("This file"));
     let m = doc.published.as_ref().map(|p| &p.manifest);
@@ -1259,7 +1260,9 @@ fn publish_form(app: &mut FigApp, ui: &mut Ui, w: f32, doc: &Document) {
         // Off until chosen: an entry may be a note for this file alone.
         hint(ui, tr("Checked documents are published: agents in files using the library can read them."));
         for id in &all.context {
-            if check(ui, format!("x{id}"), def.context.contains(id), &doc.context_name(*id)) {
+            // Ids are reused after a delete: the stamp keeps a tick with its own entry.
+            let stamp = doc.context_entry(*id).and_then(|e| e.stamp.as_deref()).unwrap_or_default();
+            if check(ui, format!("x{id}-{stamp}"), def.context.contains(id), &doc.context_name(*id)) {
                 context.push(json!(id));
             }
         }

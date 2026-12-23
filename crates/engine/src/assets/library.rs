@@ -306,7 +306,9 @@ pub fn publishable(doc: &Document) -> Selection {
 pub fn default_selection(doc: &Document, prev: Option<&PublishedLibrary>) -> Selection {
     let all = publishable(doc);
     let context = all.context.iter().copied().filter(|id| !hidden_name(&doc.context_name(*id)));
-    let context = context.filter(|id| prev.is_some_and(|p| p.doc.context_entry(*id).is_some())).collect();
+    // By id and stamp: a note that took over the id of a deleted entry is not that entry.
+    let published = |id: &u64| doc.context_entry(*id).zip(prev.and_then(|p| p.doc.context_entry(*id))).is_some_and(|(a, b)| a.stamp == b.stamp);
+    let context = context.filter(published).collect();
     let prev = prev.map(|p| &p.manifest);
     // `last`: whether it was offered last time, and under which name.
     let pick = |last: Option<(bool, &str)>, name: Option<&str>| {
@@ -486,6 +488,7 @@ pub fn publish(doc: &Document, prev: Option<&PublishedLibrary>, sel: &Selection,
             markdown: e.markdown.clone(),
             placement: ContextPlacement::Rail,
             size: None,
+            stamp: e.stamp.clone(),
         })
         .collect();
     snap.take_dirty();

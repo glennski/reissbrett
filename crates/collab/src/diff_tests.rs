@@ -101,6 +101,7 @@ fn context_entries_round_trip_reach_a_snapshot_and_stay_out_of_what_an_old_peer_
         markdown: format!("# Text {id}"),
         placement,
         size: Some([300.0, 200.0]),
+        stamp: None,
     };
     b.context = vec![
         entry(1, ContextPlacement::Rail),
@@ -133,6 +134,7 @@ fn a_peer_cannot_hand_over_an_oversized_context_entry() {
         markdown: "x".repeat(reissbrett_doc::MAX_CONTEXT_MARKDOWN + 1),
         placement: ContextPlacement::Rail,
         size: None,
+        stamp: None,
     };
     let change = Change::Put { entry: Entry::Context(9), value: Json::of(&big).unwrap() };
     let mut r = a.clone();

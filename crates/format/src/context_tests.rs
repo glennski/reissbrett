@@ -6,7 +6,7 @@ use serde_json::json;
 use super::*;
 
 fn entry(id: u64, title: Option<&str>, markdown: &str, placement: ContextPlacement) -> ContextEntry {
-    ContextEntry { id, title: title.map(str::to_string), markdown: markdown.to_string(), placement, size: None }
+    ContextEntry { id, title: title.map(str::to_string), markdown: markdown.to_string(), placement, size: None, stamp: None }
 }
 
 #[test]
