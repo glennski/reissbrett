@@ -733,7 +733,12 @@ with `nextCursor`, and `readiness` lists the layers' development status.
   (index 0 is the default mode, which layers on Auto follow). `variable.move {variables, before?}`
   reorders variables within their collection (the order the Variables window and the pickers list),
   `variable.sort {collection, group?, descending?}` sorts them by name, numbers by value (50 before
-  100). `variable.update {codeSyntax: {WEB?,
+  100). `variable.copy {variables}` → `{text, flattened}` and `variable.paste {collection,
+  variables: text}` → `{ids}` carry variables to another collection or open file without the system
+  clipboard: name, type, description and each mode's value (modes matched by name, else the copied
+  default mode's). Aliases and colour calculations arrive as the values they showed; `flattened`
+  counts them. A paste is one undo step, and nothing of it is added when the text is damaged, holds
+  more than 10,000 variables or the collection is a library's. `variable.update {codeSyntax: {WEB?,
   iOS?, ANDROID?}}` sets code names (`""` clears); generated CSS uses the Web one, SwiftUI the iOS one and
   Compose the Android one (a variable without one keeps its value there).
 - **Live previews**: `text.preview {command, params}` shows what `style.apply`,

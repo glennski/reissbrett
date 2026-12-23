@@ -231,6 +231,7 @@ status = "draft — needs native review"
 "Couldn't download {name}: {why}" = "{name} konnte nicht heruntergeladen werden: {why}"
 "Couldn't open {name}." = "{name} konnte nicht geöffnet werden."
 "Couldn't reach {server} for its team list." = "{server} war für die Teamliste nicht erreichbar."
+"Couldn't read the clipboard." = "Die Zwischenablage konnte nicht gelesen werden."
 "Create a document to record rules and notes about the design. It is Markdown that travels with the file." = "Legen Sie ein Dokument an, um Regeln und Notizen zum Entwurf festzuhalten. Es ist Markdown, das mit der Datei mitreist."
 "Create document" = "Dokument anlegen"
 "CSS custom properties…" = "Benutzerdefinierte CSS-Eigenschaften…"
@@ -535,6 +536,8 @@ status = "draft — needs native review"
 "No matching assets" = "Keine passenden Assets"
 "On the page {page}" = "Auf der Seite {page}"
 "Open on canvas" = "Auf Canvas öffnen"
+"Paste" = "Einfügen"
+"Paste into a collection of this file: library collections are read-only" = "In eine Sammlung dieser Datei einfügen: Sammlungen aus Bibliotheken sind schreibgeschützt"
 "Place on canvas" = "Auf Canvas platzieren"
 "Preview unavailable" = "Keine Vorschau verfügbar"
 "Reißbrett couldn't open its window: {error}" = "Reißbrett konnte sein Fenster nicht öffnen: {error}"
@@ -937,6 +940,7 @@ status = "draft — needs native review"
 "Stroke eraser" = "Stroke eraser"
 "Take the results off the board; they stay in the file" = "Ergebnisse vom Board nehmen; sie bleiben in der Datei"
 "The components changed while the preview was open. Open it again to see them." = "Die Komponenten haben sich geändert, während die Vorschau offen war. Öffnen Sie die Vorschau erneut, um sie zu sehen."
+"The clipboard holds no copied variables" = "Die Zwischenablage enthält keine kopierten Variablen"
 "This file uses team libraries on servers you haven't used here. They aren't contacted until you check them." = "Diese Datei nutzt Teambibliotheken auf Servern, die Sie hier noch nicht verwendet haben. Diese Server werden erst kontaktiert, wenn Sie die Bibliotheken prüfen."
 "Not shared" = "Nicht geteilt"
 "Note {n}" = "Notiz {n}"
@@ -1804,6 +1808,8 @@ status = "draft — needs native review"
 "{n} rows" = { one = "{n} Zeile", other = "{n} Zeilen" }
 "{n} styles" = { one = "{n} Stil", other = "{n} Stile" }
 "{n} variables" = { one = "{n} Variable", other = "{n} Variablen" }
+"{n} variables copied" = { one = "{n} Variable kopiert", other = "{n} Variablen kopiert" }
+"{n} variables copied; aliases and colour calculations as the values they show, not as links" = { one = "{n} Variable kopiert; Aliase und Farbberechnungen als die angezeigten Werte, ohne Verknüpfung", other = "{n} Variablen kopiert; Aliase und Farbberechnungen als die angezeigten Werte, ohne Verknüpfung" }
 "{n} votes" = { one = "{n} Stimme", other = "{n} Stimmen" }
 "{n} votes left" = { one = "Noch {n} Stimme", other = "Noch {n} Stimmen" }
 "{n} weeks ago" = { one = "vor {n} Woche", other = "vor {n} Wochen" }

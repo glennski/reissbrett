@@ -70,6 +70,14 @@ gets one screen at a time as facts, code and a picture.
   already has, which is what gets inserted; if the components change while the preview is open, it
   closes and asks you to open it again. A new menu in the panel narrows the list to this file or
   one library, and the search now reads component descriptions as well as names. (RSB-21)
+- **Copy and paste variables.** In **Local variables**, select rows and press Cmd/Ctrl+C (or choose
+  Copy on a row), then Cmd/Ctrl+V, or Paste on a collection's menu, to put them into another
+  collection or another file, as one undo step. Names, types, descriptions and each mode's value come
+  along; modes are matched by name, and a mode without a match takes the copied default mode's value.
+  A taken name gets "copy". Aliases and colour calculations are pasted as the values they show, not
+  as links, and the notice after copying says so. Scopes and code syntax are not copied, and library
+  collections take no paste. CLI and MCP: `variable.copy`, `variable.paste` (no system clipboard
+  needed). (RSB-15)
 
 ### Changed
 - **A handed-over React screen calls its components.** `dev_screen` no longer writes out every
