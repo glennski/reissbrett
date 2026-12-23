@@ -2,7 +2,7 @@
 
 > **Generated:** 2026-12-23 by `cargo xtask parity`. Do not edit by hand.
 
-Reissbrett commands registered for the incumbent's main menu and toolbar (788 commands in the engine).
+Reissbrett commands registered for the incumbent's main menu and toolbar (791 commands in the engine).
 
 **219 / 219 menu items (100.0%)**
 
