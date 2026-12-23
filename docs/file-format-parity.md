@@ -199,7 +199,7 @@ Markdown notes that travel with a file (design principles, tone, a hint on one f
 
 | | Decision |
 |---|---|
-| Container | the existing `.figcraft` ZIP, unchanged: no new member and no new extension. The entries are the `context` key of `document.json`, a block `{"version": 1, "entries": [...]}`; absent when the file has none, so a file without entries is byte-for-byte what an earlier build writes. |
+| Container | the existing `.figcraft` ZIP, unchanged: no new member and no new extension. The entries are the `context` key of `document.json`, a block `{"version": 1, "entries": [...]}`; absent when the file has none, so a file without entries is byte-for-byte what an earlier build writes. An entry also has a `stamp`, set when it is made, by which a published library knows it again although ids are reused; an earlier build ignores it and does not write it back. |
 | Entry | `id` (stable number; placing, linking, releasing and renaming keep it), optional `title` (stored absent when empty; the app shows "Context N" by its place in the list), `markdown` (stored as typed, `\n` line endings), `placement`. |
 | Placements | `{"kind":"rail"}` (document-wide), `{"kind":"canvas","page":ID,"x","y"}` (a free card, page coordinates), `{"kind":"layer","target":ID,"x","y"}` (follows the layer; `x`, `y` are an offset in its space, so it sits outside any layout flow). |
 | Deleted target | the layer or page a card was bound to is deleted: the entry stays in the file with its id, title and text and shows as a rail entry (`detached`); its binding is kept, so undoing the delete brings the card back. A saved file whose target is gone opens the same way. |
