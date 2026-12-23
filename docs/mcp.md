@@ -741,7 +741,12 @@ with `nextCursor`, and `readiness` lists the layers' development status.
   more than 10,000 variables or the collection is a library's. `variable.import {variables,
   collection, mode}` reads a token file into that one mode only (matched by name; the file's mode of
   the same name, else its default mode), leaves other modes and text styles alone, and overrides in an
-  extended collection only what differs from the inherited value. `variable.update {codeSyntax: {WEB?,
+  extended collection only what differs from the inherited value.
+- `variable.suggest {scope?: selection|page|file, ids?}` lists the hard-coded values of layers that a
+  variable or style of this file or an enabled library holds, each with its matches (`exact`, origin
+  in `collection`, `library`, `libraryName`). It changes nothing: bind a match with `variable.bind`,
+  `library.bindVariable`, `style.apply` or `library.applyStyle`. Near matches are never applied on
+  their own. `variable.update {codeSyntax: {WEB?,
   iOS?, ANDROID?}}` sets code names (`""` clears); generated CSS uses the Web one, SwiftUI the iOS one and
   Compose the Android one (a variable without one keeps its value there).
 - **Live previews**: `text.preview {command, params}` shows what `style.apply`,

@@ -86,6 +86,13 @@ gets one screen at a time as facts, code and a picture.
   inherited value removes it. A type that does not fit is skipped and named; a name that occurs
   twice refuses the import. CLI and MCP: `variable.import {collection, mode}`. Without them the
   import is as before. (RSB-16)
+- **Check designs: find hard-coded values.** With nothing selected, the Design panel's **Check
+  designs** section opens a window with every typed-in fill and stroke colour, auto layout gap and
+  padding, corner radius, font size, line height, letter spacing and unstyled text of the page that
+  a variable or style of this file or an enabled library holds, exact matches first, then near ones
+  with their value. **Apply** binds one, **Apply to all** binds every row as one undo step; nothing
+  changes until then. CLI and MCP: `variable.suggest {scope, ids}` returns the same list, also for
+  the selection or the whole file. (RSB-17)
 
 ### Changed
 - **A handed-over React screen calls its components.** `dev_screen` no longer writes out every

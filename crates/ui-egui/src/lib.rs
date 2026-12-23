@@ -489,6 +489,7 @@ pub use canvas::render_worker;
 use canvas::selection_spacing;
 pub use canvas::widget_bar;
 pub use dialogs::branch_ui;
+pub use dialogs::check_designs;
 pub use dialogs::credits;
 pub use dialogs::file_conflict;
 pub use dialogs::fonts;
@@ -755,6 +756,8 @@ pub struct UiState {
     pub fonts: Option<fonts::Shown>,
     /// The eyedropper's Cmd/Ctrl+Shift pick, to make a colour style or variable of.
     pub sampled_color: Option<sampled_color::SampledColor>,
+    /// The Check designs window: hard-coded values that a variable or style holds.
+    pub check_designs: Option<check_designs::Shown>,
     pub screenshot_requests: Vec<(u64, String)>,
     pub frame_ms: f64,
     pub render_ms: f64,
@@ -967,6 +970,7 @@ impl Default for UiState {
             file_conflict: None,
             fonts: None,
             sampled_color: None,
+            check_designs: None,
             screenshot_requests: Vec::new(),
             frame_ms: 0.0,
             render_ms: 0.0,

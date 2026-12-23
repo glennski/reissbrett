@@ -483,6 +483,14 @@ fn page_section(app: &mut FigApp, ui: &mut Ui, doc: &Document) {
         ui.add_space(SECTION_END);
     }
     widgets::divider(ui);
+    widgets::section_header(ui, tr("Check designs"), &[], false);
+    row(ui, 32.0, |ui| {
+        if widgets::button(ui, tr("Find hard-coded values"), false, true).clicked() {
+            crate::check_designs::open(app);
+        }
+    });
+    ui.add_space(SECTION_END);
+    widgets::divider(ui);
     crate::export_panel::page_section(app, ui, doc, page);
 }
 

@@ -36,6 +36,7 @@ pub use menu_input::MenuInput;
 use menu_input::menu_input_dialog;
 pub use preferences::PrefsTab;
 pub mod branch_ui;
+pub mod check_designs;
 pub mod credits;
 pub mod file_conflict;
 pub mod fonts;
@@ -483,6 +484,7 @@ pub fn show(app: &mut FigApp, ctx: &Context) {
     batch_rename_dialog(app, ctx);
     menu_input_dialog(app, ctx);
     crate::variables_panel::show(app, ctx);
+    crate::check_designs::show(app, ctx);
     crate::dev_compare::show(app, ctx);
     crate::branch_ui::show(app, ctx);
     crate::file_conflict::show(app, ctx);
