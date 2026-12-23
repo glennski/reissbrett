@@ -329,7 +329,10 @@ pub fn keys(app: &mut FigApp, ctx: &Context) {
     if !app.ui.fig_import_retries.is_empty() || egui::Popup::is_any_open(ctx) || app.ui.context.popup_open() {
         return;
     }
-    if !open(&app.ui) || !ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+    // Check designs closes too, but isn't in [`open`]: it stays up while the design is edited, so the
+    // keyboard still moves between the regions behind it.
+    let any = open(&app.ui) || app.ui.check_designs.is_some();
+    if !any || !ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
         return;
     }
     // The Fonts and Missing fonts windows may both be open: Escape closes the one in front.
@@ -349,6 +352,7 @@ pub fn keys(app: &mut FigApp, ctx: &Context) {
         || u.shortcuts_import.take().is_some()
         || u.plugins_manage.confirm.take().is_some()
         || u.plugin_form.take().is_some()
+        || u.check_designs.take().is_some()
     {
         return;
     }

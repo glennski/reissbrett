@@ -181,3 +181,12 @@ fn a_preview_ended_without_a_change_lets_the_list_apply_again() {
     press(&mut u, "Apply to all");
     assert!(u.app.session.doc().unwrap().node(a).unwrap().bound.contains_key("cornerRadius"), "Apply to all works again");
 }
+
+#[test]
+fn escape_closes_the_window() {
+    let (mut u, _) = waiting_window();
+    for pressed in [true, false] {
+        u.frame(vec![egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed, repeat: false, modifiers: Default::default() }]);
+    }
+    assert!(u.app.ui.check_designs.is_none(), "as Find and replace does");
+}

@@ -107,7 +107,7 @@ gets one screen at a time as facts, code and a picture.
   padding, corner radius, font size, line height, letter spacing and unstyled text of the page that
   a variable or style of this file or an enabled library holds, exact matches first, then near ones
   with their value. **Apply** binds one, **Apply to all** binds every row as one undo step; nothing
-  changes until then. CLI and MCP: `variable.suggest {scope, ids}` returns the same list, also for
+  changes until then. Escape closes the window. CLI and MCP: `variable.suggest {scope, ids}` returns the same list, also for
   the selection or the whole file. (RSB-17)
 - **Find and replace lists what it found.** The window lists every match with its layer, page and
   text; a row, **Previous match** and **Next match** select and frame it, on its page. **All pages**,
