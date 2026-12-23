@@ -74,7 +74,9 @@ fn the_overview_names_screens_formats_and_how_to_go_on() {
     let all = out.to_string();
     assert!(all.contains("Home") && all.contains("Detail"), "{all}");
     assert!(out["formats"]["code"].as_array().is_some_and(|f| f.iter().any(|x| x["framework"] == "react")), "{all}");
-    assert!(out["howTo"].is_string() || out["howTo"].is_array(), "{all}");
+    let how = out["howTo"].to_string();
+    // The development profile has no compare_design: the picture is what every client can check with.
+    assert!(how.contains("Check the result against each screen's picture"), "{how}");
     assert!(all.len() < 20_000, "the overview stays small: {}", all.len());
     let _ = home;
 }
@@ -505,4 +507,21 @@ fn a_layer_only_some_variants_have_is_shown_in_those_only() {
     let sheet = file(&css, "choice.css");
     assert!(sheet.contains(".choice[data-on=\"No\"] .badge {\n  display: none;"), "{sheet}");
     assert!(sheet.contains(".choice[data-on=\"No\"] .note {\n  display: flex;"), "{sheet}");
+}
+
+#[test]
+fn the_picture_note_says_where_tailwind_looks_for_the_assets() {
+    use base64::Engine as _;
+    let mut s = Session::new();
+    let home = idv(&ex(&mut s, "frame.create", json!({"x": 0, "y": 0, "width": 200, "height": 200, "name": "Home"})));
+    let mut png = Vec::new();
+    image::RgbImage::new(16, 8).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+    let data = base64::engine::general_purpose::STANDARD.encode(png);
+    ex(&mut s, "image.place", json!({"data": data, "parent": home}));
+    let notes =
+        |s: &mut Session, styling: &str| ex(s, "dev.screen", json!({"id": home, "framework": "react", "styling": styling}))["notes"].to_string();
+    let tailwind = notes(&mut s, "tailwind");
+    assert!(tailwind.contains("the CSS file that imports Tailwind"), "{tailwind}");
+    let css = notes(&mut s, "css");
+    assert!(!css.contains("imports Tailwind"), "{css}");
 }

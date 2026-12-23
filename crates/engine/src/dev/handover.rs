@@ -900,7 +900,7 @@ fn overview(s: &mut Session, p: &Value) -> Result<Value> {
             "3. dev_component {id, framework, styling} for each component in `components` that the screens use: build each once. Only what `role` calls a component or componentSet is shared; a frame that repeats is not one until someone makes it one (component.create).",
             "Each screen says its `implementation`: build a `screen`, never a `helper` (a prototype or documentation aid; `skipHelpers: true` leaves them out). `unmarked` says nothing either way: ask when in doubt, don't guess from the name.",
             "4. dev_screen {id, framework, styling} for each screen: a picture, the facts the code cannot say (flow, notes, other sizes) and the code. Build it from the components of step 3.",
-            "5. Check the result against the design with compare_design. Report what you approximated or could not check.",
+            "5. Check the result against each screen's picture from dev_screen (compare_design scores a capture, where your tools include it). Report what you approximated or could not check.",
         ],
     });
     if cut {
@@ -1162,6 +1162,9 @@ fn screen(s: &mut Session, p: &Value) -> Result<Value> {
         }
         if !code.files.is_empty() && code.files.iter().any(|f| f.content.contains("url(./assets/")) {
             notes.push("Pictures are read from ./assets/<file>: get the files with dev_assets {ids: [<this screen>]} (or export_assets with a `dir`, where Reißbrett runs on the machine of your project) and keep the file names (`facts.assets` lists them).".into());
+            if styling == "tailwind" {
+                notes.push("url() in a Tailwind class resolves from the CSS file that imports Tailwind, not from the component: put the assets folder beside that file.".into());
+            }
         }
         if bytes_of(&code) <= budget {
             let mut files: Vec<Value> = code.files.iter().map(File::json).collect();
