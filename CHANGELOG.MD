@@ -86,6 +86,11 @@ gets one screen at a time as facts, code and a picture.
   inherited value removes it. A type that does not fit is skipped and named; a name that occurs
   twice refuses the import. CLI and MCP: `variable.import {collection, mode}`. Without them the
   import is as before. (RSB-16)
+- **Paste into several frames at once.** With two or more frames selected, Paste puts a copy into each
+  of them, where a paste into that one frame would put it, as one undo step. Several copied layers are
+  spread over the frames in the copied order: one each when the counts match, again from the first
+  when there are more frames, and the rest into the last frame when there are fewer. CLI and MCP:
+  `edit.paste {targets}`. (RSB-20)
 - **Check designs: find hard-coded values.** With nothing selected, the Design panel's **Check
   designs** section opens a window with every typed-in fill and stroke colour, auto layout gap and
   padding, corner radius, font size, line height, letter spacing and unstyled text of the page that
