@@ -414,6 +414,9 @@ pub(crate) struct Ctx<'a> {
     /// The ids of the styles imported so far (`doc.styles` is a Vec: a lookup per reference
     /// would be quadratic in a document with many distinct references).
     style_ids: BTreeSet<String>,
+    /// Where `doc.styles` holds the file's own definitions (`styleDefinitions`): text runs take
+    /// their values from them.
+    defined_styles: BTreeMap<String, usize>,
     /// Instances (imported as frames until their main is resolved) with their JSON.
     instances: Vec<(NodeId, &'a Value)>,
     /// `SLOT` layers (imported as frames until their slot property is resolved) with their JSON.
@@ -463,6 +466,7 @@ impl<'a> Ctx<'a> {
             set_meta: BTreeMap::new(),
             style_meta: BTreeMap::new(),
             style_ids: BTreeSet::new(),
+            defined_styles: BTreeMap::new(),
             instances: Vec::new(),
             slots: Vec::new(),
             slot_defaults: BTreeMap::new(),
@@ -998,6 +1002,10 @@ impl<'a> Ctx<'a> {
         }
     }
 
+    fn defined_style(&self, id: &str) -> Option<&Style> {
+        self.defined_styles.get(id).and_then(|&i| self.doc.styles.get(i))
+    }
+
     /// Shared styles with their values (`styleDefinitions`, written by the `.fig` import: a list of
     /// `{id, name, description, styleType, node}`, the node being a layer that shows the style), in
     /// the file's order. Layers then link to them; styles that no layer uses come across too.
@@ -1044,6 +1052,7 @@ impl<'a> Ctx<'a> {
             self.bindings(&mut sample, node);
             let bound = sample.bound.iter().filter_map(|(k, v)| Some((style_binding(slot, k)?, v.clone()))).collect();
             self.style_ids.insert(id.to_string());
+            self.defined_styles.insert(id.to_string(), self.doc.styles.len());
             self.doc.styles.push(Style { id: id.to_string(), name, description, kind, bound });
         }
     }
@@ -1075,6 +1084,13 @@ impl<'a> Ctx<'a> {
             let description = meta.and_then(|m| text(m, "description")).map(|s| clip_str(s).to_string()).unwrap_or_default();
             self.style_ids.insert(sid.to_string());
             self.doc.styles.push(Style { id: sid.to_string(), name, description, kind, bound: BTreeMap::new() });
+        }
+        // Text whose chars link different styles (or some none) has no style as a layer.
+        if self.fig_sources.is_some()
+            && let Some(t) = n.kind.text()
+            && !t.runs.is_empty()
+        {
+            n.styles.text = t.text_style_link().flatten().map(str::to_owned);
         }
     }
 

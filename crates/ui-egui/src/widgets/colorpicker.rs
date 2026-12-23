@@ -154,7 +154,13 @@ fn paint_command(app: &FigApp, target: &PickerTarget, paint: &Paint) -> Option<(
             }
             ("effect.set", json!({"ids": ids, "index": index, "effect": e}))
         }
-        PickerTarget::TextRange { id, start, end } => ("text.style", json!({"id": id, "start": start, "end": end, "textFills": [paint]})),
+        PickerTarget::TextRange { id, start, end } => {
+            // The picker edits the first fill; chars that share their fills keep the others.
+            let shared = crate::right::shared_range_fills(app.session.doc().ok()?, *id, *start, *end);
+            let mut fills = vec![paint.clone()];
+            fills.extend(shared.into_iter().flatten().skip(1));
+            ("text.style", json!({"id": id, "start": start, "end": end, "textFills": fills}))
+        }
         PickerTarget::Variable { id, mode } => {
             let c = paint.solid_color().unwrap_or(Color::BLACK);
             ("variable.set", json!({"variable": id, "mode": mode, "value": c.to_css_hex()}))
@@ -995,7 +1001,18 @@ pub fn show(app: &mut FigApp, ctx: &egui::Context) {
         PickerTarget::Ink { tool } => *tool != app.session.tool.tool,
         _ => false,
     };
-    let current = if stale { None } else { current_paint(app, &target) };
+    let current = if stale {
+        None
+    } else if let PickerTarget::TextRange { id, start, .. } = &target {
+        // Unfilled chars need a colour to start from; they stay unfilled until it's edited.
+        app.session
+            .doc()
+            .ok()
+            .and_then(|doc| range_fills(doc, *id, *start))
+            .map(|f| f.into_iter().next().unwrap_or_else(|| Paint::solid(Color::BLACK)))
+    } else {
+        current_paint(app, &target)
+    };
     let Some(mut paint) = current else {
         if matches!(target, PickerTarget::SelectionColor { .. }) {
             finish(app);

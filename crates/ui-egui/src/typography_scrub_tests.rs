@@ -222,3 +222,32 @@ fn typography_spacing_fields_still_accept_typed_units_and_escape_cancels() {
     assert_eq!(f.value("ty_lh"), 150.0);
     assert_eq!(f.app.session.undo_depth().0, undo);
 }
+
+#[test]
+fn a_size_typed_at_the_caret_changes_only_its_style_run_and_one_undo_takes_it_back() {
+    let mut f = Fields::new();
+    f.app.session.execute("text.style", &json!({"id": f.text, "start": 0, "end": 4, "fontSize": 40})).unwrap();
+    let sizes = |f: &Fields| {
+        let t = f.app.session.doc().unwrap().node(f.text).unwrap().kind.text().unwrap();
+        (t.style_at(0).font_size, t.style_at(3).font_size, t.style_at(4).font_size)
+    };
+    let before = sizes(&f);
+    f.app.session.execute("text.edit.begin", &json!({"id": f.text, "caret": 2})).unwrap();
+    f.frame(vec![], Modifiers::NONE);
+    let p = f.ctx.read_response(Id::unique("ty_size").with("field")).unwrap().rect.center();
+    f.frame(vec![Event::PointerMoved(p)], Modifiers::NONE);
+    for pressed in [true, false] {
+        f.frame(vec![Event::PointerButton { pos: p, button: egui::PointerButton::Primary, pressed, modifiers: Modifiers::NONE }], Modifiers::NONE);
+    }
+    f.frame(vec![], Modifiers::NONE);
+    f.frame(vec![Event::Text("50".into())], Modifiers::NONE);
+    f.frame(
+        vec![Event::Key { key: egui::Key::Enter, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE }],
+        Modifiers::NONE,
+    );
+    f.frame(vec![], Modifiers::NONE);
+    assert_eq!(sizes(&f), (50.0, 50.0, before.2));
+    f.app.session.execute("text.edit.end", &json!({})).unwrap();
+    f.app.session.undo().unwrap();
+    assert_eq!(sizes(&f), before);
+}

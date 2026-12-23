@@ -1070,5 +1070,21 @@ pub fn selected_range(s: &Session) -> Option<(NodeId, usize, usize)> {
     Some((te.id, a, b))
 }
 
+/// The character range formatting applies to. At a caret in mixed text that is the run to its
+/// left (the first run at the start), whose look the caret already has; else the selection.
+pub fn styling_range(s: &Session) -> Option<(NodeId, usize, usize)> {
+    let selected @ (id, a, b) = selected_range(s)?;
+    if a == b
+        && let Some(t) = s.ds().ok()?.document_itself().node(id)?.kind.text()
+        && !t.runs.is_empty()
+    {
+        let at = a.saturating_sub(1);
+        if let Some((start, end, _)) = t.spans().into_iter().find(|(start, end, _)| *start <= at && at < *end) {
+            return Some((id, start, end));
+        }
+    }
+    Some(selected)
+}
+
 #[cfg(test)]
 mod tests;

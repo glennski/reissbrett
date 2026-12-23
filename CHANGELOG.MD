@@ -58,6 +58,10 @@ gets one screen at a time as facts, code and a picture.
   the one a Save As made) saves under that name, so a second tab of the same name is a new file
   instead of silently replacing the host's, and an export never takes the host's file over. Not
   tried in a browser against a real host page. (RSB-11)
+- **Mixed text styles stay mixed.** Opening a `.fig` file keeps the text and colour style each range
+  of characters links to, with its size, line height, letter spacing and fill, also in scaled
+  instances. Formatting at the text cursor changes only the style run the cursor is in, and a new
+  colour for stacked fills keeps the other fills. (RSB-10)
 
 ### Known gaps
 - Svelte and Angular output is the static markup of a screen, without state or handlers; the native

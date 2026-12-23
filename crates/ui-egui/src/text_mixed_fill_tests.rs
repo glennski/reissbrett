@@ -105,3 +105,51 @@ fn characters_sharing_fills_the_layer_lacks_show_theirs() {
     assert_eq!(rows, ["FFFF00"], "the characters' yellow is the row, not the layer's red: {c:?}");
     assert!(!note, "{c:?}");
 }
+
+/// "He" filled black under red, "llo" yellow, with the caret inside "He".
+fn caret_in_stacked_run() -> (Ui, NodeId) {
+    let (mut u, t) = ui(2);
+    u.app.session.execute("text.style", &json!({"id": t, "start": 0, "end": 2, "textFills": ["#000000", "#FF0000"]})).unwrap();
+    u.app.session.execute("text.edit.begin", &json!({"id": t, "caret": 1})).unwrap();
+    u.frame(vec![]);
+    (u, t)
+}
+
+#[test]
+fn a_colour_typed_at_the_caret_keeps_the_runs_other_fills_and_the_other_run() {
+    let (mut u, t) = caret_in_stacked_run();
+    let before = fills_shown(&u, t);
+    let c = controls(&mut u);
+    let hex = c.iter().find(|(r, _, v, _)| *r == Role::TextInput && v == "000000").unwrap_or_else(|| panic!("{c:?}")).3;
+    u.button(hex, true);
+    u.button(hex, false);
+    u.frame(vec![]);
+    u.frame(vec![egui::Event::Text("00FF00".into())]);
+    u.frame(vec![egui::Event::Key { key: egui::Key::Enter, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() }]);
+    u.frame(vec![]);
+    assert_eq!(fills_shown(&u, t), ["00FF00+FF0000", "00FF00+FF0000", "FFFF00", "FFFF00", "FFFF00"]);
+    u.app.session.execute("text.edit.end", &json!({})).unwrap();
+    u.app.session.undo().unwrap();
+    assert_eq!(fills_shown(&u, t), before, "one undo restores the fills from before the edit");
+}
+
+#[test]
+fn the_picker_recolours_only_the_first_fill_of_the_carets_run_and_gives_unfilled_chars_a_colour() {
+    let (mut u, t) = caret_in_stacked_run();
+    let target = crate::colorpicker::PickerTarget::TextRange { id: t, start: 0, end: 2 };
+    u.app.open_picker(target.clone(), None);
+    u.frame(vec![]);
+    u.app.session.tool.picked = Some(reissbrett_color::Color::WHITE);
+    u.frame(vec![]);
+    assert_eq!(fills_shown(&u, t), ["FFFFFF+FF0000", "FFFFFF+FF0000", "FFFF00", "FFFF00", "FFFF00"]);
+    u.app.ui.picker = None;
+    u.app.session.execute("text.style", &json!({"id": t, "start": 0, "end": 2, "textFills": []})).unwrap();
+    u.app.open_picker(target.clone(), None);
+    u.frame(vec![]);
+    u.frame(vec![]);
+    assert_eq!(u.app.ui.picker, Some(target), "the picker stays open on chars without a fill");
+    assert_eq!(fills_shown(&u, t)[0], "", "and leaves them unfilled until a colour is chosen");
+    u.app.session.tool.picked = Some(reissbrett_color::Color::WHITE);
+    u.frame(vec![]);
+    assert_eq!(fills_shown(&u, t), ["FFFFFF", "FFFFFF", "FFFF00", "FFFF00", "FFFF00"]);
+}

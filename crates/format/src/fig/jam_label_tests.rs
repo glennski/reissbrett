@@ -22,7 +22,7 @@ fn labelled(line_style: &'static str) -> Kv<'static> {
 }
 
 fn imported(message: &Kv, board: bool) -> (Document, Vec<String>) {
-    let (rest, warnings, _) = map::to_rest_for(message, "synthetic", crate::rest::MAX_NODES, board);
+    let (rest, warnings, _) = map::to_rest_for(&mut message.clone(), "synthetic", crate::rest::MAX_NODES, board);
     let (doc, more) = crate::rest::import_fig(&rest, &|_| None).unwrap();
     (doc, warnings.into_iter().chain(more).collect())
 }
