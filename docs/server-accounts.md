@@ -236,6 +236,11 @@ is signed in like those about files; another account's folder is answered like o
 `GET /files` is as it was. A server from before folders answers `GET /folders` with `404`, and clients
 then show the list flat.
 
+### Presence
+
+`GET /presence` → `{files: {file id: [{name, color, agent, you, editing}]}}`, the files the account
+has a role in that someone is in ([who is in a file](server.md#who-is-in-a-file)).
+
 ### Covers
 
 A cover is the small picture of a file's first page that the home screen's cards show. The server

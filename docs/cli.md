@@ -418,7 +418,7 @@ the flag). That flag only permits those commands, to the named server. Other net
 the flag, all network commands remain disabled as well. See [Confining file access](mcp.md#confining-file-access).
 The one-shot `run` has no network link.
 
-### `login <server>`, `logout`, `whoami`, `files list|create|move|folders|render|export|run`
+### `login <server>`, `logout`, `whoami`, `files list|create|move|folders|presence|render|export|run`
 
 The command line can sign in to a [`reissbrett-server`](server.md) account and use its files. It
 does not need a browser on the machine it runs on, so it works in a container.
@@ -433,6 +433,7 @@ reissbrett-cli files list      # id, name, size; --json for scripts
 reissbrett-cli files create "Landing page"
 reissbrett-cli files folders create Apps          # prints the folder's id
 reissbrett-cli files move "Landing page" --into ID   # or --top
+reissbrett-cli files presence  # who is in which file right now
 reissbrett-cli files render "Landing page" --out landing.png --scale 2
 reissbrett-cli files export "Landing page" --out assets/ --format svg
 reissbrett-cli files run "Landing page" script.json

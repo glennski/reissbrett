@@ -294,6 +294,29 @@ files move FILE --into ID|--top`; `files create` takes `--folder ID`. The server
 in `list_files` and has `create_folder`, `update_folder`, `delete_folder` and `move_file`. The HTTP
 requests are in [server accounts](server-accounts.md#folders).
 
+## Who is in a file
+
+For your account's files the server knows who is connected, and says so to whoever has a role in
+the file (nobody else, and nothing about files nobody is in).
+
+| Surface | Name | Shape |
+|---|---|---|
+| HTTP | `GET /api/v1/presence` | `{files: {file id: [{name, color, agent, you, editing}]}}` |
+| Command | `account.files.presence {refresh?}` | `{supported, files}` as above |
+| CLI | `reissbrett-cli files presence [--json]` | one line per file |
+| MCP | `list_files` | `files[].present`, the same entries |
+
+- One entry per person, however many windows their account has open; each of their agents is an
+  entry of its own (`agent: true`, named "client (for name)"). `you` marks your own sessions.
+  Guests who joined by a shared link are listed by the name they joined with.
+- A connection is not editing: `editing` is true for a minute after an accepted change.
+- A session is listed while it is connected (a lost connection ends within 45 seconds) and has done
+  something (cursor, selection, view or change) in the last five minutes.
+- Nothing is stored: after a restart the list fills as clients reconnect.
+- Clients ask again about every 10 seconds while they show it and drop what they were told after 30
+  seconds without a newer answer, or as soon as the server can't be asked. A server from before this
+  answers `404`, and nothing is shown.
+
 ## The team list
 
 A server only your team reaches (a private network, an allowlist in front of it) can list the files

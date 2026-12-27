@@ -9,6 +9,11 @@
   `account.folders.*` and `account.files.move`, `reissbrett-cli files folders` and `files move`, and
   the server's MCP tools `create_folder`, `update_folder`, `delete_folder` and `move_file`. Files on
   this computer have app folders of their own (`folders.*`) that move nothing on disk. (RSB-36)
+- **Who is in your files, live.** The server says in one answer which of your files people or their
+  agents are in right now, to those with access only: several windows of one account count once,
+  an agent is shown apart from a person, "editing" means a change in the last minute, and a session
+  that does nothing for five minutes or loses its connection drops out. Available as
+  `account.files.presence`, `reissbrett-cli files presence` and the MCP tool `list_files`. (RSB-55)
 
 ### Changed
 

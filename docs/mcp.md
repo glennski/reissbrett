@@ -329,6 +329,9 @@ Files are saved as they change; there is no *Save*.
 `delete_folder {folder, contents?: "move"}` and `move_file {file, folder}` arrange them
 (`parent`/`folder` `null`: the top level); `create_file` takes `folder?`. No tool deletes a file.
 
+**Who is in a file.** `list_files` gives each file a `present` list (`{name, color, agent, you,
+editing}`): [who is in a file](server.md#who-is-in-a-file).
+
 **What it can't.** There is no file system: `open_file` takes an id, not a path; `save_file` and
 `sync_mappings` don't exist; and every command that reads or writes a path (`file.open`,
 `file.save`, `export` with `path`, …) is refused, as are plugin directories, libraries from other
