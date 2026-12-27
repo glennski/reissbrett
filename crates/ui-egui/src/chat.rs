@@ -139,7 +139,7 @@ pub enum SelKind {
 pub struct Attachment {
     pub name: String,
     pub image: reissbrett_agent::neutral::Image,
-    thumb: Option<egui::TextureHandle>,
+    pub(crate) thumb: Option<egui::TextureHandle>,
 }
 
 /// Another conversation kept for this document.

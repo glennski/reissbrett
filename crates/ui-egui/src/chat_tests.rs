@@ -477,3 +477,62 @@ fn a_file_dropped_on_the_agent_panel_is_read_within_the_limit() {
     assert!(error.contains("huge.png") && error.contains("allowed here"), "{error}");
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+fn real_images_dropped_on_the_agent_panel_get_previews_and_the_attach_menu_answers_the_keyboard() {
+    let dir = std::env::temp_dir().join(format!("reissbrett-chat-formats-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut u = crate::layers_drag_tests::Ui::new(reissbrett_engine::Session::new());
+    u.app.ui.left_tab = crate::LeftTab::Agent;
+    u.app.ui.open_left_panel();
+    u.frame(vec![]);
+    let mut files: Vec<egui::DroppedFileHandle> = Vec::new();
+    for (format, name) in [
+        (image::ImageFormat::Png, "a.png"),
+        (image::ImageFormat::Jpeg, "a.jpg"),
+        (image::ImageFormat::WebP, "a.webp"),
+        (image::ImageFormat::Gif, "a.gif"),
+    ] {
+        let path = dir.join(name);
+        image::DynamicImage::ImageRgb8(image::RgbImage::new(64, 48)).save_with_format(&path, format).unwrap();
+        files.push(Arc::new(OnDisk(path)));
+    }
+    let at = egui::Event::PointerMoved(egui::pos2(100.0, 500.0));
+    u.frame_raw(egui::RawInput { events: vec![at], dropped_files: files, ..Default::default() });
+    assert_eq!(u.app.chat.images.len(), 4, "{:?}", u.app.chat.error);
+    assert!(u.app.chat.images.iter().all(|a| a.thumb.is_some()), "each attachment has a preview");
+
+    let review = u.app.chat.agents.review;
+    let press = |u: &mut crate::layers_drag_tests::Ui, key| {
+        let e = |pressed| egui::Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: egui::Modifiers::NONE };
+        u.frame(vec![e(true), e(false)]);
+        u.frame(vec![]);
+    };
+    let tab_to = |u: &mut crate::layers_drag_tests::Ui, name: &str| {
+        let mut seen = Vec::new();
+        for _ in 0..200 {
+            let focused = crate::a11y::focused_name(&u.ctx);
+            if focused == name {
+                return;
+            }
+            seen.push(focused);
+            press(u, egui::Key::Tab);
+        }
+        seen.dedup();
+        seen.truncate(60);
+        panic!("Tab never reaches {name}: {seen:?}");
+    };
+    // F6 moves between the window's regions; Tab then walks the left panel.
+    for _ in 0..6 {
+        press(&mut u, egui::Key::F6);
+        if u.app.ui.nav.region == crate::a11y::Region::Layers {
+            break;
+        }
+    }
+    tab_to(&mut u, "Attach");
+    press(&mut u, egui::Key::Enter);
+    tab_to(&mut u, "Always check with a screenshot");
+    press(&mut u, egui::Key::Enter);
+    assert_ne!(u.app.chat.agents.review, review, "the menu's item ran from the keyboard");
+    let _ = std::fs::remove_dir_all(dir);
+}
