@@ -19,7 +19,7 @@ fn id(v: &Value) -> String {
 #[test]
 fn folders_hold_files_move_and_are_removed_without_losing_one() {
     let f = Fixture::new(|_| {});
-    let ada = Auth::Bearer(f.ada());
+    let ada = f.ada();
     // A file from before there is any folder is at the top level: nothing is migrated.
     let old = id(&ok(&f, &ada, "POST", "/files", Some(json!({"name": "Old"}))));
     assert_eq!(ok(&f, &ada, "GET", "/folders", None), json!({"folders": [], "files": {}}));
@@ -74,7 +74,7 @@ fn folders_hold_files_move_and_are_removed_without_losing_one() {
 #[test]
 fn folders_are_the_account_s_own_and_give_no_access() {
     let f = Fixture::new(|_| {});
-    let (ada, bo) = (Auth::Bearer(f.ada()), Auth::Bearer(f.token("bo")));
+    let (ada, bo) = (f.ada(), f.token("bo"));
     let hers = id(&ok(&f, &ada, "POST", "/folders", Some(json!({"name": "Private"}))));
     let file = id(&ok(&f, &ada, "POST", "/files", Some(json!({"name": "Plan", "folder": hers}))));
     assert_eq!(ok(&f, &bo, "GET", "/folders", None), json!({"folders": [], "files": {}}));
