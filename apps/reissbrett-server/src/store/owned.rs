@@ -55,6 +55,8 @@ pub enum AccountError {
     Forbidden(String),
     /// What was asked is there already (a person with access, an invitation).
     Duplicate(String),
+    /// A folder that holds something was to be removed without saying what becomes of it.
+    NotEmpty { folders: usize, files: usize },
 }
 
 impl Store {

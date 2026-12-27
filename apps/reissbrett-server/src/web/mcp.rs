@@ -28,6 +28,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
+use reissbrett_collab::folders::{Folder, FolderError, Folders};
 use reissbrett_collab_net::hub::HttpResponse;
 use reissbrett_engine::file_access::Roots;
 use reissbrett_mcp::{Headless, Profile, SUPPORTED_VERSIONS, Server};
@@ -59,12 +60,49 @@ pub trait AccountFiles: Send + Sync + 'static {
     /// A new, empty file for `account`.
     fn create(&self, account: &str, name: &str) -> Result<FileRef, String>;
 
+    /// `account`'s folders and which of its files is in which.
+    fn folders(&self, _account: &str) -> Result<Folders, String> {
+        Ok(Folders::default())
+    }
+
+    /// A new folder of `account` in `parent` (`None`: the top level).
+    fn create_folder(&self, _account: &str, _name: &str, _parent: Option<&str>) -> Result<Folder, String> {
+        Err(NO_FOLDERS.into())
+    }
+
+    /// Rename folder `id` of `account`, move it (`Some(None)`: to the top level), or both.
+    fn update_folder(&self, _account: &str, _id: &str, _name: Option<&str>, _parent: Option<Option<&str>>) -> Result<Folder, String> {
+        Err(NO_FOLDERS.into())
+    }
+
+    /// Remove folder `id`; one that holds something only with `move_contents`: the folders and
+    /// files moved to the folder above.
+    fn remove_folder(&self, _account: &str, _id: &str, _move_contents: bool) -> Result<(usize, usize), String> {
+        Err(NO_FOLDERS.into())
+    }
+
+    /// Put `file` into `folder` (`None`: the top level).
+    fn place_file(&self, _account: &str, _file: &str, _folder: Option<&str>) -> Result<(), String> {
+        Err(NO_FOLDERS.into())
+    }
+
     /// The `ws://` invite `account` joins its own file `file` with from this process, where the
     /// server listens at `local`; `hello` is the session's own hello token (`fca_…`, see
     /// [`Accounts::agent_token`]), good again at each reconnect (a link's token can't carry the
     /// `acct.` prefix, so the hub takes this kind of token without it). `file` was checked against
     /// [`AccountFiles::list`].
     fn link(&self, account: &Account, file: &str, local: SocketAddr, hello: &str) -> Result<String, String>;
+}
+
+const NO_FOLDERS: &str = "this server keeps no folders";
+
+/// A refusal of the store as an agent reads it (`what` is what was missing).
+fn said(e: AccountError, what: &str) -> String {
+    match e {
+        AccountError::Missing => format!("there is no such {what}"),
+        AccountError::Limit(m) | AccountError::Refused(m) | AccountError::Forbidden(m) | AccountError::Duplicate(m) => m,
+        AccountError::NotEmpty { folders, files } => FolderError::NotEmpty { folders, files }.to_string(),
+    }
 }
 
 /// The account files of the server's own store: the same files the web API lists, and the join
@@ -89,10 +127,27 @@ impl AccountFiles for StoreFiles {
     }
 
     fn create(&self, account: &str, name: &str) -> Result<FileRef, String> {
-        self.0.with(|s| s.create_account_file(account, name)).map(FileRef::from).map_err(|e| match e {
-            AccountError::Missing => "the file vanished".to_string(),
-            AccountError::Limit(m) | AccountError::Refused(m) | AccountError::Forbidden(m) | AccountError::Duplicate(m) => m,
-        })
+        self.0.with(|s| s.create_account_file(account, name)).map(FileRef::from).map_err(|e| said(e, "file"))
+    }
+
+    fn folders(&self, account: &str) -> Result<Folders, String> {
+        self.0.with(|s| s.account_folders(account))
+    }
+
+    fn create_folder(&self, account: &str, name: &str, parent: Option<&str>) -> Result<Folder, String> {
+        self.0.with(|s| s.create_folder(account, name, parent)).map_err(|e| said(e, "folder"))
+    }
+
+    fn update_folder(&self, account: &str, id: &str, name: Option<&str>, parent: Option<Option<&str>>) -> Result<Folder, String> {
+        self.0.with(|s| s.update_folder(account, id, name, parent)).map_err(|e| said(e, "folder"))
+    }
+
+    fn remove_folder(&self, account: &str, id: &str, move_contents: bool) -> Result<(usize, usize), String> {
+        self.0.with(|s| s.remove_folder(account, id, move_contents)).map_err(|e| said(e, "folder"))
+    }
+
+    fn place_file(&self, account: &str, file: &str, folder: Option<&str>) -> Result<(), String> {
+        self.0.with(|s| s.place_file(account, file, folder)).map_err(|e| said(e, "file"))
     }
 
     fn link(&self, account: &Account, file: &str, local: SocketAddr, hello: &str) -> Result<String, String> {

@@ -8,6 +8,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
+use reissbrett_collab::folders::Folder;
 use reissbrett_mcp::{Backend, Extension, ToolResult};
 use serde_json::{Value, json};
 
@@ -129,8 +130,52 @@ impl AccountTools {
     }
 
     fn list(&self) -> Result<ToolResult, String> {
-        let files: Vec<Value> = self.mine()?.iter().map(file_json).collect();
-        Ok(ToolResult::json(&json!({"files": files})))
+        let tree = self.files.folders(&self.account.id)?;
+        let files: Vec<Value> = self
+            .mine()?
+            .iter()
+            .map(|f| {
+                let mut v = file_json(f);
+                v["folder"] = json!(tree.folder_of(&f.id));
+                v
+            })
+            .collect();
+        let folders: Vec<Value> = tree.folders.iter().map(folder_json).collect();
+        Ok(ToolResult::json(&json!({"files": files, "folders": folders})))
+    }
+
+    fn create_folder(&self, args: &Value) -> Result<ToolResult, String> {
+        let parent = folder_arg(args, "parent")?.flatten();
+        let made = self.files.create_folder(&self.account.id, string_arg(args, "name")?, parent)?;
+        Ok(ToolResult::json(&folder_json(&made)))
+    }
+
+    fn update_folder(&self, args: &Value) -> Result<ToolResult, String> {
+        let name = args.get("name").map(|_| string_arg(args, "name")).transpose()?;
+        let parent = folder_arg(args, "parent")?;
+        if name.is_none() && parent.is_none() {
+            return Err("give a new `name`, a new `parent`, or both".into());
+        }
+        let folder = self.files.update_folder(&self.account.id, string_arg(args, "folder")?, name, parent)?;
+        Ok(ToolResult::json(&folder_json(&folder)))
+    }
+
+    fn delete_folder(&self, args: &Value) -> Result<ToolResult, String> {
+        let id = string_arg(args, "folder")?;
+        let move_contents = match args.get("contents").and_then(Value::as_str) {
+            None | Some("") => false,
+            Some("move") => true,
+            Some(_) => return Err("`contents` can only be \"move\"".into()),
+        };
+        let (folders, files) = self.files.remove_folder(&self.account.id, id, move_contents)?;
+        Ok(ToolResult::json(&json!({"folder": id, "removed": true, "movedFolders": folders, "movedFiles": files})))
+    }
+
+    fn move_file(&self, args: &Value) -> Result<ToolResult, String> {
+        let file = self.file_of(string_arg(args, "file")?)?;
+        let folder = folder_arg(args, "folder")?.ok_or("`folder` is required: a folder id, or null for the top level")?;
+        self.files.place_file(&self.account.id, &file.id, folder)?;
+        Ok(ToolResult::json(&json!({"file": file.id, "folder": folder})))
     }
 
     fn create(&mut self, b: &mut dyn Backend, args: &Value) -> Result<ToolResult, String> {
@@ -139,7 +184,17 @@ impl AccountTools {
         if name.is_empty() {
             return Err("`name` is empty".into());
         }
+        let folder = folder_arg(args, "folder")?.flatten();
+        // Looked for first: a file must not be made and then be somewhere else.
+        if let Some(f) = folder
+            && self.files.folders(&self.account.id)?.get(f).is_none()
+        {
+            return Err("there is no such folder".into());
+        }
         let file = self.files.create(&self.account.id, name)?;
+        if folder.is_some() {
+            self.files.place_file(&self.account.id, &file.id, folder)?;
+        }
         self.open_file(b, &file)
     }
 
@@ -276,6 +331,20 @@ fn file_json(f: &FileRef) -> Value {
     json!({"id": f.id, "name": f.name, "bytes": f.bytes, "updated": f.updated})
 }
 
+fn folder_json(f: &Folder) -> Value {
+    json!({"id": f.id, "name": f.name, "parent": f.parent})
+}
+
+/// A folder argument: `None` when it isn't given, `Some(None)` for `null` (the top level).
+fn folder_arg<'a>(args: &'a Value, key: &str) -> Result<Option<Option<&'a str>>, String> {
+    match args.get(key) {
+        None => Ok(None),
+        Some(Value::Null) => Ok(Some(None)),
+        Some(Value::String(s)) if !s.is_empty() => Ok(Some(Some(s))),
+        Some(_) => Err(format!("`{key}` must be a folder id, or null for the top level")),
+    }
+}
+
 fn string_arg<'a>(args: &'a Value, key: &str) -> Result<&'a str, String> {
     args.get(key).and_then(Value::as_str).ok_or_else(|| format!("`{key}` is required (a string)"))
 }
@@ -301,7 +370,7 @@ impl Extension for AccountTools {
             definition(
                 "list_files",
                 "List files",
-                "The files in the signed-in account: {files: [{id, name, bytes, updated}]}. Open one with open_file.",
+                "The files in the signed-in account and its folders: {files: [{id, name, bytes, updated, folder}], folders: [{id, name, parent}]} (`folder` and `parent` are folder ids; null: the top level). Open a file with open_file.",
                 json!({}),
                 &[],
                 true,
@@ -310,8 +379,40 @@ impl Extension for AccountTools {
                 "create_file",
                 "Create file",
                 "Make a new, empty file in the account and open it (like open_file). The people who have the file open see it appear.",
-                json!({"name": {"type": "string", "description": "The file's name"}}),
+                json!({"name": {"type": "string", "description": "The file's name"}, "folder": {"type": ["string", "null"], "description": "The folder to make it in (an id from list_files); default the top level"}}),
                 &["name"],
+                false,
+            ),
+            definition(
+                "create_folder",
+                "Create folder",
+                "Make a folder in the account: {id, name, parent}. Folders are the account's own way of arranging its file list; they change no file and no one's access.",
+                json!({"name": {"type": "string", "description": "The folder's name"}, "parent": {"type": ["string", "null"], "description": "The folder it goes in; default the top level"}}),
+                &["name"],
+                false,
+            ),
+            definition(
+                "update_folder",
+                "Rename or move folder",
+                "Give a folder a new name, move it into another folder (`parent`: its id, or null for the top level), or both. A folder can't be moved into itself or a folder inside it.",
+                json!({"folder": {"type": "string", "description": "A folder id from list_files"}, "name": {"type": "string"}, "parent": {"type": ["string", "null"]}}),
+                &["folder"],
+                false,
+            ),
+            definition(
+                "delete_folder",
+                "Delete folder",
+                "Remove a folder. One that holds something is refused unless `contents` is \"move\": its folders and files then go to the folder above. No file is ever deleted.",
+                json!({"folder": {"type": "string", "description": "A folder id from list_files"}, "contents": {"type": "string", "enum": ["move"]}}),
+                &["folder"],
+                false,
+            ),
+            definition(
+                "move_file",
+                "Move file to folder",
+                "Put one of the account's files into a folder (`folder`: its id, or null for the top level). The file keeps its id, links and who has access.",
+                json!({"file": {"type": "string", "description": "A file id from list_files"}, "folder": {"type": ["string", "null"]}}),
+                &["file", "folder"],
                 false,
             ),
             definition(
@@ -367,6 +468,10 @@ impl Extension for AccountTools {
         let r = match name {
             "list_files" => self.list(),
             "create_file" => self.create(backend, args),
+            "create_folder" => self.create_folder(args),
+            "update_folder" => self.update_folder(args),
+            "delete_folder" => self.delete_folder(args),
+            "move_file" => self.move_file(args),
             "open_file" => self.open(backend, args),
             "resolve_link" => self.resolve_link(backend, args),
             "close_file" => self.close(backend, args),

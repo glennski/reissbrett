@@ -248,6 +248,8 @@ mod dst_crash_tests;
 #[cfg(test)]
 mod e2e_tests;
 #[cfg(test)]
+mod folders_tests;
+#[cfg(test)]
 mod hardening_tests;
 #[cfg(test)]
 mod idle_io_tests;
