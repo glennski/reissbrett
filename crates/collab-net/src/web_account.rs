@@ -5,7 +5,7 @@
 //! server gave for the session. A `401` means the sign-in is over: the page goes to `/login` and
 //! comes back to where it was.
 
-use reissbrett_engine::live::{AccessReq, FilesReply, FilesReq, cover_answer_from_json, cover_request_body, cover_version_from_json};
+use reissbrett_engine::live::{AccessReq, FilesReply, FilesReq, cover_answer_from_json, cover_request_body, cover_version_from_json, folder_tree};
 use wasm_bindgen::{JsCast as _, JsValue};
 use wasm_bindgen_futures::JsFuture;
 use web_sys::{Headers, RequestCache, RequestCredentials, RequestInit, RequestMode, Response};
@@ -94,7 +94,28 @@ pub async fn ticket() -> Result<String, String> {
 pub async fn files(req: FilesReq) -> Result<FilesReply, String> {
     match req {
         FilesReq::Import { .. } => Err("putting a file from a computer in your account needs the desktop app".into()),
-        FilesReq::List => Ok(FilesReply::Files(account::files(&through(call("GET", "/files", None, None).await?)?)?)),
+        FilesReq::List => {
+            let files = account::files(&through(call("GET", "/files", None, None).await?)?)?;
+            // A server from before folders answers 404: the list is then just the files.
+            let tree = call("GET", "/folders", None, None).await.and_then(through).and_then(|body| folder_tree(&body));
+            Ok(match tree {
+                Ok(tree) => FilesReply::Listing(files, tree),
+                Err(_) => FilesReply::Files(files),
+            })
+        }
+        FilesReq::Folders => {
+            let answer = call("GET", "/folders", None, None).await?;
+            if answer.status == 404 {
+                return Ok(FilesReply::Folders(None));
+            }
+            Ok(FilesReply::Folders(Some(folder_tree(&through(answer)?)?)))
+        }
+        folder @ (FilesReq::FolderCreate { .. } | FilesReq::FolderUpdate { .. } | FilesReq::FolderRemove { .. } | FilesReq::Move { .. }) => {
+            let (method, path, body) = folder.folder_http().ok_or("that isn't a request about folders")?;
+            let token = csrf().await?;
+            let text = through(call(method, &path, body.map(|b| b.to_string()), Some(&token)).await?)?;
+            folder.folder_reply(&text)
+        }
         FilesReq::Create { name } => {
             let body = serde_json::json!({"name": name}).to_string();
             let token = csrf().await?;

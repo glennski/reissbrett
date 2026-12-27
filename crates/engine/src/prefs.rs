@@ -96,6 +96,10 @@ pub struct Prefs {
     /// Recently opened or saved files, newest first (File ▸ Open recent; at most
     /// [`cmd::file::MAX_RECENT`]).
     pub recent_files: Vec<String>,
+    /// The app's folders for files on this computer (`folders.*`): which path is in which. Nothing
+    /// on disk is moved.
+    #[serde(skip_serializing_if = "reissbrett_collab::folders::Folders::is_unused", deserialize_with = "crate::folders::read")]
+    pub local_folders: reissbrett_collab::folders::Folders,
     /// The files open when the desktop app last quit, in tab order: the next start opens them again
     /// ([`Session::reopen_files`](crate::Session::reopen_files)).
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -204,6 +208,7 @@ impl Default for Prefs {
             plugin_directory: None,
             publish_server: live::DEFAULT_SERVER.into(),
             recent_files: Vec::new(),
+            local_folders: Default::default(),
             open_files: Vec::new(),
             front_file: None,
             file_views: Vec::new(),

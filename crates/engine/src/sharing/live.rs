@@ -65,6 +65,7 @@ mod account;
 mod branches;
 mod cover;
 mod events;
+mod folders;
 mod host;
 mod join;
 mod link;
@@ -80,6 +81,7 @@ pub use cover::{
     COVER_PX, CoverRender, MAX_COVER_BYTES, MAX_COVER_SIDE, answer_from_json as cover_answer_from_json, cover_area, png_size as cover_png_size,
     render as render_cover, request_body as cover_request_body, version_from_json as cover_version_from_json,
 };
+pub use folders::folder_tree;
 use host::unavailable;
 pub use host::{MAX_REPORT, hosting_json, with_key};
 pub(crate) use host::{clean_shared, share_answer};

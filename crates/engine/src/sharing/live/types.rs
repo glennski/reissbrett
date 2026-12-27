@@ -396,6 +396,28 @@ pub enum FilesReq {
     },
     /// Who has access to a file, and changing it ([`AccessReq`]).
     Access(AccessReq),
+    /// The account's folders and which file is in which ([`FilesReq::folder_http`]).
+    Folders,
+    FolderCreate {
+        name: String,
+        parent: Option<String>,
+    },
+    /// Rename a folder, move it (`Some(None)`: to the top level), or both.
+    FolderUpdate {
+        id: String,
+        name: Option<String>,
+        parent: Option<Option<String>>,
+    },
+    /// Remove a folder; one that holds something only with `move_contents`.
+    FolderRemove {
+        id: String,
+        move_contents: bool,
+    },
+    /// Put a file into a folder (`None`: the top level).
+    Move {
+        file: String,
+        folder: Option<String>,
+    },
 }
 
 /// What the server says of a file's cover ([`FilesReq::Cover`]).
@@ -434,6 +456,13 @@ pub enum AccessReq {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FilesReply {
     Files(Vec<AccountFile>),
+    /// The answer to [`FilesReq::List`] from a server that keeps folders: the files, and the
+    /// folders they are in.
+    Listing(Vec<AccountFile>, reissbrett_collab::folders::Folders),
+    /// The answer to [`FilesReq::Folders`] (`None`: the server keeps none).
+    Folders(Option<reissbrett_collab::folders::Folders>),
+    /// The folder that was made or changed.
+    Folder(reissbrett_collab::folders::Folder),
     /// The file that was made or renamed.
     File(AccountFile),
     /// A file was removed.

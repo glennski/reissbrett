@@ -41,6 +41,8 @@ pub struct Signed {
     pub listed: Option<u64>,
     /// The server couldn't be reached at the last request: `files` is the list kept from earlier.
     pub offline: bool,
+    /// The folders as the server last listed them; `None`: not asked yet, or it keeps none.
+    pub folders: Option<reissbrett_collab::folders::Folders>,
 }
 
 /// A file id as servers make them (and nothing a link could be bent with).
@@ -69,6 +71,7 @@ impl Session {
             id: String::new(),
             listed: None,
             offline: false,
+            folders: None,
         });
     }
 
@@ -131,7 +134,7 @@ impl Session {
         let Some(a) = &self.live.account else { return Value::Null };
         // Not asked yet (nothing to show, not even a list kept from earlier): null, not empty.
         let files = a.files.as_ref().map(|_| self.unified_rows().into_iter().map(|r| json!(r)).collect::<Vec<_>>());
-        json!({
+        let mut v = json!({
             "server": a.server,
             "host": server_host(&a.server),
             "name": a.name,
@@ -141,7 +144,11 @@ impl Session {
             "desktop": a.desktop,
             "online": !a.offline,
             "listedAt": a.listed,
-        })
+        });
+        if let (Some(views), Some(o)) = (self.account_folder_views(), v.as_object_mut()) {
+            o.insert("folders".into(), Value::Array(views));
+        }
+        v
     }
 
     /// After a server's answer: the file `file` (as it is now) leads the list.
@@ -178,6 +185,7 @@ pub(crate) fn page_status(s: &Session) -> Option<Value> {
         o.insert("signedIn".into(), json!(true));
         o.insert("connected".into(), json!(true));
         // The listing is `account.files.list`'s; here only how many.
+        o.remove("folders");
         let n = o.get("files").and_then(Value::as_array).map(Vec::len);
         o.insert("files".into(), json!(n));
     }
@@ -194,7 +202,16 @@ fn list(s: &mut Session, p: &Value) -> Result<Value> {
     if !refresh {
         return Ok(s.account_json());
     }
-    match s.account_ask(FilesReq::List) {
+    let listed = s.account_ask(FilesReq::List).map(|reply| match reply {
+        FilesReply::Listing(files, tree) => {
+            if let Some(a) = s.live.account.as_mut() {
+                a.folders = Some(tree);
+            }
+            FilesReply::Files(files)
+        }
+        other => other,
+    });
+    match listed {
         Ok(FilesReply::Files(files)) => {
             let files: Vec<AccountFile> =
                 files.into_iter().filter(|f| valid_id(&f.id)).map(|f| AccountFile { name: clean_name(&f.name), ..f }).collect();
@@ -271,6 +288,10 @@ fn create(s: &mut Session, p: &Value) -> Result<Value> {
         Some(v) => v.as_bool().ok_or_else(|| bad(CMD, "`open` must be true or false"))?,
     };
     let name = string(p, "name").map(|n| clean_name(&n)).filter(|n| !n.is_empty()).unwrap_or_else(|| "Untitled".to_string());
+    let folder = crate::folders::target(CMD, p, "folder")?.flatten();
+    if folder.as_deref().is_some_and(|f| !valid_id(f)) {
+        return Err(bad(CMD, "`folder` must be the id of one of your folders (`account.folders.list`)"));
+    }
     let file = match s.account_ask(FilesReq::Create { name: name.clone() }) {
         Ok(FilesReply::File(file)) => file,
         Ok(_) => return Err(EngineError::Other("the server answered something else".into())),
@@ -287,8 +308,18 @@ fn create(s: &mut Session, p: &Value) -> Result<Value> {
     }
     let id = file.id.clone();
     s.account_listed(file);
+    // The file is made either way: a move that fails is said, and it is at the top level.
+    let problem = match folder.as_deref().map(|f| s.place_account_file(&id, Some(f))) {
+        Some(Err(EngineError::Waiting)) => return Err(EngineError::Waiting),
+        Some(Err(e)) => Some(e.to_string()),
+        _ => None,
+    };
     let opened = if to_open { Some(join(s, CMD, &id)?) } else { None };
-    Ok(json!({"id": id, "opened": opened}))
+    let mut v = json!({"id": id, "opened": opened});
+    if let (Some(why), Some(o)) = (problem, v.as_object_mut()) {
+        o.insert("folderProblem".into(), json!(why));
+    }
+    Ok(v)
 }
 
 fn rename(s: &mut Session, p: &Value) -> Result<Value> {
@@ -356,6 +387,7 @@ pub fn specs() -> Vec<CommandSpec> {
     list.extend(super::link::specs());
     list.extend(super::unified::specs());
     list.extend(super::cover::specs());
+    list.extend(super::folders::specs());
     list
 }
 
@@ -364,14 +396,14 @@ fn files_specs() -> Vec<CommandSpec> {
         spec!(
             "account.files.list",
             "Your account's files",
-            "{refresh? (default true; false: no network, the list as it was last asked, files null before that)} → {server, host, name, email, files: [{id, name, bytes, updated (seconds since 1970), session, document (the live session and open document it is in now, or null)}], problem}: asks the server for the files of the signed-in account, the last changed first. Runs without waiting in the app; the browser can't wait for the server, so there only the app's own home screen asks (`refresh: false` reads what it learned)",
+            "{refresh? (default true; false: no network, the list as it was last asked, files null before that)} → {server, host, name, email, files: [{id, name, bytes, updated (seconds since 1970), folder? (the folder it is in; none: the top level), session, document (the live session and open document it is in now, or null)}], folders? (as `account.folders.list` answers them; none: the server keeps none), problem}: asks the server for the files of the signed-in account, the last changed first. Runs without waiting in the app; the browser can't wait for the server, so there only the app's own home screen asks (`refresh: false` reads what it learned)",
             false,
             list
         ),
         spec!(
             "account.files.create",
             "New file in your account",
-            "{name? (default Untitled), open? (default true)} → {id, opened}: makes an empty file in the account and, unless `open` is false, opens it as `account.files.open` does (`opened` is that result)",
+            "{name? (default Untitled), open? (default true), folder? (a folder id; default the top level)} → {id, opened, folderProblem?}: makes an empty file in the account and, unless `open` is false, opens it as `account.files.open` does (`opened` is that result). Without the server the file is made here, at the top level",
             false,
             create
         ),

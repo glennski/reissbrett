@@ -127,6 +127,7 @@ mod derived;
 mod doc_state;
 mod error;
 mod file_views;
+mod folders;
 mod prefs;
 mod reopen;
 mod session;

@@ -131,6 +131,9 @@ pub struct Row {
     pub draft: bool,
     /// When the server last confirmed everything this computer has of it (0: never or not now).
     pub synced: u64,
+    /// The folder it is in (`None`: the top level).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub folder: Option<String>,
     pub session: Option<SessionId>,
     pub document: Option<usize>,
 }
@@ -204,6 +207,7 @@ impl Session {
                     id: i.id,
                     listed: None,
                     offline: false,
+                    folders: None,
                 });
                 self.unified_attach();
             }
@@ -251,6 +255,7 @@ impl Session {
             };
             a.files = v["files"].as_array().map(|l| l.iter().filter_map(file).filter(|f| super::account::valid_id(&f.id)).collect());
             a.listed = v["listed"].as_u64();
+            a.folders = v.get("folders").and_then(|f| super::folders::folder_tree(&f.to_string()).ok());
             a.offline = true;
         }
         self.unified_evict();
@@ -260,7 +265,10 @@ impl Session {
     fn unified_keep_list(&self, files: &[AccountFile]) {
         let Some((store, scope)) = self.unified_store() else { return };
         let at = self.live.account.as_ref().and_then(|a| a.listed).unwrap_or_else(now);
-        let list = json!({"listed": at, "files": files.iter().map(|f| json!({"id": f.id, "name": f.name, "bytes": f.bytes, "updated": f.updated})).collect::<Vec<_>>()});
+        let mut list = json!({"listed": at, "files": files.iter().map(|f| json!({"id": f.id, "name": f.name, "bytes": f.bytes, "updated": f.updated})).collect::<Vec<_>>()});
+        if let Some(tree) = self.account_folders() {
+            list["folders"] = json!(tree);
+        }
         if let Err(e) = store.put(&scope, "", Part::List, list.to_string().as_bytes()) {
             log::warn!("local copies: couldn't keep the list of files: {e}");
         }
@@ -393,6 +401,7 @@ impl Session {
                     local: meta.is_some(),
                     draft: false,
                     synced: meta.map_or(0, |m| m.synced),
+                    folder: a.folders.as_ref().and_then(|t| t.folder_of(&f.id)).map(str::to_string),
                     session: session.map(|l| l.id),
                     document: session.and_then(doc_of),
                 }
@@ -411,6 +420,7 @@ impl Session {
                     local: true,
                     draft: true,
                     synced: 0,
+                    folder: None,
                     session: None,
                     document: doc,
                 },
