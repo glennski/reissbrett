@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.23.0] - unreleased
+
+### Added
+
+### Changed
+
+### Fixed
+
 ## [0.22.0] - 2026-12-27
 
 Version 0.22.0 makes a coding agent build a design the way it was drawn. Until now an agent that was
