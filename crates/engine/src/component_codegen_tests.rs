@@ -261,6 +261,27 @@ fn flutter_variant_sets_share_one_enum() {
 }
 
 #[test]
+fn a_swapped_instance_keeps_its_variant_in_react() {
+    let mut s = Session::new();
+    let frame = |s: &mut Session, y: f64, name: &str| idv(&ex(s, "frame.create", json!({"x": 0, "y": y, "width": 80, "height": 40, "name": name})));
+    let body = |s: &mut Session, y: f64, name: &str| {
+        let f = frame(s, y, name);
+        idv(&ex(s, "component.create", json!({"ids": [f]})))
+    };
+    let (plain, source) = (body(&mut s, 400.0, "Mode=Formatted"), body(&mut s, 500.0, "Mode=Markdown"));
+    let set = idv(&ex(&mut s, "component.combineVariants", json!({"ids": [plain, source]})));
+    ex(&mut s, "node.set", json!({"id": set, "props": {"name": "Body"}}));
+    let f = frame(&mut s, 0.0, "Editor");
+    let nested = idv(&ex(&mut s, "instance.create", json!({"component": plain, "x": 0, "y": 0, "parent": f})));
+    let editor = idv(&ex(&mut s, "component.create", json!({"ids": [f]})));
+    ex(&mut s, "component.addProperty", json!({"id": editor, "name": "View", "type": "instanceSwap", "default": plain, "layer": nested}));
+    let i = idv(&ex(&mut s, "instance.create", json!({"component": editor, "x": 0, "y": 100})));
+    assert_eq!(component_code(&mut s, i, "react")["usage"], "<Editor />\n");
+    ex(&mut s, "instance.setProperties", json!({"ids": [i], "properties": {"View": source}}));
+    assert_eq!(component_code(&mut s, i, "react")["usage"], "<Editor view={<Body mode=\"Markdown\" />} />\n");
+}
+
+#[test]
 fn instance_swap_properties_take_views() {
     let mut s = Session::new();
     let icon = |s: &mut Session, name: &str, x: f64| {

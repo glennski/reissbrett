@@ -669,6 +669,24 @@ pub fn usage(doc: &Document, id: NodeId, lang: CodeLang, depth: usize) -> Option
     usage_with_styles(doc, id, lang, depth, false).map(|(code, _)| code)
 }
 
+/// The nested instance of instance `id` that shows its swap property `prop`.
+fn swapped_layer(doc: &Document, id: NodeId, prop: &str) -> Option<NodeId> {
+    let mut stack = doc.node(id)?.children.clone();
+    while let Some(l) = stack.pop() {
+        let n = doc.node(l)?;
+        if matches!(n.kind, NodeKind::Instance { .. }) {
+            // The binding sits on the main's layer this one copies. A nested instance's own
+            // layers answer to its component's properties, not ours.
+            if n.source.and_then(|x| doc.node(x)).and_then(|m| m.prop_refs.get("mainComponent")).is_some_and(|p| p == prop) {
+                return Some(l);
+            }
+            continue;
+        }
+        stack.extend(n.children.iter().copied());
+    }
+    None
+}
+
 /// `usage` and the CSS generated for the slot content it carries (the caller's stylesheet needs
 /// those rules; `usage` alone drops them at a snippet boundary).
 pub(crate) fn usage_with_styles(doc: &Document, id: NodeId, lang: CodeLang, depth: usize, tailwind: bool) -> Option<(String, String)> {
@@ -698,7 +716,10 @@ pub(crate) fn usage_with_styles(doc: &Document, id: NodeId, lang: CodeLang, dept
         if *v == p.default || (p.kind == ParamKind::InstanceSwap && id_of(v) == id_of(&p.default)) {
             continue;
         }
-        let expr = value_expr(doc, &c, p, v, lang);
+        // React writes a swapped instance as its own call, so its variant and texts come with it.
+        let shown =
+            (lang == CodeLang::React && p.kind == ParamKind::InstanceSwap).then(|| swapped_layer(doc, id, &p.prop)).flatten().map(|l| json!(l));
+        let expr = value_expr(doc, &c, p, shown.as_ref().unwrap_or(v), lang);
         let plain = matches!(p.kind, ParamKind::Text | ParamKind::Variant(_)) && !expr.contains('\\');
         args.push((&p.ident, expr, plain));
     }

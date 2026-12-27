@@ -26,6 +26,8 @@ use crate::{Result, Session, bad, spec};
 const DEFAULT_BYTES: usize = 60_000;
 /// The most screens, components and flows listed in an overview.
 const MAX_LISTED: usize = 300;
+/// The screens a flow lists however many flows there are.
+const MIN_FLOW_SCREENS: usize = 8;
 
 // ---------------------------------------------------------------- formats
 
@@ -667,6 +669,12 @@ pub(crate) fn interactions_on(doc: &Document, n: NodeId) -> Vec<Value> {
                         if let Some(set) = crate::components::variant_set(doc, d).and_then(|s| doc.node(s)) {
                             v["to"]["component"] = json!({"id": set.id, "name": set.name});
                         }
+                    } else if dest_role(a) == "overlay" && in_component(doc, d) {
+                        // An overlay shows its target alone: a main kept in a gallery is not the
+                        // gallery.
+                        v["to"]["component"] = json!({"id": d, "name": target.name});
+                    } else if dest_role(a) == "overlay" {
+                        v["to"]["screen"] = json!({"id": d, "name": target.name});
                     } else {
                         v["to"]["screen"] = screen_of(doc, d);
                     }
@@ -724,18 +732,29 @@ fn screen_of(doc: &Document, id: NodeId) -> Value {
     found.map_or(Value::Null, |(id, name)| json!({"id": id, "name": name}))
 }
 
-/// The flows of the file: named starting points with the screens reached from them by navigating.
-fn flows_overview(doc: &Document) -> Vec<Value> {
+/// The flows of the file (of `only` that page): named starting points with the screens reached from
+/// them by navigating. With a `budget`, the flows share it, so a file of many long flows stays
+/// small; a flow that lists fewer than it reaches says how many in `screenCount`.
+fn flows_overview(doc: &Document, only: Option<NodeId>, budget: Option<usize>) -> Vec<Value> {
     let mut out = Vec::new();
-    for page in &doc.pages {
+    let pages = || doc.pages.iter().filter(move |p| only.is_none_or(|o| o == **p));
+    let flows: usize = pages().filter_map(|p| doc.node(*p)).map(|p| if let NodeKind::Page { flows, .. } = &p.kind { flows.len() } else { 0 }).sum();
+    let share = budget.map_or(usize::MAX, |b| (b / flows.max(1)).max(MIN_FLOW_SCREENS));
+    for page in pages() {
         let Some(NodeKind::Page { flows, .. }) = doc.node(*page).map(|p| &p.kind) else { continue };
         for f in flows {
-            let screens: Vec<Value> = reachable(doc, f.start)
+            let reached = reachable(doc, f.start);
+            let count = reached.len();
+            let screens: Vec<Value> = reached
                 .into_iter()
+                .take(share)
                 .filter_map(|(id, overlay)| {
                     let mut v = json!({"id": id, "name": doc.node(id)?.name});
                     if overlay {
                         v["role"] = json!("overlay");
+                    }
+                    if in_component(doc, id) {
+                        v["component"] = json!(true);
                     }
                     let mark = crate::implementation::of(doc, id);
                     if mark != crate::implementation::UNMARKED {
@@ -749,6 +768,9 @@ fn flows_overview(doc: &Document) -> Vec<Value> {
                 "start": {"id": f.start, "name": doc.node(f.start).map(|n| n.name.clone()).unwrap_or_default()},
                 "screens": screens,
             });
+            if count > share {
+                v["screenCount"] = json!(count);
+            }
             if !f.description.is_empty() {
                 v["description"] = json!(f.description);
             }
@@ -773,8 +795,11 @@ fn reachable(doc: &Document, start: NodeId) -> Vec<(NodeId, bool)> {
             let Some(node) = doc.node(n) else { continue };
             for inter in crate::proto_run::played(doc, node).iter() {
                 for a in reissbrett_doc::proto::walk(&inter.actions) {
-                    let Some(id) = leads_to(a).and_then(|d| screen_of(doc, d).get("id").and_then(Value::as_u64)).map(NodeId) else { continue };
                     let overlay = dest_role(a) == "overlay";
+                    // An overlay is its target; a navigation goes to the screen the target is on.
+                    let shown =
+                        |d: NodeId| if overlay { doc.node(d).map(|_| d) } else { screen_of(doc, d).get("id").and_then(Value::as_u64).map(NodeId) };
+                    let Some(id) = leads_to(a).and_then(shown) else { continue };
                     match seen.iter_mut().find(|(s, _)| *s == id) {
                         Some((_, only_overlay)) => *only_overlay &= overlay,
                         None => seen.push((id, overlay)),
@@ -877,7 +902,7 @@ fn overview(s: &mut Session, p: &Value) -> Result<Value> {
         .take(MAX_LISTED)
         .map(|(g, frames)| json!({"group": g, "frames": frames.iter().filter_map(|f| doc.node(*f).map(|n| json!({"id": f, "name": n.name, "viewport": crate::responsive::viewport_of(n), "width": n.width}))).collect::<Vec<_>>()}))
         .collect();
-    let mut flows = flows_overview(doc);
+    let mut flows = flows_overview(doc, only_page, Some(MAX_LISTED));
     if skip {
         for f in &mut flows {
             if let Some(screens) = f.get_mut("screens").and_then(Value::as_array_mut) {
@@ -1065,7 +1090,7 @@ fn facts(s: &mut Session, id: NodeId) -> Result<Value> {
             }
         }
     }
-    let flows: Vec<Value> = flows_overview(doc)
+    let flows: Vec<Value> = flows_overview(doc, None, None)
         .into_iter()
         .filter(|f| f.get("screens").and_then(Value::as_array).is_some_and(|l| l.iter().any(|s| s.get("id").and_then(Value::as_u64) == Some(id.0))))
         .map(|f| json!({"name": f.get("name"), "start": f.get("start")}))

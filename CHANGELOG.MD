@@ -216,6 +216,14 @@ The server also stops filling its memory and keeps backups of its own data. This
   of characters links to, with its size, line height, letter spacing and fill, also in scaled
   instances. Formatting at the text cursor changes only the style run the cursor is in, and a new
   colour for stacked fills keeps the other fills. (RSB-10)
+- **A swapped component lost its variant in React code.** A screen that puts another variant into a
+  component's swap property (a Markdown view in place of the formatted one) was written with the
+  default variant. The call now names the variant and its texts. (RSB-1)
+- **An overlay kept in a gallery showed the gallery as a screen.** A flow now lists the overlay
+  itself, marked as a component where it is one. (RSB-9)
+- **The overview of a large file was not small.** Its flows share a limit of listed screens; a flow
+  that shows fewer says how many it reaches (`screenCount`), and `page` lists only that page's
+  flows.
 - **Component code showed layers a variant doesn't have.** A layer that only some variants have (a
   check mark, a badge, a hint) is now hidden in the others, or written hidden and shown in the
   variant that has it; a text or vector that differs between variants is one layer each. (RSB-4)

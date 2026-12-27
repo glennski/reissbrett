@@ -184,6 +184,43 @@ fn a_flow_holds_the_screens_and_overlays_it_reaches_and_no_gallery() {
 }
 
 #[test]
+fn an_overlay_kept_in_a_gallery_is_listed_itself_not_the_gallery() {
+    let mut s = Session::new();
+    let (home, btn, _) = screens(&mut s);
+    let gallery = idv(&ex(&mut s, "frame.create", json!({"x": 1800, "y": 0, "width": 390, "height": 600, "name": "Masters"})));
+    let f = idv(&ex(&mut s, "frame.create", json!({"x": 0, "y": 0, "width": 200, "height": 80, "parent": gallery, "name": "Composer"})));
+    let composer = idv(&ex(&mut s, "component.create", json!({"ids": [f]})));
+    ex(&mut s, "proto.interaction.add", json!({"id": btn, "action": {"type": "openOverlay", "dest": composer}}));
+    ex(&mut s, "proto.flow.add", json!({"start": home, "name": "Main"}));
+
+    let flow = ex(&mut s, "dev.overview", json!({}))["flows"][0]["screens"].clone();
+    let names: Vec<&str> = flow.as_array().into_iter().flatten().filter_map(|v| v["name"].as_str()).collect();
+    assert_eq!(names, ["Home", "Composer"], "{flow}");
+    assert_eq!(flow[1]["component"], true, "{flow}");
+    let to = ex(&mut s, "dev.screen", json!({"id": home}))["facts"]["prototype"]["outgoing"][0]["do"][0]["to"].clone();
+    assert!(to.get("screen").is_none() && to["component"]["id"] == json!(composer), "{to}");
+}
+
+#[test]
+fn many_long_flows_keep_the_overview_small_and_say_what_they_left_out() {
+    let mut s = Session::new();
+    let (home, _, _) = screens(&mut s);
+    // Forty screens, each reached from Home and each the start of its own flow back to it.
+    for i in 0..40 {
+        let f = idv(&ex(&mut s, "frame.create", json!({"x": 1200 + i * 400, "y": 0, "width": 390, "height": 600, "name": format!("Step {i}")})));
+        let go = idv(&ex(&mut s, "frame.create", json!({"x": 0, "y": i * 14, "width": 40, "height": 12, "parent": home})));
+        ex(&mut s, "proto.interaction.add", json!({"id": go, "action": {"type": "navigate", "dest": f}}));
+        ex(&mut s, "proto.interaction.add", json!({"id": f, "action": {"type": "navigate", "dest": home}}));
+        ex(&mut s, "proto.flow.add", json!({"start": f, "name": format!("Flow {i}")}));
+    }
+    let flows = ex(&mut s, "dev.overview", json!({}))["flows"].clone();
+    let listed = flows[0]["screens"].as_array().map_or(0, Vec::len);
+    assert!(flows[0]["screenCount"].as_u64().is_some_and(|n| n > listed as u64), "{flows}");
+    ex(&mut s, "page.add", json!({"name": "Empty"}));
+    assert_eq!(ex(&mut s, "dev.overview", json!({"page": "Empty"}))["flows"], json!([]), "a page's overview has its own flows");
+}
+
+#[test]
 fn tokens_come_in_the_format_asked_for() {
     let mut s = Session::new();
     ex(&mut s, "variable.createCollection", json!({"name": "Brand"}));
