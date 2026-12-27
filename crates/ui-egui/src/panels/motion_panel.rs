@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use egui::accesskit::Role;
 use egui::{
-    Align, Align2, Context, CornerRadius, Event, Frame, Id, Key, Layout, Margin, Modifiers, Painter, Pos2, Rect, Response, Sense, Shape, Stroke, Ui,
+    Align, Align2, Context, CornerRadius, Event, Id, Key, Layout, Margin, Modifiers, Painter, Pos2, Rect, Response, Sense, Shape, Stroke, Ui,
     UiBuilder, pos2, vec2,
 };
 use reissbrett_doc::{Document, Keyframe, MotionClip, MotionProp, MotionTrack, MotionTrackState, MotionValue, NodeId};
@@ -27,6 +27,7 @@ use crate::i18n::{tr, trf, trn};
 use crate::icons::{self, Icon};
 use crate::motion_easing::{self, EasingUi, Preset, Target};
 use crate::right::{menu_check, menu_item, menu_popup};
+use crate::shell::panel::Under;
 use crate::theme::{self, Tokens, regular, semibold};
 use crate::widgets::{self, FieldEdit, Lead};
 use crate::{FigApp, a11y::Region};
@@ -34,7 +35,7 @@ use crate::{FigApp, a11y::Region};
 /// The dock's height (the design's reference: 320).
 const DOCK_H: f32 = 320.0;
 /// The gap between the floating dock and the window's edges.
-const DOCK_GAP: f32 = 12.0;
+pub(crate) const DOCK_GAP: f32 = 12.0;
 /// The most the time axis zooms in: the whole clip over this many axis widths.
 const ZOOM_MAX: f32 = 40.0;
 /// What the dock keeps at the least, in a window too short for its full height.
@@ -490,41 +491,31 @@ fn tick_label(at: f64, step: f64) -> String {
     if step >= 1000.0 { format!("{} s", (at / 1000.0).round() as u64) } else { format!("{} ms", at.round() as u64) }
 }
 
-/// Draw the timeline when `allowed` (the interface is shown, the window wide enough) and open;
-/// otherwise end playback and the preview. Runs before the canvas draws, so the canvas gets this
-/// frame's playhead.
-pub fn show(app: &mut FigApp, ui: &mut Ui, allowed: bool) {
+/// Whether the dock shows: it is open and `allowed` (the interface is shown, the window wide
+/// enough).
+pub(crate) fn wanted(app: &FigApp, allowed: bool) -> bool {
+    allowed && app.ui.motion.open && app.session.ds().is_ok()
+}
+
+/// Draw the timeline in `column`, the dock's place under the canvas; without one end playback and
+/// the preview. Runs before the canvas draws, so the canvas gets this frame's playhead.
+pub(crate) fn show(app: &mut FigApp, ui: &mut Ui, column: Option<Rect>, under: Under) {
     let ctx = ui.ctx().clone();
     let Ok((uid, doc)) = app.session.ds().map(|d| (d.uid, d.doc.clone())) else {
         app.ui.motion.stop();
         return;
     };
     app.ui.motion.sync(uid, &doc);
-    if !allowed || !app.ui.motion.open {
+    let Some(column) = column.filter(|_| app.ui.motion.open) else {
         app.ui.motion.stop();
         return;
-    }
+    };
     tick(app, &ctx, &doc);
-    let t = Tokens::get(&ctx);
     // The dock floats like the side panels: glass over a blurred canvas, 12 from the window on
     // the left, right and below, rounded like them, no carrier strip under it (RSB-176).
-    let inset = DOCK_GAP;
-    let page_bg = crate::canvas::page_background(app, &ctx, &t);
-    let behind = crate::canvas::backdrop(app, ctx.pixels_per_point());
-    let height = dock_height(ui.available_height());
-    let margin = Margin { left: inset as i8, right: inset as i8, top: 0, bottom: inset as i8 };
-    let dock = egui::Panel::bottom("motion_timeline")
-        .resizable(false)
-        .exact_size(height + inset)
-        .show_separator_line(false)
-        .frame(Frame::NONE.inner_margin(margin))
-        .show(ui, |ui| {
-            let surface = crate::app::pane_surface(app, ui, &t);
-            body(app, ui);
-            theme::round_corners_over(ui.painter(), surface, f32::from(theme::RADIUS_PANEL), page_bg, behind, Some(&t));
-        })
-        .response
-        .rect;
+    let inset = DOCK_GAP as i8;
+    let margin = Margin { left: inset, right: inset, top: 0, bottom: inset };
+    crate::shell::panel::pane(app, ui, "motion_timeline", column, margin, under, body);
     // The easing popover belongs to the selected keyframe: another selection closes it.
     let stale = app.ui.motion.easing.open.as_ref().is_some_and(|e| {
         app.ui.motion.selected.as_ref().is_none_or(|k| k.node != e.target.node || k.property != e.target.property || k.time != e.target.to)
@@ -532,7 +523,7 @@ pub fn show(app: &mut FigApp, ui: &mut Ui, allowed: bool) {
     if stale {
         app.ui.motion.easing.close();
     }
-    motion_easing::show(app, &ctx, dock);
+    motion_easing::show(app, &ctx, column);
     // What the panel did (a scrub, an edit) is on the canvas this frame.
     if let Ok(doc) = app.session.ds().map(|d| d.doc.clone()) {
         app.ui.motion.sync(uid, &doc);

@@ -261,10 +261,6 @@ struct Shared {
     /// The headers of the context cards drawn this frame, in drawing order: F6 on the canvas goes
     /// through them (after the companion) before it leaves for the next region.
     card_stops: Vec<Id>,
-    /// The root `Ui::scope_id` of the frame. A resizable panel's real `__resize` widget is
-    /// `root_scope.with(<panel salt>).with("__resize")`; Reißbrett's panels are fixed, so its own
-    /// `panel_edge` and `pages_edge` IDs are the ones to exclude today.
-    root_scope: Option<Id>,
     keyboard: bool,
     /// The focused widget showed its focus itself this frame (no ring needed).
     ring: Option<Id>,
@@ -440,10 +436,8 @@ pub fn keyboard(ctx: &Context) -> bool {
 
 /// Before the panels draw: pointer presses, the focused control's region, and the navigation
 /// keys (F6, arrows, Escape), which are taken out of the input when they move the keyboard.
-pub fn begin(app: &mut FigApp, ctx: &Context, root_scope: Id) {
+pub fn begin(app: &mut FigApp, ctx: &Context) {
     app.ui.nav.last = std::mem::take(&mut app.ui.nav.next);
-    // Before the keys: a panel edge derived from the root scope must already be excluded.
-    shared(ctx, |s| s.root_scope = Some(root_scope));
     keys(app, ctx);
     let keyboard = app.ui.nav.keyboard;
     shared(ctx, |s| {
@@ -889,13 +883,8 @@ fn step_within(app: &mut FigApp, ctx: &Context, region: Region, step: i32) {
 /// them, are left out).
 fn focusables(ctx: &Context, nav: &Nav, region: Region) -> Vec<(Id, Rect)> {
     let canvas = nav.last.canvas;
-    // Both the real resize widgets (should a panel ever become resizable) and Reißbrett's own
-    // custom panel and pages-list edges, which must never enter the F6/Tab order.
-    let mut edges = vec![Id::unique(("panel_edge", "left")), Id::unique(("panel_edge", "right")), Id::unique("pages_edge")];
-    if let Some(root) = shared(ctx, |s| s.root_scope) {
-        edges.push(root.with("left_panel").with("__resize"));
-        edges.push(root.with("right_panel").with("__resize"));
-    }
+    // The panel and pages-list edges must never enter the F6/Tab order.
+    let edges = [Id::unique(("panel_edge", "left")), Id::unique(("panel_edge", "right")), Id::unique("pages_edge")];
     ctx.viewport(|v| {
         v.prev_pass
             .widgets

@@ -213,34 +213,6 @@ impl FigApp {
         }
     }
 
-    /// The edge between a side panel and the canvas, at `x` down `rows`: dragging it sizes the
-    /// panel (`grows`: +1 for the left panel, whose edge is on its right, −1 for the right one), a
-    /// double-click puts back the default width. Returns the width asked for, when it changed.
-    pub(super) fn panel_edge(ui: &mut egui::Ui, name: &str, x: f32, rows: egui::Rangef, width: f32, grows: f32) -> Option<f32> {
-        let grab = ui.style().interaction.resize_grab_radius_side;
-        let rect = egui::Rect::from_x_y_ranges(x - grab..=x + grab, rows);
-        let id = egui::Id::unique(("panel_edge", name));
-        // Not focusable: an edge is a pointer target, so it must not take Tab/F6 focus from the
-        // panels' controls (see `a11y::focusables`).
-        let resp = ui.interact(rect, id, egui::Sense::CLICK | egui::Sense::DRAG);
-        if resp.hovered() || resp.dragged() {
-            ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
-            ui.painter().vline(x, rows, egui::Stroke::new(2.0, theme::MARK));
-        }
-        if resp.double_clicked() {
-            return Some(if grows > 0.0 { PANEL_DEFAULT } else { RIGHT_DEFAULT });
-        }
-        // The edge stays under the pointer where it was grabbed (also back from past a limit).
-        let at = resp.interact_pointer_pos().filter(|_| resp.dragged())?;
-        if resp.drag_started() {
-            let pressed = ui.input(|i| i.pointer.press_origin()).unwrap_or(at);
-            ui.data_mut(|d| d.insert_temp(id, pressed.x - x));
-        }
-        let grabbed: f32 = ui.data(|d| d.get_temp(id)).unwrap_or(0.0);
-        let w = width + (at.x - grabbed - x) * grows;
-        (w != width).then_some(w)
-    }
-
     /// Reduced motion: the preference or the system's setting.
     pub fn reduce_motion(&self) -> bool {
         self.session.prefs.reduce_motion || self.services.reduce_motion()
@@ -297,7 +269,7 @@ impl FigApp {
     }
 
     /// A narrow window's two buttons for the side panels (touch-sized); the open one closes again.
-    pub(super) fn mobile_buttons(&mut self, ctx: &egui::Context, at: egui::Pos2) {
+    pub(crate) fn mobile_buttons(&mut self, ctx: &egui::Context, at: egui::Pos2) {
         use a11y::Tip as _;
         let t = theme::Tokens::get(ctx);
         egui::Area::new(egui::Id::unique("mobile_panel_buttons")).order(egui::Order::Foreground).fixed_pos(at).show(ctx, |ui| {
@@ -326,7 +298,7 @@ impl FigApp {
     /// panel (the canvas keeps its width) when the pointer reaches the window's edge in `room`, and
     /// stays while the pointer is on it, the main menu it opened is open or one of its controls has
     /// the keyboard. Pointer moves already draw frames, so this asks for none.
-    pub(super) fn nav_bar_peek(&mut self, ctx: &egui::Context, room: egui::Rect, mirrored: bool) {
+    pub(crate) fn nav_bar_peek(&mut self, ctx: &egui::Context, room: egui::Rect, mirrored: bool) {
         /// How far in from the window's edge the pointer brings the bar out.
         const EDGE: f32 = 4.0;
         let at_edge = |w: f32| if mirrored { room.with_min_x(room.max.x - w) } else { room.with_max_x(room.min.x + w) };
@@ -352,7 +324,7 @@ impl FigApp {
 
     /// The way back from a minimized interface by mouse: a small Panels button at the top left of
     /// the canvas, where the navigation bar was (the shortcut works too).
-    pub(super) fn expand_button(&mut self, ctx: &egui::Context, at: egui::Pos2) {
+    pub(crate) fn expand_button(&mut self, ctx: &egui::Context, at: egui::Pos2) {
         use a11y::Tip as _;
         let t = theme::Tokens::get(ctx);
         egui::Area::new(egui::Id::unique("expand_interface")).order(egui::Order::Foreground).fixed_pos(at).show(ctx, |ui| {
