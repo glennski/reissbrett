@@ -1,11 +1,14 @@
 # Changelog
 
-## [0.22.0] - unreleased
+## [0.22.0] - 2026-12-27
 
 Version 0.22.0 makes a coding agent build a design the way it was drawn. Until now an agent that was
 given a Reißbrett design read a layer tree too big for its client, got CSS that turned grids into
 rows, and guessed the rest. It now asks what there is to build, picks the framework and styling, and
 gets one screen at a time as facts, code and a picture.
+
+The server also stops filling its memory and keeps backups of its own data. This was prepared as
+0.21.2, which only got a release candidate, and is part of this version.
 
 ### Added
 - **Hand a design over in pieces.** Four tools, the same in the full MCP profile and in the read-only
@@ -121,6 +124,26 @@ gets one screen at a time as facts, code and a picture.
   and **Replace all** every text match, each as one undo step; a layer deleted or rewritten since the
   search is left alone. CLI and MCP: `edit.findReplace` takes `scope`, `type` and `picked` and also
   returns `results`; a search without `replace` is no longer an undo step. (RSB-19)
+- **A server memory report.** Every five minutes, and whenever the resident size moves by 128 MiB, the
+  log gets an `event=memory` line (process size, connections and their queues, open files and
+  backlogs, agent workspaces, and what the image, text and blur caches hold), plus
+  `event=memory_room` and `event=memory_workspace` lines for the largest.
+- **Memory settings.** `memory_budget_mb` (0: the container's limit or the machine's memory) sizes what
+  a server caches; a server keeps far less than a desktop (decoded images 16 to 128 MiB, 200 undo
+  steps, at most four render threads). `max_open_files_per_workspace` and `workspace_idle_leave_secs`
+  as above. The packaged compose files cap the container at 3500m (`REISSBRETT_MEM_LIMIT`).
+- **Server backups.** `backup_every_hours`, `backup_keep` and `backup_dir` make the server copy its
+  data directory while it runs, into `reissbrett-YYYYMMDD-HHMMSS` folders, keeping the newest few. The
+  Docker compose files turn it on: every 24 hours into a `/backups` volume, seven kept. A copy
+  of a running server restores but may miss a file's changes since its last compaction (see *Backups*
+  in `docs/server.md`), and it does not replace a copy on another disk.
+- **Files nobody shows leave their live session.** A shared file in a tab that is in the background
+  for two minutes is left (`collab.pause`); the server then holds nothing for it. Showing the tab
+  joins again (`collab.reconnect`, now with an optional `session`), and a notice at the top says the
+  file is being updated while what changed meanwhile arrives. The tab keeps the file as it was and
+  shows no "connection lost"; your own changes made in between go on top, as after a lost connection.
+- **The desktop app sizes its caches to the computer.** The image cache and the undo history grow with
+  the installed memory (128 MiB to 1 GiB of images), instead of one fixed size for every machine.
 
 ### Changed
 - **Opening a shared file again in the browser loads only what changed.** The web version keeps the
@@ -209,21 +232,6 @@ gets one screen at a time as facts, code and a picture.
 - **Saving a version of a shared file did not say it would be lost.** Versions stay with the session
   that saved them, so an agent on a server's MCP endpoint got "saved" and nothing was there later.
   The answer now says so, and `dev_changes` explains why it has no version to compare with. (RSB-4)
-
-### Known gaps
-- Svelte and Angular output is the static markup of a screen, without state or handlers; the native
-  frameworks (SwiftUI, Compose, Flutter, ArkUI, Uno) are approximate.
-- The picture of `dev_screen` is drawn with the file's own fonts; a server without them draws
-  substitutes (the answer lists the fonts).
-
-## [0.21.2] - unreleased
-
-Version 0.21.2 stops the server from filling its memory. Opening one 180 MB file took 2.4 GB of RAM,
-and the memory stayed taken after everyone had left; agents that build designs opened more files
-and never let go of them. It now takes about a fifth of that, gives it back, and the server keeps
-backups of its own data.
-
-### Fixed
 - **A big file no longer needs ten times its size in server memory.** A saved file holds one value per
   property of every node; read into parsed values they took about ten times their text, and the server
   held that while it opened the file and again when it saved it. The values now stay the JSON text
@@ -242,29 +250,11 @@ backups of its own data.
   agent workspace nobody has asked anything of for the longest, every 30 seconds, and answers new
   workspaces with a 503 until it is below 65% again. It tells in the log (`event=memory_level`).
 
-### Added
-- **A server memory report.** Every five minutes, and whenever the resident size moves by 128 MiB, the
-  log gets an `event=memory` line (process size, connections and their queues, open files and
-  backlogs, agent workspaces, and what the image, text and blur caches hold), plus
-  `event=memory_room` and `event=memory_workspace` lines for the largest.
-- **Memory settings.** `memory_budget_mb` (0: the container's limit or the machine's memory) sizes what
-  a server caches; a server keeps far less than a desktop (decoded images 16 to 128 MiB, 200 undo
-  steps, at most four render threads). `max_open_files_per_workspace` and `workspace_idle_leave_secs`
-  as above. The packaged compose files cap the container at 3500m (`REISSBRETT_MEM_LIMIT`).
-- **Server backups.** `backup_every_hours`, `backup_keep` and `backup_dir` make the server copy its
-  data directory while it runs, into `reissbrett-YYYYMMDD-HHMMSS` folders, keeping the newest few. The
-  Docker compose files turn it on: every 24 hours into a `/backups` volume, seven kept. A copy
-  of a running server restores but may miss a file's changes since its last compaction (see *Backups*
-  in `docs/server.md`), and it does not replace a copy on another disk.
-- **Files nobody shows leave their live session.** A shared file in a tab that is in the background
-  for two minutes is left (`collab.pause`); the server then holds nothing for it. Showing the tab
-  joins again (`collab.reconnect`, now with an optional `session`), and a notice at the top says the
-  file is being updated while what changed meanwhile arrives. The tab keeps the file as it was and
-  shows no "connection lost"; your own changes made in between go on top, as after a lost connection.
-- **The desktop app sizes its caches to the computer.** The image cache and the undo history grow with
-  the installed memory (128 MiB to 1 GiB of images), instead of one fixed size for every machine.
-
 ### Known gaps
+- Svelte and Angular output is the static markup of a screen, without state or handlers; the native
+  frameworks (SwiftUI, Compose, Flutter, ArkUI, Uno) are approximate.
+- The picture of `dev_screen` is drawn with the file's own fonts; a server without them draws
+  substitutes (the answer lists the fonts).
 - **Joining again after a pause downloads the file again.** It takes the whole file as it is now, not
   only what changed; a cache of the file in the browser (so a pause costs only the difference) is not
   built yet. For a file of several hundred MB expect a wait, with the notice shown.
@@ -278,7 +268,7 @@ backups of its own data.
   the system's own call on Windows, Linux and macOS, and `sysctl` on FreeBSD; if it can't, the fixed
   defaults stay. Only the Windows and Linux readings were built and run for this version.
 
-## [0.21.1] - unreleased
+## [0.21.1] - 2026-12-15
 
 Version 0.21.1 finishes the glass look in the browser and the server image, and gives waiting a clear
 face: one set of loading indicators for the whole app, and a branch list that says when it is still
