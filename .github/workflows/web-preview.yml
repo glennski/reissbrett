@@ -42,7 +42,7 @@ jobs:
           test -s "$SITE/index.html"
           compgen -G "$SITE/*_bg.wasm" >/dev/null
           printf '%s\n' "$GITHUB_SHA" > "$SITE/commit.txt"
-          printf 'Web preview of `%s`\n' "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+          echo "Web preview of \`$GITHUB_SHA\`" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: reissbrett-web-${{ github.sha }}
