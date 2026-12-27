@@ -20,6 +20,35 @@ struct Bench {
     ctx: egui::Context,
     app: FigApp,
     time: f64,
+    last: Cost,
+}
+
+/// What one frame cost beyond its build time: what the renderer is handed.
+#[derive(Clone, Copy, Default)]
+struct Cost {
+    /// Building the UI (`App::ui`), ms.
+    ui_ms: f64,
+    /// Tessellating its shapes, ms.
+    tess_ms: f64,
+    vertices: usize,
+    /// Texture updates, and the bytes they carry.
+    uploads: usize,
+    upload_bytes: usize,
+    /// The frame asked for the next one at once.
+    repaint: bool,
+}
+
+/// [`Cost`] over a run of frames.
+#[derive(Clone, Copy, Default)]
+struct Run {
+    mean: f64,
+    p95: f64,
+    max: f64,
+    tess: f64,
+    vertices: usize,
+    uploads: usize,
+    upload_kib: usize,
+    repaints: usize,
 }
 
 impl Bench {
@@ -30,8 +59,12 @@ impl Bench {
 
     fn with_document(doc: Document) -> Self {
         reissbrett_text::scan_system_fonts();
-        let mut b =
-            Self { ctx: crate::framework::headless_context(), app: FigApp::new(Session::with_document(doc), Box::new(NoServices)), time: 0.0 };
+        let mut b = Self {
+            ctx: crate::framework::headless_context(),
+            app: FigApp::new(Session::with_document(doc), Box::new(NoServices)),
+            time: 0.0,
+            last: Cost::default(),
+        };
         // Fonts install on the first frame; the next ones lay out and settle.
         for _ in 0..4 {
             b.frame(vec![]);
@@ -53,9 +86,53 @@ impl Bench {
         app.before_input(&self.ctx);
         let mut out = self.ctx.run_ui(input, |ui| app.ui(ui));
         let ms = t.elapsed().as_secs_f64() * 1000.0;
+        let images = out.textures_delta.set.values().flatten();
+        let (uploads, upload_bytes) =
+            images.fold((0, 0), |(n, bytes), d| (n + 1, bytes + d.image.width() * d.image.height() * d.image.bytes_per_pixel()));
+        let repaint = out.viewport_output.values().any(|v| v.repaint_delay.is_zero());
+        let t = Instant::now();
+        let meshes = self.ctx.tessellate(std::mem::take(&mut out.shapes), out.pixels_per_point);
+        let tess_ms = t.elapsed().as_secs_f64() * 1000.0;
+        let vertices = meshes
+            .iter()
+            .map(|p| match &p.primitive {
+                egui::epaint::Primitive::Mesh(m) => m.vertices.len(),
+                egui::epaint::Primitive::Callback(_) => 0,
+            })
+            .sum();
+        self.last = Cost { ui_ms: ms, tess_ms, vertices, uploads, upload_bytes, repaint };
         // No GPU here to take the texture uploads.
         out.textures_delta.clear();
         ms
+    }
+
+    /// `n` frames, events from `ev(i)`, and what they cost.
+    fn run(&mut self, n: usize, mut ev: impl FnMut(usize) -> Vec<Event>) -> Run {
+        let mut ms = Vec::with_capacity(n);
+        let mut run = Run::default();
+        for i in 0..n {
+            self.frame(ev(i));
+            let c = self.last;
+            ms.push(c.ui_ms);
+            run.tess += c.tess_ms / n as f64;
+            run.vertices = run.vertices.max(c.vertices);
+            run.uploads += c.uploads;
+            run.upload_kib += c.upload_bytes / 1024;
+            run.repaints += usize::from(c.repaint);
+        }
+        run.mean = ms.iter().sum::<f64>() / n as f64;
+        ms.sort_by(f64::total_cmp);
+        run.p95 = ms.get((n * 95).div_ceil(100).saturating_sub(1)).copied().unwrap_or_default();
+        run.max = ms.last().copied().unwrap_or_default();
+        run
+    }
+
+    /// `n` frames of nothing after the UI settled: what a scene costs while it only shows.
+    fn settled(&mut self, n: usize) -> Run {
+        for _ in 0..30 {
+            self.frame(vec![]);
+        }
+        self.run(n, |_| vec![])
     }
 
     /// Mean frame ms over `n` frames, events from `ev(i)`.
@@ -130,6 +207,75 @@ fn report(layers: usize) {
     println!("UI frame ms — {layers} layers ({})", if cfg!(debug_assertions) { "debug" } else { "release" });
     for (name, v) in rows {
         println!("| {name:<44} | {v:>8.2} |");
+    }
+}
+
+/// The shell's own scenes: overlays, panel resize, zoom, selection changes and the motion timeline.
+fn report_shell(layers: usize) {
+    let mut b = Bench::new(layers);
+    let mut rows: Vec<(&str, Run)> = Vec::new();
+    rows.push(("idle", b.settled(60)));
+    let page = b.app.session.page().unwrap();
+    let screen = b.app.session.doc().unwrap().node(page).unwrap().children[1];
+    let leaves = b.app.session.doc().unwrap().node(screen).unwrap().children.clone();
+    b.app.session.set_selection(vec![leaves[0]]);
+    rows.push(("idle, one layer selected", b.settled(60)));
+    let at = b.app.canvas.rect.center();
+    rows.push(("hover the canvas", b.run(60, |i| vec![Event::PointerMoved(at + vec2((i % 40) as f32 * 8.0, (i % 17) as f32 * 6.0))])));
+    rows.push(("zoom the canvas", b.run(60, |i| vec![Event::PointerMoved(at), Event::Zoom(if i % 20 < 10 { 1.05 } else { 1.0 / 1.05 })])));
+    rows.push(("change the selection", {
+        let mut ms = Vec::new();
+        for i in 0..60 {
+            b.app.session.set_selection(vec![leaves[i % leaves.len()]]);
+            ms.push(b.run(1, |_| vec![]));
+        }
+        average(&ms)
+    }));
+    // The Design panel's edge, dragged out and back.
+    let panel = b.app.ui.right_panel_rect.unwrap();
+    let edge = Pos2::new(panel.min.x, panel.center().y);
+    let press = |pos, pressed| Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+    b.frame(vec![Event::PointerMoved(edge)]);
+    b.frame(vec![press(edge, true)]);
+    rows.push(("resize the Design panel", b.run(60, |i| vec![Event::PointerMoved(edge - vec2((i % 30) as f32 * 6.0, 0.0))])));
+    b.frame(vec![press(edge, false)]);
+    b.app.ui.context_menu = Some((at, vec![leaves[0]]));
+    rows.push(("context menu open", b.settled(60)));
+    b.app.ui.context_menu = None;
+    b.app.ui.preferences = true;
+    rows.push(("Preferences open", b.settled(60)));
+    b.app.ui.preferences = false;
+    b.app.open_picker(crate::colorpicker::PickerTarget::PageBackground, None);
+    rows.push(("colour picker open", b.settled(60)));
+    crate::colorpicker::close(&mut b.app);
+    b.app.ui.motion.open = true;
+    rows.push(("motion timeline open", b.settled(60)));
+    println!("Shell frames — {layers} layers ({}, {}x{})", if cfg!(debug_assertions) { "debug" } else { "release" }, SCREEN.0, SCREEN.1);
+    println!("| scene | ui mean ms | ui p95 ms | ui max ms | tessellate ms | vertices | uploads | upload KiB | repaints |");
+    println!("|---|---|---|---|---|---|---|---|---|");
+    for (name, r) in rows {
+        println!(
+            "| {name} | {:.2} | {:.2} | {:.2} | {:.2} | {} | {} | {} | {} |",
+            r.mean, r.p95, r.max, r.tess, r.vertices, r.uploads, r.upload_kib, r.repaints
+        );
+    }
+    println!("canvas render (worker thread, last): {:.2} ms", b.app.ui.render_ms);
+}
+
+/// The mean of one-frame runs, with their 95th percentile and worst.
+fn average(runs: &[Run]) -> Run {
+    let n = runs.len().max(1);
+    let mut ms: Vec<f64> = runs.iter().map(|r| r.mean).collect();
+    ms.sort_by(f64::total_cmp);
+    Run {
+        mean: ms.iter().sum::<f64>() / n as f64,
+        p95: ms.get((n * 95).div_ceil(100).saturating_sub(1)).copied().unwrap_or_default(),
+        max: ms.last().copied().unwrap_or_default(),
+        tess: runs.iter().map(|r| r.tess).sum::<f64>() / n as f64,
+        vertices: runs.iter().map(|r| r.vertices).max().unwrap_or_default(),
+        uploads: runs.iter().map(|r| r.uploads).sum(),
+        upload_kib: runs.iter().map(|r| r.upload_kib).sum(),
+        repaints: runs.iter().map(|r| r.repaints).sum(),
     }
 }
 
@@ -247,6 +393,7 @@ fn perf_ui_frames() {
         .unwrap_or_else(|| vec![1000, 10_000]);
     for n in sizes {
         report(n);
+        report_shell(n);
     }
     report_components(2000, 2000);
 }

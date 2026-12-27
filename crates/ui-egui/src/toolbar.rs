@@ -36,9 +36,6 @@ const MODE_GLYPH: f32 = 14.0;
 /// The pill's corner radius (the design's action rail: R24). Its tool circles are the concentric
 /// 16 (24 less the 8 pt padding), a full circle on the 32 pt cell.
 const PILL_RADIUS: u8 = 24;
-/// How much of the panel material's opacity the pill keeps: it carries icons only, so it can let
-/// the blurred canvas show more than a panel, which carries text and fields.
-const PILL_GLASS: f32 = 0.85;
 /// A flyout's row width and height (the design's `Popovers/*Flyout`: 240 pt rows in 8 pt padding).
 const FLYOUT_ROW_W: f32 = 240.0;
 const FLYOUT_ROW_H: f32 = 28.0;
@@ -596,9 +593,8 @@ fn pill(ui: &Ui, app: &mut FigApp, canvas: Rect, width: f32, t: &Tokens) -> Rect
             Color32::from_black_alpha(a),
         );
     }
-    // Glass: the blurred canvas under the panel material, so what is below shows through frosted.
-    crate::canvas::paint_frost(app, painter, rect, PILL_RADIUS);
-    painter.rect_filled(rect, CornerRadius::same(PILL_RADIUS), t.glass_panel.gamma_multiply(PILL_GLASS));
+    // Glass: the blurred canvas under a thinner panel tint, so what is below shows through frosted.
+    painter.add(crate::surface::fill(ui.ctx(), rect, PILL_RADIUS, crate::surface::Material::Toolbar));
     painter.rect_stroke(rect, CornerRadius::same(PILL_RADIUS), Stroke::new(1.0, t.edge), StrokeKind::Inside);
     rect
 }

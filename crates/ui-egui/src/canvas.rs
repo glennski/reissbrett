@@ -502,19 +502,6 @@ pub(crate) fn paint_backdrop(app: &FigApp, painter: &egui::Painter, rect: Rect) 
     true
 }
 
-/// Paint the blurred canvas under `surface` (a side panel's rect) with its corners rounded to
-/// `radius`; false when there is none to paint and the page colour stays.
-pub(crate) fn paint_frost(app: &FigApp, painter: &egui::Painter, surface: Rect, radius: u8) -> bool {
-    let Some((texture, at)) = frost_backdrop(app, painter.ctx().pixels_per_point()) else { return false };
-    match frost_shape(texture, at, surface, radius) {
-        Some(shape) => {
-            painter.add(shape);
-            true
-        }
-        None => false,
-    }
-}
-
 fn frost_shape(texture: egui::TextureId, at: Rect, surface: Rect, radius: u8) -> Option<egui::Shape> {
     if !at.is_positive() {
         return None;
@@ -537,7 +524,7 @@ fn published_key() -> egui::Id {
 }
 
 /// Hand the blurred canvas to the windows that are drawn after the canvas (they have no `FigApp`).
-fn publish_frost(app: &FigApp, ctx: &egui::Context) {
+pub(crate) fn publish_frost(app: &FigApp, ctx: &egui::Context) {
     let value = frost_backdrop(app, ctx.pixels_per_point()).map(|(texture, at)| PublishedFrost { texture, at, pass: ctx.cumulative_pass_nr() });
     ctx.data_mut(|d| d.insert_temp(published_key(), value));
 }

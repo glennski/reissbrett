@@ -207,8 +207,7 @@ impl DialogExt<'_> for egui::Window<'_> {
             let row = egui::Rect::from_min_max(top, egui::pos2(ui.min_rect().max.x, top.y + HEADER_H));
             let surface = ui.min_rect();
             let painter = ui.painter().clone();
-            let mut shapes: Vec<egui::Shape> = crate::canvas::published_frost_shape(ui.ctx(), surface, radius).into_iter().collect();
-            shapes.push(egui::Shape::rect_filled(surface, CornerRadius::same(radius), t.glass_dialog));
+            let mut shapes = vec![crate::surface::fill(ui.ctx(), surface, radius, crate::surface::Material::Dialog)];
             // The frame's own outline lies under the glass, so it is drawn again over it.
             shapes.push(egui::Shape::rect_stroke(surface, CornerRadius::same(radius), style.visuals.window_stroke, egui::StrokeKind::Inside));
             painter.set(glass, egui::Shape::Vec(shapes));

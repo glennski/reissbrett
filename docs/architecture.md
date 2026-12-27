@@ -95,6 +95,9 @@ change made by one of those peers is recorded like a local agent's; a person's c
 back. Changes outside the visible part of the page show at once; the view never moves. Nothing
 here reaches the file, saving, exports, undo or live sync.
 
+How the editor's window is laid out, its panels, surfaces and overlays, and what they cost:
+[UI architecture](ui-architecture.md).
+
 ## Rendering
 
 The CPU renderer is the single source of pixels for the canvas, exports and the browser. The

@@ -101,6 +101,19 @@ mod tests {
         assert!(row.windows(2).all(|p| p[0].r() <= p[1].r()), "dark to light, with no dip or overshoot");
     }
 
+    /// What the blur costs for a full HiDPI image, the number `docs/ui-architecture.md` weighs a
+    /// GPU blur against. Run it in release with `--ignored --nocapture`.
+    #[test]
+    #[ignore = "a measurement, not a check"]
+    fn perf_frost_cost() {
+        let img = halves(3000, 2000);
+        let start = std::time::Instant::now();
+        for _ in 0..100 {
+            std::hint::black_box(frost(std::hint::black_box(&img)));
+        }
+        println!("frost of 3000x2000: {:.3} ms", start.elapsed().as_secs_f64() * 10.0);
+    }
+
     #[test]
     fn a_flat_page_stays_flat() {
         let c = Color32::from_rgb(245, 245, 245);
