@@ -21,7 +21,7 @@
 
 mod tools;
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -29,6 +29,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use reissbrett_collab::folders::{Folder, FolderError, Folders};
+use reissbrett_collab::presence::Present;
 use reissbrett_collab_net::hub::HttpResponse;
 use reissbrett_engine::file_access::Roots;
 use reissbrett_mcp::{Headless, Profile, SUPPORTED_VERSIONS, Server};
@@ -63,6 +64,11 @@ pub trait AccountFiles: Send + Sync + 'static {
     /// `account`'s folders and which of its files is in which.
     fn folders(&self, _account: &str) -> Result<Folders, String> {
         Ok(Folders::default())
+    }
+
+    /// Who is in `account`'s files right now.
+    fn presence(&self, _account: &str) -> BTreeMap<String, Vec<Present>> {
+        BTreeMap::new()
     }
 
     /// A new folder of `account` in `parent` (`None`: the top level).
@@ -132,6 +138,10 @@ impl AccountFiles for StoreFiles {
 
     fn folders(&self, account: &str) -> Result<Folders, String> {
         self.0.with(|s| s.account_folders(account))
+    }
+
+    fn presence(&self, account: &str) -> BTreeMap<String, Vec<Present>> {
+        self.0.with(|s| s.account_presence(account, std::time::Instant::now()))
     }
 
     fn create_folder(&self, account: &str, name: &str, parent: Option<&str>) -> Result<Folder, String> {

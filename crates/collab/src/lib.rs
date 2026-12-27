@@ -33,6 +33,7 @@ mod heap;
 mod history;
 pub mod merge;
 pub mod message;
+pub mod presence;
 pub mod replica;
 pub mod server;
 pub mod sim;

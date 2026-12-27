@@ -268,6 +268,8 @@ mod oauth_tests;
 #[cfg(test)]
 mod owned_tests;
 #[cfg(test)]
+mod presence_tests;
+#[cfg(test)]
 mod public_tests;
 #[cfg(test)]
 mod quota_recovery_tests;

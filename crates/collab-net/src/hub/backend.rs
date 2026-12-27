@@ -63,6 +63,17 @@ pub trait Backend: Send + 'static {
     /// The hub handled a message for an open file: keep what changed (its server's journal).
     fn changed(&mut self, _file: &str, _server: &mut Server) {}
 
+    /// Client `client` of `file` joined (or came back), through `link` (an [`Admission`]'s), shown
+    /// as `name` in `color`; `agent`: it joined as an AI agent.
+    fn joined(&mut self, _file: &str, _client: u32, _link: Option<&str>, _name: &str, _color: &str, _agent: bool) {}
+
+    /// Client `client` of `file` did something a person or an agent does (a moved cursor, another
+    /// selection or view, a change: `edit` when one was accepted). A ping isn't.
+    fn active(&mut self, _file: &str, _client: u32, _edit: bool) {}
+
+    /// Client `client` is no longer in `file`.
+    fn left(&mut self, _file: &str, _client: u32) {}
+
     /// Make what [`changed`](Self::changed) kept durable; the hub sends the servers' answers
     /// after this. The files whose changes couldn't be made durable: nobody hears of them, the
     /// files are closed (the backend forgets their open state) and everyone in them reconnects.

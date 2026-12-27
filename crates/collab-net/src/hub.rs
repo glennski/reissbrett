@@ -415,7 +415,12 @@ impl<B: Backend> Hub<B> {
             return self.queue(file, vec![Outgoing::To(id, reject)]);
         }
         let Some(room) = self.rooms.get_mut(file) else { return };
+        let does = matches!(msg, ClientMsg::Changes { .. } | ClientMsg::Branch(_));
+        let before = room.server.seq();
         let outs = room.server.receive(id, msg);
+        if does {
+            self.backend.active(file, id, room.server.seq() > before);
+        }
         self.backend.changed(file, &mut room.server);
         self.queue(file, outs);
     }
@@ -437,6 +442,7 @@ impl<B: Backend> Hub<B> {
         }
         let hosting = reads_hosting(&hello.client_version);
         let packed = message::reads_packed(&hello.client_version);
+        let agent = message::is_agent_client(&hello.client_version);
         // The backend checked the secret: the sessions don't keep it.
         hello.token.clear();
         let file = hello.file.clone();
@@ -470,6 +476,7 @@ impl<B: Backend> Hub<B> {
                 // The newcomer learns how it is shown, then where everyone is.
                 let mut more = if packed { packed_welcome(outs) } else { outs };
                 if let Some(me) = room.server.peers().find(|p| p.client_id == id) {
+                    self.backend.joined(&file, id, admission.link.as_deref(), &me.name, &me.color, agent);
                     more.push(Outgoing::To(id, ServerMsg::PeerJoined(me.clone())));
                 }
                 more.extend(room.latest.iter().map(|(&from, p)| Outgoing::To(id, ServerMsg::Presence { client_id: from, presence: p.clone() })));
@@ -649,7 +656,7 @@ impl<B: Backend> Hub<B> {
                 .map(|(k, _)| *k)
                 .collect();
             // Closed without saving: the file is gone.
-            self.rooms.remove(&file);
+            self.vacate(&file);
             self.barred.remove(&file);
             self.kick(&users, "this file was removed from the server");
         }
@@ -745,6 +752,7 @@ impl<B: Backend> Hub<B> {
         }
         room.throttles.remove(&id);
         room.latest.remove(&id);
+        self.backend.left(&file, id);
         let outs = room.server.leave(id);
         self.queue(&file, outs);
         self.close_if_empty(&file);
@@ -756,7 +764,7 @@ impl<B: Backend> Hub<B> {
     fn unsaved(&mut self, file: &str) {
         log::error!("file {file}: changes couldn't be saved; reconnecting everyone in it");
         self.outbox.retain(|(f, _, _)| f != file);
-        self.rooms.remove(file);
+        self.vacate(file);
         let users: Vec<u64> =
             self.conns.iter().filter(|(_, c)| matches!(&c.kind, Kind::Joined { file: f, .. } if f == file)).map(|(k, _)| *k).collect();
         for conn in users {
@@ -765,6 +773,13 @@ impl<B: Backend> Hub<B> {
             {
                 shutdown(&c.sock);
             }
+        }
+    }
+
+    /// Close `file`'s room without saving, whoever is in it.
+    fn vacate(&mut self, file: &str) {
+        for id in self.rooms.remove(file).into_iter().flat_map(|r| r.ids.into_keys()) {
+            self.backend.left(file, id);
         }
     }
 
@@ -780,6 +795,7 @@ impl<B: Backend> Hub<B> {
     fn presence(&mut self, file: &str, id: u32, p: Presence) {
         let Some(room) = self.rooms.get_mut(file) else { return };
         let p = sanitize(p);
+        self.backend.active(file, id, false);
         room.latest.insert(id, p.clone());
         if let Some(p) = room.throttles.entry(id).or_insert_with(|| Throttle::new(PRESENCE_INTERVAL)).offer(p, Instant::now()) {
             let outs = room.server.receive(id, ClientMsg::Presence(p));

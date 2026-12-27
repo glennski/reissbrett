@@ -63,6 +63,7 @@ mod journal;
 mod library;
 mod links;
 mod owned;
+mod presence;
 mod shared;
 pub(crate) mod team;
 
@@ -410,6 +411,8 @@ pub struct Store {
     /// Open files closed by a compaction cut short (their snapshot replaced, their log not):
     /// reported at the next flush, so nothing appended after it is confirmed.
     cut_short: Vec<String>,
+    /// Who is in the open files right now.
+    seats: presence::Seats,
     /// The free space last seen on the data directory's disk, and when.
     free: Option<(Instant, Option<u64>)>,
     /// The server's accounts, when it has them: what admits `acct.` hellos.
@@ -549,6 +552,7 @@ impl Store {
             next_sweep: 0,
             compactions: 0,
             cut_short: Vec::new(),
+            seats: Default::default(),
             free: None,
             accounts: None,
             recheck: RECHECK,

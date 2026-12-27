@@ -131,12 +131,14 @@ impl AccountTools {
 
     fn list(&self) -> Result<ToolResult, String> {
         let tree = self.files.folders(&self.account.id)?;
+        let present = self.files.presence(&self.account.id);
         let files: Vec<Value> = self
             .mine()?
             .iter()
             .map(|f| {
                 let mut v = file_json(f);
                 v["folder"] = json!(tree.folder_of(&f.id));
+                v["present"] = json!(present.get(&f.id).map_or(&[][..], Vec::as_slice));
                 v
             })
             .collect();
@@ -370,7 +372,7 @@ impl Extension for AccountTools {
             definition(
                 "list_files",
                 "List files",
-                "The files in the signed-in account and its folders: {files: [{id, name, bytes, updated, folder}], folders: [{id, name, parent}]} (`folder` and `parent` are folder ids; null: the top level). Open a file with open_file.",
+                "The files in the signed-in account and its folders: {files: [{id, name, bytes, updated, folder, present: [{name, color, agent, you, editing}]}], folders: [{id, name, parent}]} (`folder` and `parent` are folder ids; null: the top level; `present`: who is in the file right now, idle sessions left out). Open a file with open_file.",
                 json!({}),
                 &[],
                 true,

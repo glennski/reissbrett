@@ -74,6 +74,7 @@ fn route(cx: &Ctx, req: &Req, path: &str) -> HttpResponse {
             | ["session"]
             | ["ws-ticket"]
             | ["files"]
+            | ["presence"]
             | ["files", _]
             | ["folders"]
             | ["folders", _]
@@ -99,6 +100,7 @@ fn route(cx: &Ctx, req: &Req, path: &str) -> HttpResponse {
         ("DELETE", ["session"]) => sign_out(cx, &who),
         ("GET", ["ws-ticket"]) => ticket(cx, &who),
         ("GET", ["files"]) => list(cx, &who),
+        ("GET", ["presence"]) => presence(cx, &who),
         ("GET", ["files", id, "access"]) => access(cx, &who, id),
         ("POST", ["files", id, "invitations"]) => invite(cx, req, &who, id),
         ("PATCH", ["files", id, "invitations", invitation]) => invitation_role(cx, req, &who, id, invitation),
@@ -289,6 +291,12 @@ fn list(cx: &Ctx, who: &Asker) -> HttpResponse {
             s.account_files(&who.account.id)
         })),
     )
+}
+
+/// `GET /presence`: who is in the account's files right now, all of them in one answer.
+fn presence(cx: &Ctx, who: &Asker) -> HttpResponse {
+    let files = cx.store.with(|s| s.account_presence(&who.account.id, std::time::Instant::now()));
+    answer(200, &json!({"files": files}))
 }
 
 fn access(cx: &Ctx, who: &Asker, id: &str) -> HttpResponse {

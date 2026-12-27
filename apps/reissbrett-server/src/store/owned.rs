@@ -19,7 +19,7 @@ use crate::accounts::Accounts;
 pub const ACCT: &str = "acct.";
 
 /// What an open connection's link starts with when an account's credential let it in.
-const LINK: &str = "acct:";
+pub(super) const LINK: &str = "acct:";
 
 /// What a file the account doesn't have, or doesn't exist, is told; one answer for both.
 const NOT_YOURS: &str = "this file isn't on the server (it may have been removed)";
