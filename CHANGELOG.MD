@@ -3,6 +3,12 @@
 ## [0.23.0] - unreleased
 
 ### Added
+- **Folders for your files.** A server account's files can be arranged in folders and folders inside
+  folders. Each account has its own arrangement: it changes no file, no link and no one's access, and
+  deleting a folder never deletes a file (what it holds moves to the folder above). Available as
+  `account.folders.*` and `account.files.move`, `reissbrett-cli files folders` and `files move`, and
+  the server's MCP tools `create_folder`, `update_folder`, `delete_folder` and `move_file`. Files on
+  this computer have app folders of their own (`folders.*`) that move nothing on disk. (RSB-36)
 
 ### Changed
 

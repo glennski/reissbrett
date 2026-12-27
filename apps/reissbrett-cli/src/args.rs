@@ -362,6 +362,13 @@ pub struct WhoamiArgs {
 pub enum FilesCommand {
     List(FilesListArgs),
     Create(FilesCreateArgs),
+    /// Move a file into a folder, or out to the top level
+    Move(FilesMoveArgs),
+    /// The account's folders
+    Folders {
+        #[command(subcommand)]
+        command: FoldersCommand,
+    },
     Export(ExportArgs),
     Render(RenderArgs),
     Run(FilesRunArgs),
@@ -405,6 +412,94 @@ pub struct FilesCreateArgs {
     /// The file's name
     #[arg(value_name = "NAME")]
     pub name: String,
+    /// The folder to make it in (an id from `files folders list`)
+    #[arg(long, value_name = "ID")]
+    pub folder: Option<String>,
+    /// Print JSON
+    #[arg(long)]
+    pub json: bool,
+}
+
+/// Where a file or folder goes
+#[derive(Args)]
+#[group(required = true, multiple = false)]
+pub struct IntoArgs {
+    /// Into this folder (an id from `files folders list`)
+    #[arg(long = "into", value_name = "ID")]
+    pub folder: Option<String>,
+    /// To the top level
+    #[arg(long)]
+    pub top: bool,
+}
+
+#[derive(Args)]
+pub struct FilesMoveArgs {
+    /// The file's id or exact name
+    #[arg(value_name = "FILE")]
+    pub file: String,
+    #[command(flatten)]
+    pub to: IntoArgs,
+    /// Print JSON
+    #[arg(long)]
+    pub json: bool,
+}
+
+#[derive(Subcommand)]
+pub enum FoldersCommand {
+    /// List the folders (id, path, files in each)
+    List(FilesListArgs),
+    /// Make a folder
+    Create(FolderCreateArgs),
+    /// Give a folder a new name
+    Rename(FolderRenameArgs),
+    /// Move a folder into another one, or out to the top level
+    Move(FolderMoveArgs),
+    /// Delete a folder (no file is deleted)
+    Delete(FolderDeleteArgs),
+}
+
+#[derive(Args)]
+pub struct FolderCreateArgs {
+    /// The folder's name
+    #[arg(value_name = "NAME")]
+    pub name: String,
+    /// The folder it goes in; default the top level
+    #[arg(long = "in", value_name = "ID")]
+    pub parent: Option<String>,
+    /// Print JSON
+    #[arg(long)]
+    pub json: bool,
+}
+
+#[derive(Args)]
+pub struct FolderRenameArgs {
+    #[arg(value_name = "ID")]
+    pub id: String,
+    #[arg(value_name = "NAME")]
+    pub name: String,
+    /// Print JSON
+    #[arg(long)]
+    pub json: bool,
+}
+
+#[derive(Args)]
+pub struct FolderMoveArgs {
+    #[arg(value_name = "ID")]
+    pub id: String,
+    #[command(flatten)]
+    pub to: IntoArgs,
+    /// Print JSON
+    #[arg(long)]
+    pub json: bool,
+}
+
+#[derive(Args)]
+pub struct FolderDeleteArgs {
+    #[arg(value_name = "ID")]
+    pub id: String,
+    /// Move what it holds to the folder above (needed when it isn't empty)
+    #[arg(long)]
+    pub move_contents: bool,
     /// Print JSON
     #[arg(long)]
     pub json: bool,
@@ -590,7 +685,7 @@ mod tests {
     use clap::CommandFactory;
     use clap::error::ErrorKind;
 
-    use super::{Cli, Command, ConnectCommand, FilesCommand, PluginCommand, parse};
+    use super::{Cli, Command, ConnectCommand, FilesCommand, FoldersCommand, PluginCommand, parse};
 
     fn try_parse(args: &[&str]) -> Result<Cli, clap::Error> {
         parse(std::iter::once("reissbrett-cli").chain(args.iter().copied()).map(Into::into).collect())
@@ -708,6 +803,17 @@ mod tests {
         assert!(matches!(ok(&["whoami"]), Command::Whoami(_)));
         let Command::Files { command: FilesCommand::Create(a) } = ok(&["files", "create", "Landing page"]) else { panic!("files create") };
         assert_eq!(a.name, "Landing page");
+        let Command::Files { command: FilesCommand::Move(a) } = ok(&["files", "move", "Landing", "--into", "f1"]) else { panic!("files move") };
+        assert_eq!((a.file.as_str(), a.to.folder.as_deref(), a.to.top), ("Landing", Some("f1"), false));
+        for clash in [&["files", "move", "Landing"][..], &["files", "move", "Landing", "--into", "f1", "--top"]] {
+            assert!(try_parse(clash).is_err(), "{clash:?}");
+        }
+        let Command::Files { command: FilesCommand::Folders { command: FoldersCommand::Delete(a) } } =
+            ok(&["files", "folders", "delete", "f1", "--move-contents"])
+        else {
+            panic!("files folders delete")
+        };
+        assert_eq!((a.id.as_str(), a.move_contents), ("f1", true));
         assert!(matches!(ok(&["files", "list", "--json"]), Command::Files { command: FilesCommand::List(_) }));
         let Command::Files { command: FilesCommand::Render(a) } = ok(&["files", "render", "Landing", "--out", "a.png", "--scale", "2"]) else {
             panic!("files render")

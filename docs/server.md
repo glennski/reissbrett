@@ -249,6 +249,51 @@ Scripts and agents use `collab.files {refresh?}`, `collab.openFile {file}`,
   upgrade the server binary and restart it: the data directory needs no migration and there is no
   setting to turn on.
 
+## Folders
+
+A server account's files can be arranged in folders, nested up to 32 deep, at most 1,000 folders an
+account. The server keeps one tree per account in `<data>/folders/<account>.json` (so a backup of
+the data directory has it). The tree is the account's own: a file someone shared with you can be
+arranged like your own, and nobody else sees where. Folders grant and take away nothing. Files from
+before folders, and files nobody moved, are at the top level: there is nothing to migrate. Deleting a
+folder never deletes a file; one that holds something is deleted only when you say its contents move
+to the folder above.
+
+Commands (menus, CLI, the control channel and MCP use the same ones). "a folder id or null" is the
+top level when `null`.
+
+| Command | Parameters → result |
+|---|---|
+| `account.folders.list` | `{refresh? (default true)}` → `{supported, folders: [{id, name, parent, files, folders, previews: [file id]}]}` |
+| `account.folders.create` | `{name, parent?}` → `{id, name, parent}` |
+| `account.folders.rename` | `{id, name}` → `{id, name, parent}` |
+| `account.folders.move` | `{id, parent}` → `{id, name, parent}` |
+| `account.folders.delete` | `{id, contents?: "move"}` → `{id, removed: true}` |
+| `account.files.move` | `{id, folder}` → `{id, folder}` |
+| `account.files.create` | also takes `folder?`; `folderProblem` in the answer says when the file was made but not moved |
+| `account.files.list` | each file has `folder` (absent: top level); `folders` as above when the server keeps them |
+
+`files` and `folders` count what is directly in a folder; `previews` are up to four of its files, the
+last changed first (their pictures are `account.files.cover`). `supported` is `false` before the
+folders were asked and with a server from before folders.
+
+Files on this computer (no server account) have folders of the app's own, kept in the preferences and
+keyed by path; nothing on disk is moved, so a file renamed outside the app is at the top level again.
+
+| Command | Parameters → result |
+|---|---|
+| `folders.list` | `{}` → `{folders: [{id, name, parent, files, folders, previews: [path]}], items: {path: folder id}}` |
+| `folders.create` | `{name, parent?}` → `{id, name, parent}` |
+| `folders.rename` | `{id, name}` → `{id, name, parent}` |
+| `folders.move` | `{id, parent}` → `{id, name, parent}` |
+| `folders.delete` | `{id, contents?: "move"}` → `{id, removed: true, movedFolders, movedFiles}` |
+| `folders.assign` | `{path, folder}` → `{path, folder}` |
+
+The command line has `reissbrett-cli files folders list|create|rename|move|delete` and `reissbrett-cli
+files move FILE --into ID|--top`; `files create` takes `--folder ID`. The server's MCP lists folders
+in `list_files` and has `create_folder`, `update_folder`, `delete_folder` and `move_file`. The HTTP
+requests are in [server accounts](server-accounts.md#folders).
+
 ## The team list
 
 A server only your team reaches (a private network, an allowlist in front of it) can list the files
