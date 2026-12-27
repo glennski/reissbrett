@@ -5,7 +5,9 @@
 //! server gave for the session. A `401` means the sign-in is over: the page goes to `/login` and
 //! comes back to where it was.
 
-use reissbrett_engine::live::{AccessReq, FilesReply, FilesReq, cover_answer_from_json, cover_request_body, cover_version_from_json, folder_tree};
+use reissbrett_engine::live::{
+    AccessReq, FilesReply, FilesReq, cover_answer_from_json, cover_request_body, cover_version_from_json, folder_tree, presence_answer,
+};
 use wasm_bindgen::{JsCast as _, JsValue};
 use wasm_bindgen_futures::JsFuture;
 use web_sys::{Headers, RequestCache, RequestCredentials, RequestInit, RequestMode, Response};
@@ -102,6 +104,13 @@ pub async fn files(req: FilesReq) -> Result<FilesReply, String> {
                 Ok(tree) => FilesReply::Listing(files, tree),
                 Err(_) => FilesReply::Files(files),
             })
+        }
+        FilesReq::Presence => {
+            let answer = call("GET", "/presence", None, None).await?;
+            if answer.status == 404 {
+                return Ok(FilesReply::Presence(None));
+            }
+            Ok(FilesReply::Presence(Some(presence_answer(&through(answer)?)?)))
         }
         FilesReq::Folders => {
             let answer = call("GET", "/folders", None, None).await?;

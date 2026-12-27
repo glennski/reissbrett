@@ -211,3 +211,44 @@ fn a_link_opens_only_for_the_account_of_its_server_and_waits_for_the_file() {
     assert_eq!((view.cx, view.cy, view.zoom), (120.0, -40.0, 2.0));
     assert_eq!(s.live().account.as_deref(), Some("f1"), "the file the link names is the one in front");
 }
+
+#[test]
+fn folders_are_asked_for_changed_on_the_server_and_shown_with_the_files() {
+    use reissbrett_collab::folders::{Folder, Folders};
+    let (mut s, script) = signed_in();
+    let folder = |id: &str, name: &str| Folder { id: id.into(), name: name.into(), parent: None, created: 1, updated: 1 };
+    let mut tree = Folders::default();
+    tree.folders.push(folder("d1", "Apps"));
+    tree.placed.insert("f2".into(), "d1".into());
+    assert_eq!(s.start_background("account.folders.list", json!({})).unwrap(), None);
+    assert_eq!(answer(&mut s, &script, |_| Ok(FilesReply::Folders(Some(tree.clone())))), 1);
+    let listed = s.take_background_done().unwrap().1.unwrap();
+    assert_eq!((listed["supported"].as_bool(), listed["folders"][0]["name"].as_str()), (Some(true), Some("Apps")));
+    assert_eq!(listed["folders"][0]["files"], 1);
+    // A move asks the server first and then shows here; a folder id that isn't one isn't sent.
+    assert!(s.execute("account.files.move", &json!({"id": "f1", "folder": "../x"})).is_err());
+    assert_eq!(s.start_background("account.files.move", json!({"id": "f1", "folder": "d1"})).unwrap(), None);
+    let moved = |req: &FilesReq| {
+        assert_eq!(*req, FilesReq::Move { file: "f1".into(), folder: Some("d1".into()) });
+        Ok(FilesReply::Done)
+    };
+    assert_eq!(answer(&mut s, &script, moved), 1);
+    s.take_background_done().unwrap().1.unwrap();
+    assert_eq!(s.account_folders().unwrap().folder_of("f1"), Some("d1"));
+}
+
+#[test]
+fn who_is_in_the_files_is_forgotten_when_the_server_cannot_say() {
+    use reissbrett_collab::presence::Present;
+    let (mut s, script) = signed_in();
+    let ada = Present { name: "Ada".into(), color: "#112233".into(), agent: false, you: true, editing: false };
+    let there = std::collections::BTreeMap::from([("f1".to_string(), vec![ada])]);
+    assert_eq!(s.start_background("account.files.presence", json!({})).unwrap(), None);
+    assert_eq!(answer(&mut s, &script, |_| Ok(FilesReply::Presence(Some(there.clone())))), 1);
+    assert_eq!(s.take_background_done().unwrap().1.unwrap()["files"]["f1"][0]["name"], "Ada");
+    assert_eq!(s.account_presence(), Some(&there));
+    assert_eq!(s.start_background("account.files.presence", json!({})).unwrap(), None);
+    answer(&mut s, &script, |_| Err("couldn't reach the server".into()));
+    assert!(s.take_background_done().unwrap().1.is_err());
+    assert_eq!(s.account_presence(), None);
+}

@@ -43,6 +43,8 @@ pub struct Signed {
     pub offline: bool,
     /// The folders as the server last listed them; `None`: not asked yet, or it keeps none.
     pub folders: Option<reissbrett_collab::folders::Folders>,
+    /// Who was in which file when last asked ([`Session::account_presence`]).
+    pub(super) presence: super::presence::Heard,
 }
 
 /// A file id as servers make them (and nothing a link could be bent with).
@@ -72,6 +74,7 @@ impl Session {
             listed: None,
             offline: false,
             folders: None,
+            presence: None,
         });
     }
 
@@ -388,6 +391,7 @@ pub fn specs() -> Vec<CommandSpec> {
     list.extend(super::unified::specs());
     list.extend(super::cover::specs());
     list.extend(super::folders::specs());
+    list.extend(super::presence::specs());
     list
 }
 

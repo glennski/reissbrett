@@ -23,7 +23,10 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use reissbrett_engine::account::{AccountInfo, AccountReq};
-use reissbrett_engine::live::{AccountFile, FilesReply, FilesReq, cover_answer_from_json, cover_request_body, cover_version_from_json, folder_tree};
+use reissbrett_engine::live::{
+    AccountFile, FilePresence, FilesReply, FilesReq, cover_answer_from_json, cover_request_body, cover_version_from_json, folder_tree,
+    presence_answer,
+};
 use reissbrett_engine::reissbrett_collab::folders::Folders;
 use serde_json::{Value, json};
 
@@ -410,6 +413,7 @@ impl Accounts {
                 })
             }
             FilesReq::Folders => Ok(FilesReply::Folders(self.folders()?)),
+            FilesReq::Presence => Ok(FilesReply::Presence(self.presence()?)),
             folder @ (FilesReq::FolderCreate { .. } | FilesReq::FolderUpdate { .. } | FilesReq::FolderRemove { .. } | FilesReq::Move { .. }) => {
                 let (method, path, body) = folder.folder_http().ok_or("that isn't a request about folders")?;
                 let reply = self.api(method, &path, body.as_ref())?;
@@ -470,6 +474,16 @@ impl Accounts {
         match reply.status {
             404 => Ok(None),
             _ if reply.ok() => folder_tree(&reply.body.to_string()).map(Some),
+            _ => Err(files_problem(&reply)),
+        }
+    }
+
+    /// Who is in the account's files (`None`: the server is from before it could say).
+    pub fn presence(&self) -> Result<Option<FilePresence>, String> {
+        let reply = self.api("GET", "/presence", None)?;
+        match reply.status {
+            404 => Ok(None),
+            _ if reply.ok() => presence_answer(&reply.body.to_string()).map(Some),
             _ => Err(files_problem(&reply)),
         }
     }

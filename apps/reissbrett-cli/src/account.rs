@@ -93,6 +93,7 @@ pub(crate) fn files(command: &FilesCommand, io: &mut Io) -> CliResult<i32> {
     match command {
         FilesCommand::List(a) => list(a, io),
         FilesCommand::Create(a) => create(a, io),
+        FilesCommand::Presence(a) => presence(a, io),
         FilesCommand::Move(a) => move_file(a, io),
         FilesCommand::Folders { command } => folders(command, io),
         FilesCommand::Export(a) => confined(&a.roots, || {
@@ -156,6 +157,22 @@ fn list(a: &FilesListArgs, io: &mut Io) -> CliResult<i32> {
                 Some(folder) => outln!(io, "{}\t{}\t{} bytes\t{}", f.id, f.name, f.bytes, path_of(&tree, folder)),
                 None => outln!(io, "{}\t{}\t{} bytes", f.id, f.name, f.bytes),
             }
+        }
+    }
+    Ok(0)
+}
+
+fn presence(a: &FilesListArgs, io: &mut Io) -> CliResult<i32> {
+    let (accounts, _) = signed_in()?;
+    let Some(files) = accounts.presence().map_err(CliError::Failed)? else {
+        return Err(CliError::Failed("this server doesn't say who is in its files".into()));
+    };
+    if a.json {
+        outln!(io, "{}", json!({"files": files}));
+    } else {
+        for (file, people) in &files {
+            let who: Vec<String> = people.iter().map(|p| if p.editing { format!("{} (editing)", p.name) } else { p.name.clone() }).collect();
+            outln!(io, "{file}\t{}", who.join(", "));
         }
     }
     Ok(0)

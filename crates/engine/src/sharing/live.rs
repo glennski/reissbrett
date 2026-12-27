@@ -69,6 +69,7 @@ mod folders;
 mod host;
 mod join;
 mod link;
+mod presence;
 mod sync;
 mod types;
 mod unified;
@@ -87,6 +88,7 @@ pub use host::{MAX_REPORT, hosting_json, with_key};
 pub(crate) use host::{clean_shared, share_answer};
 pub(crate) use join::start_join;
 pub use join::{can_remove_people, specs};
+pub use presence::{FilePresence, PRESENCE_REFRESH, TTL as PRESENCE_TTL, answer_from_json as presence_answer};
 pub use types::{
     AccessReq, AccountFile, Bind, CoverAnswer, DEFAULT_SERVER, Event, FilesReply, FilesReq, HostOptions, LiveLink, MAX_NAME, MAX_PEERS,
     MAX_SELECTION, MAX_WEB_BYTES, NO_ACCOUNT_FILES, NO_HOSTING, NO_SESSION, NO_WEB, NetReply, NetRequest, ONLINE_OFF, PEOPLE, PageInfo,

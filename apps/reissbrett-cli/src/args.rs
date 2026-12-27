@@ -365,6 +365,8 @@ pub enum FilesCommand {
     /// Move a file into a folder, or out to the top level
     Move(FilesMoveArgs),
     /// The account's folders
+    /// Who is in your files right now
+    Presence(FilesListArgs),
     Folders {
         #[command(subcommand)]
         command: FoldersCommand,

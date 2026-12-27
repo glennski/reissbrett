@@ -398,6 +398,8 @@ pub enum FilesReq {
     Access(AccessReq),
     /// The account's folders and which file is in which ([`FilesReq::folder_http`]).
     Folders,
+    /// Who is in the files right now.
+    Presence,
     FolderCreate {
         name: String,
         parent: Option<String>,
@@ -459,6 +461,8 @@ pub enum FilesReply {
     /// The answer to [`FilesReq::List`] from a server that keeps folders: the files, and the
     /// folders they are in.
     Listing(Vec<AccountFile>, reissbrett_collab::folders::Folders),
+    /// The answer to [`FilesReq::Presence`] (`None`: the server doesn't say).
+    Presence(Option<super::presence::FilePresence>),
     /// The answer to [`FilesReq::Folders`] (`None`: the server keeps none).
     Folders(Option<reissbrett_collab::folders::Folders>),
     /// The folder that was made or changed.

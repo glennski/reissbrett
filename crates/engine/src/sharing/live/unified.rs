@@ -208,6 +208,7 @@ impl Session {
                     listed: None,
                     offline: false,
                     folders: None,
+                    presence: None,
                 });
                 self.unified_attach();
             }
