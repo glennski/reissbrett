@@ -1477,7 +1477,7 @@ fn system_font_dirs() -> Vec<std::path::PathBuf> {
     v.extend(craft_font_catalog::font_store_dir(&craft_font_catalog::FontEnv::from_process()));
     // The fonts Reißbrett's own font store downloaded.
     #[cfg(not(target_arch = "wasm32"))]
-    v.extend(crate::userfonts::font_cache_dir());
+    v.extend(crate::userfonts::downloaded_font_dirs());
     // Fontconfig usually lists folders already here (`/usr/share/fonts`): walk each once.
     let mut seen = std::collections::HashSet::new();
     v.retain(|d| seen.insert(d.clone()));

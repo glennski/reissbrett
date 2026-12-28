@@ -116,6 +116,11 @@ pub trait FontStorage {
     /// Whether the user allowed downloading fonts (off when nothing was kept).
     fn consent(&self) -> impl Future<Output = bool>;
     fn set_consent(&self, allowed: bool) -> impl Future<Output = std::result::Result<(), StorageError>>;
+    /// Ask to keep what is stored for good: a browser may otherwise delete it when space runs low
+    /// or the site is not visited for long. Whether it will keep it.
+    fn persist(&self) -> impl Future<Output = bool> {
+        std::future::ready(true)
+    }
 }
 
 /// One font file of a family to download.
@@ -163,6 +168,8 @@ struct State {
     /// Fonts came in after a command returned: text measured in a fallback fits them.
     changed: bool,
     pumping: bool,
+    /// The browser was asked to keep the fonts for good (once per page is enough).
+    persist_asked: bool,
 }
 
 /// The browser's fonts: consent, downloads, uploads and what is kept. One per page ([`global`]);
@@ -230,6 +237,9 @@ fn unique(families: Vec<String>) -> Vec<String> {
     }
     out
 }
+
+/// The note for a browser that keeps fonts only as long as it has room.
+const NOT_PERSISTENT: &str = "The fonts are kept in this browser, but it may delete them when its storage runs low or after a long time without a visit. Then download or add them again.";
 
 /// The note for a font the browser could not keep.
 fn not_kept(file: &str, why: &StorageError) -> String {
@@ -490,11 +500,7 @@ impl WebFonts {
     async fn run<S: FontSource, T: FontStorage>(&self, task: Task, source: &S, storage: &T) {
         match task {
             Task::Download { family, files } => self.download(&family, &files, source, storage).await,
-            Task::Save(font) => {
-                if let Err(e) = storage.save(&font).await {
-                    self.note(not_kept(&font.file, &e));
-                }
-            }
+            Task::Save(font) => self.keep(&font, storage).await,
             Task::Delete(key) => {
                 if let Err(e) = storage.delete(&key).await {
                     self.note(format!("{key} could not be deleted from the browser's storage ({}): it comes back after a reload.", e.why()));
@@ -508,6 +514,18 @@ impl WebFonts {
                     ));
                 }
             }
+        }
+    }
+
+    /// Write `font` to the browser's storage and ask, the first time, to keep it for good. What the
+    /// browser doesn't promise is said.
+    async fn keep<T: FontStorage>(&self, font: &SavedFont, storage: &T) {
+        if let Err(e) = storage.save(font).await {
+            return self.note(not_kept(&font.file, &e));
+        }
+        let asked = std::mem::replace(&mut self.lock().persist_asked, true);
+        if !asked && !storage.persist().await {
+            self.note(NOT_PERSISTENT.into());
         }
     }
 
@@ -539,9 +557,7 @@ impl WebFonts {
                 st.records.retain(|r| r.key != font.key);
                 st.records.push(Record { key: font.key.clone(), kind: font.kind, file: font.file.clone(), families, rights });
             }
-            if let Err(e) = storage.save(&font).await {
-                self.note(not_kept(&font.file, &e));
-            }
+            self.keep(&font, storage).await;
         }
         let mut st = self.lock();
         st.changed = true;

@@ -628,7 +628,7 @@ with `nextCursor`, and `readiness` lists the layers' development status.
   with their `paths` for added ones), `font.search {query?, limit?}` the font store's families
   without a request, and `font.info {family}` a family's files, styles and what its licence flags
   (OS/2 `fsType`) say about embedding it in PDF and SVG exports. `font.remove {family}` deletes a
-  downloaded family's files from the font cache; it is not undoable (the files are not kept, the result says `undoable: false`; `font.download` fetches the family again). `font.add {path}` uses a font file, or a folder of
+  downloaded family's files from the font folder; it is not undoable (the files are not kept, the result says `undoable: false`; `font.download` fetches the family again). `font.add {path}` uses a font file, or a folder of
   them, as the user's own fonts: they are not copied, the path is kept in a list the font scan
   reads (read through the automation roots like any file; for a folder every level below it is checked, and a link out of the roots refuses the folder); `font.forget {path}` takes it off the
   list and never deletes the user's file.

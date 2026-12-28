@@ -9,6 +9,7 @@ use reissbrett_server::cli::{self, Command};
 static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 fn main() -> ExitCode {
+    reissbrett_text::userfonts::move_fonts_out_of_cache();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let cli = match cli::parse(&args) {
         Ok(c) => c,

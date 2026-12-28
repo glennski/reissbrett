@@ -47,9 +47,10 @@ font, both chosen by whoever runs the container, never by a command or an agent:
 
 - With a connection: start the container with `REISSBRETT_ALLOW_FONT_DOWNLOADS=1` (in `.env`, or
   `docker run -e`). `font.download` then fetches the family from the font store (Google Fonts,
-  Noto; size and sha256 checked) into the container's font cache, and `reissbrett-cli` in the same
-  container takes `--allow-font-downloads` or the same variable. The cache is lost with the
-  container; mount a volume on its cache folder to keep it.
+  Noto; size and sha256 checked) into the container's font folder, and `reissbrett-cli` in the same
+  container takes `--allow-font-downloads` or the same variable. The fonts are lost with the
+  container; mount a volume on `/home/nonroot/.local/share/Reissbrett/Fonts` to keep them (a volume
+  on the earlier cache folder, `/home/nonroot/.cache/reissbrett/Fonts`, keeps being used).
 - Without a connection: build the image with every family embedded,
   `docker build --build-arg REISSBRETT_EMBED_FONTS=all ...` (`.env`: `REISSBRETT_EMBED_FONTS=all`),
   about 25 MiB more than the core. See [`docs/fonts.md`](../../docs/fonts.md).

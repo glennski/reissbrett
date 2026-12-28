@@ -7,7 +7,8 @@
 //!   referrer, nothing sent but the address. It only runs after the user allowed downloading.
 //! - [`Idb`] keeps the fonts in IndexedDB (database `reissbrett-fonts`, store `fonts`, one record
 //!   per file, keyed as the engine names it) and the one setting, whether downloading is allowed,
-//!   in `localStorage`. Both belong to this browser and this site, not to an account.
+//!   in `localStorage`. Both belong to this browser and this site, not to an account. After the first
+//!   font is kept the site asks to keep its storage for good (`navigator.storage.persist`).
 //!
 //! The browser APIs are called by name through `js_sys` (as `local_fonts.rs` does), so this builds
 //! without web-sys' IndexedDB bindings or any unstable ones. [`frame`] runs once per frame: it
@@ -18,7 +19,7 @@ use std::cell::Cell;
 use js_sys::{Array, Function, Object, Promise, Reflect, Uint8Array};
 use reissbrett_engine::fonts::web::{FetchError, FontSource, FontStorage, Kind, SavedFont, StorageError, global};
 use wasm_bindgen::closure::Closure;
-use wasm_bindgen::{JsCast as _, JsValue};
+use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_futures::JsFuture;
 
 /// The IndexedDB database, and its one object store of font files.
@@ -263,6 +264,15 @@ impl FontStorage for Idb {
         let result = remove(&db, key).await;
         let _ = call(&db, "close", &[]);
         result
+    }
+
+    async fn persist(&self) -> bool {
+        // `navigator.storage.persist()`: kept until the person clears the site's data. A browser
+        // without it promises nothing.
+        let Some(window) = web_sys::window() else { return false };
+        let manager = field(&field(&window, "navigator"), "storage");
+        let Ok(promise) = call(&manager, "persist", &[]).and_then(JsCast::dyn_into::<Promise>) else { return false };
+        JsFuture::from(promise).await.ok().and_then(|granted| granted.as_bool()) == Some(true)
     }
 
     async fn consent(&self) -> bool {

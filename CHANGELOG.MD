@@ -9,6 +9,7 @@
 ### Fixed
 
 - The search on Home lists your own files, the account's files included, instead of templates; templates are searched in their own area (RSB-46).
+- Downloaded fonts stay: they are kept in the user's data folder instead of the system's cache folder, which the system and cleaning tools may empty, and the fonts already downloaded move there. A damaged font file is fetched again on the next download. In the browser, Reißbrett asks to keep its storage for good and says so when the browser won't promise it (RSB-68).
 
 ## [0.22.0] - 2026-12-27
 

@@ -10,7 +10,7 @@ document that names a font this machine lacks (RSB-113, RSB-112, RSB-108).
 | built-in | The core embedded in the program (below) | listed, cannot be removed |
 | system | The operating system's and the user's font folders | listed |
 | own | Files the user added (`font.add`), where they are | `font.forget` takes them off the list, never deletes |
-| store | Families downloaded from the font store (Google Fonts, Noto) into `reissbrett/Fonts` in the OS cache folder | `font.remove` deletes the files |
+| store | Families downloaded from the font store (Google Fonts, Noto) into `Reissbrett/Fonts` in the user's data folder (`~/Library/Application Support`, `%LOCALAPPDATA%`, `$XDG_DATA_HOME`) | `font.remove` deletes the files; nothing else does |
 | session | Loaded for this session only (`text.loadFont`) | listed |
 | in document | A font file an open document embeds, and no other copy is installed (Embedded fonts, below) | listed as "In document" |
 

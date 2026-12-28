@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 pub enum Origin {
     /// Files the user added (`font.add`), where they are.
     Own,
-    /// Files the font store downloaded (Google Fonts, Noto): into the font cache on the desktop,
+    /// Files the font store downloaded (Google Fonts, Noto): into the font folder on the desktop,
     /// into the browser's storage in the browser.
     Store,
     /// A font file the user uploaded in the browser, kept in the browser's storage.

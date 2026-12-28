@@ -308,6 +308,9 @@ fn prepare_launch() -> Option<Vec<std::ffi::OsString>> {
         // fonts inside its own profile instead.
         reissbrett_engine::fonts::download::use_store_dir(root.join("Fonts"));
         reissbrett_engine::icons::use_dir(root.join("Icons"));
+    } else {
+        // Downloaded fonts are not a cache: out of the folder the system empties (RSB-68).
+        reissbrett_text::userfonts::move_fonts_out_of_cache();
     }
     let args = if launcher_delimited {
         std::iter::once(std::ffi::OsString::from("--")).chain(early.passthrough_args).collect()

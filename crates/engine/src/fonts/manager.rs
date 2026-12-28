@@ -8,7 +8,7 @@
 //! can give.
 //!
 //! Two kinds of fonts are the app's, and they are kept apart. The fonts the store downloaded live
-//! in Reißbrett's font cache (`reissbrett/Fonts` in the system's cache folder); `font.remove`
+//! in Reißbrett's font folder (`Reissbrett/Fonts` in the user's data folder); `font.remove`
 //! deletes them from there. The user's own fonts are **not copied** anywhere: `font.add` lists the
 //! file or folder where it is (`reissbrett_text::userfonts`) and the font scan reads it; `font.forget`
 //! takes it off the list and never deletes the user's file. Reading the file to add goes through the
@@ -366,7 +366,7 @@ pub struct Removed {
     pub files: usize,
 }
 
-/// Remove an installed family the font store downloaded: its files leave the font cache. The user's
+/// Remove an installed family the font store downloaded: its files leave the font folder. The user's
 /// own fonts are only listed, never deleted ([`forget`]); a system or built-in font isn't the
 /// app's to remove.
 pub fn remove(family: &str) -> Result<Removed> {
@@ -501,7 +501,7 @@ pub fn specs() -> Vec<CommandSpec> {
         spec!(
             "font.remove",
             "Remove font",
-            "{family}  deletes the files of a family the font store downloaded from the font cache (Reißbrett's folder in the system's cache folder; downloading it again is font.download), and text in it falls back to another font. Not undoable: the deleted files are not kept, so edit.undo can't bring them back (the result says so). Fonts added with font.add are the user's own: font.forget stops using them. System and built-in fonts are refused → {removed: [families], files, refitted: [ids], undoable: false, note}",
+            "{family}  deletes the files of a family the font store downloaded from the font folder (Reißbrett's own, in the user's data folder; downloading it again is font.download), and text in it falls back to another font. Not undoable: the deleted files are not kept, so edit.undo can't bring them back (the result says so). Fonts added with font.add are the user's own: font.forget stops using them. System and built-in fonts are refused → {removed: [families], files, refitted: [ids], undoable: false, note}",
             false,
             remove_cmd
         ),

@@ -1,8 +1,8 @@
 //! Downloading a missing font (#754) through the suite's font store, `craft-font-store`: its
 //! pinned Google Fonts and Noto indexes (compiled in) tell which families can be had, and it
 //! downloads their files, checks each one's size and sha256 and installs them into Reißbrett's font
-//! cache (`reissbrett/Fonts` in the operating system's cache folder), which the font scan reads.
-//! Desktop only.
+//! folder (`Reissbrett/Fonts` in the per-user data folder, [`reissbrett_text::userfonts`]), which
+//! the font scan reads. Desktop only.
 //!
 //! Downloading is off until the user turns it on, in the app's own window ([`allow_downloads`],
 //! which is not a command). The commands drive the store as its agent, as the store's rules
@@ -42,21 +42,20 @@ fn set(family: &str, state: Download) {
     }
 }
 
-/// Use `dir` as the font store instead of Reißbrett's font cache, for this process (a Nightly's
+/// Use `dir` as the font store instead of Reißbrett's font folder, for this process (a Nightly's
 /// profile, tests: they never read the user's setting). The first call wins.
 pub fn use_store_dir(dir: PathBuf) {
-    reissbrett_text::userfonts::use_cache_dir(dir);
+    reissbrett_text::userfonts::use_font_dir(dir);
 }
 
-/// The font store's folder: Reißbrett's font cache, `reissbrett/Fonts` in the operating system's
-/// cache folder ([`reissbrett_text::userfonts::font_cache_dir`]). The fonts the store downloaded
-/// are there, and the user's choice to allow downloads is, so a cleared cache asks again.
+/// The font store's folder: Reißbrett's font folder ([`reissbrett_text::userfonts::font_dir`]). The
+/// fonts the store downloaded are there, and the user's choice to allow downloads is.
 pub(super) fn store_dir() -> Option<PathBuf> {
     // This crate's tests never touch the user's store.
     if cfg!(test) {
         use_store_dir(std::env::temp_dir().join(format!("reissbrett-font-store-tests-{}", std::process::id())));
     }
-    reissbrett_text::userfonts::font_cache_dir()
+    reissbrett_text::userfonts::font_dir()
 }
 
 pub(super) fn store(caller: Caller) -> Option<FontStore> {
@@ -115,7 +114,7 @@ fn operator_allows() -> bool {
 }
 
 /// Whether downloading fonts is on: the user turned it on in the app (the setting is kept in the
-/// font cache folder), or the process's operator allowed it ([`allow_downloads_for_process`]).
+/// font folder), or the process's operator allowed it ([`allow_downloads_for_process`]).
 pub fn downloads_allowed() -> bool {
     download_store(operator_allows()).is_some_and(|s| s.network() == Network::On)
 }
@@ -143,6 +142,19 @@ fn state_json(family: &str, state: &Download) -> Value {
         Download::Running { done, total } => json!({"family": family, "state": "downloading", "done": done, "total": total}),
         Download::Installed => json!({"family": family, "state": "installed"}),
         Download::Failed(error) => json!({"family": family, "state": "failed", "error": error}),
+    }
+}
+
+/// Delete the installed files of a family that no longer match their checksum: the store takes a
+/// file that is there for installed, so a damaged one would never be fetched again.
+fn drop_damaged(store: &FontStore, source: &str, family: &str) {
+    let Some(have) = store.installed_family(source, family) else { return };
+    for f in &have.files {
+        let path = store.dir().join(&have.dir).join(&f.name);
+        if std::fs::read(&path).is_ok_and(|bytes| craft_font_store::sha256_hex(&bytes) != f.sha256) {
+            // A file that can't be deleted stays as it is, and the install says what is wrong.
+            let _ = std::fs::remove_file(&path);
+        }
     }
 }
 
@@ -176,6 +188,7 @@ fn download(s: &mut Session, p: &Value) -> Result<Value> {
     jobs().insert(key, (found.family.clone(), Download::Running { done: 0, total }));
     let name = found.family.clone();
     let spawned = std::thread::Builder::new().name("reissbrett-font-download".into()).spawn(move || {
+        drop_damaged(&store, &found.source, &found.family);
         let result = store.install_family(index, found, &Cancel::new(), &mut |p| set(&name, Download::Running { done: p.done, total: p.total }));
         match result {
             Ok(_) => {
