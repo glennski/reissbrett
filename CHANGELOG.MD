@@ -72,6 +72,8 @@
 - Dialogs are modal: the window behind them is dimmed and takes no clicks or keys, the keyboard stays
   inside, and Escape closes them. Find and replace, the variables, fonts, missing fonts, keyboard
   shortcuts, import report and plugin windows stay open beside the work. (RSB-38)
+- Document tabs are 220 pt wide when there is room, the title takes what the file mark, the live mark
+  and the close button leave, and a file only you can open in a live session shows a padlock. (RSB-52)
 
 ### Fixed
 - The plugin guide named the wrong module to import host functions from (`figcraft` is right) and

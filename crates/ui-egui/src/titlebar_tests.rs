@@ -164,7 +164,7 @@ fn tabs_and_new_tab_keep_their_clicks() {
     assert!(!u.app.ui.home);
     // The `+` right of it opens a new file (found by clicking along the bar past the tab).
     let mut opened = false;
-    for x in (196..340).step_by(4) {
+    for x in (296..440).step_by(4) {
         u.time += 1.0;
         assert!(u.click(pos2(x as f32, 20.0)).is_empty(), "{x}");
         if u.app.session.docs.len() > 1 {
@@ -204,7 +204,7 @@ fn close_button_on_inactive_tab_closes_it_without_switching() {
     u.app.session.execute("file.new", &json!({})).unwrap();
     let active_uid = u.app.session.docs[u.app.session.active].uid;
     let inactive_uid = u.app.session.docs[1].uid;
-    let close_button = pos2(286.0, 20.0);
+    let close_button = pos2(484.0, 20.0);
     u.frame(vec![Event::PointerMoved(close_button)]);
     u.click(close_button);
     assert!(
@@ -227,7 +227,8 @@ fn closing_a_tab_before_the_active_one_keeps_the_active_file() {
     u.app.session.execute("doc.switch", &json!({"index": 2})).unwrap();
     let active_uid = u.app.session.docs[u.app.session.active].uid;
     let closed_uid = u.app.session.docs[0].uid;
-    let close_button = pos2(164.0, 20.0);
+    // Four tabs share the room, so each is narrower than its full width.
+    let close_button = pos2(232.0, 20.0);
     u.frame(vec![Event::PointerMoved(close_button)]);
     u.click(close_button);
     assert!(!u.app.session.docs.iter().any(|doc| doc.uid == closed_uid));
@@ -243,7 +244,7 @@ fn dragging_a_tab_along_the_bar_reorders_it_without_detaching() {
     let moved_uid = u.app.session.docs[0].uid;
     let active_uid = u.app.session.docs[u.app.session.active].uid;
     u.frame(vec![]);
-    let commands = u.drag(pos2(100.0, 20.0), vec2(310.0, 0.0));
+    let commands = u.drag(pos2(100.0, 20.0), vec2(540.0, 0.0));
     assert!(!commands.contains(&ViewportCommand::StartDrag), "{commands:?}");
     assert_eq!(
         u.app.session.docs[2].uid,
@@ -266,7 +267,7 @@ fn a_system_title_bar_leaves_the_window_alone() {
 
 /// The main window's first tab closing: (its file's uid, the close button of the first tab).
 fn first_tab(u: &Ui) -> (u64, Pos2) {
-    (u.app.session.docs[0].uid, pos2(164.0, 20.0))
+    (u.app.session.docs[0].uid, pos2(264.0, 20.0))
 }
 
 /// Whether file `uid` is still open in a tab.

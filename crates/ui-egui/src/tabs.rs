@@ -32,8 +32,15 @@ const NEW_TAB_ROOM: f32 = 44.0;
 const DRAG_GAP: f32 = 24.0;
 /// Size of a tab's close cross.
 const CLOSE_ICON: f32 = 12.0;
-/// Room kept for a tab's live mark.
-const LIVE_MARK_WIDTH: f32 = 26.0;
+/// A document tab's width when the strip has the room.
+const TAB_WIDTH: f32 = 220.0;
+/// The design's slots in a tab, from its ends: the title starts after the file mark and takes what
+/// is left; the close target's 28 pt slot ends 4 pt in, with the live mark's own slot before it.
+const TITLE_AT: f32 = 36.0;
+const CLOSE_AT: f32 = 18.0;
+const CLOSE_ROOM: f32 = 36.0;
+const LOCK_AT: f32 = 42.0;
+const LOCK_ROOM: f32 = 28.0;
 const OPEN_TIME: f64 = crate::motion::CHIP_MS as f64 / 1000.0;
 
 /// Which tabs were open last frame and when the newly opened ones appeared. It is updated in place
@@ -147,7 +154,7 @@ pub fn tab_bar(app: &mut FigApp, ui: &mut Ui) {
             motion.begin_frame(current_uids, now, reduce_motion);
             motion.opening.clone()
         });
-        let preferred: Vec<f32> = document_tabs.iter().map(|&i| preferred_width(app, i)).collect();
+        let preferred = vec![TAB_WIDTH; document_tabs.len()];
         let present_pref: Vec<f32> = app.ui.presents.iter().map(present_tab_width).collect();
         // The global actions take what two tabs and the new-tab button leave; then the tabs take the
         // rest, less a gap to drag the window by.
@@ -217,7 +224,7 @@ pub fn tab_bar(app: &mut FigApp, ui: &mut Ui) {
                 name,
                 kind: d.doc.kind,
                 branch: d.branch_of.is_some(),
-                rects: [r, close_r],
+                rect: r,
                 width: w,
                 state: [active, resp.hovered(), cresp.hovered(), dirty],
                 key: d.uid,
@@ -467,14 +474,6 @@ fn detach_tab(app: &mut FigApp, ui: &Ui, i: usize, at: Option<egui::Pos2>) {
     }
 }
 
-/// How wide document tab `i` wants to be: its name, the live mark and the unsaved dot.
-fn preferred_width(app: &FigApp, i: usize) -> f32 {
-    let d = &app.session.docs[i];
-    let mark_w = if live_mark(app, d.uid).is_some() || live_lost(app, d.uid) { LIVE_MARK_WIDTH } else { 0.0 };
-    let dot_w = if d.is_dirty() && mark_w > 0.0 { 12.0 } else { 0.0 };
-    (regular(12.0).size * 0.6 * d.doc.name.chars().count() as f32 + 64.0 + mark_w + dot_w).clamp(120.0, 220.0)
-}
-
 /// A tab's accessible name: `name`, its main file when a branch, and in a live session whether
 /// others get in.
 fn tab_label(name: &str, branch_of: Option<&str>, live: Option<bool>) -> String {
@@ -494,8 +493,7 @@ struct TabPaint<'a> {
     name: &'a str,
     kind: reissbrett_doc::FileKind,
     branch: bool,
-    /// The tab, and its close target.
-    rects: [Rect; 2],
+    rect: Rect,
     width: f32,
     /// [active, body hovered, close hovered, unsaved changes].
     state: [bool; 4],
@@ -511,9 +509,9 @@ struct TabPaint<'a> {
 
 /// Draws a document tab: background, icon, name, live mark, unsaved dot and close button.
 fn paint_tab(ui: &Ui, t: &Tokens, tab: &TabPaint) {
-    let TabPaint { name, kind, branch, rects: [r, close_r], width: w, state: [active, hovered, close_hovered, dirty], key, live, lost, progress } =
-        *tab;
-    let mark_w = if live.is_some() || lost { LIVE_MARK_WIDTH } else { 0.0 };
+    let TabPaint { name, kind, branch, rect: r, width: w, state: [active, hovered, close_hovered, dirty], key, live, lost, progress } = *tab;
+    let lock_w = if live.is_some() || lost { LOCK_ROOM } else { 0.0 };
+    let dot_w = if dirty { 12.0 } else { 0.0 };
     let paint_r = r.translate(vec2(-28.0 * (1.0 - progress).powi(2), 0.0));
     let painter = ui.painter().with_clip_rect(r);
     // The design's capsule: 32 pt high inside the 40 pt bar, 4 pt in on every side.
@@ -533,29 +531,31 @@ fn paint_tab(ui: &Ui, t: &Tokens, tab: &TabPaint) {
     }
     icons::paint(
         &painter,
-        Rect::from_center_size(pos2(paint_r.min.x + 20.0, paint_r.center().y), Vec2::splat(BAR_ICON)),
+        Rect::from_center_size(pos2(paint_r.min.x + 18.0, paint_r.center().y), Vec2::splat(BAR_ICON)),
         if branch { Icon::Branch } else { icons::file_mark(kind) },
         crate::theme::MARK.linear_multiply(progress),
     );
     // The unsaved-changes dot follows the name on screen, whichever way the name reads.
     let shown = crate::bidi::paint_name(
         &painter,
-        pos2(paint_r.min.x + 40.0, paint_r.center().y),
+        pos2(paint_r.min.x + TITLE_AT, paint_r.center().y),
         name,
         regular(12.0),
         t.text.linear_multiply(progress),
-        (w - mark_w - if dirty { 80.0 } else { 68.0 }).max(0.0),
+        (w - TITLE_AT - CLOSE_ROOM - lock_w - dot_w).max(0.0),
     );
-    let at = Rect::from_center_size(pos2(paint_r.max.x - 42.0, paint_r.center().y), Vec2::splat(BAR_ICON));
+    let at = Rect::from_center_size(pos2(paint_r.max.x - LOCK_AT, paint_r.center().y), Vec2::splat(BAR_ICON));
     if lost {
         icons::paint(&painter, at, Icon::LiveDisconnected, t.danger.linear_multiply(progress));
     } else if let Some(shared) = live {
-        icons::paint(&painter, at, crate::online::mark(shared), if shared { t.success } else { t.icon_secondary }.linear_multiply(progress));
+        // A padlock while others can't get in.
+        let (mark, color) = if shared { (crate::online::mark(shared), t.success) } else { (Icon::Lock, t.icon_secondary) };
+        icons::paint(&painter, at, mark, color.linear_multiply(progress));
     }
     if dirty {
         painter.text(pos2(shown.max.x + 4.0, paint_r.center().y), Align2::LEFT_CENTER, "•", regular(12.0), t.text.linear_multiply(progress));
     }
-    let cr = Rect::from_center_size(close_r.center() + vec2(paint_r.min.x - r.min.x - 4.0, 0.0), Vec2::splat(24.0));
+    let cr = Rect::from_center_size(pos2(paint_r.max.x - CLOSE_AT, paint_r.center().y), Vec2::splat(24.0));
     // The close target never overlaps the draggable body, including on inactive tabs.
     if hovered || close_hovered || active {
         let close_over = crate::anim::fade(
