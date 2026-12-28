@@ -15,6 +15,8 @@ pub mod field_math;
 pub mod field_wheel;
 pub mod font_preview;
 pub mod style_picker;
+pub(crate) mod swatch;
+pub use swatch::{SWATCH, SWATCH_HIT, checker, paint_name, paint_swatch, swatch, swatch_named};
 
 pub const ROW_H: f32 = 32.0;
 /// A compact control's height (the design's `control/field-height`; it was 24 before 0.21).
@@ -1464,23 +1466,7 @@ pub fn divider(ui: &mut Ui) {
     ui.painter().line_segment([rect.left_center() + vec2(inset, 0.0), rect.right_center() - vec2(inset, 0.0)], Stroke::new(1.0, t.border));
 }
 
-/// Paint a checkerboard (transparency) in `rect`.
-pub fn checker(painter: &egui::Painter, rect: Rect, cell: f32) {
-    painter.rect_filled(rect, CornerRadius::ZERO, Color32::WHITE);
-    let nx = (rect.width() / cell).ceil() as i32;
-    let ny = (rect.height() / cell).ceil() as i32;
-    for y in 0..ny {
-        for x in 0..nx {
-            if (x + y) % 2 == 0 {
-                continue;
-            }
-            let r = Rect::from_min_size(pos2(rect.min.x + x as f32 * cell, rect.min.y + y as f32 * cell), vec2(cell, cell)).intersect(rect);
-            painter.rect_filled(r, CornerRadius::ZERO, Color32::from_gray(0xE6));
-        }
-    }
-}
-
-/// Shared sidebar paint control: one background, a 16 pt swatch,
+/// Shared sidebar paint control: one background, the round swatch,
 /// caller-provided colour content, and a separated, scrubbable opacity field.
 /// The caller owns picker routing and commands; this widget only draws and reports edits.
 pub fn paint_field(
@@ -1494,12 +1480,13 @@ pub fn paint_field(
     let t = Tokens::get(ui.ctx());
     let (r, _) = ui.allocate_exact_size(vec2(width, FIELD_H), Sense::hover());
     ui.painter().rect_filled(r, CornerRadius::same(FIELD_RADIUS), t.field);
-    let sw = Rect::from_min_size(pos2(r.min.x + 4.0, r.center().y - 8.0), vec2(16.0, 16.0));
+    let sw = Rect::from_min_size(pos2(r.min.x + 2.0, r.center().y - SWATCH / 2.0), Vec2::splat(SWATCH));
     paint_swatch(ui.painter(), sw, paint);
-    let swatch = ui.interact(sw.expand(2.0), id, Sense::click()).tip(tr("Edit colour"));
+    let swatch = ui.interact(sw.expand((SWATCH_HIT - SWATCH) / 2.0), id, Sense::click()).tip(tr("Edit colour"));
     let value = if a11y::active(&swatch.ctx) { paint_name(paint) } else { String::new() };
     a11y::color(&swatch, tr("Edit colour"), &value);
-    let text_r = Rect::from_min_max(pos2(sw.max.x + 8.0, r.min.y), pos2(r.max.x - 52.0, r.max.y));
+    swatch::focus(ui, &swatch, sw);
+    let text_r = Rect::from_min_max(pos2(sw.max.x + 6.0, r.min.y), pos2(r.max.x - 52.0, r.max.y));
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(text_r));
     content(&mut child, text_r);
     let op_r = Rect::from_min_max(pos2(r.max.x - 48.0, r.min.y), r.max);
@@ -1569,11 +1556,6 @@ pub(crate) fn paint_field_edge(ui: &Ui, rect: Rect, t: &Tokens) {
     ui.painter().add(egui::Shape::Path(egui::epaint::PathShape::closed_line(points, stroke)));
 }
 
-/// A paint swatch (with checkerboard under transparent colours).
-pub fn swatch(ui: &mut Ui, paint: &reissbrett_color::Paint, size: f32) -> Response {
-    swatch_named(ui, paint, size, tr("Color"))
-}
-
 /// A horizontal slider over `range` named `name` for screen readers, with a tick at `mark`.
 /// `value` None = mixed (no knob). Returns the new value (None = double-click: back to the
 /// default) and whether the gesture ended.
@@ -1622,69 +1604,25 @@ pub fn slider(
     None
 }
 
-/// [`swatch`] with the screen reader's name for the field it belongs to, so a panel's swatches
-/// are told apart from every other colour control (and from each other).
-pub fn swatch_named(ui: &mut Ui, paint: &reissbrett_color::Paint, size: f32, label: &str) -> Response {
-    let (rect, resp) = ui.allocate_exact_size(vec2(size, size), Sense::click());
-    // The value is only spelled out while a screen reader reads the tree.
-    let value = if a11y::active(&resp.ctx) { paint_name(paint) } else { String::new() };
-    a11y::color(&resp, label, &value);
-    paint_swatch(ui.painter(), rect, paint);
-    resp
-}
-
-/// A paint as a screen reader says it: "#FF0000", "#FF0000 50%", "Gradient", "Image", "Pattern".
-pub fn paint_name(paint: &reissbrett_color::Paint) -> String {
-    use reissbrett_color::PaintKind;
-    match &paint.kind {
-        PaintKind::Solid { color } => {
-            let hex = color.to_hex();
-            let alpha = color.a * paint.opacity;
-            if alpha < 0.999 { format!("{hex} {}%", (alpha * 100.0).round()) } else { hex }
-        }
-        PaintKind::Gradient(_) => tr("Gradient").into(),
-        PaintKind::Image(_) => tr("Image").into(),
-        PaintKind::Pattern(_) => tr("Pattern").into(),
-    }
-}
-
-pub fn paint_swatch(painter: &egui::Painter, rect: Rect, paint: &reissbrett_color::Paint) {
-    let t = Tokens::get(painter.ctx());
-    use reissbrett_color::PaintKind;
-    let clip = painter.with_clip_rect(rect);
-    checker(&clip, rect, rect.width() / 4.0);
-    match &paint.kind {
-        PaintKind::Solid { color } => {
-            // Left half opaque, right half with alpha (like Figma's swatches).
-            let c = crate::theme::doc_c32(painter.ctx(), color.with_alpha(color.a * paint.opacity));
-            let opaque = crate::theme::doc_c32(painter.ctx(), color.with_alpha(1.0));
-            clip.rect_filled(Rect::from_min_max(rect.min, pos2(rect.center().x, rect.max.y)), CornerRadius::ZERO, opaque);
-            clip.rect_filled(Rect::from_min_max(pos2(rect.center().x, rect.min.y), rect.max), CornerRadius::ZERO, c);
-            if paint.opacity >= 0.999 && color.a >= 0.999 {
-                clip.rect_filled(rect, CornerRadius::ZERO, opaque);
-            }
-        }
-        PaintKind::Gradient(g) => {
-            let n = 16;
-            for i in 0..n {
-                let c = crate::theme::doc_c32(painter.ctx(), g.sample(i as f32 / (n - 1) as f32));
-                let x0 = rect.min.x + rect.width() * i as f32 / n as f32;
-                let x1 = rect.min.x + rect.width() * (i + 1) as f32 / n as f32;
-                clip.rect_filled(Rect::from_min_max(pos2(x0, rect.min.y), pos2(x1, rect.max.y)), CornerRadius::ZERO, c);
-            }
-        }
-        PaintKind::Image(_) | PaintKind::Pattern(_) => {
-            let icon = if matches!(paint.kind, PaintKind::Image(_)) { Icon::Image } else { Icon::ViewGrid };
-            clip.rect_filled(rect, CornerRadius::ZERO, Color32::from_gray(0xB3));
-            icons::paint(&clip, rect.shrink(2.0), icon, Color32::WHITE);
-        }
-    }
-    painter.rect_stroke(rect, CornerRadius::same(2), Stroke::new(1.0, t.border), StrokeKind::Inside);
-}
-
 /// A small checkbox with label.
 pub fn checkbox(ui: &mut Ui, on: bool, label: &str) -> bool {
     checkbox_tri(ui, Some(on), label)
+}
+
+/// The box of a check box in `b`, ticked, empty or (`None`) mixed; `id` is its control's.
+pub(crate) fn check_box(ui: &Ui, id: Id, b: Rect, state: Option<bool>) {
+    let t = Tokens::get(ui.ctx());
+    // Checking confirms in 100 ms: the fill comes in and the outline goes.
+    let on = anim::fade(ui.ctx(), id.with("anim-on"), state != Some(false), anim::TOGGLE_MS);
+    if on > 0.0 {
+        ui.painter().rect_filled(b, CornerRadius::same(3), t.check_fill.gamma_multiply(on));
+        // The mark inside a control is drawn: a flat dash and a tick that stay crisp this small.
+        let mark = if state.is_some() { Icon::Check } else { Icon::Minus };
+        icons::paint_drawn(ui.painter(), b.shrink(1.5), mark, t.check_mark.gamma_multiply(on));
+    }
+    if on < 1.0 {
+        ui.painter().rect_stroke(b, CornerRadius::same(3), Stroke::new(1.0, t.border_strong.gamma_multiply(1.0 - on)), StrokeKind::Inside);
+    }
 }
 
 /// A checkbox that can show a mixed state (`None`: a dash, for a setting that differs across a
@@ -1695,17 +1633,7 @@ pub fn checkbox_tri(ui: &mut Ui, state: Option<bool>, label: &str) -> bool {
     a11y::checkbox_tri(&resp, label, state);
     let rtl = rtl(ui);
     let b = flip_rect(rtl, rect, Rect::from_min_size(pos2(rect.min.x, rect.center().y - 7.0), vec2(14.0, 14.0)));
-    // Checking confirms in 100 ms: the fill comes in and the outline goes.
-    let on = anim::fade(ui.ctx(), resp.id.with("anim-on"), state != Some(false), anim::TOGGLE_MS);
-    if on > 0.0 {
-        ui.painter().rect_filled(b, CornerRadius::same(3), t.check_fill.gamma_multiply(on));
-        // The mark inside a control is drawn: a flat dash and a tick that stay crisp this small.
-        let mark = if state.is_some() { Icon::Check } else { Icon::Minus };
-        icons::paint_drawn(ui.painter(), b.shrink(1.5), mark, t.check_mark.gamma_multiply(on));
-    }
-    if on < 1.0 {
-        ui.painter().rect_stroke(b, CornerRadius::same(3), Stroke::new(1.0, t.border_strong.gamma_multiply(1.0 - on)), StrokeKind::Inside);
-    }
+    check_box(ui, resp.id, b, state);
     let (x, align) = if rtl { (b.min.x - 8.0, Align2::RIGHT_CENTER) } else { (b.max.x + 8.0, Align2::LEFT_CENTER) };
     ui.painter().text(pos2(x, rect.center().y), align, label, regular(CONTROL_FONT), t.text);
     resp.clicked()

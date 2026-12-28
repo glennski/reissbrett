@@ -215,3 +215,25 @@ mod icon_size_tests {
         assert!(paints_icon_at_button_size(&painted, Icon::Close), "the popover's close cross is not 16 pt");
     }
 }
+
+/// The card is the surfaces' glass on their corners; with no canvas to blur it is the same tint,
+/// opaque, in both themes.
+#[test]
+fn the_card_is_the_dialog_glass_with_an_opaque_fallback() {
+    for t in [crate::theme::Tokens::light(), crate::theme::Tokens::dark()] {
+        let ctx = context();
+        // Reduced motion: the card is not mid-fade when its colours are read.
+        crate::theme::apply_with(&ctx, t, true);
+        let mut at = 0.0;
+        let mut p = Popover::new("popover_glass", "Custom");
+        let shapes = settle(&ctx, &mut at, &mut p, Open::At(pos2(160.0, 100.0)));
+        let corners = egui::CornerRadius::same(crate::theme::RADIUS_PANEL);
+        assert!(
+            shapes
+                .iter()
+                .any(|s| matches!(s, egui::Shape::Rect(r) if r.rect == p.rect && r.fill == t.glass_dialog.to_opaque() && r.corner_radius == corners)),
+            "no opaque glass fill (dark: {})",
+            t.dark
+        );
+    }
+}

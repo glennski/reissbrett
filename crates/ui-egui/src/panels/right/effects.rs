@@ -361,7 +361,7 @@ fn tweaked(e: &Effect, f: impl FnOnce(&mut EffectKind)) -> Effect {
 /// duo noise's second colour), in the current row; `edit` applies a new one.
 fn fx_color(app: &mut FigApp, ui: &mut Ui, ids: &[NodeId], i: usize, e: &Effect, secondary: bool, edit: &ColorEdit<'_>) {
     let Some(c) = e.color(secondary) else { return };
-    let sw = widgets::swatch(ui, &Paint::solid(c), 16.0);
+    let sw = widgets::swatch(ui, &Paint::solid(c), widgets::SWATCH);
     app.picker_control(crate::colorpicker::PickerTarget::Effect { ids: ids.to_vec(), index: i, secondary }, &sw);
     if let Some(h) = widgets::text_field(ui, Id::unique(("fx_c", i, secondary)), &c.to_hex(), 80.0, "")
         && let Some(nc) = reissbrett_color::Color::from_hex_or_name(&h)
@@ -567,7 +567,7 @@ fn grid_settings(app: &mut FigApp, ui: &mut Ui, ids: &[NodeId], list: &[LayoutGr
     // The colour: swatch, hex and alpha.
     widgets::sublabels(ui, tr("Color"), None);
     row(ui, 32.0, |ui| {
-        let (sw, _) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
+        let (sw, _) = ui.allocate_exact_size(vec2(widgets::SWATCH, widgets::SWATCH), Sense::hover());
         widgets::paint_swatch(ui.painter(), sw, &Paint::solid(g.color));
         if let Some(h) = widgets::text_field(ui, Id::unique(("grid_hex", i)), &g.color.to_hex(), 80.0, "")
             && let Some(c) = reissbrett_color::Color::from_hex_or_name(&h)
