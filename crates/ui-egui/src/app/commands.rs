@@ -176,6 +176,8 @@ impl FigApp {
             match (r, done) {
                 (Ok(v), Some(done)) => done(self, ctx, v),
                 (Ok(_), None) => {}
+                // Asked again every few seconds by the home screen: a failure only means nobody shows.
+                (Err(e), _) if id == "account.files.presence" => log::debug!("{id}: {e}"),
                 (Err(e), _) => self.failed_from(crate::notices::Origin::Server, &id, &e),
             }
         }

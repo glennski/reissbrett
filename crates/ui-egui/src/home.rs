@@ -24,6 +24,7 @@ pub mod covers;
 pub(crate) mod folders;
 pub mod home_recents;
 pub mod online;
+mod presence;
 pub mod server_files;
 
 /// The section the home screen shows.
@@ -106,6 +107,8 @@ pub(crate) struct FileRow<'a> {
     pub detail: &'a str,
     pub detail_size: f32,
     pub detail_ink: Color32,
+    /// Room kept free at the row's right end for what is put there afterwards.
+    pub trailing: f32,
 }
 
 /// Paint `row` in `r` (highlighted while `resp` is hovered): the name first, the detail in the
@@ -118,7 +121,7 @@ pub(crate) fn file_row(ui: &Ui, t: &Tokens, r: Rect, resp: &Response, row: &File
     crate::anim::wash(ui, resp, r, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
     let (name_font, detail_font) = (regular(12.0), regular(row.detail_size));
     let width = |s: &str, font: &egui::FontId| ui.painter().layout_no_wrap(s.to_string(), font.clone(), Color32::WHITE).size().x;
-    let room = (r.width() - 40.0).max(0.0);
+    let room = (r.width() - 40.0 - row.trailing).max(0.0);
     let name_w = width(row.name, &name_font);
     let detail_w = width(row.detail, &detail_font);
     // When both don't fit, the name keeps at least 60% of the row and the detail gets the rest.
@@ -136,13 +139,13 @@ pub(crate) fn file_row(ui: &Ui, t: &Tokens, r: Rect, resp: &Response, row: &File
             icons::paint(ui.painter(), Rect::from_min_size(pos2(r.max.x - 24.0, r.center().y - 8.0), vec2(16.0, 16.0)), icon, tint);
         }
         ui.painter().text(pos2(r.max.x - 32.0, r.center().y), Align2::RIGHT_CENTER, name, name_font, row.ink);
-        ui.painter().text(pos2(r.min.x + 8.0, r.center().y), Align2::LEFT_CENTER, detail, detail_font, row.detail_ink);
+        ui.painter().text(pos2(r.min.x + 8.0 + row.trailing, r.center().y), Align2::LEFT_CENTER, detail, detail_font, row.detail_ink);
     } else {
         if let Some((icon, tint)) = row.mark {
             icons::paint(ui.painter(), Rect::from_min_size(pos2(r.min.x + 8.0, r.center().y - 8.0), vec2(16.0, 16.0)), icon, tint);
         }
         ui.painter().text(pos2(r.min.x + 32.0, r.center().y), Align2::LEFT_CENTER, name, name_font, row.ink);
-        ui.painter().text(pos2(r.max.x - 8.0, r.center().y), Align2::RIGHT_CENTER, detail, detail_font, row.detail_ink);
+        ui.painter().text(pos2(r.max.x - 8.0 - row.trailing, r.center().y), Align2::RIGHT_CENTER, detail, detail_font, row.detail_ink);
     }
     cut
 }
@@ -380,6 +383,7 @@ fn search_results(app: &mut FigApp, ui: &mut Ui, t: &Tokens) {
                 detail: host,
                 detail_size: 11.0,
                 detail_ink: t.text_secondary,
+                trailing: 0.0,
             };
             if listed(ui, t, ui.scope_id().with(("search_online", &f.server, &f.file)), 36.0, &row) {
                 open_online = Some(f.clone());
@@ -574,6 +578,7 @@ fn open_files(app: &mut FigApp, ui: &mut Ui, t: &Tokens, query: &str) -> usize {
             detail,
             detail_size: 11.0,
             detail_ink: t.text_secondary,
+            trailing: 0.0,
         };
         if listed(ui, t, ui.scope_id().with(("open", d.uid)), 36.0, &row) {
             switch = Some(i);

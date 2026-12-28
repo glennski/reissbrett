@@ -18,6 +18,9 @@
   an agent is shown apart from a person, "editing" means a change in the last minute, and a session
   that does nothing for five minutes or loses its connection drops out. Available as
   `account.files.presence`, `reissbrett-cli files presence` and the MCP tool `list_files`. (RSB-55)
+- **See who is in a file from the home screen.** Cards and rows of your account's files show the
+  people and agents in them as small avatars, with names, "editing" and "AI agent" in the tooltip,
+  the popup and what a screen reader reads. (RSB-55)
 - **Plugins can read from your own servers (plugin API 8).** A plugin asks in its manifest, you
   allow a server in Plugins ▸ Manage plugins (or `plugin.network.*`) and can give it an access
   token. Reißbrett sends the requests itself: HTTPS only (HTTP for this computer), no redirects, and

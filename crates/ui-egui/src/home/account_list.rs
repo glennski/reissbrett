@@ -11,10 +11,12 @@
 use std::collections::HashSet;
 
 use egui::{Align2, Color32, CornerRadius, Id, Key, Rect, Response, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
-use reissbrett_engine::live::{Row, Signed};
+use reissbrett_engine::live::{FilePresence, Row, Signed};
+use reissbrett_engine::reissbrett_collab::presence::Present;
 
 use super::account::{detail, detail_of, size, state_mark, state_words};
 use super::folders::{Dragged, Item, Source};
+use super::presence;
 use crate::a11y::{self, Tip};
 use crate::home_recents::{Sort, SortKey, View, heading};
 use crate::i18n::{tr, trf};
@@ -69,12 +71,19 @@ pub(super) struct Listing<'a> {
     pub can_move: bool,
     /// The file the keyboard or a click last chose.
     pub selected: Option<&'a str>,
+    /// Who is in which file, as far as that is known.
+    pub present: Option<&'a FilePresence>,
 }
 
 impl Listing<'_> {
     /// A file that was never opened here can't be opened while the server is away.
     pub fn out_of_reach(&self, f: &Row) -> bool {
         self.who.desktop && self.who.offline && !f.local && f.session.is_none()
+    }
+
+    /// Who is in `f` (nobody, as far as is known, without an answer from the server).
+    pub fn present(&self, f: &Row) -> &[Present] {
+        self.present.and_then(|p| p.get(&f.id)).map_or(&[], Vec::as_slice)
     }
 
     /// Whether `f` can be moved (the server keeps folders only for files it has).
@@ -272,9 +281,16 @@ pub(super) fn arrows(ui: &Ui, ids: &[&str], across: usize, down: usize) -> Optio
 
 /// The header over the columns: what each holds. The name and the date sort the list when pressed
 /// (pressed again, the other way round); the sorted one says so in its weight, an arrow and words.
-fn header(ui: &mut Ui, t: &Tokens, width: f32, cols: &Columns, sort: Sort) -> Option<Act> {
+fn header(ui: &mut Ui, t: &Tokens, width: f32, cols: &Columns, sort: Sort, anyone: bool) -> Option<Act> {
     let rtl = crate::i18n::right_to_left();
     let (r, _) = ui.allocate_exact_size(vec2(width, HEADER_H), Sense::hover());
+    // Over the faces at the end of the name's column, while someone is in a file shown.
+    if anyone {
+        let cell = span(r, rtl, (cols.name.0 + (cols.name.1 - cols.name.0) / 2.0, cols.name.1));
+        let (pos, align) = if rtl { (cell.left_center(), Align2::LEFT_CENTER) } else { (cell.right_center(), Align2::RIGHT_CENTER) };
+        let label = widgets::elide_font(ui, tr("Active in file"), cell.width(), regular(11.0));
+        ui.painter().text(pos, align, label, regular(11.0), t.text_secondary);
+    }
     let heads = [
         (Some(cols.name), tr("Name"), Some(SortKey::Name)),
         (cols.modified, tr("Last modified"), Some(SortKey::Modified)),
@@ -340,7 +356,18 @@ fn row(ui: &mut Ui, t: &Tokens, width: f32, cols: &Columns, f: &Row, list: &List
     let mark = span(r, rtl, (EDGE, EDGE + 16.0));
     icons::paint(ui.painter(), Rect::from_center_size(mark.center(), vec2(16.0, 16.0)), icon, tint);
     let ink = if out_of_reach { t.text_tertiary } else { t.text };
-    let mut cut = text_in(ui, span(r, rtl, cols.name), rtl, &f.name, regular(12.0), ink);
+    // Who is in the file stands at the end of the name's column: fewer faces where it is narrow.
+    let here = list.present(f);
+    let room = cols.name.1 - cols.name.0;
+    let most = if room >= 320.0 {
+        3
+    } else if room >= 220.0 {
+        2
+    } else {
+        1
+    };
+    let faces = if here.is_empty() { 0.0 } else { presence::width(here.len(), most) + 8.0 };
+    let mut cut = text_in(ui, span(r, rtl, (cols.name.0, cols.name.1 - faces)), rtl, &f.name, regular(12.0), ink);
     for (range, text) in [(cols.modified, &c.modified), (cols.size, &c.size), (cols.state, &c.state)] {
         if let Some(range) = range {
             cut |= text_in(ui, span(r, rtl, range), rtl, text, regular(11.5), t.text_secondary);
@@ -352,6 +379,9 @@ fn row(ui: &mut Ui, t: &Tokens, width: f32, cols: &Columns, f: &Row, list: &List
         || (list.who.desktop && cols.state.is_none());
     let resp = if cut || left_out { resp.on_hover_text(format!("{}\n{}", f.name, c.details)) } else { resp };
     super::focus_ring(ui, t, r, &resp, 5);
+    let name = span(r, rtl, cols.name);
+    let end = if rtl { name.min.x } else { name.max.x };
+    presence::group(ui, t, row_id(&f.id).with("present"), pos2(end, r.center().y), most, here, false);
     let more = Rect::from_center_size(span(r, rtl, cols.more).center(), vec2(MORE_W, MORE_W));
     more_button(ui, t, more, f, list, act);
     crate::right::context_popup(&resp).show(|ui| file_menu(ui, f, list, act));
@@ -362,7 +392,8 @@ fn row(ui: &mut Ui, t: &Tokens, width: f32, cols: &Columns, f: &Row, list: &List
 pub(super) fn list(ui: &mut Ui, t: &Tokens, rows: &[Row], l: &Listing, sort: Sort) -> Option<Act> {
     let width = ui.available_width();
     let cols = columns(width, l.who.desktop);
-    let mut act = header(ui, t, width, &cols, sort);
+    let anyone = rows.iter().any(|f| !l.present(f).is_empty());
+    let mut act = header(ui, t, width, &cols, sort, anyone);
     for f in rows {
         row(ui, t, width, &cols, f, l, &mut act);
     }

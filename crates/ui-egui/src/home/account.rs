@@ -17,6 +17,7 @@ use super::account_cards;
 use super::account_list::{self, Act, Listing};
 use super::folders::{self, Item, Source};
 use super::home_recents::{Sort, View};
+use super::presence;
 use crate::FigApp;
 use crate::a11y;
 use crate::i18n::{tr, trf};
@@ -65,6 +66,8 @@ pub struct AccountUi {
     pub sort: Sort,
     /// The pictures on the cards.
     pub covers: super::covers::Covers,
+    /// When (input time) the server was last asked who is in the files.
+    pub(super) presence_asked: Option<f64>,
 }
 
 /// `bytes` as a person reads a file size.
@@ -179,6 +182,7 @@ pub(crate) fn folder_problem(app: &mut FigApp, result: &Value) {
 
 /// The files show (as the section or as search hits): after something else did, ask the server.
 fn shown(app: &mut FigApp, ctx: &egui::Context) {
+    presence::tick(app, ctx);
     let frame = ctx.cumulative_frame_nr();
     if app.ui.home_view.account.drawn.replace(frame).is_none_or(|d| d.saturating_add(1) < frame) {
         refresh(app, ctx);
@@ -209,11 +213,13 @@ pub(super) fn search(app: &mut FigApp, ui: &mut Ui, t: &Tokens, query: &str) -> 
     }
     super::subheading(ui, t, tr("Your files"));
     let open_tabs: HashSet<String> = app.session.live.iter().filter(|l| l.status.active()).filter_map(|l| l.account.clone()).collect();
-    let listing = Listing { who: &who, open: &open_tabs, busy: false, can_move: false, selected: None };
+    let present = app.session.account_presence().cloned();
+    let listing = Listing { who: &who, open: &open_tabs, busy: false, can_move: false, selected: None, present: present.as_ref() };
     let mut act = None;
     for f in &rows {
         let out_of_reach = listing.out_of_reach(f);
         let detail = account_list::cells(f, &who, out_of_reach).details;
+        let here = listing.present(f);
         let row = super::FileRow {
             mark: Some(listing.mark(f, t)),
             name: &f.name,
@@ -221,10 +227,16 @@ pub(super) fn search(app: &mut FigApp, ui: &mut Ui, t: &Tokens, query: &str) -> 
             detail: &detail,
             detail_size: 11.0,
             detail_ink: t.text_secondary,
+            trailing: if here.is_empty() { 0.0 } else { presence::width(here.len(), 2) + 8.0 },
         };
+        let top = ui.cursor().min;
+        let width = ui.available_width().min(640.0);
         if super::listed(ui, t, ui.scope_id().with(("search_account", &f.id)), account_list::ROW, &row) {
             act = Some(Act::Open(f.id.clone()));
         }
+        let end = if crate::i18n::right_to_left() { top.x + 8.0 } else { top.x + width - 8.0 };
+        let at = pos2(end, top.y + account_list::ROW / 2.0);
+        presence::group(ui, t, ui.scope_id().with(("search_presence", &f.id)), at, 2, here, false);
     }
     if let Some(act) = act {
         apply(app, &ctx, &rows, &listing, act);
@@ -309,7 +321,8 @@ pub fn section(app: &mut FigApp, ui: &mut Ui, main: Rect, t: &Tokens) {
         let open: HashSet<String> = app.session.live.iter().filter(|l| l.status.active()).filter_map(|l| l.account.clone()).collect();
         let selected = app.ui.home_view.account.selected.clone();
         let can_move = app.session.account_folders().is_some_and(|f| !f.folders.is_empty()) && !moving;
-        let listing = Listing { who: &who, open: &open, busy, can_move, selected: selected.as_deref() };
+        let present = app.session.account_presence().cloned();
+        let listing = Listing { who: &who, open: &open, busy, can_move, selected: selected.as_deref(), present: present.as_ref() };
         let mut from_files = None;
         egui::ScrollArea::vertical().id_salt(("account_files", &folder)).auto_shrink([false, false]).show(ui, |ui| {
             let mut folder_count = 0;
@@ -521,7 +534,8 @@ pub fn inspect(app: &FigApp) -> Value {
             .map(|r| {
                 let details = if a.desktop { detail_of(r) } else { detail(&json!({"bytes": r.bytes, "updated": r.updated})) };
                 let cover = app.ui.home_view.account.covers.state(&r.id);
-                json!({"id": r.id, "name": r.name, "detail": details, "state": r.state.id(), "local": r.local, "cover": cover, "folder": r.folder})
+                let here = app.session.account_presence().and_then(|p| p.get(&r.id));
+                json!({"id": r.id, "name": r.name, "detail": details, "state": r.state.id(), "local": r.local, "cover": cover, "folder": r.folder, "present": here})
             })
             .collect()
     });

@@ -1,4 +1,5 @@
-//! The home screen's four places and its folders (RSB-57, RSB-36), drawn headless: this computer's files in the app's folders (open, up, drag and drop, the New,
+//! The home screen's four places and its folders (RSB-57, RSB-36), and who is in a file (RSB-55),
+//! drawn headless: this computer's files in the app's folders (open, up, drag and drop, the New,
 //! Move and Delete dialogs, the search) and an account's, with a scripted server.
 
 use std::sync::{Arc, Mutex};
@@ -7,7 +8,7 @@ use egui::accesskit::Role;
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, Shape};
 use reissbrett_engine::Session;
 use reissbrett_engine::live::{
-    AccountFile, Event as LiveEvent, FilesReply, FilesReq, HostOptions, LiveLink, NetReply, NetRequest, Presence, SessionInfo,
+    AccountFile, Event as LiveEvent, FilePresence, FilesReply, FilesReq, HostOptions, LiveLink, NetReply, NetRequest, Presence, SessionInfo,
 };
 use reissbrett_engine::reissbrett_collab::folders::Folders;
 use reissbrett_engine::reissbrett_collab::message::ClientMsg;
@@ -265,12 +266,15 @@ fn on_templates_the_sidebar_field_searches_templates() {
     assert_eq!((u.app.ui.home_view.query.as_str(), u.app.ui.home_view.file_query.as_str()), ("board", ""));
 }
 
-// The account's folders.
+// The account's folders and who is in its files.
 
 const SERVER: &str = "wss://reissbrett.test/";
 
 struct Script {
     tree: Folders,
+    present: FilePresence,
+    fail_presence: bool,
+    asked: Vec<FilesReq>,
     answers: Vec<LiveEvent>,
 }
 
@@ -291,8 +295,11 @@ impl LiveLink for Link {
     }
     fn account_files(&mut self, req: FilesReq) -> Result<FilesReply, String> {
         let mut s = self.0.lock().unwrap();
+        s.asked.push(req.clone());
         Ok(match req {
             FilesReq::List => FilesReply::Listing(vec![file("f1", "Mood board"), file("f2", "Icons")], s.tree.clone()),
+            FilesReq::Presence if s.fail_presence => return Err("no answer from the server".into()),
+            FilesReq::Presence => FilesReply::Presence(Some(s.present.clone())),
             FilesReq::Move { file: id, folder } => {
                 match &folder {
                     Some(f) => s.tree.placed.insert(id, f.clone()),
@@ -317,16 +324,27 @@ impl LiveLink for Link {
     }
 }
 
-/// A page signed in as Ada: two files and a folder "Apps" that holds "Icons".
+/// A page signed in as Ada: two files, a folder "Apps" that holds "Icons", and two in "Mood board".
 fn signed_in() -> (Harness, Shared) {
     let tree = serde_json::from_value(json!({"folders": [{"id": "apps", "name": "Apps"}], "files": {"f2": "apps"}})).unwrap();
+    let present = serde_json::from_value(json!({"f1": [
+        {"name": "Hana Moss", "color": "#3366FF", "editing": true},
+        {"name": "Claude (for Hana Moss)", "color": "#FF8800", "agent": true},
+        {"name": "Bo Li", "color": "#22AA66"},
+        {"name": "Ada Lovelace", "color": "#AA33CC", "you": true},
+    ]}))
+    .unwrap();
     let (mut h, _) = Harness::new();
-    let script = Arc::new(Mutex::new(Script { tree, answers: Vec::new() }));
+    let script = Arc::new(Mutex::new(Script { tree, present, fail_presence: false, asked: Vec::new(), answers: Vec::new() }));
     h.app.session.live.install(Box::new(Link(script.clone())));
     h.app.session.sign_in_account(SERVER, "Ada", "ada@example.com");
     h.app.ui.home = true;
     h.frames(8);
     (h, script)
+}
+
+fn presence_asked(script: &Shared) -> usize {
+    script.lock().unwrap().asked.iter().filter(|r| **r == FilesReq::Presence).count()
 }
 
 #[test]
@@ -341,4 +359,41 @@ fn the_accounts_folders_show_what_is_in_them() {
     let s = h.frames(4);
     assert!(has_text(&s, "Icons") && !has_text(&s, "Mood board"), "{:?}", texts(&s));
     assert_eq!(h.app.inspect()["account"]["folder"], "apps");
+}
+
+#[test]
+fn who_is_in_a_file_shows_with_names_is_asked_again_and_goes_when_unknown() {
+    let (mut h, script) = signed_in();
+    let s = h.frames(1);
+    // Initials for the person, a painted glyph for the agent, and the column's heading.
+    assert!(has_text(&s, "HM") && has_text(&s, "BL") && has_text(&s, "Active in file"), "{:?}", texts(&s));
+    // Three faces; the fourth is counted.
+    assert!(has_text(&s, "+1") && !has_text(&s, "AL"), "{:?}", texts(&s));
+    let row = &h.app.inspect()["account"]["files"];
+    let mood = row.as_array().unwrap().iter().find(|f| f["id"] == "f1").unwrap();
+    assert_eq!(mood["present"][1]["agent"], true, "{mood}");
+    assert_eq!(presence_asked(&script), 1);
+    h.skip(11.0);
+    h.frames(4);
+    assert_eq!(presence_asked(&script), 2, "asked again after ten seconds");
+    // A server that stops answering: nobody is shown, and nothing pops up about it.
+    script.lock().unwrap().fail_presence = true;
+    h.skip(11.0);
+    let s = h.frames(4);
+    assert!(!has_text(&s, "HM") && !has_text(&s, "Active in file"), "{:?}", texts(&s));
+    assert!(h.app.ui.toast.is_none(), "{:?}", h.app.ui.toast);
+}
+
+#[test]
+fn the_keyboard_reaches_who_is_in_a_file_and_hears_the_names() {
+    let (mut h, _) = signed_in();
+    let mut heard = Vec::new();
+    for _ in 0..40 {
+        for pressed in [true, false] {
+            h.frame(vec![Event::Key { key: Key::Tab, physical_key: None, pressed, repeat: false, modifiers: Modifiers::NONE }]);
+        }
+        heard.push(crate::a11y::focused_name(&h.ctx));
+    }
+    let want = "In this file: Hana Moss · editing, Claude (for Hana Moss) · AI agent, Bo Li, Ada Lovelace · you";
+    assert!(heard.iter().any(|n| n == want), "{heard:?}");
 }
