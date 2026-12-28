@@ -34,6 +34,10 @@
   nothing they reference is loaded or run), a library publishes them, and the Icons tab's new "This
   design and libraries" source searches, previews and places them by click or drag; `icons.sets`
   lists them for agents. RSB-67
+- An icon import takes several files at once or a folder of them (also by drag and drop), with
+  search words, a licence or source and optional replacing of icons of the same name, in the browser
+  build too (files only). The icon rows are walked with the arrow keys, and Manage libraries sits
+  beside the import buttons. RSB-67
 - **Material Symbols** (Apache-2.0) in the icon catalogues: outlined, rounded and sharp, each also
   filled, downloaded on request like the others. RSB-67
 
@@ -57,6 +61,7 @@
   said plugins run in the browser version; they don't. (RSB-40)
 
 - The search on Home lists your own files, the account's files included, instead of templates; templates are searched in their own area (RSB-46).
+- Escape clears the search box of the Icons tab. RSB-67
 - Downloaded fonts stay: they are kept in the user's data folder instead of the system's cache folder, which the system and cleaning tools may empty, and the fonts already downloaded move there. A damaged font file is fetched again on the next download. In the browser, Reißbrett asks to keep its storage for good and says so when the browser won't promise it (RSB-68).
 
 ## [0.22.0] - 2026-12-28
