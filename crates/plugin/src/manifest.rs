@@ -8,7 +8,7 @@ use serde_json::{Map, Value};
 /// The manifest's file name.
 pub const MANIFEST_FILE: &str = "figcraft-plugin.json";
 /// The plugin API version this build implements (`api` in the manifest).
-pub const API_VERSION: u32 = 7;
+pub const API_VERSION: u32 = 8;
 /// Largest manifest read.
 pub const MAX_MANIFEST_BYTES: usize = 256 * 1024;
 
@@ -45,7 +45,7 @@ pub struct Manifest {
     /// The WebAssembly module, relative to the manifest (`plugin.wasm`).
     pub main: String,
     /// The plugin API version the plugin was written for (1 when not given; panels and settings
-    /// need 2, widgets 3, `saveFile`, widget fields and property menus 4).
+    /// need 2, widgets 3, `saveFile`, widget fields and property menus 4, the network 8).
     #[serde(default = "api_version", deserialize_with = "api_from_number_or_string")]
     pub api: u32,
     #[serde(default)]
@@ -97,6 +97,9 @@ pub struct Permissions {
     /// never sees a path.
     #[serde(default, rename = "saveFile", skip_serializing_if = "std::ops::Not::not")]
     pub save_file: bool,
+    /// API 8: the plugin may ask the host to make HTTP requests to origins the user allows it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub network: Option<crate::network::Network>,
 }
 
 impl Permissions {
@@ -362,6 +365,12 @@ impl Manifest {
         }
         if self.permissions.save_file && self.api < 4 {
             return Err("saveFile needs plugin API 4 (`\"api\": 4`)".into());
+        }
+        if let Some(network) = &mut self.permissions.network {
+            if self.api < 8 {
+                return Err("`permissions.network` needs plugin API 8 (`\"api\": 8`)".into());
+            }
+            network.check_manifest()?;
         }
         if self.commands.is_empty() && !self.widget {
             self.commands.push(PluginCommand { id: "run".into(), label: "Run".into(), params: Vec::new() });

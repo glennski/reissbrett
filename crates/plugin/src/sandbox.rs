@@ -2,11 +2,11 @@
 //! memory cap, and sees the outside world only through the host functions below. There is no WASI:
 //! no file system, network, clock or randomness.
 //!
-//! # ABI (version 4; version 1 is the first seven imports, version 2 adds panels and settings,
-//! version 3 widgets, version 4 `save_file`)
+//! # ABI (version 1 is the first seven imports, version 2 adds panels and settings, version 3
+//! widgets, version 4 `save_file`, version 8 `http_request` and `open_url`)
 //!
 //! The module exports its `memory` and `figcraft_run(input_len: i32) -> i32`. Host functions are
-//! imported from the module `reissbrett`; strings are UTF-8 `(ptr, len)` pairs in the plugin's memory.
+//! imported from the module `figcraft`; strings are UTF-8 `(ptr, len)` pairs in the plugin's memory.
 //!
 //! | Import | Signature | Does |
 //! |---|---|---|
@@ -24,6 +24,8 @@
 //! | `setting_delete` | `(key_ptr, key_len)` | Forgets a setting. |
 //! | `widget_render` | `(ptr, len) -> i32` | Draws the widget being called back: a [`WidgetRender`] as JSON. 1: invalid, the reply says why. |
 //! | `save_file` | `(name_ptr, name_len, mime_ptr, mime_len, data_ptr, data_len) -> i32` | Offers a file to save (needs `permissions.saveFile`). The host asks the user where it goes; the plugin never gets a path. 0: accepted, 1: refused, the reply says why. |
+//! | `http_request` | `(ptr, len) -> i32` | Asks the host to make a request ([`crate::HttpRequest`] as JSON; needs `permissions.network`). 0: queued, the plugin's panel is called back with the answer; 1: refused, the reply says why. |
+//! | `open_url` | `(ptr, len) -> i32` | Asks the host to open an address of an allowed origin in the browser. 0: asked, 1: refused, the reply says why. |
 //!
 //! When `figcraft_run` starts, the reply holds the input JSON (`input_len` bytes):
 //! `{"api", "command", "params", "selection"}`, plus `event` and `values` when a panel calls the
@@ -63,6 +65,8 @@ const IMPORTS: &[(&str, usize, usize)] = &[
     ("setting_delete", 2, 0),
     ("widget_render", 2, 1),
     ("save_file", 6, 1),
+    ("http_request", 2, 1),
+    ("open_url", 2, 1),
 ];
 
 /// What a run may use.
@@ -149,6 +153,14 @@ pub trait Host {
     fn save_file(&mut self, _name: &str, _mime: &str, _data: &[u8]) -> Result<(), String> {
         Err("saving files isn't available here".into())
     }
+    /// Queue the request `spec` ([`crate::HttpRequest`] as JSON), or say why not.
+    fn http_request(&mut self, _spec: &str) -> Result<(), String> {
+        Err("the network isn't available here".into())
+    }
+    /// Open `url` for the user, or say why not.
+    fn open_url(&mut self, _url: &str) -> Result<(), String> {
+        Err("opening addresses isn't available here".into())
+    }
 }
 
 /// What a run asked of the panel.
@@ -187,6 +199,8 @@ enum Request {
     SettingSet(String, String),
     SettingDelete(String),
     SaveFile(String, String, Vec<u8>),
+    Http(String),
+    OpenUrl(String),
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -207,6 +221,14 @@ impl State {
     fn refuse(&mut self, message: String) -> i32 {
         self.set_reply(message.into_bytes());
         1
+    }
+
+    /// Status 0 for `Ok`, else 1 with the reason as the reply.
+    fn status(&mut self, result: Result<(), String>) -> i32 {
+        match result {
+            Ok(()) => 0,
+            Err(why) => self.refuse(why),
+        }
     }
 
     /// Make `bytes` the reply; returns its length.
@@ -260,6 +282,8 @@ impl State {
                 let _ = host.set_setting(&key, None);
                 None
             }
+            Request::Http(spec) => Some(self.status(host.http_request(&spec))),
+            Request::OpenUrl(url) => Some(self.status(host.open_url(&url))),
             Request::SaveFile(name, mime, data) => Some(match host.save_file(&name, &mime, &data) {
                 Ok(()) => 0,
                 Err(m) => {
@@ -596,6 +620,25 @@ fn linker(engine: &Engine) -> Result<Linker<State>, PluginError> {
                 1
             }
         })
+    })
+    .map_err(err)?;
+    l.func_wrap(IMPORT_MODULE, "http_request", |mut c: Ctx<'_>, ptr: i32, len: i32| -> Result<i32, wasmi::Error> {
+        charge(&mut c)?;
+        // Too long is a refusal the plugin can handle, not a limit that fails the run.
+        if len as u32 as usize > crate::network::MAX_REQUEST_BYTES {
+            return Ok(c.data_mut().refuse("the request is too large".into()));
+        }
+        let spec = read_str(&mut c, ptr, len)?;
+        Err(ask(&mut c, Request::Http(spec)))
+    })
+    .map_err(err)?;
+    l.func_wrap(IMPORT_MODULE, "open_url", |mut c: Ctx<'_>, ptr: i32, len: i32| -> Result<i32, wasmi::Error> {
+        charge(&mut c)?;
+        if len as u32 as usize > crate::network::MAX_URL {
+            return Ok(c.data_mut().refuse("the address is too long".into()));
+        }
+        let url = read_str(&mut c, ptr, len)?;
+        Err(ask(&mut c, Request::OpenUrl(url)))
     })
     .map_err(err)?;
     l.func_wrap(IMPORT_MODULE, "ui_close", |mut c: Ctx<'_>| -> Result<(), wasmi::Error> {

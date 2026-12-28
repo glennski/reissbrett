@@ -6,15 +6,19 @@
 
 pub mod bundle;
 pub mod manifest;
+pub mod network;
 mod sandbox;
 pub mod widget;
 
 pub use manifest::{API_VERSION, Access, MANIFEST_FILE, Manifest, Panel, Param, ParamKind, Permissions, Placement, PluginCommand};
+pub use network::{HttpRequest, Network, parse_origin, split_url};
 pub use sandbox::{ENTRY, Host, IMPORT_MODULE, Instance, Limits, PluginError, RunOutput, UiChange, check_module, run};
 pub use widget::{MenuItem, MenuKind, WidgetHover, WidgetKind, WidgetNode, WidgetRender};
 
 #[cfg(test)]
 mod bundle_tests;
+#[cfg(test)]
+mod network_tests;
 #[cfg(test)]
 mod placement_tests;
 #[cfg(test)]
