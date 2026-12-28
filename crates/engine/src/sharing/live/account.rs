@@ -44,7 +44,7 @@ pub struct Signed {
     /// The folders as the server last listed them; `None`: not asked yet, or it keeps none.
     pub folders: Option<reissbrett_collab::folders::Folders>,
     /// Who was in which file when last asked ([`Session::account_presence`]).
-    pub(super) presence: super::presence::Heard,
+    pub(crate) presence: super::presence::Heard,
 }
 
 /// A file id as servers make them (and nothing a link could be bent with).
