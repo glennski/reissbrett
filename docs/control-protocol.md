@@ -390,8 +390,10 @@ them: `[{name, live}]`, `live` being `"shared"` (in a live session others get in
 (a file of yours on a server, open only to you) or null.
 
 The server account (Preferences ▸ Server account, [connect-account.md](connect-account.md)) is
-`engine.execute {command: "account.connect" | "account.status" | "account.disconnect"}`
-([mcp.md](mcp.md#server-account)). The browser sign-in waits for a person, so it is the Connect
+`engine.execute {command: "account.connect" | "account.status" | "account.disconnect" | "account.setup"}`
+([mcp.md](mcp.md#server-account)). While the first-start question stands on the home screen,
+`ui.inspect` has `setup: {step: "address" | "signIn" | "signingIn" | "failed", url, email,
+passwordShown, error}` (never the password); otherwise `setup` is null. The browser sign-in waits for a person, so it is the Connect
 button's alone: `account.connect {url}` here only answers `requested: "ui"` (the control channel
 drops the request to open the window, as with every dialog), while `account.connect {url, email,
 password}` signs in at once. Results carry no token or password. Connected, the account's files are

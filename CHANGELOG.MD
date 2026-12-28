@@ -36,6 +36,9 @@
   lists them for agents. RSB-67
 - **Material Symbols** (Apache-2.0) in the icon catalogues: outlined, rounded and sharp, each also
   filled, downloaded on request like the others. RSB-67
+- On its first start the desktop app asks for your server's address and then your email and password. Wrong credentials and a server that can't be reached are told apart, and you can try again or change the address. Profiles that already have settings are not asked (RSB-31).
+- A sign-in there is the same one as in Preferences: the home screen shows your account's files, and changes are kept in step with the server. It is kept for the next start; files you have open on this computer are not uploaded (RSB-32).
+- **Continue without signing in** is offered on every step, also while the sign-in is running, and is remembered. You can sign in later in Preferences. The command `account.setup` reads or answers the question, and `ui.inspect` shows it as `setup` (RSB-33).
 
 ### Changed
 - The editor window has its own layout and surface system on top of egui: the rail, the side panels, the motion timeline and the canvas are placed from one calculation, and the panels, toolbar, dialogs and menus share one glass material, which is opaque where there is no blurred canvas behind it. See [UI architecture](docs/ui-architecture.md). (RSB-38)
@@ -52,10 +55,13 @@
 - Saving under such a name keeps the title as typed, and the home screen shows it. RSB-37
 - `file.rename` refuses a blank title and returns the title. RSB-37
 
+- **File ▸ Open recent** stays available while you are signed in to a server account, so files on this computer can still be opened without being uploaded (RSB-33).
+
 ### Fixed
 - The plugin guide named the wrong module to import host functions from (`figcraft` is right) and
   said plugins run in the browser version; they don't. (RSB-40)
 
+- Cancelling a sign-in with email and password, or disconnecting while it runs, now stops it: an answer that arrives later no longer signs you in (RSB-33).
 - The search on Home lists your own files, the account's files included, instead of templates; templates are searched in their own area (RSB-46).
 - Downloaded fonts stay: they are kept in the user's data folder instead of the system's cache folder, which the system and cleaning tools may empty, and the fonts already downloaded move there. A damaged font file is fetched again on the next download. In the browser, Reißbrett asks to keep its storage for good and says so when the browser won't promise it (RSB-68).
 

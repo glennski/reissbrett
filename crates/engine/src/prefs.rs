@@ -70,6 +70,11 @@ pub struct Prefs {
     /// [`UI_SCALE_MAX`]). The canvas zoom is separate.
     #[serde(deserialize_with = "read_ui_scale")]
     pub ui_scale: f64,
+    /// The desktop's first start hasn't been answered yet: the home screen offers a server to sign
+    /// in to, until someone signs in or continues without (`account.setup`). Off for profiles that
+    /// existed before.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub server_setup_pending: bool,
     /// Files that have a path are saved by themselves a few seconds after they change (the app's
     /// timer; off: only File ▸ Save writes them).
     pub auto_save: bool,
@@ -208,6 +213,7 @@ impl Default for Prefs {
             ui_scale: 1.0,
             auto_save: false,
             start_on_home: false,
+            server_setup_pending: false,
             invite_links: None,
             plugins: Vec::new(),
             plugin_settings: BTreeMap::new(),

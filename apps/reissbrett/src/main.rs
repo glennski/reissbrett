@@ -437,6 +437,10 @@ fn main() -> eframe::Result {
     }
     reissbrett_engine::keymap::set_custom(&session.prefs.shortcuts);
     let first_run = svc.prefs.is_none() && args.join.is_none();
+    // The first start asks for a server account on the home screen; it asks again until answered.
+    if offers_server_setup(first_run, session.live.server_account.info.is_some()) {
+        session.prefs.server_setup_pending = true;
+    }
     // Initialise the interface language before opening files, as startup can now show an import
     // report or retry prompt just like File > Open.
     reissbrett_ui_egui::i18n::set(&session.prefs.language, reissbrett_ui_egui::Services::system_language(&svc).as_deref());
@@ -631,6 +635,12 @@ fn reopens_files(first_run: bool, start_on_home: bool) -> bool {
     !first_run && !start_on_home
 }
 
+/// Whether the home screen starts with the server and sign-in question: on a first run without a
+/// sign-in from before. A profile that already has settings is never asked.
+fn offers_server_setup(first_run: bool, signed_in: bool) -> bool {
+    first_run && !signed_in
+}
+
 /// With nothing open, whether the window starts in a new file rather than on the home screen: only
 /// with a control port open (`--control`), whose callers expect a document to act on. A first run
 /// shows the home screen's tips and templates whatever the port.
@@ -760,7 +770,14 @@ mod title_bar_tests {
 
 #[cfg(test)]
 mod start_tests {
-    use super::{opens_new_file, reopens_files};
+    use super::{offers_server_setup, opens_new_file, reopens_files};
+
+    #[test]
+    fn only_a_first_run_without_a_sign_in_asks_for_a_server() {
+        assert!(offers_server_setup(true, false));
+        assert!(!offers_server_setup(true, true), "already signed in");
+        assert!(!offers_server_setup(false, false), "a profile from before is left alone");
+    }
 
     #[test]
     fn the_last_files_reopen_unless_the_home_preference_asks_or_on_a_first_run() {
