@@ -192,3 +192,51 @@ changing the selection upload the new canvas image (up to 61 MiB over 60 frames 
 The layers list only builds the rows in view; the Assets panel with 2,000 components costs about
 20 ms on its first frame (thumbnails) and 5 ms afterwards, the largest single cost measured, and is
 not changed here.
+
+After all of the 0.23.0 shell work (layout and surfaces, motion, symbols, floating workspace), the
+same harness on the same machine, now with motion switched on. Each cell is before / after, in ms
+and vertices.
+
+| scene, 1,000 layers | mean | p95 | max | tessellate | vertices |
+|---|---|---|---|---|---|
+| idle | 0.44 / 0.43 | 0.49 / 0.46 | 0.53 / 0.58 | 0.16 / 0.13 | 10985 / 9062 |
+| idle, one layer selected | 0.74 / 0.75 | 0.86 / 0.79 | 1.35 / 0.82 | 0.27 / 0.26 | 18869 / 17174 |
+| hover the canvas | 0.84 / 0.81 | 1.07 / 0.88 | 1.28 / 0.95 | 0.29 / 0.26 | 19037 / 17342 |
+| zoom the canvas | 1.30 / 1.38 | 1.88 / 1.92 | 2.96 / 2.95 | 0.34 / 0.33 | 18905 / 17210 |
+| change the selection | 1.29 / 1.02 | 1.78 / 1.42 | 2.22 / 1.76 | 0.35 / 0.24 | 18921 / 17194 |
+| resize the Design panel | 0.99 / 0.81 | 1.17 / 0.86 | 1.40 / 0.90 | 0.39 / 0.25 | 19373 / 16494 |
+| context menu open | 0.89 / 0.90 | 1.14 / 0.96 | 1.17 / 1.02 | 0.35 / 0.31 | 21489 / 18442 |
+| Preferences open | 0.72 / 0.82 | 0.76 / 0.88 | 0.84 / 0.95 | 0.30 / 0.30 | 20961 / 17914 |
+| colour picker open | 0.93 / 0.81 | 1.02 / 0.85 | 1.32 / 0.88 | 0.49 / 0.37 | 25259 / 22212 |
+| motion timeline open | 0.75 / 0.75 | 0.89 / 0.81 | 0.91 / 0.91 | 0.32 / 0.28 | 21033 / 18354 |
+
+| scene, 10,000 layers | mean | p95 | max | tessellate | vertices |
+|---|---|---|---|---|---|
+| idle | 0.66 / 0.65 | 0.75 / 0.66 | 0.76 / 0.75 | 0.23 / 0.19 | 17425 / 15402 |
+| idle, one layer selected | 0.95 / 0.98 | 1.06 / 1.25 | 1.15 / 1.85 | 0.34 / 0.37 | 25017 / 23322 |
+| hover the canvas | 2.10 / 1.86 | 2.90 / 2.21 | 4.04 / 2.46 | 0.46 / 0.44 | 25033 / 23426 |
+| zoom the canvas | 5.84 / 4.86 | 8.98 / 6.97 | 13.79 / 9.55 | 0.68 / 0.52 | 25045 / 23350 |
+| change the selection | 2.79 / 2.65 | 4.25 / 4.27 | 5.14 / 4.74 | 0.45 / 0.40 | 25069 / 23342 |
+| resize the Design panel | 1.16 / 1.07 | 1.32 / 1.23 | 2.19 / 1.50 | 0.38 / 0.34 | 25081 / 22194 |
+| context menu open | 1.21 / 1.10 | 1.41 / 1.19 | 2.88 / 1.33 | 0.41 / 0.34 | 27265 / 24198 |
+| Preferences open | 0.96 / 0.96 | 1.03 / 1.06 | 1.25 / 1.89 | 0.35 / 0.32 | 26669 / 23614 |
+| colour picker open | 0.97 / 1.04 | 1.14 / 1.10 | 1.21 / 1.28 | 0.45 / 0.42 | 30967 / 27912 |
+| motion timeline open | 0.95 / 1.02 | 1.09 / 1.09 | 1.10 / 1.16 | 0.36 / 0.36 | 26061 / 23314 |
+
+Every scene stays far inside a 60 Hz frame. Each side was measured once, on a machine that had just
+been building, so read differences of a few tenths of a millisecond as noise. No scene is slower by
+more than that: the largest rise of a mean is Preferences with 1,000 layers (0.72 to 0.82 ms).
+Zooming and changing the selection with 10,000 layers remain the costliest, and remain dominated by
+the new canvas image. The Assets panel with 2,000 components took 23.9 ms on its first frame and
+5.6 ms idle (about 20 and 5 before). Not measured: the GPU, a real window, and several overlays
+open at once.
+
+### Blur and virtualization
+
+The panels' glass stays a blur of the canvas image on the CPU (`canvas::frost`), not a wgpu pass:
+it costs 0.26 ms for a 3000 by 2000 image (`perf_frost_cost`), once per canvas render, while the
+render itself takes 10 to 17 ms on its own thread. A GPU pass would need its own paint callback and
+a second path for the web build, to save less than that. Where there is no canvas image (first
+frames, pixel preview) the materials are opaque. The layers list is already virtualized; the Assets
+grid is the next candidate if large libraries become slow.
+
