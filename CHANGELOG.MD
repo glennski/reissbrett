@@ -3,6 +3,14 @@
 ## [0.23.0] - unreleased
 
 ### Added
+- **Context documents on the canvas.** Drag the dot on a context card onto a layer to link it: a
+  connector joins the two, the card can be linked to several layers, a link's end can be dragged to
+  another layer, and the links of what you select stand out. "Add context document here" (and "Add
+  annotation") in the canvas menu start one where you are. `context.bind` takes `add` and `replace`,
+  `context.unbind` one `target`, `context.add` a size. RSB-54
+- **Hide context.** One switch (View ▸ Context on canvas, the Context tab, or
+  `view.contextOnCanvas`) hides every card, annotation and connector; the documents stay in the file
+  and the list, and exports and presentations never hold them. RSB-54
 - **Folders for your files.** A server account's files can be arranged in folders and folders inside
   folders. Each account has its own arrangement: it changes no file, no link and no one's access, and
   deleting a folder never deletes a file (what it holds moves to the folder above). Available as
@@ -60,6 +68,8 @@
 - `file.rename` refuses a blank title and returns the title. RSB-37
 
 - **File ▸ Open recent** stays available while you are signed in to a server account, so files on this computer can still be opened without being uploaded (RSB-33).
+- Context cards are calmer: title and text, with Edit, the menu and the resize grip showing on the
+  card under the pointer, with the keyboard or picked in the list. RSB-54
 
 ### Fixed
 - The plugin guide named the wrong module to import host functions from (`figcraft` is right) and

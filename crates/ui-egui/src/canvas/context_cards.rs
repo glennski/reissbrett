@@ -1,35 +1,43 @@
-//! Context cards on the canvas (RSB-115): the entries that sit free on the page or are bound to a
-//! layer, drawn above the design at their place. A bound card follows its layer (a frame, a
-//! component, an auto layout frame) and lies outside any layout flow, because the entries are not
-//! layers: they are stored beside the layer tree. A thin line joins a bound card to its layer.
+//! Context cards on the canvas (RSB-115, RSB-54): the entries that sit free on the page or are
+//! linked to layers, drawn above the design at their place. A linked card follows its first layer (a
+//! frame, a component, an auto layout frame) and lies outside any layout flow, because the entries
+//! are not layers: they are stored beside the layer tree. A curved connector with a dot at each end
+//! joins it to every layer it is linked to; the connectors of the picked entry, of the card under the
+//! pointer and of the selected layers are drawn stronger, with the layer outlined.
 //!
-//! A card shows its title, where it sits, the formatted text and an Edit button, after the
-//! design's `Context/Canvas card`. Its header drags it (a drop is `context.move`); with the keyboard
-//! on the header the arrows move it by a small step, Shift by a larger one, and Enter edits it. A
-//! card of at least [`context_panel::INLINE_EDIT_MIN`] is edited in place, a smaller one in the
-//! pop-up: the one editor every entry shares. F6 on the canvas steps through the
+//! A card shows its title and the formatted text. Its header drags it (a drop is `context.move`);
+//! with the keyboard on the header the arrows move it by a small step, Shift by a larger one, and
+//! Enter edits it. A card of at least [`context_panel::INLINE_EDIT_MIN`] is edited in place, a
+//! smaller one in the pop-up: the one editor every entry shares. F6 on the canvas steps through the
 //! headers (`a11y::card_stop`). The right and bottom edges and the corner grip resize it
-//! (`context.resize`), the focused grip with the arrows. The card's menu unlinks, returns it to the
-//! rail or deletes it, always through the `context.*` commands.
+//! (`context.resize`), the focused grip with the arrows. The card's menu links it, unlinks it,
+//! returns it to the rail or deletes it, always through the `context.*` commands.
+//!
+//! Dragging the dot on a card's side onto a layer links the entry to it (`context.bind {add}`);
+//! dragging the dot at a connector's end onto another layer moves that link (`{replace}`). Dropped
+//! anywhere else, nothing changes. Enter on the card's dot links the selected layer.
+//!
+//! `view.contextOnCanvas` hides all of it: no card, connector, handle or hit test.
 
-use egui::{Align2, Color32, CornerRadius, CursorIcon, Id, Key, Modifiers, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
-use reissbrett_doc::{ContextSite, clamp_card_size};
+use egui::{Align2, Color32, CornerRadius, CursorIcon, Id, Key, Modifiers, Order, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
+use reissbrett_doc::{ContextSite, NodeId, clamp_card_size};
 use serde_json::json;
 
 use crate::FigApp;
 use crate::a11y::{self, Tip};
-use crate::context_panel::{self, CardDrag, CardResize, FLASH_SECS, Host, INLINE_EDIT_MIN, PILL_H};
+use crate::context_panel::{self, CardDrag, CardResize, FLASH_SECS, Host, INLINE_EDIT_MIN, LinkDrag, PILL_H};
 use crate::i18n::{tr, trf};
 use crate::icons::{self, Icon};
-use crate::theme::{RADIUS_CONTROL, RADIUS_PANEL, Tokens, regular, semibold};
+use crate::theme::{RADIUS_CONTROL, Tokens, regular, semibold};
 use crate::{markdown, widgets};
 
-/// The design's card: its inset, the header (title above the place), the icon tile in it, the gap
-/// around the text and the height of the Edit button.
-const PAD: f32 = 20.0;
-const HEADER_H: f32 = 44.0;
-const ICON_TILE: f32 = 36.0;
+/// The design's card (`Context/Inline document`): its corner radius, inset, header height, the gap
+/// under the header and the size of a header button.
+const RADIUS: u8 = 12;
+const PAD: f32 = 16.0;
+const HEADER_H: f32 = 24.0;
 const GAP: f32 = 12.0;
+const BUTTON: f32 = 24.0;
 /// How thick the resize strip along an edge is, and how large the corner grip.
 const EDGE: f32 = 6.0;
 const CORNER: f32 = 18.0;
@@ -40,23 +48,35 @@ const STEP: f32 = 8.0;
 const BIG_STEP: f32 = 40.0;
 /// Blocks of Markdown a card draws.
 const CARD_BLOCKS: usize = 40;
+/// A connector's end dot, and the square that takes its pointer.
+const DOT_RADIUS: f32 = 6.0;
+const DOT_HIT: f32 = 18.0;
+/// The most connectors drawn in one frame.
+const MAX_CONNECTORS: usize = 500;
 
-/// What a card needs to be drawn.
+/// Where a card is: all that is needed to leave out what is out of view.
 struct Card {
     id: u64,
-    name: String,
-    text: String,
-    state: String,
-    /// Where it sits, in a few words (under the title).
-    place: String,
-    icon: Icon,
     /// The stored size (screen points).
     size: Vec2,
     /// Page coordinates of the card's top-left corner.
     x: f64,
     y: f64,
-    /// The bound layer's bounds on the screen.
-    layer: Option<Rect>,
+    /// The linked layers on this page with their bounds on the screen, the followed one first.
+    links: Vec<(NodeId, Rect)>,
+}
+
+/// What a drawn card shows.
+struct Face {
+    /// The stored size (screen points).
+    size: Vec2,
+    name: String,
+    text: String,
+    state: String,
+    /// The linked layers (also those on other pages), with their names.
+    linked: Vec<(NodeId, String)>,
+    /// The selected layer, when the card is linked and not to it yet.
+    linkable: Option<NodeId>,
 }
 
 /// What a card asked for.
@@ -67,7 +87,10 @@ enum Act {
     Done,
     Move(u64, Pos2),
     Resize(u64, Vec2),
-    Unlink(u64),
+    /// Link the entry to the layer too.
+    Link(u64, NodeId),
+    /// Unlink one layer, or all of them.
+    Unlink(u64, Option<NodeId>),
     ToRail(u64),
     Delete(u64),
 }
@@ -76,35 +99,150 @@ enum Act {
 fn cards(app: &FigApp) -> Vec<Card> {
     let Ok(ds) = app.session.ds() else { return Vec::new() };
     let doc = &ds.doc;
+    if !ds.view.context_cards {
+        return Vec::new();
+    }
     doc.context
         .iter()
         .filter_map(|e| {
-            let (page, x, y, target) = match doc.context_site(e) {
+            let (page, x, y) = match doc.context_site(e) {
                 ContextSite::Rail => return None,
-                ContextSite::Canvas { page, x, y } => (page, x, y, None),
-                ContextSite::Layer { target, page, x, y } => (page, x, y, Some(target)),
+                ContextSite::Canvas { page, x, y } | ContextSite::Layer { page, x, y, .. } => (page, x, y),
             };
-            (page == ds.page).then(|| Card {
-                id: e.id,
-                name: context_panel::name(doc, e),
-                // A card draws the start of a long text only.
-                text: e.markdown.chars().take(4000).collect(),
-                state: context_panel::state_text(doc, e),
-                place: context_panel::place_text(doc, e, Some(ds.page)),
-                icon: context_panel::state_icon(doc.context_site(e)),
-                size: {
-                    let [w, h] = e.card_size();
-                    vec2(w as f32, h as f32)
-                },
-                x,
-                y,
-                layer: target.and_then(|t| {
+            if page != ds.page {
+                return None;
+            }
+            let links = doc
+                .context_links(e)
+                .into_iter()
+                .filter(|(_, p)| *p == ds.page)
+                .filter_map(|(t, _)| {
                     let b = doc.world_bounds(t)?;
-                    Some(Rect::from_two_pos(app.to_screen(b.x0, b.y0), app.to_screen(b.x1, b.y1)))
-                }),
-            })
+                    Some((t, Rect::from_two_pos(app.to_screen(b.x0, b.y0), app.to_screen(b.x1, b.y1))))
+                })
+                .collect();
+            let [w, h] = e.card_size();
+            Some(Card { id: e.id, size: vec2(w as f32, h as f32), x, y, links })
         })
         .collect()
+}
+
+fn face(app: &FigApp, id: u64) -> Option<Face> {
+    let ds = app.session.ds().ok()?;
+    let doc = &ds.doc;
+    let e = doc.context_entry(id)?;
+    let linked: Vec<(NodeId, String)> = e.targets().filter_map(|t| Some((t, doc.node(t)?.name.clone()))).collect();
+    let linkable = context_panel::selected_layer(app).filter(|l| !linked.is_empty() && !linked.iter().any(|(t, _)| t == l));
+    let [w, h] = e.card_size();
+    Some(Face {
+        size: vec2(w as f32, h as f32),
+        name: context_panel::name(doc, e),
+        // A card draws the start of a long text only.
+        text: e.markdown.chars().take(4000).collect(),
+        state: context_panel::state_text(doc, e),
+        linked,
+        linkable,
+    })
+}
+
+/// The points a connector from `card` to `layer` starts and ends at, on their facing sides, and
+/// whether it leaves sideways.
+fn anchors(card: Rect, layer: Rect) -> (Pos2, Pos2, bool) {
+    if layer.min.x >= card.max.x {
+        (card.right_center(), layer.left_center(), true)
+    } else if layer.max.x <= card.min.x {
+        (card.left_center(), layer.right_center(), true)
+    } else if layer.min.y >= card.max.y {
+        (card.center_bottom(), layer.center_top(), false)
+    } else if layer.max.y <= card.min.y {
+        (card.center_top(), layer.center_bottom(), false)
+    } else if layer.contains_rect(card) {
+        (card.right_center(), pos2(layer.max.x, card.center().y), true)
+    } else {
+        (card.right_center(), layer.clamp(card.right_center()), true)
+    }
+}
+
+/// A connector: a curve that leaves and arrives along its axis, with a dot at each end.
+fn connector(painter: &egui::Painter, a: Pos2, b: Pos2, sideways: bool, color: Color32, width: f32) {
+    let half = if sideways { vec2((b.x - a.x) / 2.0, 0.0) } else { vec2(0.0, (b.y - a.y) / 2.0) };
+    painter.add(egui::epaint::CubicBezierShape::from_points_stroke(
+        [a, a + half, b - half, b],
+        false,
+        Color32::TRANSPARENT,
+        Stroke::new(width, color),
+    ));
+    painter.circle_filled(a, DOT_RADIUS, color);
+    painter.circle_filled(b, DOT_RADIUS, color);
+}
+
+/// A square around `at` that takes the pointer (and, with a click sense, the keyboard): a connector's
+/// end, in a layer of its own that stays above `card`'s.
+fn dot(ctx: &egui::Context, canvas: Rect, card: u64, id: Id, at: Pos2, sense: Sense) -> Option<egui::Response> {
+    canvas.contains(at).then(|| {
+        let area = egui::Area::new(id).order(Order::Middle).fixed_pos(at - Vec2::splat(DOT_HIT / 2.0)).constrain(false);
+        let out = area.show(ctx, |ui| {
+            let (rect, _) = ui.allocate_exact_size(Vec2::splat(DOT_HIT), Sense::hover());
+            ui.interact(rect, id.with("dot"), sense)
+        });
+        ctx.set_sublayer(egui::LayerId::new(Order::Middle, Id::unique(("context_card", card))), out.response.layer_id);
+        out.inner
+    })
+}
+
+/// The layer a connector dropped at `at` would link to: the one a click there would select.
+fn layer_at(app: &FigApp, at: Pos2, deep: bool) -> Option<NodeId> {
+    let ds = app.session.ds().ok()?;
+    let leaf = app.session.hit_pick(&ds.doc, ds.page, app.to_page(at), 2.0 / ds.view.zoom.max(1e-6), deep)?;
+    let target = reissbrett_doc::geometry::select_target(&ds.doc, leaf, &[], deep);
+    ds.doc.node(target).is_some_and(|n| !n.is_page()).then_some(target)
+}
+
+/// The connector being dragged: drawn to the pointer, the layer it would link outlined, and linked
+/// when the button is let go over one. Escape or anywhere else drops it.
+fn link_drag(app: &mut FigApp, ctx: &egui::Context, painter: &egui::Painter, accent: Color32) {
+    let Some(drag) = app.ui.context.link else { return };
+    if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
+        app.ui.context.link = None;
+        return;
+    }
+    let canvas = app.canvas.rect;
+    let (pointer, down, deep) = ctx.input(|i| (i.pointer.latest_pos(), i.pointer.any_down(), i.modifiers.command));
+    // Over a card, the toolbar or anything else that floats there is no layer to link.
+    let on_canvas = |p: &Pos2| canvas.contains(*p) && ctx.layer_id_at(*p).is_none_or(|l| l.order == Order::Background);
+    let target = pointer
+        .filter(on_canvas)
+        .and_then(|p| layer_at(app, p, deep))
+        .filter(|t| app.session.doc().ok().and_then(|d| d.context_entry(drag.id)).is_some_and(|e| !e.targets().any(|x| x == *t)));
+    let bounds = target.and_then(|t| app.session.doc().ok()?.world_bounds(t));
+    let bounds = bounds.map(|b| Rect::from_two_pos(app.to_screen(b.x0, b.y0), app.to_screen(b.x1, b.y1)));
+    if let Some(r) = bounds {
+        painter.rect_stroke(r, CornerRadius::ZERO, Stroke::new(2.0, accent), StrokeKind::Outside);
+    }
+    if let Some(p) = pointer {
+        connector(painter, drag.from, p, true, accent, 2.0);
+    }
+    ctx.set_cursor_icon(if target.is_some() { CursorIcon::Alias } else { CursorIcon::Grabbing });
+    if down {
+        return;
+    }
+    app.ui.context.link = None;
+    let Some(target) = target else { return };
+    let params = match drag.replace {
+        Some(old) => json!({"id": drag.id, "target": target, "replace": old}),
+        None => json!({"id": drag.id, "target": target, "add": true}),
+    };
+    bind(app, drag.id, target, params);
+}
+
+/// Run `context.bind` and say what it did.
+fn bind(app: &mut FigApp, id: u64, target: NodeId, params: serde_json::Value) {
+    let Ok(doc) = app.session.doc() else { return };
+    let entry = doc.context_entry(id).map(|e| context_panel::name(doc, e)).unwrap_or_default();
+    let layer = doc.node(target).map(|n| n.name.clone()).unwrap_or_default();
+    if app.run("context.bind", params).is_some() {
+        app.toast(trf("{name} is now linked to {layer}", &[("name", &entry), ("layer", &layer)]));
+    }
 }
 
 /// Draw the cards above the canvas and run what they ask for.
@@ -117,6 +255,7 @@ pub fn show(app: &mut FigApp, ctx: &egui::Context) {
     if list.is_empty() {
         app.ui.context.drag = None;
         app.ui.context.resize = None;
+        app.ui.context.link = None;
         app.ui.context.card_focus = None;
         if editing.is_some() {
             context_panel::close_editor(app, ctx);
@@ -127,6 +266,10 @@ pub fn show(app: &mut FigApp, ctx: &egui::Context) {
     let now = ctx.input(|i| i.time);
     let uid = app.session.ds().map_or(0, |d| d.uid);
     let selected = app.ui.context.selected(uid);
+    let selection = app.session.selection();
+    let pointer = ctx.pointer_hover_pos();
+    // A view-only file has nothing to drag or link.
+    let editable = app.session.active_read_only().is_none();
     let flash = app.ui.context.flash;
     let mut drag = app.ui.context.drag;
     let mut resize = app.ui.context.resize;
@@ -134,9 +277,11 @@ pub fn show(app: &mut FigApp, ctx: &egui::Context) {
     let mut focused = false;
     // The size the card that holds the editor was drawn at.
     let mut edited: Option<Vec2> = None;
-    let links = ctx.layer_painter(egui::LayerId::new(egui::Order::Middle, Id::unique("context_links"))).with_clip_rect(canvas);
+    let links = ctx.layer_painter(egui::LayerId::new(Order::Middle, Id::unique("context_links"))).with_clip_rect(canvas);
     let accent = crate::theme::canvas_accent(ctx);
     let mut asked: Option<Act> = None;
+    let mut ends = Vec::new();
+    let mut connectors = 0;
     for c in &list {
         let dragged = drag.filter(|d| d.id == c.id && d.moved);
         let at = dragged.map_or_else(|| app.to_screen(c.x, c.y), |d| d.at);
@@ -145,36 +290,88 @@ pub fn show(app: &mut FigApp, ctx: &egui::Context) {
         // Far outside the canvas: not drawn. One that is drawn is held inside the canvas (below):
         // a card is a layer above the panels, so one straddling the edge would cover them.
         let away = at.x > canvas.max.x || at.y > canvas.max.y || at.x + size.x < canvas.min.x || at.y + size.y < canvas.min.y;
-        if away && dragged.is_none() {
-            continue;
+        let picked = selected == Some(c.id);
+        let of_selection = c.links.iter().any(|(t, _)| selection.contains(t));
+        let flashing = flash.is_some_and(|(id, since)| id == c.id && now - since < FLASH_SECS);
+        let mut rect = Rect::from_min_size(at, size);
+        if (!away || dragged.is_some())
+            && let Some(face) = face(app, c.id)
+        {
+            let outline = if flashing { Some((accent, 3.0)) } else { (picked || of_selection).then_some((accent, 1.5)) };
+            let out = egui::Area::new(Id::unique(("context_card", c.id))).order(Order::Middle).fixed_pos(at).constrain_to(canvas).show(ctx, |ui| {
+                let mut editor = |ui: &mut Ui| context_panel::card_editor(app, ui, c.id);
+                let editor = (editing == Some(c.id)).then_some(&mut editor as &mut dyn FnMut(&mut Ui));
+                card(ui, &t, (c.id, &face), (at, size), (&mut drag, &mut resize), editor, (outline, picked), focus == Some(c.id))
+            });
+            rect = out.response.rect;
+            if editing == Some(c.id) {
+                edited = Some(size);
+            }
+            focused |= focus == Some(c.id);
+            if let Some(a) = out.inner {
+                asked = Some(a);
+            }
         }
-        let outline = match flash {
-            Some((id, since)) if id == c.id && now - since < FLASH_SECS => Some((accent, 3.0)),
-            _ if selected == Some(c.id) => Some((accent, 1.5)),
-            _ => None,
-        };
-        let out = egui::Area::new(Id::unique(("context_card", c.id))).order(egui::Order::Middle).fixed_pos(at).constrain_to(canvas).show(ctx, |ui| {
-            let mut editor = |ui: &mut Ui| context_panel::card_editor(app, ui, c.id);
-            let editor = (editing == Some(c.id)).then_some(&mut editor as &mut dyn FnMut(&mut Ui));
-            card(ui, &t, c, (at, size), (&mut drag, &mut resize), editor, outline, focus == Some(c.id))
-        });
-        if editing == Some(c.id) {
-            edited = Some(size);
+        let hovered = pointer.is_some_and(|p| rect.expand(DOT_HIT / 2.0).contains(p));
+        let hot = picked || flashing || hovered || of_selection;
+        for (target, layer) in &c.links {
+            let (a, b, sideways) = anchors(rect, *layer);
+            if connectors < MAX_CONNECTORS && canvas.intersects(Rect::from_two_pos(a, b).expand(DOT_RADIUS)) {
+                connectors += 1;
+                let color = if hot { accent } else { accent.gamma_multiply(0.7) };
+                connector(&links, a, b, sideways, color, if hot { 3.0 } else { 2.0 });
+                if hot {
+                    links.rect_stroke(*layer, CornerRadius::ZERO, Stroke::new(1.0, accent), StrokeKind::Outside);
+                }
+                if editable && !away {
+                    ends.push((c.id, *target, a, b));
+                }
+            }
         }
-        focused |= focus == Some(c.id);
-        if let Some(layer) = &c.layer {
-            // From the header's nearest point to the layer's nearest point.
-            let from = Rect::from_min_size(out.response.rect.min, vec2(size.x, PAD + HEADER_H)).clamp(layer.center());
-            let to = layer.clamp(from);
-            links.line_segment([from, to], Stroke::new(1.0, accent));
-            links.circle_filled(to, 2.5, accent);
+        // The dot that links: on the side the first connector leaves from.
+        if editable && (!away || dragged.is_some()) {
+            let from = c.links.first().map_or_else(|| rect.right_center(), |(_, layer)| anchors(rect, *layer).0);
+            if let Some(r) = dot(ctx, canvas, c.id, Id::unique(("context_link", c.id)), from, Sense::click_and_drag()) {
+                let name = list_name(app, c.id);
+                a11y::named_button(&r, &trf("Link {name}", &[("name", &name)]));
+                a11y::describe(&r, tr("Drag onto a layer to link it, or press Enter to link the selected layer"));
+                let painter = ctx.layer_painter(egui::LayerId::new(Order::Middle, Id::unique(("context_link", c.id)))).with_clip_rect(canvas);
+                if (hot || r.hovered() || r.has_focus()) && c.links.is_empty() {
+                    painter.circle(from, DOT_RADIUS, t.panel, Stroke::new(2.0, accent));
+                }
+                if r.has_focus() {
+                    painter.circle_stroke(from, DOT_RADIUS + 3.0, Stroke::new(2.0, accent));
+                }
+                if r.hovered() {
+                    ctx.set_cursor_icon(CursorIcon::Grab);
+                }
+                if r.drag_started() {
+                    app.ui.context.link = Some(LinkDrag { id: c.id, replace: None, from });
+                } else if r.clicked() {
+                    match context_panel::selected_layer(app) {
+                        Some(layer) => asked = Some(Act::Link(c.id, layer)),
+                        None => app.toast(tr("Drag the dot onto a layer, or select one first").to_string()),
+                    }
+                }
+                r.on_hover_text(tr("Drag onto a layer to link it"));
+            }
         }
-        if let Some(a) = out.inner {
-            asked = Some(a);
+    }
+    // The connectors' far ends: dragged onto another layer, the link moves there.
+    for (id, target, from, at) in ends {
+        if let Some(r) = dot(ctx, canvas, id, Id::unique(("context_link_end", id, target)), at, Sense::drag()) {
+            if r.hovered() {
+                ctx.set_cursor_icon(CursorIcon::Grab);
+            }
+            if r.drag_started() {
+                app.ui.context.link = Some(LinkDrag { id, replace: Some(target), from });
+            }
         }
     }
     app.ui.context.drag = drag;
     app.ui.context.resize = resize;
+    let drop = ctx.layer_painter(egui::LayerId::new(Order::Foreground, Id::unique("context_link_drag"))).with_clip_rect(canvas);
+    link_drag(app, ctx, &drop, accent);
     // Kept until the card is drawn (a page switch takes a frame); dropped when no card of this page is it.
     if focused || focus.is_some_and(|id| !list.iter().any(|c| c.id == id)) {
         app.ui.context.card_focus = None;
@@ -203,20 +400,25 @@ pub fn show(app: &mut FigApp, ctx: &egui::Context) {
         Some(Act::Resize(id, size)) => {
             app.run("context.resize", json!({"id": id, "width": size.x.round(), "height": size.y.round()}));
         }
-        Some(Act::Unlink(id)) => {
-            let n = list.iter().find(|c| c.id == id).map(|c| c.name.clone()).unwrap_or_default();
-            if app.run("context.unbind", json!({"id": id})).is_some() {
+        Some(Act::Link(id, target)) => bind(app, id, target, json!({"id": id, "target": target, "add": true})),
+        Some(Act::Unlink(id, target)) => {
+            let n = list_name(app, id);
+            let mut params = json!({"id": id});
+            if let Some(target) = target {
+                params["target"] = json!(target);
+            }
+            if app.run("context.unbind", params).is_some() {
                 app.toast(trf("{name} is no longer linked and stays on the canvas", &[("name", &n)]));
             }
         }
         Some(Act::ToRail(id)) => {
-            let n = list.iter().find(|c| c.id == id).map(|c| c.name.clone()).unwrap_or_default();
+            let n = list_name(app, id);
             if app.run("context.toRail", json!({"id": id})).is_some() {
                 app.toast(trf("{name} is no longer on the canvas", &[("name", &n)]));
             }
         }
         Some(Act::Delete(id)) => {
-            let n = list.iter().find(|c| c.id == id).map(|c| c.name.clone()).unwrap_or_default();
+            let n = list_name(app, id);
             if app.run("context.remove", json!({"id": id})).is_some() {
                 app.toast(trf("Deleted {name}", &[("name", &n)]));
             }
@@ -225,25 +427,30 @@ pub fn show(app: &mut FigApp, ctx: &egui::Context) {
     }
 }
 
+fn list_name(app: &FigApp, id: u64) -> String {
+    app.session.doc().ok().and_then(|d| d.context_entry(id).map(|e| context_panel::name(d, e))).unwrap_or_default()
+}
+
 fn fits_editor(size: Vec2) -> bool {
     size.x >= INLINE_EDIT_MIN.x && size.y >= INLINE_EDIT_MIN.y
 }
 
 /// One card at `at` (screen), `size` large. The header drags it and names it; its menu has the rest.
-/// `editor` draws the editor in place of the text.
+/// `editor` draws the editor in place of the text. The header's buttons and the grip show on the card
+/// under the pointer, with the keyboard or picked in the list.
 #[allow(clippy::too_many_arguments)]
 fn card(
     ui: &mut Ui,
     t: &Tokens,
-    c: &Card,
+    (id, c): (u64, &Face),
     (at, size): (Pos2, Vec2),
     (drag, resize): (&mut Option<CardDrag>, &mut Option<CardResize>),
     editor: Option<&mut dyn FnMut(&mut Ui)>,
-    outline: Option<(Color32, f32)>,
+    (outline, picked): (Option<(Color32, f32)>, bool),
     take_keyboard: bool,
 ) -> Option<Act> {
     let mut asked = None;
-    let radius = CornerRadius::same(RADIUS_PANEL);
+    let radius = CornerRadius::same(RADIUS);
     let frame = egui::Frame::NONE.fill(t.panel).stroke(Stroke::new(1.0, t.border)).corner_radius(radius).shadow(egui::epaint::Shadow {
         offset: [0, 4],
         blur: 16,
@@ -255,10 +462,12 @@ fn card(
         a11y::container(ui, egui::accesskit::Role::Group, &trf("Context card {name}", &[("name", &c.name)]));
         let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
         let inner = rect.shrink(PAD);
-        // The header: icon, name and place, the drag handle, and the menu.
+        // The header: icon, name (the drag handle), and the buttons.
         let head = Rect::from_min_size(inner.min, vec2(inner.width(), HEADER_H));
-        let handle = Rect::from_min_max(rect.min, pos2(head.max.x - 24.0 - 4.0, head.max.y + GAP / 2.0));
-        let hr = ui.interact(handle, Id::unique(("context_card_head", c.id)), Sense::click_and_drag());
+        let more = Rect::from_min_size(pos2(head.max.x - BUTTON, head.min.y), Vec2::splat(BUTTON));
+        let edit = more.translate(vec2(-BUTTON - 4.0, 0.0));
+        let handle = Rect::from_min_max(rect.min, pos2(edit.min.x - 4.0, head.max.y + GAP / 2.0));
+        let hr = ui.interact(handle, Id::unique(("context_card_head", id)), Sense::click_and_drag());
         // The arrows move the card, not egui's focus: the filter holds from the pass the header takes
         // the keyboard (`request_focus_with_filter`) and while it keeps it.
         let keep_arrows = egui::EventFilter { horizontal_arrows: true, vertical_arrows: true, ..Default::default() };
@@ -268,18 +477,15 @@ fn card(
             ui.memory_mut(|m| m.set_focus_lock_filter(hr.id, keep_arrows));
         }
         a11y::card_stop(&hr);
+        let pointed = ui.rect_contains_pointer(rect);
         if hr.hovered() || hr.has_focus() || hr.dragged() {
-            ui.painter().rect_filled(handle, CornerRadius { nw: RADIUS_PANEL, ne: 0, sw: 0, se: 0 }, t.hover);
+            ui.painter().rect_filled(handle, CornerRadius { nw: RADIUS, ne: 0, sw: 0, se: 0 }, t.hover);
         }
-        let tile = Rect::from_min_size(pos2(head.min.x, head.min.y + 4.0), vec2(ICON_TILE, ICON_TILE));
-        ui.painter().rect_filled(tile, CornerRadius::same(RADIUS_CONTROL), t.selected_row);
-        icons::paint(ui.painter(), Rect::from_center_size(tile.center(), vec2(16.0, 16.0)), c.icon, t.text);
-        let x = tile.max.x + GAP;
+        icons::paint(ui.painter(), Rect::from_center_size(pos2(head.min.x + 8.0, head.center().y), Vec2::splat(16.0)), Icon::ContextNote, t.text);
+        let x = head.min.x + 24.0;
         let room = (handle.max.x - x).max(20.0);
-        let shown = widgets::elide_font(ui, &c.name, room, semibold(18.0));
-        ui.painter().text(pos2(x, head.min.y + 12.0), Align2::LEFT_CENTER, shown, semibold(18.0), t.text);
-        let shown = widgets::elide_font(ui, &c.place, room, regular(12.0));
-        ui.painter().text(pos2(x, head.min.y + 36.0), Align2::LEFT_CENTER, shown, regular(12.0), t.text_secondary);
+        let name = widgets::elide_font(ui, &c.name, room, semibold(14.0));
+        ui.painter().text(pos2(x, head.center().y), Align2::LEFT_CENTER, name, semibold(14.0), t.text);
         a11y::named_button(&hr, &c.name);
         a11y::describe(&hr, &c.state);
         a11y::describe(&hr, tr("Enter edits it; arrow keys move it"));
@@ -288,55 +494,77 @@ fn card(
         if hr.hovered() || hr.dragged() {
             ui.ctx().set_cursor_icon(if hr.dragged() { CursorIcon::Grabbing } else { CursorIcon::Grab });
         }
-        drag_state(ui, &hr, c, at, drag);
+        drag_state(ui, &hr, id, at, drag);
         if hr.clicked() && !drag.is_some_and(|d| d.moved) && editor.is_none() {
-            asked = Some(Act::Edit(c.id, size));
+            asked = Some(Act::Edit(id, size));
         }
         if hr.has_focus()
             && let Some(d) = arrows(ui)
         {
-            asked = Some(Act::Move(c.id, at + d));
+            asked = Some(Act::Move(id, at + d));
         }
-        // The menu sits at the right end of the header.
-        let more = Rect::from_min_size(pos2(head.max.x - 24.0, head.min.y + 4.0), vec2(24.0, 24.0));
-        let more_resp = ui.interact(more, Id::unique(("context_card_more", c.id)), Sense::click());
+        let edit_resp = editor.is_none().then(|| ui.interact(edit, Id::unique(("context_card_edit", id)), Sense::click()));
+        let more_resp = ui.interact(more, Id::unique(("context_card_more", id)), Sense::click());
+        let lit = pointed
+            || picked
+            || hr.has_focus()
+            || more_resp.has_focus()
+            || a11y::menu_open(&more_resp)
+            || edit_resp.as_ref().is_some_and(|r| r.has_focus());
+        if let Some(er) = edit_resp {
+            crate::anim::wash(ui, &er, edit, CornerRadius::same(RADIUS_CONTROL), t.hover);
+            if lit {
+                icons::paint(ui.painter(), widgets::icon_glyph_rect(edit), Icon::Pencil, t.icon);
+            }
+            a11y::named_button(&er, &trf("Edit {name}", &[("name", &c.name)]));
+            a11y::ring_around(ui, edit, &er);
+            if er.on_hover_text(tr("Edit")).clicked() {
+                asked = Some(Act::Edit(id, size));
+            }
+        }
         crate::anim::wash(ui, &more_resp, more, CornerRadius::same(RADIUS_CONTROL), t.hover);
-        icons::paint(ui.painter(), widgets::icon_glyph_rect(more), Icon::Dots, t.icon);
+        if lit {
+            icons::paint(ui.painter(), widgets::icon_glyph_rect(more), Icon::Dots, t.icon);
+        }
+        a11y::ring_around(ui, more, &more_resp);
         let more_resp = more_resp.tip(trf("More for {name}", &[("name", &c.name)]));
         crate::right::menu_popup(&more_resp).show(|ui| {
-            if editor.is_none() && crate::right::menu_item(ui, tr("Edit"), "") {
-                asked = Some(Act::Edit(c.id, size));
-                ui.close();
+            let mut item = |ui: &mut Ui, label: &str, act: Act| {
+                if crate::right::menu_item(ui, label, "") {
+                    asked = Some(act);
+                    ui.close();
+                }
+            };
+            if editor.is_none() {
+                item(ui, tr("Edit"), Act::Edit(id, size));
             }
-            if c.layer.is_some() && crate::right::menu_item(ui, tr("Unlink"), "") {
-                asked = Some(Act::Unlink(c.id));
-                ui.close();
+            if let Some(layer) = c.linkable {
+                item(ui, tr("Link to selection"), Act::Link(id, layer));
             }
-            if crate::right::menu_item(ui, tr("Remove from canvas"), "") {
-                asked = Some(Act::ToRail(c.id));
-                ui.close();
+            match c.linked.as_slice() {
+                [] => {}
+                [_] => item(ui, tr("Unlink"), Act::Unlink(id, None)),
+                several => {
+                    for (target, layer) in several {
+                        item(ui, &trf("Unlink {layer}", &[("layer", layer)]), Act::Unlink(id, Some(*target)));
+                    }
+                }
             }
-            if crate::right::menu_item(ui, tr("Delete"), "") {
-                asked = Some(Act::Delete(c.id));
-                ui.close();
-            }
+            item(ui, tr("Remove from canvas"), Act::ToRail(id));
+            item(ui, tr("Delete"), Act::Delete(id));
         });
-        // Edit, or Done while it is edited here, at the bottom right.
-        let row = Rect::from_min_max(pos2(inner.min.x, inner.max.y - PILL_H), inner.max);
-        let body = Rect::from_min_max(pos2(inner.min.x, head.max.y + GAP), pos2(inner.max.x, row.min.y - GAP));
-        let mut actions = ui.new_child(egui::UiBuilder::new().max_rect(row).layout(egui::Layout::right_to_left(egui::Align::Center)));
+        // Between the header and, while it is edited here, Done: the editor, or the text
+        // (selecting in it moves nothing).
+        let mut bottom = inner.max.y;
         if editor.is_some() {
+            let row = Rect::from_min_max(pos2(inner.min.x, inner.max.y - PILL_H), inner.max);
+            let mut actions = ui.new_child(egui::UiBuilder::new().max_rect(row).layout(egui::Layout::right_to_left(egui::Align::Center)));
             if context_panel::pill(&mut actions, tr("Done"), t.selected_row).clicked() {
                 asked = Some(Act::Done);
             }
-        } else {
-            let er = context_panel::pill(&mut actions, tr("Edit"), t.field);
-            a11y::named_button(&er, &trf("Edit {name}", &[("name", &c.name)]));
-            if er.clicked() {
-                asked = Some(Act::Edit(c.id, size));
-            }
+            bottom = row.min.y - GAP;
         }
-        // Between header and button: the editor, or the text (selecting in it moves nothing).
+        let body = Rect::from_min_max(pos2(inner.min.x, head.max.y + GAP), pos2(inner.max.x, bottom));
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(body));
         child.set_clip_rect(body.expand(1.0).intersect(ui.clip_rect()));
         if let Some(editor) = editor {
@@ -344,7 +572,7 @@ fn card(
         } else if c.text.trim().is_empty() {
             child.label(egui::RichText::new(tr("No text yet")).font(regular(12.0)).color(t.text_secondary));
         } else {
-            egui::ScrollArea::vertical().id_salt(("context_card_body", c.id)).max_height(body.height()).auto_shrink([false, false]).show(
+            egui::ScrollArea::vertical().id_salt(("context_card_body", id)).max_height(body.height()).auto_shrink([false, false]).show(
                 &mut child,
                 |ui| {
                     ui.set_width(body.width() - 8.0);
@@ -352,7 +580,7 @@ fn card(
                 },
             );
         }
-        if let Some(a) = resize_handles(ui, t, c, rect, resize) {
+        if let Some(a) = resize_handles(ui, t, (id, c), (rect, lit), resize) {
             asked = Some(a);
         }
     });
@@ -364,8 +592,8 @@ fn card(
 
 /// The strips along the right and bottom edges and the grip in the corner of `rect`. A drag resizes
 /// the card (the drop is [`finish_drag`]'s); the grip also takes the keyboard, where the arrows do.
-fn resize_handles(ui: &mut Ui, t: &Tokens, c: &Card, rect: Rect, resize: &mut Option<CardResize>) -> Option<Act> {
-    let inset = f32::from(RADIUS_PANEL);
+fn resize_handles(ui: &mut Ui, t: &Tokens, (id, c): (u64, &Face), (rect, lit): (Rect, bool), resize: &mut Option<CardResize>) -> Option<Act> {
+    let inset = f32::from(RADIUS);
     let right = Rect::from_min_max(pos2(rect.max.x - EDGE, rect.min.y + inset), pos2(rect.max.x, rect.max.y - CORNER));
     let bottom = Rect::from_min_max(pos2(rect.min.x + inset, rect.max.y - EDGE), pos2(rect.max.x - CORNER, rect.max.y));
     let corner = Rect::from_min_size(rect.max - Vec2::splat(CORNER), Vec2::splat(CORNER));
@@ -377,17 +605,17 @@ fn resize_handles(ui: &mut Ui, t: &Tokens, c: &Card, rect: Rect, resize: &mut Op
     ] {
         let grip = axes == vec2(1.0, 1.0);
         let sense = if grip { Sense::click_and_drag() } else { Sense::drag() };
-        let resp = ui.interact(r, Id::unique((salt, c.id)), sense);
+        let resp = ui.interact(r, Id::unique((salt, id)), sense);
         if resp.hovered() || resp.dragged() {
             ui.ctx().set_cursor_icon(cursor);
         }
         if resp.drag_started()
             && let Some(from) = ui.input(|i| i.pointer.press_origin())
         {
-            *resize = Some(CardResize { id: c.id, from, start: rect.size(), size: rect.size(), axes });
+            *resize = Some(CardResize { id, from, start: rect.size(), size: rect.size(), axes });
         }
         if resp.dragged()
-            && let Some(d) = resize.as_mut().filter(|d| d.id == c.id)
+            && let Some(d) = resize.as_mut().filter(|d| d.id == id)
             && let Some(p) = ui.input(|i| i.pointer.interact_pos())
         {
             let want = d.start + (p - d.from) * d.axes;
@@ -395,10 +623,12 @@ fn resize_handles(ui: &mut Ui, t: &Tokens, c: &Card, rect: Rect, resize: &mut Op
             d.size = vec2(w as f32, h as f32);
         }
         if grip {
-            let color = if resp.hovered() || resp.dragged() { t.text } else { t.icon_secondary };
-            let end = rect.max - Vec2::splat(6.0);
-            ui.painter().line_segment([pos2(end.x - 8.0, end.y), end], Stroke::new(1.5, color));
-            ui.painter().line_segment([pos2(end.x, end.y - 8.0), end], Stroke::new(1.5, color));
+            if lit || resp.hovered() || resp.dragged() || resp.has_focus() {
+                let color = if resp.hovered() || resp.dragged() { t.text } else { t.icon_secondary };
+                let end = rect.max - Vec2::splat(6.0);
+                ui.painter().line_segment([pos2(end.x - 8.0, end.y), end], Stroke::new(1.5, color));
+                ui.painter().line_segment([pos2(end.x, end.y - 8.0), end], Stroke::new(1.5, color));
+            }
             a11y::named_button(&resp, &trf("Resize {name}", &[("name", &c.name)]));
             a11y::describe(&resp, tr("Arrow keys change the size"));
             a11y::ring_around(ui, r, &resp);
@@ -407,7 +637,7 @@ fn resize_handles(ui: &mut Ui, t: &Tokens, c: &Card, rect: Rect, resize: &mut Op
                     m.set_focus_lock_filter(resp.id, egui::EventFilter { horizontal_arrows: true, vertical_arrows: true, ..Default::default() });
                 });
                 if let Some(d) = arrows(ui) {
-                    asked = Some(Act::Resize(c.id, c.size + d));
+                    asked = Some(Act::Resize(id, c.size + d));
                 }
             }
         }
@@ -416,14 +646,14 @@ fn resize_handles(ui: &mut Ui, t: &Tokens, c: &Card, rect: Rect, resize: &mut Op
 }
 
 /// Follow a press on the header: a drag moves the card (the drop is the caller's `Act::Move`).
-fn drag_state(ui: &Ui, hr: &egui::Response, c: &Card, at: Pos2, drag: &mut Option<CardDrag>) {
+fn drag_state(ui: &Ui, hr: &egui::Response, id: u64, at: Pos2, drag: &mut Option<CardDrag>) {
     let pointer = ui.ctx().input(|i| i.pointer.interact_pos());
     if hr.drag_started()
         && let Some(p) = pointer
     {
-        *drag = Some(CardDrag { id: c.id, grab: p - at, from: p, at, moved: false });
+        *drag = Some(CardDrag { id, grab: p - at, from: p, at, moved: false });
     }
-    if let (Some(d), Some(p)) = (drag.as_mut().filter(|d| d.id == c.id), pointer)
+    if let (Some(d), Some(p)) = (drag.as_mut().filter(|d| d.id == id), pointer)
         && hr.dragged()
     {
         d.moved |= (p - d.from).length() > DRAG_SLOP;
