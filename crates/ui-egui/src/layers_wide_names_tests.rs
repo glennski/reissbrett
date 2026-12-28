@@ -240,7 +240,7 @@ fn the_eye_of_an_ordinary_row_stays_where_it_was() {
             }
             let eye = buttons(&mut u, "Hidden");
             // The panel's surface runs to the canvas without a margin on that side: the eye is 8 pt further from the window's edge it reads from.
-            let x = if mirrored { 1148.0 } else { 272.0 };
+            let x = if mirrored { 1140.0 } else { 280.0 };
             assert_eq!(eye.iter().map(|r| (r.min.x, r.max.x)).collect::<Vec<_>>(), [(x, x + 20.0)], "{count} rows, mirrored {mirrored}");
         }
     }

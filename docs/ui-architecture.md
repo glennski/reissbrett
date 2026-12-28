@@ -19,21 +19,39 @@ tied to the egui panel that hosted them.
 
 | Part | Where | What it does |
 |---|---|---|
-| Layout | `shell/layout.rs` | A pure function from the window and what is open to the rectangles of rail, panels, dock, canvas and background. |
-| Shell | `shell.rs` | Draws one frame in those rectangles: rail, gutter, panels, dock, canvas with its toolbar, then corners, outlines and the panels' resize edges. |
+| Layout | `shell/layout.rs` | A pure function from the window and what is open to the rectangles of rail, panels, dock and canvas. |
+| Shell | `shell.rs` | Draws one frame in those rectangles: page and canvas image, rail, panels, dock, canvas with its toolbar, then the floating outlines and the panels' resize edges. |
+| Top bar | `tabs.rs`, `topbar.rs` | Home, the tabs and the global actions, over a fade of the shell's colour. |
 | Panels | `shell/panel.rs` | `Panel` (accessibility region, name, body) is what is shown; `side` and `pane` are the containers; `column` is a clipped child `Ui`; `resize_edge` sizes a panel. |
 | Surfaces | `surface.rs` | The glass materials (`Panel`, `Toolbar`, `Dialog`): blurred canvas and tint, or the tint opaque without a blurred image. |
 | Overlays | `popover.rs`, `panels/right/menu.rs`, `dialogs.rs` | Anchored panels (`Popover`), menus (`menu_popup`, `context_popup`), dialogs (`DialogExt::show_dialog`); blocking questions use `egui::Modal`. How they come and go is `motion.rs`, below. |
 
-Two rectangles of the layout are kept apart. `background` is what the workspace paints: the page
-colour and the canvas's image run under the floating panes and their gutters. `canvas` is the free
-area: fit, zoom, rulers and hit tests use it, and nothing floating covers it except the toolbar,
-whose strip is passed to Zoom to selection as `bottom_inset`.
+## The floating workspace
+
+(0.23.0, RSB-52.) There is no framed workspace and no gutter strip: the page's colour and the
+canvas's image cover the whole window below the top bar, and run on behind it under its fade. The
+rail is a floating card as high as what it holds; the side panels are floating surfaces 8 pt from
+the window's edges. `Layout::canvas` is the area between them, and the only one the document is
+fitted to, zoomed in, hit-tested and ruled in, so nothing of it hides behind a panel. The toolbar
+is centred in that area, 20 pt above the window's bottom edge.
+
+- Panels are anchored. Their facing edge resizes them: 240 pt by default, 200 to 420, and narrower
+  than asked where the canvas would get less than 480 pt (`fit_panels`). Widths and which panels
+  are closed are kept in the preferences (main window, not while the window is narrow).
+- The layers side closes from the rail or `view.leftSidebar`; the inspector from the top bar's
+  Inspector toggle or `view.rightSidebar`. Asking for one of the inspector's tabs opens it. Minimize
+  and Hide UI work as before.
+- Zoom, Present and Preview, Export, Share, presence, notifications and theme are in the top bar
+  and nowhere else. Presence shows only with a live session or an agent at work. When the bar is
+  short of room, theme, export, preview, zoom and the inspector toggle move, in that order, into
+  its More menu; Share, presence and the bell stay (`topbar::fit`).
+- The top bar is a keyboard region (F6 after the properties panel; `ui.set focusRegion topbar`).
+  A press on it leaves the keyboard where it was.
 
 ### Order and input
 
-Drawing order is also the order of the keyboard: rail, start-side panel, end-side panel, timeline,
-canvas, toolbar. All of these are on egui's background layer and do not overlap, so a press reaches
+Drawing order is also the order of the keyboard: top bar, rail, start-side panel, end-side panel,
+timeline, canvas, toolbar. All of these are on egui's background layer and do not overlap, so a press reaches
 exactly one. Above them, by `egui::Order`: dialogs are `Middle` (egui windows), menus and popovers
 `Foreground`, tooltips `Tooltip`. `egui::Modal` blocks everything under it; dialog windows do not
 block the canvas, as before (several of them are tools used beside it).
@@ -125,7 +143,7 @@ This departs from "icons are drawn in code" in `AGENTS.md`, by the decision in R
 ## What has moved, and what has not
 
 On the shell: the editor window (rail, side panels, timeline, canvas, toolbar). The home screen,
-the presenter, view-only windows and the tab bar (`egui::Panel::top`) lay themselves out; the
+the presenter, view-only windows and the top bar (`egui::Panel::top`) lay themselves out; the
 auto-hidden rail and the toolbar flyouts are egui areas placed by their own code. Some popups
 (the command palette, the main menu tree, the context editor, toolbar flyouts) paint the dialog
 tint without a blurred image, as before.

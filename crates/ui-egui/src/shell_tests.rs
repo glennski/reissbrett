@@ -24,10 +24,11 @@ fn a_nested_radius_is_the_outer_less_the_inset_and_never_past_half_the_edge() {
     const { assert!(theme::RADIUS_CONTROL < theme::RADIUS_PANEL && theme::RADIUS_PANEL < theme::RADIUS_WORKSPACE) };
 }
 
-/// The editor shell, English and mirrored: the canvas is in the workspace, which is below the top
-/// bar and inside the gutter on the window's other sides.
+/// The editor shell, English and mirrored: the canvas is below the top bar, reaches the window's
+/// bottom edge (the page runs on behind the floating rail and panes) and never goes under the rail
+/// or a panel.
 #[test]
-fn the_workspace_floats_inside_a_gutter_below_the_top_bar() {
+fn the_canvas_runs_to_the_windows_edge_between_the_rail_and_the_panels() {
     for mirrored in [false, true] {
         let mut s = Session::new();
         s.execute("shape.rectangle", &json!({"x": 0, "y": 0, "width": 300, "height": 200})).unwrap();
@@ -37,18 +38,16 @@ fn the_workspace_floats_inside_a_gutter_below_the_top_bar() {
         u.frame(vec![]);
         let canvas = u.app.canvas.rect;
         assert!(canvas.min.y >= tabs::HEIGHT, "mirrored {mirrored}: the canvas starts at {}", canvas.min.y);
-        assert!(canvas.max.y <= u.screen.y - WORKSPACE_INSET, "mirrored {mirrored}: the canvas ends at {}", canvas.max.y);
-        let (start, end) = (canvas.min.x, canvas.max.x);
-        // The rail's width includes the gutter on its side.
-        let rail = layers::RAIL_WIDTH - WORKSPACE_INSET;
-        let (outer_start, outer_end) = if mirrored { (WORKSPACE_INSET, u.screen.x - rail) } else { (rail, u.screen.x) };
-        assert!(start >= outer_start + WORKSPACE_INSET, "mirrored {mirrored}: the canvas starts at {start}");
-        assert!(end <= outer_end - WORKSPACE_INSET, "mirrored {mirrored}: the canvas ends at {end}");
+        assert!((canvas.max.y - u.screen.y).abs() < 0.5, "mirrored {mirrored}: the canvas ends at {}", canvas.max.y);
+        let panel = u.app.ui.right_panel_rect.expect("the Design panel shows");
+        assert!(!canvas.shrink(0.5).intersects(panel), "mirrored {mirrored}: {canvas:?} runs under {panel:?}");
+        let rail = layers::RAIL_WIDTH;
+        let clear = if mirrored { canvas.max.x <= u.screen.x - rail } else { canvas.min.x >= rail };
+        assert!(clear, "mirrored {mirrored}: the canvas runs under the rail: {canvas:?}");
     }
 }
 
-/// A panel's visible surface is inset from its pane on every side but the one facing the canvas, so its rounded corners follow
-/// the workspace's.
+/// A panel's visible surface is inset from its pane on every side but the one facing the canvas.
 #[test]
 fn a_panels_surface_is_inset_from_its_pane_except_where_it_meets_the_canvas() {
     let mut s = Session::new();
@@ -58,8 +57,46 @@ fn a_panels_surface_is_inset_from_its_pane_except_where_it_meets_the_canvas() {
     let surface = u.app.ui.right_panel_rect.expect("the Design panel shows");
     // No strip between them: it would lie over what the canvas shows there.
     assert!((surface.min.x - canvas.max.x).abs() < 0.5, "the surface starts {} past the canvas", surface.min.x - canvas.max.x);
-    assert!(surface.max.x <= u.screen.x - 2.0 * WORKSPACE_INSET, "the surface ends at {}", surface.max.x);
+    assert!((surface.max.x - (u.screen.x - WORKSPACE_INSET)).abs() < 0.5, "the surface ends at {}", surface.max.x);
     assert!(surface.min.y >= canvas.min.y + WORKSPACE_INSET && surface.max.y <= canvas.max.y - WORKSPACE_INSET);
+}
+
+/// All four combinations of the side panels: the canvas takes what they leave, the inspector's
+/// toggle says what shows, and which panels are closed is kept in the preferences.
+#[test]
+fn every_panel_combination_reflows_the_canvas_and_is_remembered() {
+    let mut s = Session::new();
+    s.execute("shape.rectangle", &json!({"x": 0, "y": 0, "width": 300, "height": 200})).unwrap();
+    let mut u = Ui::new(s);
+    let both = u.app.canvas.rect;
+    for (left_closed, right_closed) in [(false, true), (true, true), (true, false), (false, false)] {
+        if u.app.ui.left_collapsed != left_closed {
+            u.app.run("view.leftSidebar", json!({}));
+        }
+        if u.app.ui.right_collapsed != right_closed {
+            u.app.run("view.rightSidebar", json!({}));
+        }
+        u.frame(vec![]);
+        u.frame(vec![]);
+        let canvas = u.app.canvas.rect;
+        let why = format!("left closed {left_closed}, right closed {right_closed}");
+        assert_eq!(canvas.min.x > layers::RAIL_WIDTH + 1.0, !left_closed, "{why}: {canvas:?}");
+        assert_eq!(canvas.max.x < u.screen.x - 1.0, !right_closed, "{why}: {canvas:?}");
+        assert_eq!(u.app.ui.right_panel_rect.is_some(), !right_closed, "{why}");
+        assert_eq!(u.app.inspector_shown(), !right_closed, "{why}: the toggle says so");
+        assert_eq!((u.app.session.prefs.left_collapsed, u.app.session.prefs.right_collapsed), (left_closed, right_closed), "{why}");
+    }
+    assert_eq!(u.app.canvas.rect, both, "back as it was, without a jump");
+    // Closed panels stay closed at the next start; asking for an inspector tab opens it.
+    u.app.run("view.rightSidebar", json!({}));
+    u.frame(vec![]);
+    let mut kept = Session::new();
+    kept.prefs = u.app.session.prefs.clone();
+    let mut u = Ui::new(kept);
+    assert!(u.app.ui.right_collapsed && !u.app.ui.left_collapsed);
+    u.app.run("view.designPrototype", json!({}));
+    u.frame(vec![]);
+    assert_eq!((u.app.ui.right_collapsed, u.app.ui.right_tab), (false, crate::RightTab::Prototype));
 }
 
 /// With the interface hidden nothing of the shell is left: the canvas fills what the top bar leaves.
@@ -164,4 +201,31 @@ fn the_search_field_is_a_pill() {
         }
     }
     assert!(shapes.iter().any(|c| pill(&c.shape, field)), "the field is drawn with ends as round as half its height");
+}
+
+/// At its least width (200) the inspector keeps the controls of an auto layout frame, the
+/// densest of its usual contents, inside its surface.
+#[test]
+fn the_narrowest_inspector_keeps_its_controls_inside() {
+    let mut s = Session::new();
+    let frame = s.execute("frame.create", &json!({"x": 0, "y": 0, "width": 300, "height": 200})).unwrap()["id"].clone();
+    s.execute("layout.add", &json!({"ids": [frame]})).unwrap();
+    s.execute("select.set", &json!({"ids": [frame]})).unwrap();
+    let mut u = Ui::new(s);
+    u.ctx.enable_accesskit();
+    u.app.run("view.panelWidths", json!({"right": *crate::RIGHT_PANEL.start()}));
+    u.frame(vec![]);
+    let out = u.frame_output(vec![]);
+    let panel = u.app.ui.right_panel_rect.expect("the Design panel shows");
+    assert_eq!(u.app.ui.right_width, *crate::RIGHT_PANEL.start());
+    let mut controls = 0;
+    for (_, n) in out.platform_output.accesskit_update.expect("an AccessKit update").nodes {
+        let Some(b) = n.bounds() else { continue };
+        if b.x0 < f64::from(panel.min.x) || b.y0 < f64::from(panel.min.y) {
+            continue;
+        }
+        controls += 1;
+        assert!(b.x1 <= f64::from(panel.max.x) + 0.5, "{:?} ends at {} past {}", n.label(), b.x1, panel.max.x);
+    }
+    assert!(controls > 20, "only {controls} controls found");
 }

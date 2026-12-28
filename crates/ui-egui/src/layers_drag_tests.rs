@@ -9,6 +9,9 @@ use serde_json::json;
 
 use crate::{FigApp, NoServices};
 
+/// An x in a layer row's name, beside its icon (the panel starts past the 72 pt rail column).
+const ROW_X: f32 = 158.0;
+
 pub(crate) struct Ui {
     pub(crate) ctx: egui::Context,
     pub(crate) app: FigApp,
@@ -87,7 +90,7 @@ impl Ui {
     pub(crate) fn row_at(&mut self, id: NodeId) -> Pos2 {
         let mut hits = Vec::new();
         for y in (60..900).step_by(2) {
-            let p = Pos2::new(150.0, y as f32);
+            let p = Pos2::new(ROW_X, y as f32);
             // The panel only sets the hover when a row is under the pointer.
             self.app.session.ds_mut().unwrap().hover = None;
             self.frame(vec![Event::PointerMoved(p)]);
@@ -98,7 +101,7 @@ impl Ui {
             }
         }
         assert!(!hits.is_empty(), "no row for {id:?}");
-        Pos2::new(150.0, (hits[0] + hits[hits.len() - 1]) / 2.0)
+        Pos2::new(ROW_X, (hits[0] + hits[hits.len() - 1]) / 2.0)
     }
 
     pub(crate) fn button(&mut self, p: Pos2, pressed: bool) {

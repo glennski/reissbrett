@@ -503,7 +503,7 @@ resuming with its offline edits, and leaving the session going back to snapshot 
   edited text) and the pointer over the canvas, and sends it only when it changed.
 - Shown as named, coloured cursors on the canvas (a pointer drawn in code with a name tag in the
   person's colour, gliding to each reported position; reduced motion makes it jump), selection
-  outlines in the person's colour, and avatars (initials) at the top of the right panel beside
+  outlines in the person's colour, and avatars (initials) in the top bar beside
   Share; click an avatar to **follow** that person's viewport (`collab.follow {client}`), click
   again, press Escape or pan/zoom yourself to stop. The chevron lists everyone.
 - **Removing someone.** Right-click their avatar ▸ "Remove <name> from session"
@@ -583,7 +583,7 @@ resuming with its offline edits, and leaving the session going back to snapshot 
 
 *Built* (hosting from the app and joining):
 
-- "Share" in the right panel opens a popover: your name, a choice between **Online** and **Local
+- "Share" in the top bar opens a popover: your name, a choice between **Online** and **Local
   network**, and **Start sharing**; while sharing, the join code (large), **Copy code** and **Copy
   link**, what the code lets people do (online: can edit, can comment or can view), who is here, and **Stop
   sharing**; while joined, **Leave session**. **Join with a code** is one field in the popover, on

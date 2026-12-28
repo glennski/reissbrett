@@ -2,13 +2,12 @@
 //! wide it was asked to be: a pure function, so the arrangement is the same whatever order things
 //! draw in, and tests read it without a window.
 //!
-//! Two rectangles are kept apart: [`Layout::background`], which the workspace paints (the page and
-//! the canvas's image run under the floating panes), and [`Layout::canvas`], the free area the
-//! document is fitted to, zoomed in, hit-tested and ruled.
+//! The page and the canvas's image are painted over the whole area, under the floating rail and
+//! panes. [`Layout::canvas`] is the free area between them, which the document is fitted to, zoomed
+//! in, hit-tested and ruled: nothing of the document hides behind a panel.
 
 use egui::{Rect, pos2};
 
-use crate::theme::WORKSPACE_INSET;
 use crate::{fit_panels, state::MOBILE_STRIP};
 
 /// What the arrangement depends on.
@@ -35,8 +34,6 @@ pub struct Input {
 /// (see [`crate::shell::panel`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Layout {
-    /// The workspace: what its background and the canvas's image cover.
-    pub background: Rect,
     pub rail: Option<Rect>,
     /// The start-side pane (Layers and the other rail tabs).
     pub left: Option<Rect>,
@@ -64,18 +61,10 @@ fn take(area: &mut Rect, width: f32, start: bool, mirrored: bool) -> Rect {
 pub fn solve(input: &Input) -> Layout {
     let Input { area, mirrored, hidden, narrow, .. } = *input;
     if hidden {
-        return Layout { background: area, rail: None, left: None, right: None, dock: None, canvas: area };
+        return Layout { rail: None, left: None, right: None, dock: None, canvas: area };
     }
     let mut rest = area;
     let rail = input.rail.then(|| take(&mut rest, crate::layers::RAIL_WIDTH, true, mirrored));
-    // The gutter around the workspace: below, and on each side the rail doesn't already have it.
-    let gutter = WORKSPACE_INSET;
-    rest.max.y = (rest.max.y - gutter).max(rest.min.y);
-    if rail.is_none() {
-        take(&mut rest, gutter, true, mirrored);
-    }
-    take(&mut rest, gutter, false, mirrored);
-    let background = rest;
     let (left_width, right_width) = if narrow {
         let w = (rest.width() - MOBILE_STRIP).max(0.0);
         (input.left.map_or(0.0, |_| w), input.right.map_or(0.0, |_| w))
@@ -91,7 +80,7 @@ pub fn solve(input: &Input) -> Layout {
         rest.max.y = top;
         dock
     });
-    Layout { background, rail, left, right, dock, canvas: rest }
+    Layout { rail, left, right, dock, canvas: rest }
 }
 
 #[cfg(test)]
@@ -141,7 +130,6 @@ mod tests {
                             assert_apart(&l, &why);
                             assert!(parts(&l).iter().all(|r| input.area.contains_rect(*r)), "{why}");
                             assert!(l.canvas.width() >= 480.0 && l.canvas.height() > 100.0, "{why}: {:?}", l.canvas);
-                            assert!(l.background.contains_rect(l.canvas), "{why}");
                         }
                     }
                 }
@@ -161,7 +149,7 @@ mod tests {
     fn a_narrow_window_gives_the_open_panel_all_but_the_strip() {
         let l = solve(&Input { narrow: true, right: None, ..window(500.0, 800.0) });
         let pane = l.left.expect("the panel");
-        assert_eq!(pane.width(), 500.0 - RAIL_WIDTH - WORKSPACE_INSET - MOBILE_STRIP);
+        assert_eq!(pane.width(), 500.0 - RAIL_WIDTH - MOBILE_STRIP);
         assert!(l.right.is_none());
     }
 

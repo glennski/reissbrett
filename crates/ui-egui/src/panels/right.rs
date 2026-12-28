@@ -124,55 +124,16 @@ impl FigApp {
     }
 }
 
-/// Draw the right panel: people, present and share controls, Design/Prototype tabs and zoom
-/// menu, then route the scroll area to comments, frame presets, design, prototype or inspect.
+/// Draw the right panel: the Design/Prototype tabs, then the scroll area with comments, frame
+/// presets, design, prototype or inspect. Global actions are in the top bar ([`crate::topbar`]).
 pub fn right_panel(app: &mut FigApp, ui: &mut Ui) {
     let t = Tokens::get(ui.ctx());
     // The panel's visible surface (a rounded card in the workspace); it has no edge line of its own.
     let edge = ui.max_rect();
     app.ui.right_panel_rect = Some(edge);
     let w = ui.available_width();
-    // Top bar: people (you and the others in a live session), present, share.
-    let (top, _) = ui.allocate_exact_size(vec2(w, 48.0), Sense::hover());
-    // As wide as its label needs (longer in some languages).
-    let label = ui.painter().layout_no_wrap(tr("Share").to_string(), semibold(11.5), t.accent_on);
-    let sw = (label.size().x + 24.0).max(56.0);
-    let share = Rect::from_min_size(pos2(top.max.x - 16.0 - sw, top.center().y - 16.0), vec2(sw, 32.0));
-    let sresp = ui.interact(share, ui.scope_id().with("share"), Sense::click()).tip(tr("Share: live session, export"));
-    ui.painter().rect_filled(share, CornerRadius::same(6), crate::anim::mix(t.accent, t.accent_hover, crate::anim::hover(ui, &sresp, true)));
-    ui.painter().galley(share.center() - label.size() / 2.0, label, t.accent_on);
-    crate::live::share_popover(app, &sresp);
-    // Play presents; its chevron opens the play menu (present, or preview in a pane).
-    let play = Rect::from_min_size(pos2(share.min.x - 50.0, top.center().y - 14.0), vec2(42.0, 28.0));
-    let (tri_r, chev_r) =
-        (Rect::from_min_max(play.min, pos2(play.max.x - 16.0, play.max.y)), Rect::from_min_max(pos2(play.max.x - 16.0, play.min.y), play.max));
-    let present_keys = crate::toolbar::pretty_shortcut(crate::shortcuts::shortcut("proto.present").unwrap_or(""));
-    let presp = ui.interact(tri_r, ui.scope_id().with("play"), Sense::click()).tip(format!("{}  {present_keys}", tr("Present")));
-    let mresp = ui.interact(chev_r, ui.scope_id().with("play_menu"), Sense::click()).tip(tr("Present or preview"));
-    crate::anim::wash_on(ui, &mresp, presp.hovered(), play, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
-    let tri = Rect::from_center_size(play.center() - vec2(7.0, 0.0), vec2(16.0, 16.0));
-    let c = tri.center();
-    ui.painter().add(egui::Shape::closed_line(vec![c + vec2(-5.0, -7.0), c + vec2(7.0, 0.0), c + vec2(-5.0, 7.0)], Stroke::new(1.4, t.icon)));
-    icons::paint(ui.painter(), Rect::from_center_size(play.center() + vec2(12.0, 0.0), vec2(10.0, 10.0)), Icon::Chevron, t.icon_secondary);
-    crate::live::people_bar(app, ui, Rect::from_min_max(pos2(top.min.x + 16.0, top.min.y), pos2(play.min.x - 6.0, top.max.y)));
-    if presp.clicked() {
-        app.run("proto.present", json!({}));
-    }
-    menu_popup(&mresp).width(200.0).show(|ui| {
-        if menu_item(ui, tr("Present"), &present_keys) {
-            app.run("proto.present", json!({}));
-            ui.close();
-        }
-        let (label, cmd) = if app.ui.preview.is_some() { (tr("Close preview"), "proto.closePreview") } else { (tr("Preview"), "proto.preview") };
-        if menu_item(ui, label, "") {
-            app.run(cmd, json!({}));
-            ui.close();
-        }
-    });
     // Tabs row.
     let (tabs, _) = ui.allocate_exact_size(vec2(w, 40.0), Sense::hover());
-    // Dividers keep a 16 pt inset from the surface's sides.
-    ui.painter().line_segment([tabs.left_top() + vec2(16.0, 0.0), tabs.right_top() - vec2(16.0, 0.0)], Stroke::new(1.0, t.border));
     let mut x = tabs.min.x + 8.0;
     for (tab, label) in [(RightTab::Design, tr("Design")), (RightTab::Prototype, tr("Prototype"))] {
         let galley = ui.painter().layout_no_wrap(label.into(), semibold(11.0), t.text);
@@ -192,56 +153,7 @@ pub fn right_panel(app: &mut FigApp, ui: &mut Ui) {
         }
         x = r.max.x + 2.0;
     }
-    // Zoom menu.
-    let zoom = app.session.ds().map(|d| d.view.zoom).unwrap_or(1.0);
-    let zr = Rect::from_min_size(pos2(tabs.max.x - 64.0, tabs.center().y - 12.0), vec2(56.0, 24.0));
-    let zresp = ui.interact(zr, ui.scope_id().with("zoommenu"), Sense::click());
-    // The value is only spelled out while a screen reader reads the tree.
-    let value = if a11y::active(&zresp.ctx) { format!("{}%", (zoom * 100.0).round()) } else { String::new() };
-    a11y::combo(&zresp, tr("Zoom"), &value, a11y::menu_open(&zresp));
-    crate::anim::wash(ui, &zresp, zr, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
-    ui.painter().text(pos2(zr.min.x + 6.0, zr.center().y), Align2::LEFT_CENTER, format!("{}%", (zoom * 100.0).round()), regular(11.0), t.text);
-    icons::paint(ui.painter(), Rect::from_center_size(pos2(zr.max.x - 9.0, zr.center().y), vec2(10.0, 10.0)), Icon::Chevron, t.icon_secondary);
-    menu_popup(&zresp).width(200.0).show(|ui| {
-        for (label, cmd) in [
-            (tr("Zoom in"), "view.zoomIn"),
-            (tr("Zoom out"), "view.zoomOut"),
-            (tr("Zoom to fit"), "view.zoomFit"),
-            (tr("Zoom to 50%"), "view.zoom50"),
-            (tr("Zoom to 100%"), "view.zoom100"),
-            (tr("Zoom to 200%"), "view.zoom200"),
-            (tr("Zoom to selection"), "view.zoomSelection"),
-            (tr("Zoom to previous frame"), "view.prevFrame"),
-            (tr("Zoom to next frame"), "view.nextFrame"),
-        ] {
-            if menu_item(ui, label, crate::shortcuts::shortcut(cmd).unwrap_or("")) {
-                app.run(cmd, json!({}));
-                ui.close();
-            }
-        }
-        ui.separator();
-        let Ok(v) = app.session.ds().map(|d| d.view.clone()) else { return };
-        for (label, scale) in [(tr("Pixel preview 1x"), 1u8), (tr("Pixel preview 2x"), 2)] {
-            let on = v.pixel_preview && v.pixel_scale == scale;
-            if menu_check(ui, on, label, "") {
-                app.run("view.pixelPreview", json!({"on": !on, "scale": scale}));
-                ui.close();
-            }
-        }
-        let toggles: [(&str, &str, bool); 5] = [
-            (tr("Pixel grid"), "view.pixelGrid", v.pixel_grid),
-            (tr("Snap to pixel grid"), "view.snapPixel", v.snap_pixel),
-            (tr("Layout grids"), "view.layoutGrids", v.layout_grids),
-            (tr("Rulers"), "view.rulers", v.rulers),
-            (tr("Outlines"), "view.outlines", v.outlines),
-        ];
-        for (label, cmd, on) in toggles {
-            if menu_check(ui, on, label, crate::shortcuts::shortcut(cmd).unwrap_or("")) {
-                app.run(cmd, json!({}));
-                ui.close();
-            }
-        }
-    });
+    // Dividers keep a 16 pt inset from the surface's sides.
     ui.painter().line_segment([tabs.left_bottom() + vec2(16.0, 0.0), tabs.right_bottom() - vec2(16.0, 0.0)], Stroke::new(1.0, t.border));
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
         ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
