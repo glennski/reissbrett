@@ -30,7 +30,7 @@ fn pdf_export_with_bleed_marks_and_cmyk() {
     // A directory of PDFs gets them too.
     let dir = d.join("out");
     assert!(bin().arg("export").arg(&file).arg("-o").arg(&dir).args(["--format", "pdf", "--bleed", "3mm"]).status().unwrap().success());
-    assert!(String::from_utf8_lossy(&std::fs::read(dir.join("A.pdf")).unwrap()).contains("/TrimBox["));
+    assert!(String::from_utf8_lossy(&std::fs::read(dir.join("a.pdf")).unwrap()).contains("/TrimBox["));
     // A bleed that isn't a length is a usage error.
     let out = bin().arg("export").arg(&file).arg("-o").arg(&pdf).args(["--bleed", "lots"]).output().unwrap();
     assert_eq!(out.status.code(), Some(2), "{}", String::from_utf8_lossy(&out.stderr));

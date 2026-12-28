@@ -495,7 +495,7 @@ pub(crate) fn export_layers(app: &mut FigApp, ids: &[NodeId], assets: bool) {
 pub(crate) fn export_files(app: &mut FigApp, mut params: Value) {
     let layout = params.get("layout").is_some();
     if app.services.downloads() {
-        let name = format!("{}.zip", app.session.doc().map_or("Export", |d| d.name.as_str()));
+        let name = format!("{}.zip", reissbrett_engine::cmd::file::slug_file_name(app.session.doc().map_or("Export", |d| d.name.as_str())));
         params["zip"] = json!(true);
         if let Some(r) = app.run("file.exportLayers", params)
             && app.download(&name, &r)
@@ -572,7 +572,7 @@ pub(crate) fn save_one(app: &mut FigApp, ids: &[NodeId], setting: &ExportSetting
 /// the setting's suffix.
 pub(crate) fn suggested_name(doc: &Document, ids: &[NodeId], setting: &ExportSetting, fallback: &str) -> String {
     let name = ids.first().and_then(|i| doc.node(*i)).map_or(fallback, |n| n.name.as_str());
-    format!("{name}{}.{}", setting.file_suffix(), setting.format.ext())
+    format!("{}{}.{}", reissbrett_engine::cmd::file::slug_file_name(name), setting.file_suffix().to_lowercase(), setting.format.ext())
 }
 
 /// The page's Export section: the whole page as one PNG.
@@ -582,7 +582,7 @@ pub fn page_section(app: &mut FigApp, ui: &mut Ui, doc: &Document, page: NodeId)
         let all: Vec<NodeId> = doc.node(page).map(|p| p.children.clone()).unwrap_or_default();
         let setting = ExportSetting::default();
         let page_name = doc.node(page).map_or(tr("Page"), |p| p.name.as_str());
-        let file = format!("{page_name}.{}", setting.format.ext());
+        let file = format!("{}.{}", reissbrett_engine::cmd::file::slug_file_name(page_name), setting.format.ext());
         save_one(app, &all, &setting, &file);
     }
 }

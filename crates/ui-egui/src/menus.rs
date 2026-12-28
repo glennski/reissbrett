@@ -359,7 +359,7 @@ pub fn invoke(app: &mut FigApp, id: &str) {
 /// what was left out.
 fn export_page_file(app: &mut FigApp, id: &str, ext: &str) {
     let name = app.session.doc().map(|d| d.name.clone()).unwrap_or_else(|_| "Untitled".into());
-    let file = format!("{name}.{ext}");
+    let file = format!("{}.{ext}", reissbrett_engine::cmd::file::slug_file_name(&name));
     if app.services.downloads() {
         if let Some(mut r) = app.run(id, json!({}))
             && app.download(&file, &r)

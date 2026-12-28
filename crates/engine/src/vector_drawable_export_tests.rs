@@ -85,7 +85,7 @@ fn export_settings_keep_their_compatibility_mode() {
     // Export layers: one .xml file with its warnings; a vdCompat passed there wins.
     let r = s.execute("file.exportLayers", &json!({"ids": [f]})).unwrap();
     let file = &r["files"][0];
-    assert_eq!(file["name"], "Badge.xml");
+    assert_eq!(file["name"], "badge.xml");
     assert_eq!(file["warnings"].as_array().map(Vec::len), Some(2), "exact: left out, so empty");
     let r = s.execute("file.exportLayers", &json!({"ids": [f], "vdCompat": "ignore"})).unwrap();
     assert_eq!(r["files"][0]["warnings"], json!([]));

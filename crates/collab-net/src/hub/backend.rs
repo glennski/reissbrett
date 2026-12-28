@@ -60,6 +60,12 @@ pub trait Backend: Send + 'static {
     /// The session for a file that isn't open (after [`admit`](Self::admit) let someone in).
     fn open(&mut self, file: &str) -> Result<Server, String>;
 
+    /// The title `file`'s document takes now: the file was renamed outside its document. Asked
+    /// for each open file as someone joins and every few seconds; answered once.
+    fn retitle(&mut self, _file: &str) -> Option<String> {
+        None
+    }
+
     /// The hub handled a message for an open file: keep what changed (its server's journal).
     fn changed(&mut self, _file: &str, _server: &mut Server) {}
 

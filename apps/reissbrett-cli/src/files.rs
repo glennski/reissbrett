@@ -4,6 +4,7 @@ use std::ffi::OsStr;
 use std::path::Path;
 
 use reissbrett_doc::{Document, ExportFormat, ExportSetting, NodeId, NodeKind, PrintSettings, VdCompat};
+use reissbrett_engine::cmd::file::slug_file_name;
 use reissbrett_engine::{BatchScope, BatchStep, Session};
 use serde_json::{Value, json};
 
@@ -288,18 +289,6 @@ pub fn info(path: &str, as_json: bool, io: &mut Io) -> CliResult<i32> {
     Ok(0)
 }
 
-/// The file name a layer exports to: the app's rule ([`reissbrett_engine::cmd::file::safe_file_name`],
-/// so `/` becomes `_` too), without leading or trailing spaces and dots, at most 100 characters
-/// and 200 bytes (file systems allow 255, and a number and the extension still fit).
-fn sanitize(name: &str) -> String {
-    let s = reissbrett_engine::cmd::file::safe_file_name(name);
-    let s = s.trim_matches(|c: char| c == '.' || c.is_whitespace());
-    let cap = |s: &str| s.char_indices().take(100).take_while(|(i, c)| i + c.len_utf8() <= 200).map(|(_, c)| c).collect::<String>();
-    // Truncation can expose a device name; its escape must still fit the limits.
-    let s = reissbrett_engine::file_access::escape_device_names(&cap(s));
-    if s.is_empty() { "layer".into() } else { cap(&s) }
-}
-
 /// What `export` exports and how.
 pub struct Target {
     pub format: Option<String>,
@@ -429,13 +418,14 @@ pub fn export_doc(doc: &Document, out: &str, t: &Target, io: &mut Io) -> CliResu
     let mut used = std::collections::BTreeSet::new();
     let mut next_suffix: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
     for id in ids {
-        let base = sanitize(doc.node(id).map(|n| n.name.as_str()).unwrap_or("layer"));
+        // The app's rule for the technical name of a title or layer name.
+        let base = slug_file_name(doc.node(id).map(|n| n.name.as_str()).unwrap_or("layer"));
         let base_lower = base.to_lowercase();
         let next = next_suffix.entry(base_lower).or_insert(1);
         let name = loop {
             let k = *next;
             *next += 1;
-            let candidate = if k == 1 { base.clone() } else { format!("{base} {k}") };
+            let candidate = if k == 1 { base.clone() } else { format!("{base}-{k}") };
             if used.insert(candidate.to_lowercase()) {
                 break candidate;
             }
@@ -758,31 +748,32 @@ mod tests {
 
     #[test]
     fn sanitizes_names() {
-        assert_eq!(sanitize("Home / Hero"), "Home _ Hero");
-        assert_eq!(sanitize("../.."), "_");
-        assert_eq!(sanitize(""), "layer");
-        assert_eq!(sanitize("CON"), "_CON");
-        assert_eq!(sanitize(" .nul.txt. "), "_nul.txt");
-        assert_eq!(sanitize("COM1"), "_COM1");
-        assert_eq!(sanitize("HomeCON"), "HomeCON");
-        // The same characters the app's export keeps (#1154): only what file systems refuse goes.
-        assert_eq!(sanitize("Homepage - desktop (live + verbeteringen)"), "Homepage - desktop (live + verbeteringen)");
-        assert_eq!(sanitize("Q&A, 50% #1 [v2] {x} ~é"), "Q&A, 50% #1 [v2] {x} ~é");
-        assert_eq!(sanitize("a\\b:c*d?e\"f<g>h|i\tj"), "a_b_c_d_e_f_g_h_i_j");
-        assert_eq!(sanitize(" .hidden. "), "hidden");
-        assert_eq!(sanitize(" . .name. . "), "name", "spaces and dots at the edges, mixed");
-        assert_eq!(sanitize(&"x".repeat(300)).chars().count(), 100);
-        assert_eq!(sanitize(&"\u{1F600}".repeat(100)), "\u{1F600}".repeat(50), "at most 200 bytes, whole characters");
+        assert_eq!(slug_file_name("Home / Hero"), "home-hero");
+        assert_eq!(slug_file_name("../.."), "untitled");
+        assert_eq!(slug_file_name(""), "untitled");
+        assert_eq!(slug_file_name("CON"), "_con");
+        assert_eq!(slug_file_name(" .nul.txt. "), "_nul.txt");
+        assert_eq!(slug_file_name("COM1"), "_com1");
+        assert_eq!(slug_file_name("HomeCON"), "homecon");
+        // The same names the app's export gives (RSB-37).
+        assert_eq!(slug_file_name("Homepage - desktop (live + verbeteringen)"), "homepage-desktop-live-verbeteringen");
+        assert_eq!(slug_file_name("Q&A, 50% #1 [v2] {x} ~é"), "q-a-50-1-v2-x-é");
+        assert_eq!(slug_file_name("a\\b:c*d?e\"f<g>h|i\tj"), "a-b-c-d-e-f-g-h-i-j");
+        assert_eq!(slug_file_name(" .hidden. "), "hidden");
+        assert_eq!(slug_file_name(" . .name. . "), "name", "spaces and dots at the edges, mixed");
+        assert_eq!(slug_file_name(&"x".repeat(300)).chars().count(), 100);
+        assert_eq!(slug_file_name(&"\u{2000b}".repeat(100)), "\u{2000b}".repeat(50), "at most 200 bytes, whole characters");
     }
 
     #[test]
     fn sanitizes_names_that_become_devices_at_the_character_limit() {
-        assert_eq!(sanitize(&format!("CON{}X", " ".repeat(97))), format!("_CON{}", " ".repeat(96)));
+        assert_eq!(slug_file_name(&format!("CON{}X", " ".repeat(97))), "con-x");
+        assert_eq!(slug_file_name(&format!("CON{}", " ".repeat(200))), "_con");
     }
 
     #[test]
     fn sanitizes_names_that_become_devices_at_the_byte_limit() {
-        assert_eq!(sanitize(&format!("NUL{}  X", "\u{2003}".repeat(65))), format!("_NUL{} ", "\u{2003}".repeat(65)));
+        assert_eq!(slug_file_name(&format!("NUL{}  X", "\u{2003}".repeat(65))), "nul-x");
     }
 
     #[test]

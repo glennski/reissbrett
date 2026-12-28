@@ -43,6 +43,7 @@ tools behave together is in [mcp.md](mcp.md).
 | [`screenshot`](#screenshot) | yes | - | yes | - | yes |
 | [`open_file`](#open_file) | yes | - | yes | - | no |
 | [`save_file`](#save_file) | yes | - | - | - | no |
+| [`rename_file`](#rename_file) | yes | - | yes | - | no |
 | [`undo`](#undo) | yes | - | yes | - | no |
 | [`redo`](#redo) | yes | - | yes | - | no |
 | [`pointer`](#pointer) | yes | - | yes | - | no |
@@ -386,6 +387,16 @@ Save file. Save the active document as a .figcraft file. `path` is required the 
 | `document` | integer or string | - | The open file to act on: its `id` (from run_command doc.list, or the `document` open_file and inspect_document return) or its path. Default: the file in front. Reads and edits keep the front tab; explicit file/tab switches and proto.present/proto.preview show the requested file. With an attached app, a screenshot of the window needs the file in front |
 | `overwrite` | boolean | - | Replace what another window or app wrote to the file since this document read or saved it (without it that save is refused) |
 | `path` | string | - | Output .figcraft path, or a .fig path for an experimental export copy |
+
+### rename_file
+
+Rename file. Rename the file (project): `title` is its one name, kept as typed, spaces and umlauts included. The editor's tab, a server's file list and the document show it; export and download names are derived from it (lowercase, `-` for spaces). No file on disk is renamed. Returns {title}.
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `document` | integer or string | - | The open file to act on: its `id` (from run_command doc.list, or the `document` open_file and inspect_document return) or its path. Default: the file in front. Reads and edits keep the front tab; explicit file/tab switches and proto.present/proto.preview show the requested file. With an attached app, a screenshot of the window needs the file in front |
+| `title` | string | yes | The new title |
+| `file` | string | - | Remote only. The account's file to act on: an `id` from list_files. The server opens it when it isn't open (live, as open_file does) and acts on it whether or not it is in front. Name it in every call: it needs no earlier open_file, and it works the same after a reconnect. Use this in place of `document` |
 
 ### undo
 

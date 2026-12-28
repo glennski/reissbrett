@@ -268,7 +268,8 @@ fn wants_data(p: &Value) -> bool {
 /// Save the file of the active tab (the main file for a branch tab, with its branches), or export
 /// the active document as an experimental `.fig` copy without changing its native save state.
 /// Without a path the file comes back as base64 `data` for the caller to deliver (#969). Saved
-/// to another file, the document takes that file's name, as its tab does.
+/// to a file the user named differently, the document takes that name as its title; saved under
+/// the technical name of its title (`groesse.figcraft` for "Größe"), it keeps the title.
 fn save_to(s: &mut Session, path: Option<String>, overwrite: bool) -> Result<Value> {
     if let Some(path) = path.as_deref().filter(|p| ext(p) == "fig") {
         return export_fig(s, &json!({"path": path}));
@@ -294,12 +295,15 @@ fn save_to(s: &mut Session, path: Option<String>, overwrite: bool) -> Result<Val
     if let Some(path) = path.as_deref()
         && ds.path.as_deref() != Some(path)
     {
-        Arc::make_mut(&mut snapshot.doc).name = file_stem(path);
+        let stem = file_stem(path);
+        if !super::export::names_title(&stem, &snapshot.doc.name) {
+            Arc::make_mut(&mut snapshot.doc).name = stem;
+        }
     }
     let Some(path) = path else {
         let bytes = snapshot.encode_at(snapshot.path.as_deref())?;
         // The download can still be refused: the caller marks the file saved once it was delivered.
-        let name = format!("{}.figcraft", ds.doc.name);
+        let name = format!("{}.figcraft", super::export::slug_file_name(&ds.doc.name));
         return Ok(json!({"name": name, "bytes": bytes.len(), "data": base64::engine::general_purpose::STANDARD.encode(&bytes)}));
     };
     // The tab's own file is gone from its path (moved, renamed, deleted): the save puts it there again.

@@ -73,7 +73,7 @@ fn toast(app: &FigApp) -> &str {
 }
 
 fn expected_picker() -> Vec<(String, String, Vec<String>)> {
-    picker_named("Prototype")
+    picker_named("prototype")
 }
 
 /// The Save as picker suggesting `name` with the native extension.

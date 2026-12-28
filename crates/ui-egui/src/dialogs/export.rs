@@ -68,7 +68,7 @@ fn embedded_fonts_notice(doc: &reissbrett_doc::Document) -> Option<String> {
 
 /// Save the whole file as `.fig`; the toast says how much was left out.
 fn save_fig(app: &mut FigApp, name: &str) {
-    let filename = format!("{name}.fig");
+    let filename = format!("{}.fig", reissbrett_engine::cmd::file::slug_file_name(name));
     if app.services.downloads() {
         if let Some(mut r) = app.run("file.export", json!({"format": "fig"}))
             && app.download(&filename, &r)
@@ -98,7 +98,7 @@ fn motion_notice_text(doc: &reissbrett_doc::Document) -> Option<&'static str> {
 /// Write clip `clip` with `motion.export` as `format`, through a save dialog (or a download), and say
 /// what it left out. SVG draws `selection` (empty: the current page); CSS and JSON take the clip.
 fn save_motion(app: &mut FigApp, format: &'static str, clip: u64, name: &str, selection: Vec<reissbrett_doc::NodeId>) {
-    let file = format!("{}.{format}", reissbrett_engine::cmd::file::safe_file_name(name));
+    let file = format!("{}.{format}", reissbrett_engine::cmd::file::slug_file_name(name));
     let mut params = json!({"format": format, "clip": clip});
     if format == "svg" && !selection.is_empty() {
         params["ids"] = json!(selection);
@@ -389,7 +389,7 @@ pub(super) fn export_dialog(app: &mut FigApp, ctx: &Context) {
         Some(ExportChoice::Layers) => export_layers(app, &with_settings, false),
         Some(ExportChoice::Frames(format, id, (fps, quality, repeat))) => {
             let name = doc.motion_clip(id).map_or("motion", |c| c.name.as_str());
-            let file = format!("{}.{format}", reissbrett_engine::cmd::file::safe_file_name(name));
+            let file = format!("{}.{format}", reissbrett_engine::cmd::file::slug_file_name(name));
             let mut params = json!({"format": format, "clip": id, "fps": fps, "quality": quality});
             if format == "gif" {
                 // A GIF player slows down faster frame rates.
@@ -468,7 +468,7 @@ mod tests {
         let row = u.ctx.memory(|m| m.focused()).and_then(|id| u.ctx.read_response(id)).expect("the focused row");
         assert!(row.interact_rect.height() >= row.rect.height() - 0.5, "out of view: {:?} of {:?}", row.interact_rect, row.rect);
         u.frame(vec![key(egui::Key::Enter)]);
-        assert_eq!(*asked.0.lock().unwrap(), ["Intro.css"]);
+        assert_eq!(*asked.0.lock().unwrap(), ["intro.css"]);
     }
 
     /// Records the file names the save dialog is asked for, and picks none.

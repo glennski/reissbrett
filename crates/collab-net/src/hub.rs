@@ -221,6 +221,11 @@ impl<B: Backend> Hub<B> {
             self.send_out();
             if Instant::now() >= next_housekeeping {
                 self.backend.housekeeping();
+                let open: Vec<String> = self.rooms.keys().cloned().collect();
+                for file in open {
+                    self.retitle(&file);
+                }
+                self.send_out();
                 next_housekeeping = Instant::now() + HOUSEKEEPING;
             }
             if let (Some(every), Some(at)) = (every, next_check)
@@ -426,6 +431,18 @@ impl<B: Backend> Hub<B> {
         self.outbox.extend(addressed);
     }
 
+    /// Give `file`'s document the title its backend asks for ([`Backend::retitle`]).
+    fn retitle(&mut self, file: &str) {
+        if !self.rooms.contains_key(file) {
+            return;
+        }
+        let Some(title) = self.backend.retitle(file) else { return };
+        let Some(room) = self.rooms.get_mut(file) else { return };
+        let outs = room.server.retitle(&title);
+        self.backend.changed(file, &mut room.server);
+        self.queue(file, outs);
+    }
+
     fn join(&mut self, conn: u64, mut hello: Hello, c: Pending) {
         let admission = match self.backend.admit(&hello.file, &hello.token) {
             Ok(a) => a,
@@ -448,6 +465,8 @@ impl<B: Backend> Hub<B> {
                 Err(why) => return refuse(&c.out, &why),
             }
         }
+        // Before the newcomer is welcomed, so its document has the title already.
+        self.retitle(&file);
         let info = if hosting { self.backend.hosting(&file) } else { None };
         let Some(room) = self.rooms.get_mut(&file) else { return };
         // Colours: the first one nobody has.

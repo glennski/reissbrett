@@ -162,7 +162,8 @@ fn inspect_assets(app: &mut FigApp, ui: &mut Ui, doc: &Document, assets: &[reiss
         if resp.clicked() && !btn_resp.hovered() {
             let mut setting = a.settings.first().cloned().unwrap_or_default();
             setting.format = fmt;
-            let file = format!("{}{}.{}", a.name.rsplit('/').next().unwrap_or(&a.name), setting.file_suffix(), fmt.ext());
+            let stem = reissbrett_engine::cmd::file::slug_file_name(a.name.rsplit('/').next().unwrap_or(&a.name));
+            let file = format!("{stem}{}.{}", setting.file_suffix().to_lowercase(), fmt.ext());
             export_one = Some((a.id, setting, file));
         }
     }

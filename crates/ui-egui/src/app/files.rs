@@ -12,32 +12,38 @@ impl FigApp {
             return;
         }
         let Ok(name) = self.session.doc().map(|d| d.name.clone()) else { return };
-        self.pick_save(i18n::tr("Save as"), &format!("{name}.figcraft"), &["figcraft", "fig"], |app, mut p| {
-            if p.extension().is_none_or(OsStr::is_empty) {
-                if !p.set_extension("figcraft") {
+        self.pick_save(
+            i18n::tr("Save as"),
+            &format!("{}.figcraft", reissbrett_engine::cmd::file::slug_file_name(&name)),
+            &["figcraft", "fig"],
+            |app, mut p| {
+                if p.extension().is_none_or(OsStr::is_empty) {
+                    if !p.set_extension("figcraft") {
+                        app.toast(i18n::tr("Use the .figcraft or .fig extension."));
+                        return;
+                    }
+                    // This name wasn't confirmed by the system dialog: don't replace an existing file.
+                    match p.try_exists() {
+                        Ok(false) => {}
+                        Ok(true) => {
+                            app.toast(i18n::tr("A .figcraft file with this name already exists. Choose its full name to confirm replacement."));
+                            return;
+                        }
+                        Err(e) => {
+                            app.toast(e.to_string());
+                            return;
+                        }
+                    }
+                } else if !p.extension().and_then(OsStr::to_str).is_some_and(|e| e.eq_ignore_ascii_case("figcraft") || e.eq_ignore_ascii_case("fig"))
+                {
                     app.toast(i18n::tr("Use the .figcraft or .fig extension."));
                     return;
                 }
-                // This name wasn't confirmed by the system dialog: don't replace an existing file.
-                match p.try_exists() {
-                    Ok(false) => {}
-                    Ok(true) => {
-                        app.toast(i18n::tr("A .figcraft file with this name already exists. Choose its full name to confirm replacement."));
-                        return;
-                    }
-                    Err(e) => {
-                        app.toast(e.to_string());
-                        return;
-                    }
+                if let Some(r) = app.run("file.saveAs", json!({"path": p.to_string_lossy()})) {
+                    dialogs::file_saved(app, &r);
                 }
-            } else if !p.extension().and_then(OsStr::to_str).is_some_and(|e| e.eq_ignore_ascii_case("figcraft") || e.eq_ignore_ascii_case("fig")) {
-                app.toast(i18n::tr("Use the .figcraft or .fig extension."));
-                return;
-            }
-            if let Some(r) = app.run("file.saveAs", json!({"path": p.to_string_lossy()})) {
-                dialogs::file_saved(app, &r);
-            }
-        });
+            },
+        );
     }
 
     /// Save by handing the file over as a download. `keep`: the name a Save of a host-opened
@@ -142,12 +148,17 @@ impl FigApp {
             return;
         }
         let Ok(name) = self.session.doc().map(|d| d.name.clone()) else { return };
-        self.pick_save(i18n::tr("Save a copy"), &format!("{name}.figcraft"), &["figcraft", "fig"], |app, p| {
-            if let Some(r) = app.run("file.saveCopy", json!({"path": p.to_string_lossy()})) {
-                let path = r["path"].as_str().unwrap_or_default().to_string();
-                app.toast(crate::export_panel::with_motion_note(i18n::trf("Saved a copy to {path}", &[("path", &path)]), &r));
-            }
-        });
+        self.pick_save(
+            i18n::tr("Save a copy"),
+            &format!("{}.figcraft", reissbrett_engine::cmd::file::slug_file_name(&name)),
+            &["figcraft", "fig"],
+            |app, p| {
+                if let Some(r) = app.run("file.saveCopy", json!({"path": p.to_string_lossy()})) {
+                    let path = r["path"].as_str().unwrap_or_default().to_string();
+                    app.toast(crate::export_panel::with_motion_note(i18n::trf("Saved a copy to {path}", &[("path", &path)]), &r));
+                }
+            },
+        );
     }
 
     pub fn open_dialog(&mut self) {

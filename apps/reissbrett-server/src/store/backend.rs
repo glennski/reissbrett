@@ -68,12 +68,23 @@ impl Backend for Store {
         })
     }
 
+    fn retitle(&mut self, file: &str) -> Option<String> {
+        // Not written here: asking again after a restart changes nothing.
+        let e = self.files.get_mut(file).filter(|e| e.meta.retitle)?;
+        e.meta.retitle = false;
+        Some(e.meta.name.clone())
+    }
+
     fn changed(&mut self, file: &str, server: &mut Server) {
         let journal = server.take_journal();
         if journal.is_empty() {
             return;
         }
         let (after, max_bytes) = (self.cfg.compact_after, self.cfg.compact_bytes);
+        // A file has one name: the list follows a title changed in the document.
+        if journal.iter().any(super::is_title_journal) {
+            self.follow_title(file, &server.document().name);
+        }
         let Some(e) = self.files.get_mut(file) else { return };
         let Some(log) = e.log.as_mut() else { return };
         for j in &journal {

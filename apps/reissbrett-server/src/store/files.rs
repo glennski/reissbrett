@@ -142,6 +142,7 @@ impl Store {
             account: account.map(str::to_string),
             members: Vec::new(),
             invites: Vec::new(),
+            retitle: false,
         };
         let kept: Vec<Link> = made.iter().flat_map(|((e, _), (v, _))| [e.clone(), v.clone()]).collect();
         let dir = self.dir(&id);
@@ -210,7 +211,7 @@ impl Store {
         AdminReply::Owned(files.iter().map(one).collect())
     }
 
-    /// Rename a file (its listing; the document inside keeps its own name).
+    /// Rename a file. Its document takes the name as its title ([`Backend::retitle`]).
     pub fn rename(&mut self, file: &str, name: &str) -> Result<(), String> {
         let name = clean_name(name);
         if name.is_empty() {
@@ -219,11 +220,26 @@ impl Store {
         let path = self.dir(file).join(META);
         let entry = self.entry(file)?;
         let before = std::mem::replace(&mut entry.meta.name, name);
+        let pending = std::mem::replace(&mut entry.meta.retitle, true);
         if let Err(e) = write_json(&path, &entry.meta) {
             entry.meta.name = before;
+            entry.meta.retitle = pending;
             return Err(format!("couldn't rename the file: {e}"));
         }
         Ok(())
+    }
+
+    /// The list takes the title the file's document has now (a file has one name).
+    pub(super) fn follow_title(&mut self, file: &str, title: &str) {
+        let name = clean_name(title);
+        let path = self.dir(file).join(META);
+        let Some(e) = self.files.get_mut(file).filter(|e| !name.is_empty() && e.meta.name != name) else { return };
+        let before = std::mem::replace(&mut e.meta.name, name);
+        e.meta.retitle = false;
+        if let Err(err) = write_json(&path, &e.meta) {
+            log::error!("file {file}: its new name couldn't be saved: {err}");
+            e.meta.name = before;
+        }
     }
 
     /// Files kept loaded after everyone left let go once their time is up. The hub calls this every

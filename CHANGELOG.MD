@@ -10,8 +10,17 @@
 - Components, variant sets, variants and instances say where they come from (`provenance`: local or
   library, key, version, update or offline status) in `get_node`, `inspect_document`,
   `component.list`, `design_context`, `dev_component` and after placing or importing one. RSB-69
+- `rename_file` in the MCP server sets a file's title. RSB-37
 
 ### Changed
+- **One name per file.** On a server, renaming a file in the list retitles its document, and
+  renaming the document renames the file in the list, for everyone who can edit it. Files whose two
+  names differ already keep both until the next rename. RSB-37
+- Exported, downloaded and suggested file names are lowercase, with `ae oe ue ss` for umlauts and
+  `ß` and `-` for spaces and punctuation; a taken name gets `-2`. The command line's exports name
+  files the same way, so scripts that expect `Home.png` now get `home.png`. RSB-37
+- Saving under such a name keeps the title as typed, and the home screen shows it. RSB-37
+- `file.rename` refuses a blank title and returns the title. RSB-37
 
 ### Fixed
 

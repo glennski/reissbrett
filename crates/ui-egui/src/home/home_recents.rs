@@ -13,6 +13,7 @@ use std::path::Path;
 use chrono::Datelike;
 use egui::{Align2, Color32, CornerRadius, Id, Key, Rect, Response, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 use reissbrett_engine::Prefs;
+use reissbrett_engine::cmd::file::slug_file_name;
 use reissbrett_format::thumbnail::{FileKind, Preview};
 use serde_json::{Value, json};
 
@@ -261,7 +262,7 @@ pub struct Stat {
 #[derive(Clone, Debug)]
 pub struct Shown {
     pub path: String,
-    /// The file name without its folder.
+    /// The document's title once its file has been read, else the file name without its folder.
     pub name: String,
     /// `None` until the file has been looked at.
     pub stat: Option<Stat>,
@@ -297,11 +298,12 @@ impl Shown {
 }
 
 /// `files` in `sort` order. Files without the date sorted by come last either way round, in the
-/// order they had; names compare without regard to case.
+/// order they had; names compare by their technical form, so a card stays put when its title (read
+/// with the picture) replaces the file name made from it.
 pub fn sorted(mut files: Vec<Shown>, sort: Sort) -> Vec<Shown> {
     match sort.key {
         SortKey::Name => files.sort_by(|a, b| {
-            let o = a.name.to_lowercase().cmp(&b.name.to_lowercase()).then_with(|| a.path.cmp(&b.path));
+            let o = slug_file_name(&a.name).cmp(&slug_file_name(&b.name)).then_with(|| a.path.cmp(&b.path));
             if sort.descending { o.reverse() } else { o }
         }),
         key => files.sort_by(|a, b| match (a.date(key), b.date(key)) {
@@ -327,6 +329,8 @@ struct Ready {
     page: Option<Color32>,
     texture: Option<egui::TextureHandle>,
     kind: reissbrett_doc::FileKind,
+    /// The document's title: what the file is called, when it has one.
+    title: Option<String>,
     /// When it came in (for its fade).
     arrived: f64,
 }
@@ -495,7 +499,7 @@ impl Recents {
                         let page = preview.page.map(|[r, g, b, a]| crate::theme::c32(reissbrett_color::Color { r, g, b, a }));
                         // A changed file's new picture shows at once; a first one fades in.
                         let arrived = if k.shown.is_some() { f64::NEG_INFINITY } else { time };
-                        k.shown = Some(Ready { modified, page, texture, kind: preview.kind, arrived });
+                        k.shown = Some(Ready { modified, page, texture, kind: preview.kind, title: preview.title, arrived });
                         k.wanted = None;
                     }
                 }
@@ -539,7 +543,13 @@ impl Recents {
             .iter()
             .map(|p| {
                 let k = self.files.get(p);
-                Shown { kind: k.and_then(|k| k.shown.as_ref()).map_or_else(Default::default, |r| r.kind), ..Shown::new(p, k.and_then(|k| k.stat)) }
+                let mut f = Shown::new(p, k.and_then(|k| k.stat));
+                if let Some(r) = k.and_then(|k| k.shown.as_ref()) {
+                    f.kind = r.kind;
+                    // A file never titled goes by its file name, as opening it names the tab.
+                    f.name = r.title.clone().filter(|t| t != "Untitled").unwrap_or(f.name);
+                }
+                f
             })
             .collect()
     }

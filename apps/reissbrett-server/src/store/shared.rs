@@ -47,6 +47,10 @@ impl Backend for SharedStore {
         self.with(|s| s.open(file))
     }
 
+    fn retitle(&mut self, file: &str) -> Option<String> {
+        self.with(|s| s.retitle(file))
+    }
+
     fn changed(&mut self, file: &str, server: &mut Server) {
         self.with(|s| s.changed(file, server));
     }
