@@ -407,3 +407,13 @@ fn the_keyboard_reaches_who_is_in_a_file_and_hears_the_names() {
     let want = "In this file: Hana Moss · editing, Claude (for Hana Moss) · AI agent, Bo Li, Ada Lovelace · you";
     assert!(heard.iter().any(|n| n == want), "{heard:?}");
 }
+
+#[test]
+fn the_control_channel_gets_the_tree_of_the_home_screen() {
+    let (mut u, _) = home("a11y-tree", &["One"], Section::Recents);
+    crate::a11y::tree(&u.ctx);
+    u.frame(vec![]);
+    u.frame(vec![]);
+    let tree = crate::a11y::tree(&u.ctx);
+    assert!(tree["pending"].is_null() && !tree["nodes"].as_array().unwrap().is_empty(), "{tree}");
+}

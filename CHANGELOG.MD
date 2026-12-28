@@ -109,6 +109,7 @@
   room. (RSB-52)
 
 ### Fixed
+- Automation: `ui.inspect {a11y: true}` answers with the screen-reader tree on the home screen, the first start and while presenting; before, it stayed `pending` there.
 - Moving a linked context card in Reißbrett 0.22 during a live session no longer removes the card's further links for everyone: the server keeps them. Update the server before the apps; a 0.22 app that saves a file on its own still drops the further links (RSB-54).
 - Saving a copy of a shared file under another name no longer renames the shared file (RSB-37).
 - The built-in AI agent asks before it imports SVG icons from files (RSB-67).

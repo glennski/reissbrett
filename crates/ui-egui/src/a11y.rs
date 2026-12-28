@@ -725,6 +725,12 @@ pub fn end(app: &mut FigApp, ctx: &Context) {
     if nav.keyboard {
         ring(ctx);
     }
+    keep_tree(ctx);
+}
+
+/// Keep this frame's tree for `ui.inspect {a11y: true}` while it is wanted. The screens that draw no
+/// editor (Home, the first start, presenting) end their frame before [`end`] and call this instead.
+pub fn keep_tree(ctx: &Context) {
     if shared(ctx, |s| s.tree_on) {
         snapshot(ctx);
     }

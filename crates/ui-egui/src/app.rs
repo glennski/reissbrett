@@ -293,6 +293,7 @@ impl FigApp {
             updates_ui::show(self, ui);
             // What went wrong while presenting (a widget's plugin failing) shows over it.
             self.toast_ui(&ctx);
+            a11y::keep_tree(&ctx);
             windows::requests(self, &ctx);
             shortcuts::clear_field_save_marker(&ctx);
             self.observe_ime(&ctx, false);
@@ -313,6 +314,7 @@ impl FigApp {
             dialogs::show(self, &ctx);
             updates_ui::show(self, ui);
             self.toast_ui(&ctx);
+            a11y::keep_tree(&ctx);
             windows::requests(self, &ctx);
             shortcuts::clear_field_save_marker(&ctx);
             self.observe_ime(&ctx, false);
