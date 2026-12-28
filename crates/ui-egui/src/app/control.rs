@@ -39,6 +39,11 @@ impl FigApp {
 
     /// UI state as JSON (control channel `ui.inspect`).
     pub fn inspect(&self) -> Value {
+        // Built apart: one `json!` of the whole state reaches the macro's recursion limit.
+        let panels = json!({
+            "left": self.ui.left_width, "right": self.ui.right_width,
+            "leftCollapsed": self.ui.left_collapsed, "rightCollapsed": self.ui.right_collapsed,
+        });
         let mut state = json!({
             "rightTab": self.ui.right_tab,
             "leftTab": self.ui.left_tab,
@@ -97,11 +102,12 @@ impl FigApp {
             "windows": windows::list(self),
             "tool": self.session.tool_info(),
             "cursor": self.canvas.cursor.map(cursors::Shown::name),
-            "panels": {"left": self.ui.left_width, "right": self.ui.right_width, "leftCollapsed": self.ui.left_collapsed},
+            "panels": panels,
             "status": self.session.status(),
             "lastError": self.ui.last_error,
             "importReport": self.ui.import_report.as_ref().map(import_report::Report::inspect),
         });
+        state["setup"] = crate::onboarding::inspect(self);
         state["previewWindow"] = json!(self.ui.preview.as_ref().map(|p| p.window));
         state["homeSearch"] = json!(self.ui.home_view.file_query);
         state["panels"]["minimized"] = json!(self.session.ds().is_ok_and(|d| d.view.ui_minimized));

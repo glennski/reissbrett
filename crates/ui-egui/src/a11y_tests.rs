@@ -122,6 +122,8 @@ fn f6_cycles_the_regions_and_lands_on_the_active_tool_and_the_selected_row() {
     assert!(u.app.ui.nav.keyboard, "keyboard mode: the focus ring shows");
     assert!(!name(&u).is_empty(), "a control in the properties panel has the keyboard");
     f6(&mut u, false);
+    assert_eq!(region(&u), Region::Topbar);
+    f6(&mut u, false);
     assert_eq!((region(&u), name(&u)), (Region::Toolbar, "Move".to_string()));
     f6(&mut u, false);
     assert_eq!((region(&u), name(&u)), (Region::Layers, "Rect A".to_string()));
@@ -314,7 +316,9 @@ fn arrows_walk_the_layer_rows_and_the_keyboard_follows_the_selection() {
 #[test]
 fn a_menu_opened_from_the_keyboard_takes_it_and_escape_gives_it_back() {
     let (mut u, ..) = setup();
-    f6(&mut u, false);
+    while region(&u) != Region::Topbar {
+        f6(&mut u, false);
+    }
     for _ in 0..100 {
         if name(&u) == "Zoom" {
             break;
@@ -329,7 +333,7 @@ fn a_menu_opened_from_the_keyboard_takes_it_and_escape_gives_it_back() {
     press(&mut u, Key::Escape, Modifiers::NONE);
     u.frame(vec![]);
     assert_eq!(name(&u), "Zoom");
-    assert_eq!(region(&u), Region::Properties, "closing the menu stays in the panel");
+    assert_eq!(region(&u), Region::Topbar, "closing the menu stays in the bar");
 }
 
 #[test]
@@ -447,8 +451,8 @@ fn every_accessibility_path_runs_with_the_tree_on_without_nested_context_locks()
         let out = u.frame_output(vec![]);
         assert!(out.platform_output.accesskit_update.is_some());
     }
-    // Properties: Tab, a field edit, the zoom menu from the keyboard and back.
-    while region(&u) != Region::Properties {
+    // The top bar: Tab, the zoom menu from the keyboard and back.
+    while region(&u) != Region::Topbar {
         f6(&mut u, false);
     }
     for _ in 0..100 {
@@ -612,8 +616,10 @@ fn ui_inspect_dumps_the_screen_reader_tree_beside_the_focus() {
     assert!(crate::control::handle(&mut u.app, &ctx, "ui.inspect", &json!({})).unwrap().get("a11y").is_none(), "only asked for");
     // The tree is built from the first ask on, so the first answer says to ask again.
     assert_eq!(inspect(&mut u)["a11y"]["pending"], json!(true));
-    f6(&mut u, false);
-    f6(&mut u, false);
+    // Properties, the top bar, the toolbar.
+    for _ in 0..3 {
+        f6(&mut u, false);
+    }
     u.frame(vec![]);
     let v = inspect(&mut u);
     let nodes = v["a11y"]["nodes"].as_array().expect("the tree after a frame");

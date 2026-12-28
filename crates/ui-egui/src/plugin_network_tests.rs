@@ -1,6 +1,6 @@
-//! A plugin's network access in Manage plugins, driven headless: the server is allowed and given a
-//! token by keyboard, the app sends what the open panel waits for by itself, and Revoke takes the
-//! access away.
+//! A plugin's network access in Manage plugins, driven headless: only the person's own input
+//! allows a server and sets its token (injected input does neither), the app sends what the open
+//! panel waits for by itself, and Revoke takes the access away.
 
 use std::sync::{Arc, Mutex};
 
@@ -111,9 +111,35 @@ fn a_server_is_allowed_given_a_token_used_and_revoked() {
     u.ctx.enable_accesskit();
     u.frame(vec![]);
     assert!(u.app.session.prefs.plugin_origins.is_empty());
+    // Events injected through the control channel neither type the address nor press Allow.
+    u.app.control_synthetic = true;
     enter(&mut u, "Server address (https://host)", ORIGIN);
+    press(&mut u, "Allow");
+    u.app.control_synthetic = false;
+    u.frame(vec![]);
+    assert!(u.app.session.prefs.plugin_origins.is_empty() && u.app.ui.plugins_manage.origins.values().all(String::is_empty));
+    // The person types it; Enter alone allows nothing.
+    enter(&mut u, "Server address (https://host)", ORIGIN);
+    assert!(u.app.session.prefs.plugin_origins.is_empty());
+    // An injected click on Allow does nothing with the address they typed either.
+    u.app.control_synthetic = true;
+    press(&mut u, "Allow");
+    u.app.control_synthetic = false;
+    u.frame(vec![]);
+    assert!(u.app.session.prefs.plugin_origins.is_empty());
+    press(&mut u, "Allow");
+    u.frame(vec![]);
     assert!(u.app.session.prefs.plugin_origins.get(ID).is_some_and(|o| o.contains(ORIGIN)), "{:?}", u.app.ui.toast);
-    enter(&mut u, &format!("Access token for {ORIGIN}"), "t0ken");
+    let token = format!("Access token for {ORIGIN}");
+    u.app.control_synthetic = true;
+    enter(&mut u, &token, "agents-own");
+    u.app.control_synthetic = false;
+    // Nothing waits in the field for the person's next click or Enter to commit.
+    u.frame(vec![key(egui::Key::Enter)]);
+    press(&mut u, "Allow");
+    u.frame(vec![]);
+    assert!(!u.app.session.plugin_has_token(ID, ORIGIN));
+    enter(&mut u, &token, "t0ken");
     assert!(u.app.session.plugin_has_token(ID, ORIGIN));
     u.app.ui.plugins_window = false;
     u.app.run("plugin.run", json!({"id": ID}));

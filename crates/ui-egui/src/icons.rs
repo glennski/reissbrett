@@ -1,5 +1,12 @@
-//! Reißbrett's icon set, drawn in code from simple primitives on a 16×16 grid. Original artwork
-//! (MIT OR Apache-2.0): no third-party icons are used anywhere.
+//! Reißbrett's icon registry: [`Icon`] names every icon of the interface. Its general ones (tools,
+//! navigation, actions) are Google's Material Symbols Rounded (Apache-2.0, `material`); the layout
+//! and design marks, layer kinds, the logo and window buttons are drawn here in code from simple
+//! primitives on a 16×16 grid (original artwork, MIT OR Apache-2.0), which is also the fallback
+//! should a symbol not rasterize.
+//!
+//! An icon is painted into a rectangle (the interface uses 12, 16, 20 and 24 points) in a colour
+//! the caller takes from the theme for the state shown; [`button`] adds the hit area, the pressed,
+//! hovered and selected looks, and the tooltip as its accessible name.
 //!
 //! The grid is pixel-exact at 16 px: 1-unit strokes sit on half coordinates (pixel centres) and
 //! fills on whole ones. Larger boxes scale by whole steps and smaller ones are hinted: straight
@@ -24,11 +31,15 @@ macro_rules! icons {
 }
 
 mod draw;
+mod material;
 
+pub(crate) use draw::paint_drawn;
 pub use draw::{paint, paint_outlines};
 
 icons! {
     Move,
+    /// The variables of a file.
+    Variables,
     /// Select layers using a colour: selection corners around a colour swatch.
     SelectColor,
     Scale,
@@ -298,6 +309,12 @@ fn triangulate(v: &[Pos2]) -> Vec<u32> {
     out
 }
 
+/// [`paint`] turned by `angle` radians (clockwise), for the icons that have a symbol; false when
+/// `icon` has none and nothing was painted.
+pub(crate) fn paint_turned(painter: &Painter, rect: Rect, icon: Icon, color: Color32, angle: f32) -> bool {
+    material::paint(painter, rect, icon, color, angle)
+}
+
 /// Allocate a square icon button; returns the response. `active` paints the selected look.
 pub fn button(ui: &mut egui::Ui, icon: Icon, size: f32, active: bool, tooltip: &str) -> egui::Response {
     let t = crate::theme::Tokens::get(ui.ctx());
@@ -476,22 +493,15 @@ mod tests {
         out.shapes.into_iter().map(|c| c.shape).collect()
     }
 
-    /// Frame and Text stay a grid unit inside the box, so their long hinted strokes don't
-    /// outweigh the outlines beside them in the toolbar (#737).
+    /// Frame and Text stay inside their box with air round them, so they don't outweigh the marks
+    /// beside them in the toolbar (#737): their symbols leave the outer sixteenth empty.
     #[test]
     fn frame_and_text_marks_are_inset() {
         for icon in [Icon::Frame, Icon::Text] {
-            let pts: Vec<Pos2> = shapes_at_32(icon)
-                .iter()
-                .flat_map(|s| match s {
-                    Shape::LineSegment { points, .. } => points.to_vec(),
-                    other => panic!("{icon:?} draws straight strokes only: {other:?}"),
-                })
-                .collect();
-            assert!(!pts.is_empty());
-            for p in pts {
-                // Grid units 3..13, two points each.
-                assert!((6.0..=26.0).contains(&p.x) && (6.0..=26.0).contains(&p.y), "{icon:?} reaches {p:?}");
+            let mask = material::raster_icon(icon, 32).unwrap_or_else(|| panic!("{icon:?} is a symbol"));
+            for (i, p) in mask.pixels.iter().enumerate() {
+                let (x, y) = (i % 32, i / 32);
+                assert!(p.a() == 0 || ((2..30).contains(&x) && (2..30).contains(&y)), "{icon:?} reaches {x}, {y}");
             }
         }
     }

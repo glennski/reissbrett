@@ -57,6 +57,17 @@ impl Ui {
         cmds
     }
 
+    /// The accessibility tree's nodes (enable it first).
+    fn nodes(&mut self) -> Vec<egui::accesskit::Node> {
+        self.time += 1.0 / 60.0;
+        let input = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, SIZE)), time: Some(self.time), ..Default::default() };
+        let app = &mut self.app;
+        app.before_input(&self.ctx);
+        let mut out = self.ctx.run_ui(input, |ui| app.ui(ui));
+        out.textures_delta.clear();
+        out.platform_output.accesskit_update.map(|u| u.nodes.into_iter().map(|(_, n)| n).collect()).unwrap_or_default()
+    }
+
     /// Press on `p` and move away from it; the commands sent while dragging.
     fn drag(&mut self, p: Pos2, by: egui::Vec2) -> Vec<ViewportCommand> {
         let mut cmds = self.button(p, true);
@@ -172,8 +183,13 @@ fn many_tabs_do_not_cover_the_window_buttons() {
     }
     u.frame(vec![]);
     let before = u.app.session.docs.len();
-    // Left of the bell and the theme toggle.
-    u.click(pos2(SIZE.x - 256.0, 20.0));
+    // Left of the global actions, found by its name: its place follows the last tab.
+    u.ctx.enable_accesskit();
+    let nodes = u.nodes();
+    let new_tab = nodes.iter().find(|n| n.label().is_some_and(|l| l.starts_with("New design file"))).expect("the new-tab button");
+    let b = new_tab.bounds().expect("on screen");
+    assert!(b.x1 < f64::from(SIZE.x), "inside the window");
+    u.click(pos2(((b.x0 + b.x1) / 2.0) as f32, 20.0));
     assert_eq!(u.app.session.docs.len(), before + 1, "the new-tab button must stay reachable");
     assert!(u.click(window_button(0)).contains(&ViewportCommand::Minimized(true)));
     assert!(u.click(window_button(1)).contains(&ViewportCommand::Maximized(true)));
@@ -188,7 +204,7 @@ fn close_button_on_inactive_tab_closes_it_without_switching() {
     u.app.session.execute("file.new", &json!({})).unwrap();
     let active_uid = u.app.session.docs[u.app.session.active].uid;
     let inactive_uid = u.app.session.docs[1].uid;
-    let close_button = pos2(278.0, 20.0);
+    let close_button = pos2(286.0, 20.0);
     u.frame(vec![Event::PointerMoved(close_button)]);
     u.click(close_button);
     assert!(
@@ -211,7 +227,7 @@ fn closing_a_tab_before_the_active_one_keeps_the_active_file() {
     u.app.session.execute("doc.switch", &json!({"index": 2})).unwrap();
     let active_uid = u.app.session.docs[u.app.session.active].uid;
     let closed_uid = u.app.session.docs[0].uid;
-    let close_button = pos2(156.0, 20.0);
+    let close_button = pos2(164.0, 20.0);
     u.frame(vec![Event::PointerMoved(close_button)]);
     u.click(close_button);
     assert!(!u.app.session.docs.iter().any(|doc| doc.uid == closed_uid));
@@ -250,7 +266,7 @@ fn a_system_title_bar_leaves_the_window_alone() {
 
 /// The main window's first tab closing: (its file's uid, the close button of the first tab).
 fn first_tab(u: &Ui) -> (u64, Pos2) {
-    (u.app.session.docs[0].uid, pos2(156.0, 20.0))
+    (u.app.session.docs[0].uid, pos2(164.0, 20.0))
 }
 
 /// Whether file `uid` is still open in a tab.

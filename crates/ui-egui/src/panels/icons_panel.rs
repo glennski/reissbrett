@@ -12,7 +12,7 @@
 
 use std::collections::HashMap;
 
-use egui::{Color32, CornerRadius, EventFilter, Id, Key, Rect, Sense, Ui, Vec2, pos2, vec2};
+use egui::{Color32, CornerRadius, Id, Rect, Sense, Ui, Vec2, pos2, vec2};
 use reissbrett_color::{Color, Paint};
 use reissbrett_engine::fonts::Download;
 use reissbrett_engine::icons::{self, LIBRARIES, Library};
@@ -21,6 +21,7 @@ use serde_json::json;
 use crate::FigApp;
 use crate::a11y;
 use crate::i18n::{tr, trf, trn};
+use crate::icon_sets_panel::{GRID_KEYS, Nav, key_target};
 use crate::theme::{Tokens, regular};
 use crate::widgets::{self, FieldEdit, Lead};
 
@@ -35,9 +36,6 @@ const SETTING_CONTROL: f32 = 96.0;
 const THUMBS_PER_FRAME: usize = 24;
 /// Thumbnails kept; past this the cache starts again.
 const MAX_THUMBS: usize = 2000;
-/// A tile keeps the arrow keys while it has the keyboard.
-const GRID_KEYS: EventFilter = EventFilter { horizontal_arrows: true, vertical_arrows: true, tab: false, escape: false };
-
 /// What the controls above the tiles are set to.
 #[derive(Clone)]
 struct Choice {
@@ -81,15 +79,6 @@ impl Default for Choice {
 /// Rendered tiles by `library/variant/name` and the colour they're drawn in (None: nothing drawn).
 #[derive(Clone, Default)]
 struct Thumbs(HashMap<(String, Color32), Option<egui::TextureHandle>>);
-
-/// Where the keyboard is in the tiles: which tile is the tab stop, which one is to take the
-/// keyboard next frame, and which rows were in view.
-#[derive(Clone, Default)]
-struct Nav {
-    current: usize,
-    pending: Option<usize>,
-    visible: (usize, usize),
-}
 
 /// An icon being dragged out of the tiles.
 #[derive(Clone)]
@@ -414,7 +403,7 @@ fn controls(ui: &mut Ui, installed: &[&'static Library], lib: &Library, c: &mut 
     let field = Rect::from_min_max(pos2(row.min.x + 12.0, row.min.y + 6.0), pos2(row.max.x - 12.0, row.max.y - 2.0));
     let r = widgets::search_box(ui, field, Id::unique("icons_search"), &mut c.query, tr("Search icons"));
     a11y::text(&r, tr("Search icons"), &c.query);
-    if r.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+    if (r.has_focus() || r.lost_focus()) && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
         c.query.clear();
     }
     egui::Frame::NONE.inner_margin(egui::Margin::symmetric(PAD as i8, 0)).show(ui, |ui| {
@@ -436,37 +425,6 @@ fn controls(ui: &mut Ui, installed: &[&'static Library], lib: &Library, c: &mut 
         });
     });
     ui.add_space(4.0);
-}
-
-/// The row the keys of tile `at` lead to: arrows by one tile or row, Home and End to the ends,
-/// Page Up and Down by the rows in view. `across` tiles make a row of `len`; right and left swap in
-/// a mirrored window.
-fn key_target(ui: &Ui, at: usize, across: usize, len: usize, page_rows: usize, rtl: bool) -> Option<usize> {
-    let pressed = |k: Key| ui.input(|i| i.key_pressed(k) && !i.modifiers.any());
-    let (next, prev) = if rtl { (Key::ArrowLeft, Key::ArrowRight) } else { (Key::ArrowRight, Key::ArrowLeft) };
-    let last = len.checked_sub(1)?;
-    let to = if pressed(next) {
-        at + 1
-    } else if pressed(prev) {
-        at.checked_sub(1)?
-    } else if pressed(Key::ArrowDown) {
-        at + across
-    } else if pressed(Key::ArrowUp) {
-        at.checked_sub(across)?
-    } else if pressed(Key::PageDown) {
-        at + across * page_rows
-    } else if pressed(Key::PageUp) {
-        at.saturating_sub(across * page_rows)
-    } else if pressed(Key::Home) {
-        0
-    } else if pressed(Key::End) {
-        last
-    } else {
-        return None;
-    };
-    // Down from the last row stays where it is rather than jumping past the end.
-    let to = to.min(last);
-    (to != at).then_some(to)
 }
 
 /// The icons matching the search as tiles, with how many there are for a screen reader; returns
@@ -609,6 +567,7 @@ fn thumbnail(ctx: &egui::Context, lib: &Library, variant: &str, name: &str, tint
 #[cfg(test)]
 mod tests {
     use super::*;
+    use egui::Key;
 
     /// Where `key` takes the keyboard from tile `at` of `len`, four tiles to a row and three rows in view.
     fn after(key: Key, at: usize, len: usize, rtl: bool) -> Option<usize> {

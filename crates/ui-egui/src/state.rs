@@ -34,20 +34,18 @@ pub enum TitleBar {
 /// A file being encoded for auto-save: its snapshot and, once done, its bytes.
 pub type AutoSaveEncoding = std::thread::JoinHandle<(reissbrett_engine::cmd::file::FileSnapshot, reissbrett_engine::Result<Vec<u8>>)>;
 
-/// The side panels' widths: the least and most a drag of their edge gives, what a double-click on
-/// the edge puts back, and how much of the window they leave the canvas. The limits are Figma's,
-/// measured in the web app: left 240 to 450, right 240 to 500; 240 by default, except the right panel (272, so the
-/// inspector's grid has its 100 pt columns: see [`RIGHT_DEFAULT`]).
-pub const LEFT_PANEL: std::ops::RangeInclusive<f32> = 240.0..=450.0;
+/// The side panels' widths: the least and most a drag of their edge gives (and what a double-click
+/// on the edge puts back, [`PANEL_DEFAULT`] and [`RIGHT_DEFAULT`]), for the 0.23 floating
+/// workspace: 240 by default, 200 to 420, and no wider than leaves the canvas [`CANVAS_MIN`].
+pub const LEFT_PANEL: std::ops::RangeInclusive<f32> = 200.0..=420.0;
 
-pub const RIGHT_PANEL: std::ops::RangeInclusive<f32> = 240.0..=500.0;
+pub const RIGHT_PANEL: std::ops::RangeInclusive<f32> = 200.0..=420.0;
 
 pub const PANEL_DEFAULT: f32 = 240.0;
 
-/// The right panel's default width: its content is 16 less (its surface stands in 8 on each side), so
-/// the inspector's grid `8 | 100 | 8 | 100 | 8 | 24 | 8` fits: two 100 pt field columns and the
-/// button column at a row's end. A narrower panel (down to 240) gives the columns less.
-pub const RIGHT_DEFAULT: f32 = 272.0;
+/// The right panel's default width. Its content is 16 less (its surface stands in 8 on each side),
+/// and a narrow panel gives the inspector's field columns less.
+pub const RIGHT_DEFAULT: f32 = 240.0;
 
 /// Windows narrower than this (logical points: phones, portrait tablets) show one side panel at a
 /// time over the canvas, opened from two buttons, instead of both beside it.
@@ -63,7 +61,9 @@ pub enum MobilePanel {
     Right,
 }
 
-pub const CANVAS_MIN: f32 = 160.0;
+/// What the side panels leave the canvas where the window is wide enough; in a smaller one they
+/// shrink to their least width first.
+pub const CANVAS_MIN: f32 = 480.0;
 
 /// The widths the side panels are drawn at in `avail` points (the window less the icon rail), from
 /// the widths asked for (none while a panel is closed, which takes no room): each within its

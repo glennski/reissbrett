@@ -144,3 +144,28 @@ fn a_screenshot_with_a_path_writes_the_file_and_returns_text() {
     // Without a path the image block is as before.
     assert_eq!(call(&mut s, "screenshot", json!({}))["content"][0]["type"], "image");
 }
+
+#[test]
+fn an_icon_set_is_imported_from_the_read_root_published_and_listed() {
+    let d = Dirs::new("icons");
+    let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><rect width="24" height="24"/></svg>"#;
+    for rel in ["in/house.svg", "outside/secret.svg"] {
+        std::fs::write(d.0.join(rel), svg.replace("24\"/>", if rel.starts_with("in") { "24\"/>" } else { "12\"/>" })).unwrap();
+    }
+    let mut s = d.server();
+    let mut run = |command: &str, params: Value| {
+        let r = call(&mut s, "run_command", json!({"command": command, "params": params}));
+        assert_eq!(r["isError"], false, "{command}: {r}");
+        serde_json::from_str::<Value>(&text(&r)).unwrap()
+    };
+    let r = run("icons.import", json!({"set": "Brand", "files": [d.p("in"), d.p("outside"), d.p("in/../outside/secret.svg")]}));
+    assert_eq!(r["imported"].as_array().unwrap().len(), 1, "{r}");
+    let failed = r["failed"].as_array().unwrap();
+    assert_eq!(failed.len(), 2, "{r}");
+    assert!(failed.iter().all(|f| f["error"].as_str().unwrap().contains("automation path rejected")), "{r}");
+    run("library.publish", json!({}));
+    let sets = run("icons.sets", json!({}));
+    assert_eq!((sets["total"].as_u64(), sets["icons"][0]["name"].as_str()), (Some(1), Some("house")), "{sets}");
+    let placed = run("instance.create", json!({"component": sets["icons"][0]["component"]}));
+    assert!(placed["id"].is_u64(), "{placed}");
+}

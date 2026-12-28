@@ -49,6 +49,7 @@ fn library_first_search_placing_updates_and_a_missing_library() {
     assert_eq!(found["libraries"][0]["status"], "ready", "{found}");
     assert_eq!(found["library"][0]["name"], "Button", "{found}");
     assert!(found["library"][0].get("imported").is_none());
+    assert!(found["library"][0].get("variants").is_none(), "a plain component has no variants key: {found}");
     assert_eq!(found["local"], json!([]));
     let key = found["library"][0]["key"].clone();
     let chip = ex(&mut s, "component.search", json!({"properties": {"State": "hover"}}));

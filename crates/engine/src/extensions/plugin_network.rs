@@ -6,6 +6,11 @@
 //! What is kept: the allowed origins, in the preferences. A credential for an origin is kept in
 //! memory for this session only, added to the request here and taken out of the answer; a plugin
 //! never sees it, and it is written nowhere.
+//!
+//! Only a person grants, in Manage plugins ([`Session::grant_plugin_origin`],
+//! [`Session::set_plugin_token`]; neither is a command), as with font downloads (RSB-66): commands
+//! read ([`specs`]), take back and send what was allowed. A script or an agent could otherwise open
+//! any server for a plugin and send it the document.
 
 use std::collections::BTreeSet;
 
@@ -27,6 +32,41 @@ pub(crate) fn granted<'a>(s: &'a Session, id: &str) -> impl Iterator<Item = &'a 
 }
 
 impl Session {
+    /// The person allowed plugin `id` to reach `origin`, in the app's own window. **Never call this
+    /// from a command**: agents and scripts can't grant.
+    pub fn grant_plugin_origin(&mut self, id: &str, origin: &str) -> std::result::Result<(), String> {
+        if let Some(why) = crate::file_access::network_refused() {
+            return Err(why);
+        }
+        let m = asking(self, "Plugins", id).map_err(|e| e.to_string())?;
+        let origin = parse_origin(origin)?;
+        if self.prefs.plugin_origins.entry(m.id).or_insert_with(BTreeSet::new).insert(origin) {
+            self.plugins.unsaved = true;
+        }
+        Ok(())
+    }
+
+    /// The access token the person typed for an origin they allowed plugin `id` (empty: forget it),
+    /// kept in memory only. **Never call this from a command**: with a token of its own choosing an
+    /// agent could point the plugin's requests at another account on the allowed server.
+    pub fn set_plugin_token(&mut self, id: &str, origin: &str, token: &str) -> std::result::Result<(), String> {
+        let m = asking(self, "Plugins", id).map_err(|e| e.to_string())?;
+        let origin = parse_origin(origin)?;
+        allowed_origin(self, &m, &origin)?;
+        let token = token.trim();
+        // It goes into a header: nothing that could end one. The value is never quoted back.
+        if token.len() > 4096 || !token.chars().all(|c| c.is_ascii_graphic()) {
+            return Err("an access token is at most 4096 printable ASCII characters without spaces".into());
+        }
+        let key = (m.id, origin);
+        if token.is_empty() {
+            self.plugins.tokens.remove(&key);
+        } else {
+            self.plugins.tokens.insert(key, Secret::new(token));
+        }
+        Ok(())
+    }
+
     /// A token for `origin` is held for plugin `id` (the token itself is never handed out).
     pub fn plugin_has_token(&self, id: &str, origin: &str) -> bool {
         self.plugins.tokens.contains_key(&(id.to_string(), origin.to_string()))
@@ -37,7 +77,7 @@ fn allowed_origin(s: &Session, m: &Manifest, origin: &str) -> std::result::Resul
     if granted(s, &m.id).any(|o| o == origin) {
         return Ok(());
     }
-    Err(format!("{} isn't allowed to reach {origin}: allow it in Plugins ▸ Manage plugins (`plugin.network.allow`)", m.name))
+    Err(format!("{} isn't allowed to reach {origin}: only you can allow it, in the app (Plugins ▸ Manage plugins)", m.name))
 }
 
 /// Whether plugin `m` may send `r` now: its origin, its path and the origin it goes to.
@@ -84,19 +124,6 @@ fn status(s: &mut Session, p: &Value) -> Result<Value> {
     Ok(status_of(s, &m))
 }
 
-fn allow(s: &mut Session, p: &Value) -> Result<Value> {
-    const CMD: &str = "plugin.network.allow";
-    if let Some(why) = crate::file_access::network_refused() {
-        return Err(EngineError::Other(why));
-    }
-    let m = asking(s, CMD, &req_string(CMD, p, "id")?)?;
-    let origin = parse_origin(&req_string(CMD, p, "origin")?).map_err(|e| bad(CMD, e))?;
-    if s.prefs.plugin_origins.entry(m.id.clone()).or_insert_with(BTreeSet::new).insert(origin) {
-        s.plugins.unsaved = true;
-    }
-    Ok(status_of(s, &m))
-}
-
 fn revoke(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "plugin.network.revoke";
     let m = asking(s, CMD, &req_string(CMD, p, "id")?)?;
@@ -114,26 +141,6 @@ fn revoke(s: &mut Session, p: &Value) -> Result<Value> {
         }
     }
     s.plugins.unsaved = true;
-    Ok(status_of(s, &m))
-}
-
-fn token(s: &mut Session, p: &Value) -> Result<Value> {
-    const CMD: &str = "plugin.network.token";
-    let m = asking(s, CMD, &req_string(CMD, p, "id")?)?;
-    let origin = parse_origin(&req_string(CMD, p, "origin")?).map_err(|e| bad(CMD, e))?;
-    allowed_origin(s, &m, &origin).map_err(|e| bad(CMD, e))?;
-    let token = string(p, "token").unwrap_or_default();
-    let token = token.trim();
-    // It goes into a header: nothing that could end one. The value is never quoted back.
-    if token.len() > 4096 || !token.chars().all(|c| c.is_ascii_graphic()) {
-        return Err(bad(CMD, "`token` must be at most 4096 printable ASCII characters without spaces"));
-    }
-    let key = (m.id.clone(), origin);
-    if token.is_empty() {
-        s.plugins.tokens.remove(&key);
-    } else {
-        s.plugins.tokens.insert(key, Secret::new(token));
-    }
     Ok(status_of(s, &m))
 }
 
@@ -181,21 +188,15 @@ fn deliver(s: &mut Session, p: &Value) -> Result<Value> {
     Ok(out)
 }
 
+/// The commands: reading, taking back and sending what was allowed. There is none that grants.
 pub(crate) fn specs() -> Vec<CommandSpec> {
     vec![
         spec!(
             "plugin.network.status",
             "Plugin network access",
-            "{id} → {id, network (what the manifest asks: methods, paths, reason), origins: [{origin, hasToken}], pending}",
+            "{id} → {id, network (what the manifest asks: methods, paths, reason), origins: [{origin, hasToken}], pending}. Only the person can allow a server or set its token, in the app",
             false,
             status
-        ),
-        spec!(
-            "plugin.network.allow",
-            "Allow plugin a server",
-            "{id, origin (https://host[:port]; http for this machine only)} lets the plugin send its requests there → like plugin.network.status. Ask the user first",
-            false,
-            allow
         ),
         spec!(
             "plugin.network.revoke",
@@ -203,13 +204,6 @@ pub(crate) fn specs() -> Vec<CommandSpec> {
             "{id, origin? (default: every one)} → like plugin.network.status",
             false,
             revoke
-        ),
-        spec!(
-            "plugin.network.token",
-            "Set plugin access token",
-            "{id, origin (allowed before), token (empty: forget it)} the host sends it as `Authorization: Bearer`; kept for this session only, never saved, never shown to the plugin → like plugin.network.status",
-            false,
-            token
         ),
         spec!(
             "plugin.network.deliver",

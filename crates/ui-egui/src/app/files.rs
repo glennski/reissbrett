@@ -215,6 +215,34 @@ impl FigApp {
         self.start_dialog(|services| services.pick_open(title, exts), true, done);
     }
 
+    /// Pick one or more files; `done` gets each as a path, or its name and contents, as
+    /// [`FigApp::pick_open`]'s does.
+    pub(crate) fn pick_open_many(&mut self, title: &str, exts: &[&str], done: impl FnOnce(&mut FigApp, Vec<Picked>) + 'static) {
+        self.start_pick(
+            |services| -> PickFuture {
+                match services.pick_open_many_contents(title, exts) {
+                    Some(read) => Box::pin(async move {
+                        let one = |(name, bytes): (String, Result<Vec<u8>, String>)| match bytes {
+                            Ok(bytes) => Picked::Contents(name, bytes),
+                            Err(why) => Picked::Unreadable(why),
+                        };
+                        read.await.map(|files| Picked::Many(files.into_iter().map(one).collect()))
+                    }),
+                    None => {
+                        let pick = services.pick_open_many(title, exts);
+                        Box::pin(async move { pick.await.map(|paths| Picked::Many(paths.into_iter().map(Picked::Path).collect())) })
+                    }
+                }
+            },
+            true,
+            move |app, picked| {
+                if let Picked::Many(files) = picked {
+                    done(app, files);
+                }
+            },
+        );
+    }
+
     /// Pick where to save; `done` runs as [`FigApp::pick_open`]'s does.
     pub fn pick_save(&mut self, title: &str, name: &str, exts: &[&str], done: impl FnOnce(&mut FigApp, PathBuf) + 'static) {
         self.start_dialog(|services| services.pick_save(title, name, exts), true, done);

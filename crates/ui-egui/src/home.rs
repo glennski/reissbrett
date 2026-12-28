@@ -187,6 +187,12 @@ fn layout(room: Rect) -> (Rect, Rect) {
 pub fn show(app: &mut FigApp, ui: &mut Ui) {
     let t = Tokens::get(ui.ctx());
     dropped(app, ui.ctx());
+    // The first start asks for a server (or to go on without) before there is a home screen.
+    if crate::onboarding::pending(app) {
+        crate::onboarding::show(app, ui);
+        crate::drop_overlay(ui.ctx(), ui.ctx().content_rect(), tr("Drop to open"));
+        return;
+    }
     let (_, content) = layout(ui.available_rect_before_wrap());
     // The main menu is the rail widened to 240: part of the outer shell, on its colour, with no
     // card of its own. Only the content is the rounded workspace.

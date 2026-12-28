@@ -602,6 +602,19 @@ fn follow_frame(painter: &egui::Painter, canvas: Rect, name: &str, fill: Color32
     painter.galley(r.min + vec2(8.0, 3.0), galley, text_on(fill));
 }
 
+/// How wide [`people_bar`] is, or `None` with nobody to show: presence appears only with a live
+/// session or an agent at work.
+pub(crate) fn people_width(app: &FigApp, ctx: &egui::Context) -> Option<f32> {
+    let live = app.session.live();
+    let agent = agent::shown(app, ctx).is_some();
+    if !live.status.active() && !agent {
+        return None;
+    }
+    // You, up to three others (a fourth circle counts the rest), the agent and the chevron.
+    let circles = if live.peers.len() > 3 { 4 } else { live.peers.len() } + usize::from(agent);
+    Some(44.0 + 20.0 * circles as f32)
+}
+
 /// You and the others at the top of the right panel, within `area`: click someone to follow
 /// them (again to stop); right-click them to remove them from the session (when you host it or
 /// own the file); the chevron lists everyone.

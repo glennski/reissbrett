@@ -336,8 +336,12 @@ enum Manage {
     Confirm(String),
     /// Stop waiting for the directory's listing.
     StopBrowsing,
-    /// Run a `plugin.network.*` command with these parameters.
-    Network(&'static str, Value),
+    /// The person allowed plugin `.0` the server `.1`, or typed `.2` as its token for it. Neither
+    /// is a command: agents and scripts can't grant.
+    Allow(String, String),
+    Token(String, String, String),
+    /// Take back plugin `.0`'s access to the server `.1`.
+    Revoke(String, String),
 }
 
 /// The directory requests the window sends without waiting (the server answers later).
@@ -384,12 +388,21 @@ fn manage_window(app: &mut FigApp, ctx: &Context) {
         }
         Some(Manage::Confirm(id)) => app.ui.plugins_manage.confirm = Some(id),
         Some(Manage::StopBrowsing) => app.cancel_background(LIST),
-        Some(Manage::Network(command, params)) => {
-            if app.run(command, params.clone()).is_some() && command == "plugin.network.allow" {
-                if let Some(id) = params.get("id").and_then(Value::as_str) {
-                    app.ui.plugins_manage.origins.remove(id);
-                }
+        // Only the person at this computer grants: an agent's injected input does nothing.
+        Some(Manage::Allow(..) | Manage::Token(..)) if app.control_synthetic => {}
+        Some(Manage::Allow(id, origin)) => match app.session.grant_plugin_origin(&id, &origin) {
+            Ok(()) => {
+                app.ui.plugins_manage.origins.remove(&id);
             }
+            Err(e) => app.show_error(e),
+        },
+        Some(Manage::Token(id, origin, token)) => {
+            if let Err(e) = app.session.set_plugin_token(&id, &origin, &token) {
+                app.show_error(e);
+            }
+        }
+        Some(Manage::Revoke(id, origin)) => {
+            app.run("plugin.network.revoke", json!({"id": id, "origin": origin}));
         }
         None => {}
     }
@@ -431,31 +444,35 @@ fn network_access(app: &FigApp, ui: &mut Ui, t: &Tokens, p: &InstalledPlugin, ty
                 let revoke = widgets::button(ui, tr("Revoke"), false, true);
                 crate::a11y::button(&revoke, &trf("Revoke {origin}", &[("origin", origin)]));
                 if revoke.clicked() {
-                    asked = Some(Manage::Network("plugin.network.revoke", json!({"id": id, "origin": origin})));
+                    asked = Some(Manage::Revoke(id.to_string(), origin.clone()));
                 }
             });
         });
-        ui.horizontal(|ui| {
-            let name = trf("Access token for {origin}", &[("origin", origin)]);
-            let field = Id::unique(("plugin_token", id, origin.as_str()));
-            if let Some(token) = widgets::secret_field_named(ui, field, "", FIELD_W, &name) {
-                asked = Some(Manage::Network("plugin.network.token", json!({"id": id, "origin": origin, "token": token})));
-            }
-            let set = app.session.plugin_has_token(id, origin);
-            widgets::label(ui, if set { tr("Token set until you quit") } else { tr("No token") }, t.text_secondary);
+        // Injected input can't write into what grants: the fields take no events in its frames.
+        ui.add_enabled_ui(!app.control_synthetic, |ui| {
+            ui.horizontal(|ui| {
+                let name = trf("Access token for {origin}", &[("origin", origin)]);
+                let field = Id::unique(("plugin_token", id, origin.as_str()));
+                if let Some(token) = widgets::secret_field_named(ui, field, "", FIELD_W, &name) {
+                    asked = Some(Manage::Token(id.to_string(), origin.clone(), token));
+                }
+                let set = app.session.plugin_has_token(id, origin);
+                widgets::label(ui, if set { tr("Token set until you quit") } else { tr("No token") }, t.text_secondary);
+            })
         });
     }
-    ui.horizontal(|ui| {
-        let mut enter = false;
-        let field = Id::unique(("plugin_origin", id));
-        if let Some(address) = widgets::text_field(ui, field, typed, FIELD_W, tr("Server address (https://host)")) {
-            enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
-            *typed = address;
-        }
-        let allow = widgets::button(ui, tr("Allow"), false, !typed.trim().is_empty());
-        if (allow.clicked() || enter) && !typed.trim().is_empty() {
-            asked = Some(Manage::Network("plugin.network.allow", json!({"id": id, "origin": typed.trim()})));
-        }
+    ui.add_enabled_ui(!app.control_synthetic, |ui| {
+        ui.horizontal(|ui| {
+            let field = Id::unique(("plugin_origin", id));
+            if let Some(address) = widgets::text_field(ui, field, typed, FIELD_W, tr("Server address (https://host)")) {
+                *typed = address;
+            }
+            // Only the button grants: Enter in the field allows nothing.
+            let allow = widgets::button(ui, tr("Allow"), false, !typed.trim().is_empty());
+            if allow.clicked() && !typed.trim().is_empty() {
+                asked = Some(Manage::Allow(id.to_string(), typed.trim().to_string()));
+            }
+        })
     });
     asked
 }

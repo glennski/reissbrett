@@ -237,6 +237,41 @@ fn disconnecting_signs_out_through_the_link_and_clears_the_view() {
 }
 
 #[test]
+fn the_first_start_question_stays_open_until_a_sign_in_or_the_choice_to_go_without() {
+    let (mut s, wire) = session(false);
+    assert_eq!(s.execute("account.setup", &json!({})).unwrap(), json!({"pending": false, "connected": false}), "off unless the desktop asks");
+    s.execute("account.setup", &json!({"pending": true})).unwrap();
+    s.prefs_unsaved = false;
+
+    // A refused login answers nothing.
+    wire.lock().unwrap().failing = Some("Wrong email or password".into());
+    let login = json!({"url": URL, "email": "ada@example.com", "password": PASSWORD});
+    assert!(s.execute("account.connect", &login).is_err());
+    assert!(s.prefs.server_setup_pending && !s.prefs_unsaved);
+
+    // Signing in does, however it was asked.
+    s.execute("account.connect", &login).unwrap();
+    assert!(!s.prefs.server_setup_pending && s.prefs_unsaved, "kept for the next start");
+
+    // And so does going on without.
+    s.execute("account.disconnect", &json!({})).unwrap();
+    s.execute("account.setup", &json!({"pending": true})).unwrap();
+    s.prefs_unsaved = false;
+    assert_eq!(s.execute("account.setup", &json!({"pending": false})).unwrap()["pending"], false);
+    assert!(s.prefs_unsaved);
+    assert!(s.execute("account.setup", &json!({"pending": "no"})).is_err());
+
+    // The choice survives the settings file; a file from before doesn't ask.
+    s.prefs.server_setup_pending = true;
+    let kept = serde_json::to_value(&s.prefs).unwrap();
+    assert!(serde_json::from_value::<crate::prefs::Prefs>(kept).unwrap().server_setup_pending);
+    s.prefs.server_setup_pending = false;
+    let kept = serde_json::to_value(&s.prefs).unwrap();
+    assert!(kept.get("serverSetupPending").is_none() && kept.get("server_setup_pending").is_none(), "{kept}");
+    assert!(!serde_json::from_value::<crate::prefs::Prefs>(kept).unwrap().server_setup_pending);
+}
+
+#[test]
 fn without_a_network_link_signing_in_says_what_is_needed() {
     let mut s = Session::new();
     let e = s.execute("account.connect", &json!({"url": URL, "email": "ada@example.com", "password": PASSWORD})).unwrap_err();
@@ -263,12 +298,13 @@ fn a_session_confined_by_automation_roots_never_reaches_a_server_account() {
 
 #[test]
 fn the_commands_are_registered_take_what_their_docs_list_and_are_not_in_the_palette_by_accident() {
-    for id in ["account.connect", "account.disconnect", "account.status"] {
+    for id in ["account.connect", "account.disconnect", "account.setup", "account.status"] {
         let c = crate::find_command(id).unwrap_or_else(|| panic!("{id} isn't registered"));
         assert!(!c.history, "{id} isn't an edit: no undo step");
     }
     assert_eq!(crate::cmd::param_names("account.connect"), Some(&["url", "email", "password"][..]));
     assert_eq!(crate::cmd::param_names("account.status"), Some(&["refresh"][..]));
+    assert_eq!(crate::cmd::param_names("account.setup"), Some(&["pending"][..]));
     assert!(crate::cmd::needs_params("account.connect"), "the palette doesn't run it without an address");
     assert!(!crate::cmd::needs_params("account.disconnect") && !crate::cmd::needs_params("account.status"));
     let (mut s, _) = session(false);

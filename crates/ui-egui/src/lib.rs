@@ -59,6 +59,7 @@ mod surface;
 pub mod tabs;
 pub mod theme;
 pub mod toolbar;
+mod topbar;
 pub mod ui_scale;
 pub mod unified;
 pub mod view_only;
@@ -307,6 +308,9 @@ mod naming_tests;
 mod nav_bar_tests;
 #[cfg(test)]
 mod notices_tests;
+pub mod onboarding;
+#[cfg(test)]
+mod onboarding_tests;
 #[cfg(test)]
 mod online_tests;
 #[cfg(test)]
@@ -572,8 +576,8 @@ pub(crate) use clock::repaint_in;
 pub use clock::{AUTO_SAVE_SECS, AUTOSAVE_SECS, FrameClock, ToastClock};
 pub(crate) use open::{drop_overlay, dropped_bytes, is_document, opens};
 pub use services::{
-    ContentsFuture, Delivery, DialogFuture, MAX_CLIPBOARD_PNG_BYTES, NoServices, ReadFuture, Services, TextFuture, browser_can_read, browser_stopped,
-    egui_copy_png, egui_copy_text, save_forgotten_on_open, save_unconfirmed, unreadable,
+    ContentsFuture, ContentsManyFuture, Delivery, DialogFuture, MAX_CLIPBOARD_PNG_BYTES, NoServices, PathsFuture, ReadFuture, Services, TextFuture,
+    browser_can_read, browser_stopped, egui_copy_png, egui_copy_text, save_forgotten_on_open, save_unconfirmed, unreadable,
 };
 use services::{DialogDone, PickFuture, Picked, RepaintWaker};
 pub use state::{
@@ -809,6 +813,8 @@ pub struct UiState {
     /// The Rename layers dialog (several layers), while open.
     pub batch_rename: Option<dialogs::BatchRenameUi>,
     pub left_collapsed: bool,
+    /// The inspector is closed by its toggle (`view.rightSidebar`).
+    pub right_collapsed: bool,
     /// The auto-hidden navigation bar shows over the layers panel (`view.autoHideNavBar`).
     pub nav_bar_out: bool,
     /// One of the shown navigation bar's controls has the keyboard: the bar stays out.
@@ -882,6 +888,8 @@ pub struct UiState {
     pub online: online::OnlineUi,
     /// Preferences ▸ Server account: the address and email typed.
     pub account: server_account::AccountForm,
+    /// The first start's server and sign-in question on the home screen.
+    pub setup: onboarding::Setup,
     /// One list of files: when the list was last asked for, and whether the server answered.
     pub unified: unified::UnifiedUi,
     /// The window was asked to close with unsaved changes: the question shows.
@@ -1009,6 +1017,7 @@ impl Default for UiState {
             find: None,
             batch_rename: None,
             left_collapsed: false,
+            right_collapsed: false,
             nav_bar_out: false,
             nav_bar_focus: false,
             mobile_panel: None,
@@ -1042,6 +1051,7 @@ impl Default for UiState {
             live: live::LiveUi::default(),
             online: online::OnlineUi::default(),
             account: server_account::AccountForm::default(),
+            setup: onboarding::Setup::default(),
             unified: unified::UnifiedUi::default(),
             confirm_close: false,
             close_tab: None,

@@ -224,8 +224,8 @@ fn expanding_collapsing_and_revealing() {
 #[test]
 fn sweeping_across_eyes_and_padlocks_sets_several_layers() {
     let (mut u, [a, b, c, d]) = four();
-    // The eye and padlock are at the row's right end (the left panel spans 56…296).
-    let (eye, padlock) = (272.0, 250.0);
+    // The eye and padlock are at the row's right end (the left panel spans 72…312).
+    let (eye, padlock) = (280.0, 258.0);
     let (rd, rb) = (u.row_at(d), u.row_at(b));
     let steps = u.app.session.undo_depth().0;
     let from = Pos2::new(eye, rd.y);
@@ -271,7 +271,7 @@ fn the_padlock_of_a_layer_in_a_locked_frame_is_inert() {
     let steps = u.app.session.undo_depth();
     let r = u.row_at(child);
     // The padlock column (see the sweep test above).
-    click(&mut u, Pos2::new(250.0, r.y), Modifiers::NONE);
+    click(&mut u, Pos2::new(258.0, r.y), Modifiers::NONE);
     assert!(!u.app.session.doc().unwrap().node(child).unwrap().locked, "the child's padlock doesn't lock it");
     assert_eq!(u.app.session.undo_depth(), steps, "and adds no undo step");
 }
@@ -291,7 +291,7 @@ fn a_padlock_sweep_skips_the_children_of_a_locked_frame() {
     u.frame(vec![]);
     u.app.run("select.none", json!({}));
     u.frame(vec![]);
-    let padlock = 250.0;
+    let padlock = 258.0;
     let (rs, rc) = (u.row_at(sibling), u.row_at(c1));
     let from = Pos2::new(padlock, rs.y);
     u.frame(vec![Event::PointerMoved(from)]);

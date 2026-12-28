@@ -526,6 +526,19 @@ fn import(s: &mut Session, p: &Value) -> Result<Value> {
 /// replacing a plugin with the same id (whose panel closes); whether one was replaced.
 pub(crate) fn register(s: &mut Session, entry: InstalledPlugin, wasm: Vec<u8>) -> bool {
     let id = entry.manifest.id.clone();
+    // What the person allowed goes to the same plugin from the same place with the same wishes;
+    // else (a command can install any code under any id) they are asked again. A module passed in
+    // the command itself has no place, so it has to be the same module.
+    let same = s.prefs.plugins.iter().any(|old| {
+        old.manifest.id == id
+            && old.source == entry.source
+            && old.manifest.permissions.network == entry.manifest.permissions.network
+            && (entry.source.is_some()
+                || (old.path == entry.path && (entry.path.is_some() || s.plugins.modules.get(&id).is_some_and(|m| **m == wasm))))
+    });
+    if !same {
+        crate::plugin_network::forget(s, &id);
+    }
     if entry.path.is_none() {
         s.plugins.modules.insert(id.clone(), Arc::new(wasm));
     } else {
@@ -533,11 +546,6 @@ pub(crate) fn register(s: &mut Session, entry: InstalledPlugin, wasm: Vec<u8>) -
     }
     close_panel(s, &id);
     s.plugins.unsaved = true;
-    // Another source, or other wishes: the user is asked again.
-    let changed = |old: &InstalledPlugin| old.source != entry.source || old.manifest.permissions.network != entry.manifest.permissions.network;
-    if s.prefs.plugins.iter().any(|x| x.manifest.id == id && changed(x)) {
-        crate::plugin_network::forget(s, &id);
-    }
     let list = &mut s.prefs.plugins;
     match list.iter_mut().find(|x| x.manifest.id == id) {
         Some(slot) => {

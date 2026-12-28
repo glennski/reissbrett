@@ -433,10 +433,6 @@ fn menu_level(app: &mut FigApp, ui: &mut Ui, prefix: &str) -> bool {
                 continue;
             }
             last_sep = false;
-            // One list of files: the account's (the Recents are not what the app shows).
-            if m.id == "file.openRecent" && app.session.unified() {
-                continue;
-            }
             if m.id == "file.openRecent" {
                 if recent_menu(app, ui, prefix, m.label, &i18n::menu_item(m.id, m.label), &t) {
                     return true;

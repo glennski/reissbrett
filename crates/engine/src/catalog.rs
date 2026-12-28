@@ -126,6 +126,8 @@ pub static MENU: &[MenuItem] = &[
     m!("View/Panels", "Show/Hide UI", "view.toggleUi"),
     // Not counted by `parity` (in `OWN`).
     m!("View/Panels", "Auto-hide navigation bar", "view.autoHideNavBar"),
+    // Reißbrett's own (in `OWN`): the inspector, also the top bar's Inspector toggle.
+    m!("View/Panels", "Show/Hide right sidebar", "view.rightSidebar"),
     // Reißbrett's own: the window fills the screen (F11), for setups that hide the taskbar then.
     m!("View", "Full screen", "view.fullscreen"),
     m!("View/Panels", "Reset panel widths", "view.panelWidths"),
@@ -327,7 +329,7 @@ pub fn items() -> impl Iterator<Item = &'static MenuItem> {
 
 /// Items the parity count leaves out (as it does the `collab.` ones): Reißbrett's own, and the
 /// navigation bar's auto-hide, whose place in the reference menu isn't recorded here.
-const OWN: [&str; 16] = [
+const OWN: [&str; 17] = [
     "edit.duplicateAsInstances",
     "file.exportPrototypeHtml",
     "file.newFromTemplate",
@@ -338,6 +340,7 @@ const OWN: [&str; 16] = [
     "image.crop",
     "text.directionAuto",
     "view.autoHideNavBar",
+    "view.rightSidebar",
     "view.agentCursors",
     "view.motion",
     "view.context",

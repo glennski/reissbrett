@@ -72,6 +72,11 @@ fn deliver(s: &mut Session, script: &Arc<Mutex<Script>>, reply: Result<PluginRes
     (call, done)
 }
 
+/// What the person does in Manage plugins.
+fn allow(s: &mut Session, origin: &str) {
+    s.grant_plugin_origin(ID, origin).unwrap();
+}
+
 fn answer(body: &str) -> Result<PluginResponse, String> {
     Ok(PluginResponse { status: 200, content_type: "application/json".into(), body: body.into() })
 }
@@ -82,15 +87,15 @@ fn nothing_goes_out_until_the_origin_is_allowed_and_the_path_asked_for() {
     let e = s.execute("plugin.run", &json!({"id": ID})).unwrap_err().to_string();
     assert!(e.contains("isn't allowed to reach https://tickets.test"), "{e}");
     for origin in ["http://tickets.test", "https://tickets.test/api", "https://user@tickets.test"] {
-        assert!(s.execute("plugin.network.allow", &json!({"id": ID, "origin": origin})).is_err(), "{origin}");
+        assert!(s.grant_plugin_origin(ID, origin).is_err(), "{origin}");
     }
-    assert!(s.execute("plugin.network.token", &json!({"id": ID, "origin": "https://tickets.test", "token": TOKEN})).is_err(), "allow first");
+    assert!(s.set_plugin_token(ID, "https://tickets.test", TOKEN).is_err(), "allow first");
     // Another origin allowed isn't this one.
-    ex(&mut s, "plugin.network.allow", json!({"id": ID, "origin": "https://other.test"}));
+    allow(&mut s, "https://other.test");
     assert!(s.execute("plugin.run", &json!({"id": ID})).is_err());
     // A path the manifest didn't ask for stays refused.
     install(&mut s, manifest(&["/health"]), &module());
-    ex(&mut s, "plugin.network.allow", json!({"id": ID, "origin": "https://tickets.test"}));
+    allow(&mut s, "https://tickets.test");
     let e = s.execute("plugin.run", &json!({"id": ID})).unwrap_err().to_string();
     assert!(e.contains("didn't ask permission for the path"), "{e}");
     assert!(script.lock().unwrap().net.is_empty());
@@ -99,8 +104,9 @@ fn nothing_goes_out_until_the_origin_is_allowed_and_the_path_asked_for() {
 #[test]
 fn the_host_adds_the_token_and_calls_the_panel_back_without_it() {
     let (mut s, script) = installed();
-    ex(&mut s, "plugin.network.allow", json!({"id": ID, "origin": "https://Tickets.test:443"}));
-    let status = ex(&mut s, "plugin.network.token", json!({"id": ID, "origin": "https://tickets.test", "token": TOKEN}));
+    allow(&mut s, "https://Tickets.test:443");
+    s.set_plugin_token(ID, "https://tickets.test", TOKEN).unwrap();
+    let status = ex(&mut s, "plugin.network.status", json!({"id": ID}));
     assert_eq!(status["origins"], json!([{"origin": "https://tickets.test", "hasToken": true}]));
     let run = ex(&mut s, "plugin.run", json!({"id": ID}));
     assert_eq!(run["pending"], 1);
@@ -128,8 +134,8 @@ fn the_host_adds_the_token_and_calls_the_panel_back_without_it() {
 #[test]
 fn revoking_and_removing_take_the_access_away() {
     let (mut s, script) = installed();
-    ex(&mut s, "plugin.network.allow", json!({"id": ID, "origin": "https://tickets.test"}));
-    ex(&mut s, "plugin.network.token", json!({"id": ID, "origin": "https://tickets.test", "token": TOKEN}));
+    allow(&mut s, "https://tickets.test");
+    s.set_plugin_token(ID, "https://tickets.test", TOKEN).unwrap();
     ex(&mut s, "plugin.run", json!({"id": ID}));
     // Revoked while a request waits: it is answered with the refusal, nothing is sent.
     ex(&mut s, "plugin.network.revoke", json!({"id": ID}));
@@ -139,7 +145,39 @@ fn revoking_and_removing_take_the_access_away() {
     assert!(out.unwrap_err().to_string().contains("isn't allowed"));
     assert_eq!(ex(&mut s, "plugin.network.status", json!({"id": ID}))["pending"], 0);
     assert!(!s.plugin_has_token(ID, "https://tickets.test"));
-    ex(&mut s, "plugin.network.allow", json!({"id": ID, "origin": "https://tickets.test"}));
+    allow(&mut s, "https://tickets.test");
     ex(&mut s, "plugin.remove", json!({"id": ID}));
+    assert!(s.prefs.plugin_origins.is_empty());
+}
+
+#[test]
+fn no_command_can_allow_a_server_or_set_a_token() {
+    let (mut s, _) = installed();
+    let params = json!({"id": ID, "origin": "https://tickets.test", "token": TOKEN});
+    for command in ["plugin.network.allow", "plugin.network.token"] {
+        assert!(s.execute(command, &params).is_err(), "{command}");
+        assert!(s.execute("command.batch", &json!({"commands": [{"command": command, "params": params}]})).is_err(), "{command}");
+    }
+    let offered: Vec<&str> = crate::all_commands().iter().map(|c| c.id).filter(|id| id.starts_with("plugin.network.")).collect();
+    assert_eq!(offered, ["plugin.network.status", "plugin.network.revoke", "plugin.network.deliver"], "a new one mustn't grant");
+    assert!(s.prefs.plugin_origins.is_empty() && !s.plugin_has_token(ID, "https://tickets.test"));
+}
+
+#[test]
+fn code_a_command_puts_under_the_same_id_does_not_inherit_the_grant() {
+    let (mut s, _) = installed();
+    allow(&mut s, "https://tickets.test");
+    // The very same plugin again keeps it.
+    install(&mut s, manifest(&["/api/"]), &module());
+    assert!(s.prefs.plugin_origins.contains_key(ID));
+    // Other code under the id and the wishes of the allowed one does not.
+    let mut other = module();
+    other.extend_from_slice(&[0, 2, 1, b'x']);
+    install(&mut s, manifest(&["/api/"]), &other);
+    assert!(s.prefs.plugin_origins.is_empty());
+    // Nor is a grant left in the preferences for an id nothing is installed under.
+    s.prefs.plugins.clear();
+    s.prefs.plugin_origins.insert(ID.into(), ["https://tickets.test".to_string()].into());
+    install(&mut s, manifest(&["/api/"]), &module());
     assert!(s.prefs.plugin_origins.is_empty());
 }

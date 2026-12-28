@@ -21,10 +21,11 @@
 - **See who is in a file from the home screen.** Cards and rows of your account's files show the
   people and agents in them as small avatars, with names, "editing" and "AI agent" in the tooltip,
   the popup and what a screen reader reads. (RSB-55)
-- **Plugins can read from your own servers (plugin API 8).** A plugin asks in its manifest, you
-  allow a server in Plugins ▸ Manage plugins (or `plugin.network.*`) and can give it an access
-  token. Reißbrett sends the requests itself: HTTPS only (HTTP for this computer), no redirects, and
-  the plugin never sees the token, which is kept until you quit. Desktop only. (RSB-40)
+- **Plugins can read from your own servers (plugin API 8).** A plugin asks in its manifest; only
+  you can allow a server, and give it an access token, in Plugins ▸ Manage plugins. Scripts and
+  agents can look (`plugin.network.status`) and take access back (`plugin.network.revoke`), but
+  never grant it. Reißbrett sends the requests itself: HTTPS only (HTTP for this computer), no
+  redirects, and the plugin never sees the token, which is kept until you quit. Desktop only. (RSB-40)
 - **A Periscope example plugin** that lists a server's projects and tickets in a docked panel, and a
   quickstart for your own plugins in the plugin guide. It has been run against a test server only
   and expects the small read API described there. (RSB-40)
@@ -40,8 +41,15 @@
   nothing they reference is loaded or run), a library publishes them, and the Icons tab's new "This
   design and libraries" source searches, previews and places them by click or drag; `icons.sets`
   lists them for agents. RSB-67
+- An icon import takes several files at once or a folder of them (also by drag and drop), with
+  search words, a licence or source and optional replacing of icons of the same name, in the browser
+  build too (files only). The icon rows are walked with the arrow keys, and Manage libraries sits
+  beside the import buttons. RSB-67
 - **Material Symbols** (Apache-2.0) in the icon catalogues: outlined, rounded and sharp, each also
   filled, downloaded on request like the others. RSB-67
+- On its first start the desktop app asks for your server's address and then your email and password. Wrong credentials and a server that can't be reached are told apart, and you can try again or change the address. Profiles that already have settings are not asked (RSB-31).
+- A sign-in there is the same one as in Preferences: the home screen shows your account's files, and changes are kept in step with the server. It is kept for the next start; files you have open on this computer are not uploaded (RSB-32).
+- **Continue without signing in** is offered on every step, also while the sign-in is running, and is remembered. You can sign in later in Preferences. The command `account.setup` reads or answers the question, and `ui.inspect` shows it as `setup` (RSB-33).
 
 ### Changed
 - **Home has the same four places for everyone:** Your files, Recents, Online and Templates, also
@@ -49,6 +57,10 @@
   files). On Templates the sidebar's field searches templates. (RSB-57)
 - The editor window has its own layout and surface system on top of egui: the rail, the side panels, the motion timeline and the canvas are placed from one calculation, and the panels, toolbar, dialogs and menus share one glass material, which is opaque where there is no blurred canvas behind it. See [UI architecture](docs/ui-architecture.md). (RSB-38)
 - The interface moves in one way: menus, popovers and pickers grow out of what opened them, dialogs and tooltips come and go softly, side panels slide in from the window's edge, and hover, press and selection share one set of short timings. Nothing takes longer than a quarter of a second or bounces, closing does not delay the next click, and reduced motion turns it all off. (RSB-56)
+- The general icons of the interface (tools, navigation, panels and actions) are Google's Material Symbols Rounded (Apache-2.0), drawn sharp at every size in the theme's colours. Layout, alignment and boolean marks, components and the logo are unchanged. (RSB-63)
+- The editor is one continuous canvas with floating parts: the icon rail is a card of its own, the side panels float over the page without a frame around them, and the top bar fades into the canvas. (RSB-52)
+- Zoom, Present, Export, Share, the people in a live session, notifications and theme are in the top bar, next to a new Inspector toggle that opens and closes the right panel on its own (also View ▸ Panels ▸ Show/Hide right sidebar). In a narrow window the less urgent ones move into a More menu. (RSB-52)
+- Side panels are 240 pt wide by default and can be sized from 200 to 420 pt; which panels are closed is remembered. F6 also reaches the top bar. (RSB-52)
 
 - Downloading a font now asks first, once per file and source: the dialog names the source and the servers it connects to, and Cancel fetches nothing. It replaces the one switch that allowed downloads everywhere. Preferences ▸ Privacy lists the permissions and revokes them; downloaded fonts stay. Agents can list and revoke permissions (`font.consents`, `font.revokeConsent`) but not give one (RSB-66).
 - **One name per file.** On a server, renaming a file in the list retitles its document, and
@@ -60,11 +72,15 @@
 - Saving under such a name keeps the title as typed, and the home screen shows it. RSB-37
 - `file.rename` refuses a blank title and returns the title. RSB-37
 
+- **File ▸ Open recent** stays available while you are signed in to a server account, so files on this computer can still be opened without being uploaded (RSB-33).
+
 ### Fixed
 - The plugin guide named the wrong module to import host functions from (`figcraft` is right) and
   said plugins run in the browser version; they don't. (RSB-40)
 
+- Cancelling a sign-in with email and password, or disconnecting while it runs, now stops it: an answer that arrives later no longer signs you in (RSB-33).
 - The search on Home lists your own files, the account's files included, instead of templates; templates are searched in their own area (RSB-46).
+- Escape clears the search box of the Icons tab. RSB-67
 - Downloaded fonts stay: they are kept in the user's data folder instead of the system's cache folder, which the system and cleaning tools may empty, and the fonts already downloaded move there. A damaged font file is fetched again on the next download. In the browser, Reißbrett asks to keep its storage for good and says so when the browser won't promise it (RSB-68).
 
 ## [0.22.0] - 2026-12-28

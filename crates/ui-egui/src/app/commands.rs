@@ -221,7 +221,8 @@ impl FigApp {
                 "panel.motion" => self.ui.motion.request(&r.data),
                 "palette.actions" => menus::toggle_palette(&mut self.ui),
                 "panel.design" if self.session.doc().is_ok_and(reissbrett_engine::board::is_board) => self.ui.board_panel = !self.ui.board_panel,
-                "panel.design" => self.ui.right_tab = RightTab::Design,
+                // Asking for one of the inspector's tabs opens it.
+                "panel.design" => self.show_inspector(RightTab::Design),
                 "board.editText" => {
                     if let Some(id) = r.data.get("id").and_then(reissbrett_engine::params::id_of)
                         && let Err(e) = reissbrett_engine::board::edit_text(&mut self.session, id)
@@ -229,15 +230,16 @@ impl FigApp {
                         self.toast(e.to_string());
                     }
                 }
-                "panel.prototype" => self.ui.right_tab = RightTab::Prototype,
+                "panel.prototype" => self.show_inspector(RightTab::Prototype),
                 // A link opened for a developer (`link.open` with `mode=dev`): the Inspect tab.
-                "panel.inspect" => self.ui.right_tab = RightTab::Inspect,
+                "panel.inspect" => self.show_inspector(RightTab::Inspect),
                 "panel.designPrototype" => {
-                    self.ui.right_tab = if self.ui.right_tab == RightTab::Prototype { RightTab::Design } else { RightTab::Prototype };
+                    self.show_inspector(if self.ui.right_tab == RightTab::Prototype { RightTab::Design } else { RightTab::Prototype });
                 }
                 "panel.devMode" => {
-                    self.ui.right_tab = if self.ui.right_tab == RightTab::Inspect { RightTab::Design } else { RightTab::Inspect };
+                    self.show_inspector(if self.ui.right_tab == RightTab::Inspect { RightTab::Design } else { RightTab::Inspect });
                 }
+                "panel.rightSidebar" => self.toggle_inspector(),
                 "panel.leftSidebar" => {
                     let shown = if self.ui.narrow { self.ui.mobile_panel == Some(MobilePanel::Left) } else { !self.ui.left_collapsed };
                     if shown {

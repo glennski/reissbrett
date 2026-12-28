@@ -3,6 +3,7 @@
 //! placing, updates and offline copies are the component library's (`library.*`).
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
 
 use reissbrett_doc::{Document, Node, NodeId, NodeKind};
 use serde_json::{Value, json};
@@ -17,6 +18,8 @@ use crate::{Result, Session, bad, spec};
 pub const SET: &str = "reissbrett.iconSet";
 /// Its search words, comma-separated.
 pub const TAGS: &str = "reissbrett.iconTags";
+/// The licence or source its import was given.
+const LICENCE: &str = "reissbrett.iconLicence";
 /// Which picture it was imported from.
 const PICTURE: &str = "reissbrett.iconPicture";
 /// Plugin data of the frame an import puts a set's icons in.
@@ -62,8 +65,23 @@ fn removed(bytes: &[u8]) -> Option<&'static str> {
     found.then_some("scripts, event handlers and references to other files or the web were left out")
 }
 
-/// The pictures `icons.import` was given: `icons` (SVG text) and `files` (read within the
-/// automation read roots).
+fn is_svg(path: &Path) -> bool {
+    path.extension().is_some_and(|e| e.eq_ignore_ascii_case("svg") || e.eq_ignore_ascii_case("svgz"))
+}
+
+/// The pictures directly in folder `path`, by name; hidden files (a Mac's `._` ones) are left out.
+fn folder_svgs(path: &Path) -> std::result::Result<Vec<PathBuf>, String> {
+    let mut found = fa::read_dir(path).map_err(|e| e.to_string())?;
+    found.retain(|p| is_svg(p) && !p.file_name().is_some_and(|n| n.to_string_lossy().starts_with('.')));
+    if found.is_empty() {
+        return Err("no .svg files directly in this folder (subfolders aren't read)".into());
+    }
+    found.sort();
+    Ok(found)
+}
+
+/// The pictures `icons.import` was given: `icons` (SVG text) and `files` (files and folders, read
+/// within the automation read roots).
 fn pictures(cmd: &str, p: &Value) -> Result<Vec<Picture>> {
     let shared = tags_of(get(p, "tags"));
     let mut out = Vec::new();
@@ -84,23 +102,37 @@ fn pictures(cmd: &str, p: &Value) -> Result<Vec<Picture>> {
     };
     let inline = get(p, "icons").and_then(Value::as_array).cloned().unwrap_or_default();
     let files = get(p, "files").and_then(Value::as_array).cloned().unwrap_or_default();
+    let stem = |path: &Path| path.file_stem().and_then(|s| s.to_str()).and_then(clean);
+    let too_many = || bad(cmd, format!("at most {MAX_ICONS} icons in one import"));
     if inline.len() + files.len() > MAX_ICONS {
-        return Err(bad(cmd, format!("at most {MAX_ICONS} icons in one import")));
+        return Err(too_many());
     }
     for i in &inline {
         let svg = i.get("svg").and_then(Value::as_str).ok_or_else(|| "no `svg` text".to_string());
         add(i.get("name").and_then(Value::as_str).and_then(clean), tags_of(i.get("tags")), svg.map(|s| s.as_bytes().to_vec()));
     }
+    let mut paths = Vec::new();
     for f in &files {
-        let Some(path) = f.as_str() else {
+        let Some(path) = f.as_str().map(PathBuf::from) else {
             add(None, Vec::new(), Err("`files` holds paths".into()));
             continue;
         };
-        let path = std::path::Path::new(path);
-        let name = path.file_stem().and_then(|s| s.to_str()).and_then(clean);
-        let svg = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("svg") || e.eq_ignore_ascii_case("svgz"));
-        let bytes = if svg { fa::read_capped(path, MAX_SVG).map_err(|e| e.to_string()) } else { Err("not an .svg file".into()) };
-        add(name, Vec::new(), bytes);
+        match fa::metadata(&path) {
+            Ok(m) if m.is_dir() => match folder_svgs(&path) {
+                Ok(found) => paths.extend(found),
+                Err(error) => add(stem(&path), Vec::new(), Err(error)),
+            },
+            Ok(_) => paths.push(path),
+            Err(error) => add(stem(&path), Vec::new(), Err(error.to_string())),
+        }
+    }
+    // A folder holds any number of files: counted again before any is read.
+    if inline.len() + paths.len() > MAX_ICONS {
+        return Err(too_many());
+    }
+    for path in paths {
+        let bytes = if is_svg(&path) { fa::read_capped(&path, MAX_SVG).map_err(|e| e.to_string()) } else { Err("not an .svg file".into()) };
+        add(stem(&path), Vec::new(), bytes);
     }
     if out.is_empty() {
         return Err(bad(cmd, "give `icons` [{name, svg}] or `files` [path]"));
@@ -159,6 +191,8 @@ fn import(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "icons.import";
     let set = clean(&req_string(CMD, p, "set")?).ok_or_else(|| bad(CMD, "`set` needs a name"))?;
     let replace = boolean(p, "replace").unwrap_or(false);
+    let licence: String = string(p, "licence").unwrap_or_default().chars().filter(|c| !c.is_control()).take(200).collect();
+    let licence = licence.trim();
     let pictures = pictures(CMD, p)?;
     let page = s.page()?;
     let mut have = in_set(s.doc()?, &set);
@@ -229,6 +263,9 @@ fn import(s: &mut Session, p: &Value) -> Result<Value> {
         if !pic.tags.is_empty() {
             n.plugin_data.insert(TAGS.into(), pic.tags.join(","));
         }
+        if !licence.is_empty() {
+            n.plugin_data.insert(LICENCE.into(), licence.to_string());
+        }
         drawn_from.insert(key, name.clone());
         have.insert(name, (id, String::new()));
     }
@@ -268,8 +305,11 @@ fn sets(s: &mut Session, p: &Value) -> Result<Value> {
     let mut counts: BTreeMap<(Option<String>, String), usize> = BTreeMap::new();
     let mut found: Vec<Value> = Vec::new();
     let mut total = 0;
-    let mut add = |lib: Option<String>, n: &Node, icon: Value| {
+    let mut add = |lib: Option<String>, n: &Node, mut icon: Value| {
         let Some(set) = n.plugin_data.get(SET) else { return };
+        if let Some(licence) = n.plugin_data.get(LICENCE) {
+            icon["licence"] = json!(licence);
+        }
         if only.as_ref().is_some_and(|o| *o != lib) || wanted.as_ref().is_some_and(|w| w != set) {
             return;
         }
@@ -352,14 +392,14 @@ pub fn specs() -> Vec<CommandSpec> {
         spec!(
             "icons.import",
             "Import SVG icons",
-            "{set, icons? [{name?, svg, tags?}], files? [path] (.svg or .svgz, inside the automation read root), tags? (for all), replace? (default false: a taken name gets -2; true: redraw that main component, its instances follow)}  makes each SVG a main component of vector layers in the icon set `set`, in a frame \"Icons: <set>\" on the current page; a picture the set has already is skipped. Nothing outside the file is loaded or run. Up to 500 icons of 256 KB each. One undo step. Publish with library.publish to use the set in other files → {set, frame, imported [{id, name}], replaced, skipped [{name, why}], failed [{name, error}], warnings [{name, warning}]}",
+            "{set, icons? [{name?, svg, tags?}], files? [path] (.svg or .svgz files, or folders: the ones directly in them; inside the automation read root), tags? (for all), licence? (licence or source, for all), replace? (default false: a taken name gets -2; true: redraw that main component, its instances follow)}  makes each SVG a main component of vector layers in the icon set `set`, in a frame \"Icons: <set>\" on the current page; a picture the set has already is skipped. Nothing outside the file is loaded or run. Up to 500 icons of 256 KB each. One undo step. Publish with library.publish to use the set in other files → {set, frame, imported [{id, name}], replaced, skipped [{name, why}], failed [{name, error}], warnings [{name, warning}]}",
             true,
             import
         ),
         spec!(
             "icons.sets",
             "Icon sets",
-            "{query? (words in an icon's name, tags or set), set?, library? (id, name or \"local\"), limit? (default 200)}  the icon sets of this file and of the enabled libraries (downloaded catalogues: icons.libraries, icons.search) → {sets [{set, origin: local|library, library?, icons, status?}], icons [{set, name, tags, origin, component?, library?, key?, version?}], total, next}",
+            "{query? (words in an icon's name, tags or set), set?, library? (id, name or \"local\"), limit? (default 200)}  the icon sets of this file and of the enabled libraries (downloaded catalogues: icons.libraries, icons.search) → {sets [{set, origin: local|library, library?, icons, status?}], icons [{set, name, tags, origin, licence?, component?, library?, key?, version?}], total, next}",
             false,
             sets
         ),

@@ -392,9 +392,9 @@ The Crafting Apps share the same conventions: clean-room and pure Rust, native o
 Reißbrett is dual-licensed under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option.
 Copyright (c) 2026 ArtCraft Team and the Reißbrett contributors. Required notices are in [NOTICE](NOTICE).
 
-Every icon in Reißbrett is drawn in code or made for this project, and bundled fonts, images and other
-assets keep their own open licenses; each one is listed with its author, source and license in
-[ATTRIBUTION.md](ATTRIBUTION.md).
+The general interface icons are Google's Material Symbols (Apache-2.0); every other icon is drawn in
+code or made for this project. Bundled fonts, images and other assets keep their own open licenses;
+each one is listed with its author, source and license in [ATTRIBUTION.md](ATTRIBUTION.md).
 
 The Reissbrett app icon and wordmarks ([`assets/app-icon/`](assets/app-icon/),
 [`docs/reissbrett_brand/`](docs/reissbrett_brand/)) are original artwork by the project owner, under

@@ -96,6 +96,8 @@ aside; for the overwritten case it can't know, so the documentation does.
 
 ## The one list
 
+- **File ▸ Open recent** still lists the files on this computer that were opened before. They open
+  from disk as local files and are not uploaded.
 - **Home** has the same four places as without an account: **Your files** (the account's, in its
   folders), Recents (what was opened on this computer), Online and Templates. It starts on Your files.
   Each row there: the name, its size, when it changed, and how it stands, in words and with a mark (the

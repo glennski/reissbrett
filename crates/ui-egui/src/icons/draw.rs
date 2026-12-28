@@ -182,6 +182,14 @@ impl P<'_> {
 
 /// Paint `icon` centred in `rect` (a 16-unit glyph scaled to fit) in `color`.
 pub fn paint(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
+    if !super::material::paint(painter, rect, icon, color, 0.0) {
+        paint_drawn(painter, rect, icon, color);
+    }
+}
+
+/// [`paint`] with the drawn icon even where a symbol exists: the tick and dash inside a control,
+/// and the fallback.
+pub(crate) fn paint_drawn(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
     let ppp = painter.ctx().pixels_per_point();
     let px = 1.0 / ppp;
     // Physical pixels per grid unit: whole steps from 16 px up (quarter steps on fractional
@@ -623,7 +631,7 @@ fn draw(p: &P, icon: Icon) {
                 p.line(8.0 + r0 * a.cos(), 8.0 + r0 * a.sin(), 8.0 + r1 * a.cos(), 8.0 + r1 * a.sin());
             }
         }
-        Styles => {
+        Styles | Variables => {
             for (x, y) in [(5.0, 5.0), (11.0, 5.0), (5.0, 11.0), (11.0, 11.0)] {
                 p.dot(x, y, 2.2);
             }

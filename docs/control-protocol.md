@@ -297,7 +297,7 @@ returns one level of children.
 
 ### `ui.inspect {a11y?}`
 
-UI state (`context`: the Context tab and its editor, `{selected, editor, query, mode, pending, text, title}`: the selected entry, where the editor is open (`popup`, `card` or `null`), the search, `formatted` or `markdown`, whether typing is still waiting to be committed as one undo step, and the buffered text and title): panels and tabs (`panels`: the `left` and `right` panels' widths as asked for and whether the left one is closed, `leftCollapsed`), the navigation bar (`navBar`: `autoHide`, whether it hides itself, `view.autoHideNavBar`; `out`, whether it shows over the layers panel now), the cursor the canvas shows (`cursor`: a CSS cursor name such as `default`, `crosshair`, `ew-resize`, `grab`, `copy`, `not-allowed`, `zoom-in`, or one Reißbrett draws: `rotate <degrees>`, `pen`, `pen-close`, `pen-add`, `pen-bend`, `eyedropper`, `comment`; `null` while the pointer is elsewhere or over something with a cursor of its own, a ruler guide or a gradient handle; the engine's own hint is `tool.overlay.cursor`), current tool (`tool`: its id, overlay hints and, for a selected
+UI state (`context`: the Context tab and its editor, `{selected, editor, query, mode, pending, text, title}`: the selected entry, where the editor is open (`popup`, `card` or `null`), the search, `formatted` or `markdown`, whether typing is still waiting to be committed as one undo step, and the buffered text and title): panels and tabs (`panels`: the `left` and `right` panels' widths as asked for and whether each is closed, `leftCollapsed`, `rightCollapsed`), the navigation bar (`navBar`: `autoHide`, whether it hides itself, `view.autoHideNavBar`; `out`, whether it shows over the layers panel now), the cursor the canvas shows (`cursor`: a CSS cursor name such as `default`, `crosshair`, `ew-resize`, `grab`, `copy`, `not-allowed`, `zoom-in`, or one Reißbrett draws: `rotate <degrees>`, `pen`, `pen-close`, `pen-add`, `pen-bend`, `eyedropper`, `comment`; `null` while the pointer is elsewhere or over something with a cursor of its own, a ruler guide or a gradient handle; the engine's own hint is `tool.overlay.cursor`), current tool (`tool`: its id, overlay hints and, for a selected
 ellipse, its arc handles `arcHandles`, for a selected rectangle, frame, polygon or star, its corner radius and ratio handles, for a selected text its size handle, `shapeHandles`; see [mcp.md](mcp.md#measuring-the-scale-tool-arc-handles-and-selecting)), canvas rect, dialogs, view, timings (`frameMs`,
 `renderMs`), frames drawn since start or the last `ui.set {resetFrameStats: true}` (`framesDrawn`;
 an idle window draws none), how long building them took (`frameTimes`: `{frames, meanMs, maxMs}`, the
@@ -390,8 +390,10 @@ them: `[{name, live}]`, `live` being `"shared"` (in a live session others get in
 (a file of yours on a server, open only to you) or null.
 
 The server account (Preferences ▸ Server account, [connect-account.md](connect-account.md)) is
-`engine.execute {command: "account.connect" | "account.status" | "account.disconnect"}`
-([mcp.md](mcp.md#server-account)). The browser sign-in waits for a person, so it is the Connect
+`engine.execute {command: "account.connect" | "account.status" | "account.disconnect" | "account.setup"}`
+([mcp.md](mcp.md#server-account)). While the first-start question stands on the home screen,
+`ui.inspect` has `setup: {step: "address" | "signIn" | "signingIn" | "failed", url, email,
+passwordShown, error}` (never the password); otherwise `setup` is null. The browser sign-in waits for a person, so it is the Connect
 button's alone: `account.connect {url}` here only answers `requested: "ui"` (the control channel
 drops the request to open the window, as with every dialog), while `account.connect {url, email,
 password}` signs in at once. Results carry no token or password. Connected, the account's files are
@@ -479,7 +481,7 @@ plugins…), `pluginsTab` (`installed|browse`: that window's tab), `pluginConfir
 directory listed last: its install confirmation shows, as its Install button would; `null` closes
 it), `pluginForm` (`{id, command?}`: start that plugin command like its menu item, opening
 its parameters form when it has parameters; `null` closes the form), `focusRegion`
-(`toolbar|layers|canvas|properties`: give that region the keyboard as F6 would, on the next frame),
+(`toolbar|layers|canvas|properties|topbar`: give that region the keyboard as F6 would, on the next frame),
 `iconGallery` (bool:
 every UI icon at 12, 16, 24 and 32 px over the window, for reviewing the icon set), `colorPicker`
 (`{fills?, index?}`: open the colour picker on the selection's paint, which notes a Display P3 colour

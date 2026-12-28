@@ -32,8 +32,9 @@ impl FigApp {
         };
         let (left_width, right_width) = (within(left_width, LEFT_PANEL, PANEL_DEFAULT), within(right_width, RIGHT_PANEL, RIGHT_DEFAULT));
         let pages_height = session.prefs.pages_height;
+        let (left_collapsed, right_collapsed) = (session.prefs.left_collapsed, session.prefs.right_collapsed);
         Self {
-            ui: UiState { left_width, right_width, pages_height, ..UiState::default() },
+            ui: UiState { left_width, right_width, left_collapsed, right_collapsed, pages_height, ..UiState::default() },
             session,
             canvas: canvas::CanvasState::default(),
             services,
@@ -339,6 +340,12 @@ impl FigApp {
         // The rail, the panels, the dock and the canvas, where the layout puts them.
         let left_open = crate::shell::show(self, ui, crate::shell::Visible { hidden, narrow, minimized, right_open, mobile });
         // Kept once the drag is over (not on every pointer move).
+        // Which panels are closed is kept too, for the main window at its full width.
+        let closed = (self.ui.left_collapsed, self.ui.right_collapsed);
+        if self.windows.current == 0 && !narrow && closed != (self.session.prefs.left_collapsed, self.session.prefs.right_collapsed) {
+            (self.session.prefs.left_collapsed, self.session.prefs.right_collapsed) = closed;
+            self.panels_unsaved = true;
+        }
         if self.panels_unsaved && !ctx.input(|i| i.pointer.any_down()) {
             self.panels_unsaved = false;
             self.services.save_prefs(&self.session.prefs);
