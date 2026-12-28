@@ -4,10 +4,14 @@
 //! through those settings. Names come from the content, so the same asset always has the same file
 //! and a second export writes nothing. A result says of every file what it is (`source`), so an
 //! agent never takes a render for an original.
+//!
+//! `dev.assets` (the MCP tool `dev_assets`) gives the same files, under the same names, as data:
+//! for an agent that reads a design over a connection and keeps its project on its own machine.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use base64::Engine as _;
 use reissbrett_color::{Paint, PaintKind};
 use reissbrett_doc::{Document, ExportFormat, ImageData, NodeId};
 use serde_json::{Value, json};
@@ -176,6 +180,110 @@ fn collect(doc: &Document, listed: &[Asset]) -> (BTreeMap<String, File>, Vec<Val
     (files, skipped)
 }
 
+/// What the manifest says of a file.
+fn entry(file: &File) -> Value {
+    let mut entry = json!({
+        "file": file.name,
+        "hash": file.hash,
+        "source": file.source,
+        "format": file.format,
+        "bytes": file.bytes.len(),
+        "layers": file.layers,
+    });
+    if let Some((w, h)) = file.size {
+        entry["width"] = json!(w);
+        entry["height"] = json!(h);
+    }
+    if !file.adjustments.is_empty() {
+        entry["adjustments"] = json!(file.adjustments);
+    }
+    entry
+}
+
+/// The media type of a handed-over file, from its format.
+fn mime_type(format: &str) -> &'static str {
+    match format {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "tiff" => "image/tiff",
+        "bmp" => "image/bmp",
+        "svg" => "image/svg+xml",
+        "pdf" => "application/pdf",
+        "xml" => "application/xml",
+        _ => "application/octet-stream",
+    }
+}
+
+/// What the files of one `dev.assets` answer weigh at most unless `maxBytes` says otherwise.
+const DATA_BYTES: usize = 4 << 20;
+/// The most `maxBytes` can ask for.
+const MAX_DATA_BYTES: usize = 7 << 20;
+
+fn dev_assets(s: &mut Session, p: &Value) -> Result<Value> {
+    let cmd = "dev.assets";
+    let budget = match get(p, "maxBytes") {
+        None | Some(Value::Null) => DATA_BYTES,
+        Some(v) => v.as_u64().filter(|n| *n >= 1_000).ok_or_else(|| bad(cmd, "maxBytes: a whole number of at least 1000"))? as usize,
+    }
+    .min(MAX_DATA_BYTES);
+    let wanted: Option<Vec<&str>> = match get(p, "files") {
+        None | Some(Value::Null) => None,
+        Some(Value::Array(a)) if a.iter().all(Value::is_string) => Some(a.iter().filter_map(Value::as_str).collect()),
+        Some(_) => return Err(bad(cmd, "files: a list of file names from the manifest")),
+    };
+    // The layers are named: what is read never follows the selection.
+    if get(p, "ids").is_none() && get(p, "id").is_none() {
+        return Err(bad(cmd, "ids: the layers (a screen's id) whose pictures and vectors to read"));
+    }
+    let ids = req_targets(cmd, s, p)?;
+    let doc = s.doc()?;
+    let found = assets(doc, &ids);
+    let (files, skipped) = collect(doc, &found);
+    let (mut listed, mut later, mut too_large) = (Vec::new(), Vec::new(), Vec::new());
+    let mut used = 0;
+    for file in files.values().filter(|f| wanted.as_ref().is_none_or(|w| w.contains(&f.name.as_str()))) {
+        // SVG and XML are text; everything else is base64.
+        let text = matches!(file.format.as_str(), "svg" | "xml").then(|| std::str::from_utf8(&file.bytes).ok()).flatten();
+        let weight = text.map_or_else(|| file.bytes.len().div_ceil(3) * 4, str::len);
+        if weight > budget {
+            let why = if weight > MAX_DATA_BYTES {
+                "larger than one answer can be: export it from the app, or with export_assets on the machine that holds the file"
+            } else {
+                "larger than maxBytes: ask for it with a higher maxBytes"
+            };
+            too_large.push(json!({"file": file.name, "bytes": file.bytes.len(), "why": why}));
+        } else if used + weight > budget {
+            later.push(json!({"file": file.name, "bytes": file.bytes.len()}));
+        } else {
+            used += weight;
+            let mut e = entry(file);
+            e["mimeType"] = json!(mime_type(&file.format));
+            match text {
+                Some(text) => e["text"] = json!(text),
+                None => e["data"] = json!(base64::engine::general_purpose::STANDARD.encode(file.bytes.as_slice())),
+            }
+            listed.push(e);
+        }
+    }
+    let mut out = json!({"assets": listed, "skipped": skipped});
+    let unknown: Vec<&str> = wanted.iter().flatten().filter(|n| !files.contains_key(**n)).copied().collect();
+    if !unknown.is_empty() {
+        out["unknown"] = json!(unknown);
+    }
+    if !later.is_empty() {
+        out["remaining"] = json!(later);
+    }
+    if !too_large.is_empty() {
+        out["tooLarge"] = json!(too_large);
+    }
+    if found.len() >= MAX_ASSETS {
+        out["truncated"] = json!({"maxAssets": MAX_ASSETS, "hint": "call again with the ids of the parts you need"});
+    }
+    Ok(out)
+}
+
 /// Whether `path` already holds exactly `file`.
 fn already_there(path: &std::path::Path, file: &File) -> bool {
     file_access::metadata(path).is_ok_and(|m| m.len() == file.bytes.len() as u64)
@@ -198,21 +306,7 @@ fn export_assets(s: &mut Session, p: &Value) -> Result<Value> {
     let mut listed = Vec::with_capacity(files.len());
     let (mut written, mut reused) = (0usize, 0usize);
     for file in files.values() {
-        let mut entry = json!({
-            "file": file.name,
-            "hash": file.hash,
-            "source": file.source,
-            "format": file.format,
-            "bytes": file.bytes.len(),
-            "layers": file.layers,
-        });
-        if let Some((w, h)) = file.size {
-            entry["width"] = json!(w);
-            entry["height"] = json!(h);
-        }
-        if !file.adjustments.is_empty() {
-            entry["adjustments"] = json!(file.adjustments);
-        }
+        let mut entry = entry(file);
         if let Some(d) = &dir {
             let path = std::path::Path::new(d).join(&file.name);
             if already_there(&path, file) {
@@ -239,11 +333,20 @@ fn export_assets(s: &mut Session, p: &Value) -> Result<Value> {
 }
 
 pub fn specs() -> Vec<CommandSpec> {
-    vec![spec!(
-        "file.exportAssets",
-        "Export assets",
-        "{ids? (default the selection, else the page), dir? (write them there; without it they are only listed)}  the images and vectors in and under the layers as files named by their content: images as the file's original bytes, vectors as SVG, layers with export settings by those settings. A file already there isn't written again  → {assets: [{file, hash, source: original|vector|rendered, format, bytes, width?, height?, layers, adjustments?, path?}], skipped: [{id, name, why}], dir?, written?, reused?, truncated?}",
-        false,
-        export_assets
-    )]
+    vec![
+        spec!(
+            "file.exportAssets",
+            "Export assets",
+            "{ids? (default the selection, else the page), dir? (write them there; without it they are only listed)}  the images and vectors in and under the layers as files named by their content: images as the file's original bytes, vectors as SVG, layers with export settings by those settings. A file already there isn't written again  → {assets: [{file, hash, source: original|vector|rendered, format, bytes, width?, height?, layers, adjustments?, path?}], skipped: [{id, name, why}], dir?, written?, reused?, truncated?}",
+            false,
+            export_assets
+        ),
+        spec!(
+            "dev.assets",
+            "Read assets",
+            "{ids (the layers), files? [names from the manifest, to fetch only those], maxBytes? (default 4 MiB of data, at most 7 MiB), expectRevision?}  the pictures and vectors of those layers as data, under the names file.exportAssets and the generated code use; nothing is written  → {revision, assets: [{file, mimeType, bytes, hash, source, format, width?, height?, layers, adjustments?, data (base64) | text (SVG)}], skipped, unknown?, remaining? [{file, bytes}] (ask again with files), tooLarge? [{file, bytes, why}], truncated?}",
+            false,
+            |s, p| crate::handoff::at_revision(s, "dev.assets", p, dev_assets)
+        ),
+    ]
 }

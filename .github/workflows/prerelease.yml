@@ -162,6 +162,8 @@ jobs:
           file: packaging/server/Dockerfile
           platforms: linux/amd64
           push: true
+          cache-from: type=gha,scope=reissbrett-server-amd64
+          cache-to: type=gha,scope=reissbrett-server-amd64,mode=max,ignore-error=true
           tags: ghcr.io/${{ github.repository_owner }}/reissbrett-server:${{ inputs.version }}-amd64
           build-contexts: |
             craft-fonts=craft-fonts
@@ -209,6 +211,8 @@ jobs:
           file: packaging/server/Dockerfile
           platforms: linux/arm64
           push: true
+          cache-from: type=gha,scope=reissbrett-server-arm64
+          cache-to: type=gha,scope=reissbrett-server-arm64,mode=max,ignore-error=true
           tags: ghcr.io/${{ github.repository_owner }}/reissbrett-server:${{ inputs.version }}-arm64
           build-contexts: |
             craft-fonts=craft-fonts

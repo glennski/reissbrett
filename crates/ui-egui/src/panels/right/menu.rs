@@ -82,6 +82,11 @@ impl Menu {
         Self(self.0.width(width))
     }
 
+    /// At `pos` instead of where the menu would be placed.
+    pub fn at(self, pos: egui::Pos2) -> Self {
+        Self(self.0.at_position(pos))
+    }
+
     /// Open and closed under `id` instead of the anchor's.
     pub fn id(self, id: Id) -> Self {
         Self(self.0.id(id))

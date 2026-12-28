@@ -42,6 +42,7 @@ pub mod icons;
 pub mod live;
 pub mod loading;
 pub mod menus;
+mod motion_export;
 pub mod notice_card;
 pub mod notices;
 mod packed;
@@ -189,6 +190,8 @@ mod field_wheel_tests;
 #[cfg(test)]
 mod file_conflict_tests;
 #[cfg(test)]
+mod find_results_tests;
+#[cfg(test)]
 mod font_menu_regrow_tests;
 #[cfg(test)]
 #[cfg(not(target_arch = "wasm32"))]
@@ -247,6 +250,8 @@ mod layers_wide_names_tests;
 mod layout_settings_tests;
 #[cfg(test)]
 mod library_beacon_tests;
+#[cfg(test)]
+mod library_guidelines_tests;
 #[cfg(test)]
 mod link_paste_tests;
 #[cfg(test)]
@@ -423,9 +428,13 @@ mod usage_summary_tests;
 #[cfg(test)]
 mod variable_picker_tests;
 #[cfg(test)]
+mod variables_clipboard_tests;
+#[cfg(test)]
 mod variables_export_ui_tests;
 #[cfg(test)]
 mod variables_group_create_tests;
+#[cfg(test)]
+mod variables_mode_import_tests;
 #[cfg(test)]
 mod variables_rename_tests;
 #[cfg(test)]
@@ -483,6 +492,7 @@ pub use canvas::render_worker;
 use canvas::selection_spacing;
 pub use canvas::widget_bar;
 pub use dialogs::branch_ui;
+pub use dialogs::check_designs;
 pub use dialogs::credits;
 pub use dialogs::file_conflict;
 pub use dialogs::fonts;
@@ -749,6 +759,8 @@ pub struct UiState {
     pub fonts: Option<fonts::Shown>,
     /// The eyedropper's Cmd/Ctrl+Shift pick, to make a colour style or variable of.
     pub sampled_color: Option<sampled_color::SampledColor>,
+    /// The Check designs window: hard-coded values that a variable or style holds.
+    pub check_designs: Option<check_designs::Shown>,
     pub screenshot_requests: Vec<(u64, String)>,
     pub frame_ms: f64,
     pub render_ms: f64,
@@ -783,7 +795,7 @@ pub struct UiState {
     /// The Design panel's Export section shows its preview.
     pub export_thumb: bool,
     pub zoom_menu: bool,
-    pub find: Option<(String, String)>,
+    pub find: Option<dialogs::FindUi>,
     /// The Rename layers dialog (several layers), while open.
     pub batch_rename: Option<dialogs::BatchRenameUi>,
     pub left_collapsed: bool,
@@ -840,6 +852,8 @@ pub struct UiState {
     pub auto_save_at: Option<(f64, u64)>,
     /// Files being encoded for auto-save on threads of their own (tab `uid`).
     pub auto_saving: Vec<(u64, AutoSaveEncoding)>,
+    /// The GIF or video export under way.
+    pub(crate) motion_export: Option<motion_export::Running>,
     /// The Assets panel shows the libraries view (publish this file, enabled libraries).
     pub libraries: bool,
     /// Keyboard navigation: the region with the keyboard, keyboard mode (F6, Tab).
@@ -961,6 +975,7 @@ impl Default for UiState {
             file_conflict: None,
             fonts: None,
             sampled_color: None,
+            check_designs: None,
             screenshot_requests: Vec::new(),
             frame_ms: 0.0,
             render_ms: 0.0,
@@ -1006,6 +1021,7 @@ impl Default for UiState {
             next_refresh_retry: 0.0,
             auto_save_at: None,
             auto_saving: Vec::new(),
+            motion_export: None,
             libraries: false,
             nav: a11y::Nav::default(),
             plugins_window: false,

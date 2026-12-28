@@ -295,6 +295,10 @@ fn unique_id_is_linear_for_repeated_names() {
         used_ids: Default::default(),
         next_suffix: Default::default(),
         images: Default::default(),
+        motion: None,
+        current: None,
+        counts: Default::default(),
+        shapes: Vec::new(),
     };
     assert_eq!(w.unique_id("a"), "a");
     assert_eq!(w.unique_id("a_3"), "a_3");

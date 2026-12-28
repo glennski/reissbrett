@@ -195,7 +195,8 @@ fn slashed_layer_names_and_phone_widths_merge_right() {
         out.lines().find(|l| l.contains("lg:") && l.contains("rounded") || l.contains("self-stretch") && l.contains("flex-row")).unwrap_or_default();
     assert!(button.contains("self-stretch") && button.contains("lg:self-auto"), "the slashed name keeps its mobile classes: {out}");
     assert!(!out.contains("max-w-[342px]") && out.contains("lg:max-w-[600px]"), "no phone-width cap below lg: {out}");
-    assert!(out.contains("Only in the mobile frame") && out.contains("Tag"), "{out}");
+    let tag = out.lines().find(|l| l.contains(">7 dias<")).unwrap_or_default();
+    assert!(tag.contains("lg:hidden"), "the mobile-only layer is there, below lg only: {out}");
     let divider = out.lines().filter(|l| l.contains("<div") && (l.contains("h-[1px]") || l.contains("h-px"))).count();
     assert!(out.contains("w-full") && divider <= 2, "{out}");
 }
@@ -221,7 +222,7 @@ fn mobile_only_layer_names_cant_break_out_of_the_header_comment() {
     ex(&mut s, "text.create", json!({"text": "x", "x": 0, "y": 0, "parent": mob, "props": {"name": "Tag\nalert(1)\u{2028}y"}}));
     let out = code(&mut s, desk, json!({"mobile": mob}));
     let header = out.lines().next().unwrap_or_default();
-    assert!(header.starts_with("// ") && header.contains("alert(1)"), "listed inside the comment: {out}");
+    assert!(header.starts_with("// ") && !out.contains("alert(1)"), "the name is nowhere in the code: {out}");
     assert!(out.lines().nth(1).is_some_and(|l| l.starts_with("export function ")), "{out}");
     assert!(!out.contains(['\r', '\u{2028}', '\u{2029}']), "{out:?}");
 }
@@ -416,4 +417,63 @@ fn a_max_width_that_differs_still_goes_fluid_on_mobile() {
     let banner = out.lines().find(|l| l.contains("bg-[#112233]")).unwrap_or_default();
     assert!(banner.contains("lg:max-w-[1280px]"), "the page-wide box is capped from lg: {banner}");
     assert!(!banner.split_whitespace().any(|c| c == "max-w-[1280px]" || c == "max-w-[342px]"), "no phone-width cap below lg: {banner}");
+}
+
+#[test]
+fn mobile_only_and_differing_layers_are_written_where_each_size_has_them() {
+    let mut s = Session::new();
+    let (desk, _) = page(&mut s, "Landing", 1440.0, "horizontal");
+    let (mob, _) = page(&mut s, "Landing mobile", 390.0, "vertical");
+    // A status bar at the top of the mobile frame only, and a line that reads differently.
+    let bar = idv(&ex(&mut s, "frame.create", json!({"x": 0, "y": 0, "width": 390, "height": 48, "parent": mob, "name": "Status"})));
+    ex(&mut s, "layout.add", json!({"ids": [bar], "direction": "horizontal"}));
+    ex(&mut s, "text.create", json!({"text": "9:41", "x": 0, "y": 0, "parent": bar}));
+    ex(&mut s, "node.reorder", json!({"id": bar, "index": 0}));
+    for (frame, words) in [(desk, "Book a free call today"), (mob, "Book a call")] {
+        ex(&mut s, "text.create", json!({"text": words, "x": 0, "y": 0, "parent": frame, "props": {"name": "Cta"}}));
+    }
+    // A component both frames place, with a label of their own.
+    let main = idv(&ex(&mut s, "frame.create", json!({"x": 3000, "y": 0, "width": 160, "height": 48, "name": "Button"})));
+    let label = idv(&ex(&mut s, "text.create", json!({"text": "Label", "x": 8, "y": 8, "parent": main})));
+    let button = idv(&ex(&mut s, "component.create", json!({"ids": [main]})));
+    ex(&mut s, "component.addProperty", json!({"id": button, "name": "Label", "type": "text", "layer": label}));
+    for (frame, words) in [(desk, "Start on a big screen"), (mob, "Start")] {
+        let copy = idv(&ex(&mut s, "instance.create", json!({"component": button, "parent": frame})));
+        ex(&mut s, "instance.setProperties", json!({"ids": [copy], "properties": {"Label": words}}));
+    }
+    let out = code(&mut s, desk, json!({"mobile": mob}));
+    let at = |what: &str| out.find(what).unwrap_or(usize::MAX);
+    assert!(at(">9:41<") < at("Seu site em 7 dias"), "the status bar is where the mobile frame has it: {out}");
+    let holder = out.lines().zip(out.lines().skip(1)).find(|(_, next)| next.contains(">9:41<")).map(|(l, _)| l).unwrap_or_default();
+    assert!(holder.contains("lg:hidden"), "{out}");
+    let line = |what: &str| out.lines().find(|l| l.contains(what)).and_then(|l| l.split('"').nth(1)).unwrap_or_default().to_string();
+    let (small, large) = (line(">Book a call<"), line(">Book a free call today<"));
+    assert!(small.contains("lg:hidden"), "{out}");
+    assert!(large.split(' ').any(|c| c == "hidden") && large.split(' ').any(|c| c == "lg:block"), "{out}");
+    // Written out, the instance's label is a line per size.
+    assert!(line(">Start<").contains("lg:hidden") && line(">Start on a big screen<").contains("lg:block"), "{out}");
+    // As calls of the component (what dev_screen writes), each size calls it with its label.
+    let out = crate::tailwind::page(s.doc().unwrap(), desk, Some(mob), true);
+    let call = |label: &str| {
+        out.lines()
+            .zip(out.lines().skip(1))
+            .find(|(_, next)| next.contains(&format!("label=\"{label}\"")))
+            .map(|(l, _)| l.to_string())
+            .unwrap_or_default()
+    };
+    assert!(call("Start").contains("lg:hidden"), "{out}");
+    assert!(call("Start on a big screen").split(['"', ' ']).any(|c| c == "hidden"), "{out}");
+}
+
+#[test]
+fn a_layer_keeps_its_own_width_on_mobile() {
+    let mut s = Session::new();
+    let (desk, _) = page(&mut s, "Landing", 1440.0, "horizontal");
+    let (mob, _) = page(&mut s, "Landing mobile", 390.0, "vertical");
+    for frame in [desk, mob] {
+        ex(&mut s, "frame.create", json!({"x": 0, "y": 0, "width": 300, "height": 300, "parent": frame, "name": "Radar"}));
+    }
+    let out = code(&mut s, desk, json!({"mobile": mob}));
+    let radar = out.lines().find(|l| l.contains("h-75")).unwrap_or_default();
+    assert!(radar.split(['"', ' ']).any(|c| c == "max-w-[300px]"), "300 px at both sizes: {out}");
 }

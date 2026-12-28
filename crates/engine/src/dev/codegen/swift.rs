@@ -122,7 +122,7 @@ fn swift_layer(ctx: &Ctx, n: &Node, depth: usize, out: &mut String, extra: &[Str
     // Nested instances are calls; an instance swap parameter is a view.
     let call = match ctx.param(n, "mainComponent").filter(|_| n.id != ctx.root) {
         Some(p) => Some(format!("{pad}{}\n", p.ident)),
-        None => ctx.call(n, CodeLang::SwiftUi, depth).map(|(code, _)| code),
+        None => ctx.call(n, CodeLang::SwiftUi, depth, false).map(|(code, _)| code),
     };
     if let Some(call) = call {
         out.push_str(&call);

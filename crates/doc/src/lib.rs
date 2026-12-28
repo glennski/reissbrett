@@ -12,6 +12,7 @@ pub mod board;
 mod board_code;
 mod board_mindmap;
 mod board_route;
+pub mod budgets;
 pub mod colors;
 pub mod comments;
 pub mod context;

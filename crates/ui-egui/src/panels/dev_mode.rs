@@ -561,6 +561,27 @@ fn variant_values(app: &mut FigApp, ui: &mut Ui, doc: &Document, owner: NodeId, 
     app.run("codeConnect.set", json!({"id": owner, "language": lang.id(), "values": values}));
 }
 
+/// Whether a frame or section is to be built: an app screen, or a helper that isn't. Neither
+/// pressed: nobody said.
+pub fn implementation_section(app: &mut FigApp, ui: &mut Ui, doc: &Document, id: NodeId) {
+    use reissbrett_engine::implementation;
+    let Some(n) = doc.node(id).filter(|n| implementation::can_mark(&n.kind)) else { return };
+    let current = implementation::mark_of(n);
+    widgets::separator(ui);
+    widgets::section_header(ui, tr("Implementation"), &[], current.is_none());
+    row(ui, 32.0, |ui| {
+        ui.spacing_mut().item_spacing.x = 4.0;
+        for (label, mark) in [(tr("App screen"), implementation::SCREEN), (tr("Helper, don't build"), implementation::HELPER)] {
+            let on = current == Some(mark);
+            let button = widgets::button(ui, label, on, true);
+            crate::a11y::toggle(&button, label, on);
+            if button.clicked() {
+                app.run("dev.setImplementation", json!({"ids": [id], "implementation": if on { json!(null) } else { json!(mark) }}));
+            }
+        }
+    });
+}
+
 /// Screen sizes for a frame: which version of a design it is, and rules for other sizes. What's
 /// here is the designer's word: agents read it instead of guessing.
 pub fn responsive_section(app: &mut FigApp, ui: &mut Ui, doc: &Document, id: NodeId) {

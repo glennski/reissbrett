@@ -131,6 +131,17 @@ impl WebService {
         self
     }
 
+    /// How much an agent keeps open (see [`mcp::Keep`]).
+    pub fn keeping(mut self, keep: mcp::Keep) -> WebService {
+        self.cx.mcp = std::mem::take(&mut self.cx.mcp).keeping(keep);
+        self
+    }
+
+    /// The agents' workspaces (for the memory report).
+    pub fn mcp(&self) -> &mcp::Mcp {
+        &self.cx.mcp
+    }
+
     fn route(&self, mut http: HttpRequest) -> HttpResponse {
         let cx = &self.cx;
         // The transport leaves a HEAD's body off; the handlers answer it like a GET.

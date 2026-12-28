@@ -71,6 +71,7 @@ pub static MENU: &[MenuItem] = &[
     m!("Edit/Copy as", "Copy as SVG", "edit.copyAsSvg"),
     m!("Edit/Copy as", "Copy as PNG", "edit.copyAsPng"),
     m!("Edit/Copy as", "Copy link to selection", "edit.copyLink"),
+    m!("Edit/Copy as", "Copy prompt for a coding agent", "edit.copyForAgent"),
     m!("Edit", "Cut", "edit.cut"),
     m!("Edit", "Copy", "edit.copy"),
     m!("Edit", "Paste", "edit.paste"),
@@ -91,6 +92,7 @@ pub static MENU: &[MenuItem] = &[
     m!("Edit", SEP, ""),
     m!("Edit", "Select all", "select.all"),
     m!("Edit", "Select matching layers", "select.matching"),
+    m!("Edit", "Select matching layers in all variants", "select.matchingVariants"),
     m!("Edit", "Select none", "select.none"),
     m!("Edit", "Select inverse", "select.inverse"),
     m!("Edit/Select all with same", "Fill", "select.sameFill"),
@@ -170,6 +172,7 @@ pub static MENU: &[MenuItem] = &[
     m!("Object", "Go to main component", "component.goToMain"),
     m!("Object", "Push changes to main component", "component.pushChanges"),
     m!("Object", "Restore main component", "component.restoreMain"),
+    m!("Object", "Edit matching layers in all variants", "component.multiEditVariants"),
     m!("Object", SEP, ""),
     m!("Object", "Use as mask", "object.mask"),
     m!("Object", "Release mask", "object.releaseMask"),
@@ -378,6 +381,12 @@ pub const HEADLESS: &[(&str, &str, &str, &str)] = &[
     ("edit.copyAsCss", "partial", "os", "`inspect.code` with `language: css` returns the same CSS; the clipboard is the OS's"),
     ("edit.copyAsText", "no", "os", "puts the selected layers' text on the OS clipboard"),
     ("edit.copyLink", "no", "os", "puts a `figcraft://` link on the OS clipboard"),
+    (
+        "edit.copyForAgent",
+        "no",
+        "os",
+        "puts a prompt for a coding agent on the OS clipboard; `dev.overview` and `dev.screen` return what it points at",
+    ),
 ];
 
 /// One counted catalog item's RFC-0052 value.

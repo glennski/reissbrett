@@ -154,6 +154,17 @@ pub fn end(s: &mut Session) -> Result<()> {
             it.doc = doc;
         }
     }
+    // Editing variants together: the typing goes to the counterparts in the other variants, in
+    // the same undo step (cancelling the edit puts the start back, theirs included).
+    let ds = s.ds_mut()?;
+    if ds.view.variant_multi_edit
+        && let Some(start) = ds.interaction.as_ref().map(|it| it.doc.clone())
+    {
+        let typed = ds.doc.clone();
+        let doc = ds.doc_mut();
+        crate::components::mirror_variant_edits(doc, &start, crate::components::VariantEdit { text: Some(te.id), ..Default::default() });
+        crate::normalize(doc, &typed);
+    }
     s.commit_interaction()?;
     let ds = s.ds_mut()?;
     if let Some(o) = owner {
@@ -1068,6 +1079,22 @@ pub fn selected_range(s: &Session) -> Option<(NodeId, usize, usize)> {
     let te = s.ds().ok()?.text_edit.clone()?;
     let (a, b) = range(&te);
     Some((te.id, a, b))
+}
+
+/// The character range formatting applies to. At a caret in mixed text that is the run to its
+/// left (the first run at the start), whose look the caret already has; else the selection.
+pub fn styling_range(s: &Session) -> Option<(NodeId, usize, usize)> {
+    let selected @ (id, a, b) = selected_range(s)?;
+    if a == b
+        && let Some(t) = s.ds().ok()?.document_itself().node(id)?.kind.text()
+        && !t.runs.is_empty()
+    {
+        let at = a.saturating_sub(1);
+        if let Some((start, end, _)) = t.spans().into_iter().find(|(start, end, _)| *start <= at && at < *end) {
+            return Some((id, start, end));
+        }
+    }
+    Some(selected)
 }
 
 #[cfg(test)]

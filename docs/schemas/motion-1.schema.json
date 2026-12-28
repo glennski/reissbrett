@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Reißbrett motion clip, version 1",
+  "description": "What `motion.export {format: \"json\"}` writes. Lengths are in px (page units), times in ms from the start of the clip, rotation in degrees counter-clockwise, opacity from 0 to 1, colours as sRGB #RRGGBB or #RRGGBBAA. A property without a track keeps the layer's own value. A track holds its first value before its first keyframe and its last value after its last one; a looping clip starts over after `duration`.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "version", "clip", "layers", "warnings"],
+  "properties": {
+    "format": { "const": "reissbrett.motion" },
+    "version": { "const": 1, "description": "Goes up when a reader of this version would misread the file." },
+    "clip": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "duration", "loop"],
+      "properties": {
+        "id": { "type": "integer" },
+        "name": { "type": "string" },
+        "duration": { "type": "integer", "description": "ms, 1 to 3600000" },
+        "loop": { "type": "boolean" }
+      }
+    },
+    "layers": { "type": "array", "items": { "$ref": "#/$defs/layer" } },
+    "warnings": {
+      "type": "array",
+      "description": "Tracks that are not in the file and why: deleted layer, property unknown to this version, property the layer doesn't have, no keyframes, layer not among the exported ones.",
+      "items": { "type": "string" }
+    }
+  },
+  "$defs": {
+    "layer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["node", "name", "tracks"],
+      "properties": {
+        "node": { "type": "integer", "description": "The layer id in the file." },
+        "name": { "type": "string" },
+        "tracks": { "type": "array", "items": { "$ref": "#/$defs/track" } }
+      }
+    },
+    "track": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["property", "base", "keyframes"],
+      "properties": {
+        "property": {
+          "enum": ["x", "y", "width", "height", "rotation", "opacity", "cornerRadius", "fill", "fontSize"],
+          "description": "x and y are in the parent frame, like the X and Y fields; rotation turns about the layer's centre; fill is the first solid fill; fontSize is the size of all characters."
+        },
+        "base": { "type": ["number", "string", "null"], "description": "What the layer itself holds: a colour for fill, else a number." },
+        "keyframes": { "type": "array", "items": { "$ref": "#/$defs/keyframe" } }
+      }
+    },
+    "keyframe": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["time", "value"],
+      "properties": {
+        "time": { "type": "integer" },
+        "value": { "type": ["number", "string"], "description": "A colour for fill, else a number." },
+        "easing": {
+          "type": "string",
+          "description": "The curve from this keyframe to the next, as CSS writes it: linear, ease-in, ease-out, ease-in-out, cubic-bezier(x1, y1, x2, y2), steps(n, end) or steps(n, start). Absent on the last keyframe. Colours mix in OKLab."
+        }
+      }
+    }
+  }
+}

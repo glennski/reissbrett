@@ -808,3 +808,138 @@ fn a_main_pasted_from_its_library_file_is_an_instance_of_it() {
     healthy(&s);
     let _ = std::fs::remove_dir_all(d);
 }
+
+/// A library file that published "Voice" and "Spacing" of its context entries, and a file using it
+/// that has its own "Voice".
+struct Guidelines {
+    dir: std::path::PathBuf,
+    path: String,
+    lib: Session,
+    s: Session,
+    lid: String,
+    voice: u64,
+    spacing: u64,
+    own: u64,
+}
+
+fn context_id(s: &mut Session, p: Value) -> u64 {
+    ex(s, "context.add", p)["id"].as_u64().unwrap()
+}
+
+fn guidelines(name: &str) -> Guidelines {
+    let dir = dir(name);
+    let path = path_str(&dir.join("Rules.figcraft"));
+    let mut lib = Session::new();
+    let voice = context_id(&mut lib, json!({"title": "Voice", "markdown": "Be brief."}));
+    let spacing = context_id(&mut lib, json!({"title": "Spacing", "markdown": "Use 8.", "x": 10, "y": 20}));
+    context_id(&mut lib, json!({"title": "Notes", "markdown": "call Sam back"}));
+    context_id(&mut lib, json!({"title": "Blank", "markdown": " "}));
+    let r = ex(&mut lib, "library.publish", json!({"context": ["Voice", spacing]}));
+    assert_eq!((r["version"].clone(), r["context"].clone()), (json!(1), json!(2)));
+    ex(&mut lib, "file.saveAs", json!({"path": path}));
+    let lid = r["id"].as_str().unwrap().to_string();
+    let mut s = Session::new();
+    let own = context_id(&mut s, json!({"title": "Voice", "markdown": "Local rule"}));
+    ex(&mut s, "library.add", json!({"path": path}));
+    Guidelines { dir, path, lib, s, lid, voice, spacing, own }
+}
+
+/// Name and text of each library guideline `context.list` gives for `p`.
+fn theirs(s: &mut Session, p: Value) -> Vec<(String, String)> {
+    let l = ex(s, "context.list", p);
+    let l = l["libraryEntries"].as_array().cloned().unwrap_or_default();
+    l.iter().map(|e| (e["name"].as_str().unwrap().into(), e["markdown"].as_str().unwrap_or_default().into())).collect()
+}
+
+fn pairs(p: &[(&str, &str)]) -> Vec<(String, String)> {
+    p.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect()
+}
+
+/// Nothing is published unless chosen, and an entry without text can't be.
+#[test]
+fn context_entries_are_published_only_when_chosen() {
+    let mut lib = Session::new();
+    context_id(&mut lib, json!({"title": "Voice", "markdown": "Be brief."}));
+    context_id(&mut lib, json!({"title": "Blank", "markdown": " "}));
+    let offered = ex(&mut lib, "library.list", json!({"assets": true}))["publishable"]["context"].clone();
+    assert_eq!(offered, json!([{"id": 1, "name": "Voice", "selected": false}]));
+    let e = lib.execute("library.publish", &json!({})).unwrap_err();
+    assert!(e.to_string().contains("nothing to publish"), "{e}");
+    for bad in [json!(["Blank"]), json!(["Nope"]), json!("Voice")] {
+        assert!(lib.execute("library.publish", &json!({"context": bad})).is_err(), "{bad}");
+    }
+}
+
+/// A deleted entry's id is taken again by the next one, which was never chosen.
+#[test]
+fn a_note_that_reuses_a_published_id_is_not_chosen() {
+    let mut lib = Session::new();
+    context_id(&mut lib, json!({"title": "Voice", "markdown": "Be brief."}));
+    let old = context_id(&mut lib, json!({"markdown": "Use 8."}));
+    ex(&mut lib, "library.publish", json!({"context": [1, old]}));
+    ex(&mut lib, "context.remove", json!({"id": old}));
+    assert_eq!(context_id(&mut lib, json!({"markdown": "call Sam back"})), old);
+    let offered = ex(&mut lib, "library.list", json!({"assets": true}))["publishable"]["context"].clone();
+    assert_eq!((offered[0]["selected"].clone(), offered[1]["selected"].clone()), (json!(true), json!(false)));
+    assert_eq!(ex(&mut lib, "library.publish", json!({}))["context"], 1);
+}
+
+/// Files using the library get the chosen entries apart from their own, read-only.
+#[test]
+fn published_guidelines_are_read_only_and_keep_apart_from_local_entries() {
+    let Guidelines { dir, mut s, lid, voice, .. } = guidelines("guidelines-read");
+    let frame = idv(&ex(&mut s, "frame.create", json!({"x": 0, "y": 0, "width": 10, "height": 10})));
+    assert_eq!(theirs(&mut s, json!({"full": true})), pairs(&[("Voice", "Be brief."), ("Spacing", "Use 8.")]));
+    let all = ex(&mut s, "context.list", json!({"node": frame}));
+    assert_eq!(all["entries"].as_array().unwrap().len(), 1, "local entries stay apart");
+    let id = format!("{lid}/{voice}");
+    let first = &all["libraryEntries"][0];
+    assert_eq!(first["id"], json!(id));
+    assert_eq!((first["contextId"].clone(), first["source"].clone(), first["relation"].clone()), (json!(voice), json!("library"), json!("library")));
+    assert_eq!(first["library"], json!({"id": lid, "name": "Untitled", "version": 1}));
+    assert_eq!(theirs(&mut s, json!({"query": "use 8", "full": true})), pairs(&[("Spacing", "Use 8.")]));
+    assert!(theirs(&mut s, json!({"placement": "rail"})).is_empty());
+    assert_eq!(ex(&mut s, "context.get", json!({"id": id}))["markdown"], "Be brief.");
+    assert!(s.execute("context.get", &json!({"id": format!("{lid}/99")})).unwrap_err().to_string().contains("no context entry"));
+    for (cmd, p) in [
+        ("context.edit", json!({"id": id, "markdown": "mine"})),
+        ("context.remove", json!({"id": id})),
+        ("context.place", json!({"id": id})),
+        ("context.bind", json!({"id": id, "target": frame})),
+    ] {
+        let e = s.execute(cmd, &p).unwrap_err();
+        assert!(e.to_string().contains("read-only"), "{cmd}: {e}");
+    }
+    assert_eq!(s.doc().unwrap().context.len(), 1, "no copy in this file");
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// Republishing and withdrawing change what the other file reads, never its own entries.
+#[test]
+fn published_guidelines_follow_republishing_and_withdrawal() {
+    let Guidelines { dir, path, mut lib, mut s, lid, voice, spacing, own } = guidelines("guidelines-update");
+    // An edit of a chosen entry is a new version, and the choice is remembered.
+    ex(&mut lib, "context.edit", json!({"id": voice, "markdown": "Be kind."}));
+    assert_eq!(ex(&mut lib, "library.publish", json!({}))["context"], 2);
+    let e = lib.execute("library.publish", &json!({})).unwrap_err();
+    assert!(e.to_string().contains("no changes"), "{e}");
+    ex(&mut lib, "file.save", json!({}));
+    assert_eq!(theirs(&mut s, json!({"full": true})), pairs(&[("Voice", "Be kind."), ("Spacing", "Use 8.")]));
+
+    // A name starting with a dot takes an entry back; so does leaving it out, down to none.
+    ex(&mut lib, "context.edit", json!({"id": spacing, "title": ".Spacing"}));
+    assert_eq!(ex(&mut lib, "library.publish", json!({}))["context"], 1);
+    ex(&mut lib, "file.save", json!({}));
+    assert_eq!(theirs(&mut s, json!({"full": true})), pairs(&[("Voice", "Be kind.")]));
+    assert_eq!(ex(&mut lib, "library.publish", json!({"context": []}))["context"], 0);
+    ex(&mut lib, "file.save", json!({}));
+    assert!(theirs(&mut s, json!({})).is_empty());
+    assert_eq!(s.doc().unwrap().context_entry(own).unwrap().markdown, "Local rule");
+
+    // A library that can't be read is named, not silently left out; a removed one is gone.
+    std::fs::remove_file(&path).unwrap();
+    assert_eq!(ex(&mut s, "context.list", json!({}))["unavailable"][0]["library"]["id"], json!(lid));
+    ex(&mut s, "library.remove", json!({"id": lid}));
+    assert!(ex(&mut s, "context.list", json!({})).get("unavailable").is_none());
+    std::fs::remove_dir_all(&dir).ok();
+}

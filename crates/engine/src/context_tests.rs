@@ -310,3 +310,30 @@ fn a_null_title_clears_it_alone_or_with_text() {
     assert!(e["title"].is_null());
     assert_eq!(e["markdown"], "cool");
 }
+
+#[test]
+fn a_card_is_resized_in_one_undo_step_and_keeps_its_size_wherever_it_goes() {
+    let mut s = Session::new();
+    let f = frame(&mut s, "Hero", 0.0);
+    let id = add(&mut s, json!({"markdown": "text", "x": 10, "y": 20}));
+    let size = |s: &mut Session| {
+        let v = get(s, id);
+        (v["width"].as_f64(), v["height"].as_f64())
+    };
+    assert_eq!(size(&mut s), (Some(440.0), Some(198.0)), "the default");
+    ex(&mut s, "context.resize", json!({"id": id, "width": 600, "height": 340}));
+    assert_eq!(size(&mut s), (Some(600.0), Some(340.0)));
+    ex(&mut s, "edit.undo", json!({}));
+    assert_eq!(size(&mut s), (Some(440.0), Some(198.0)), "one undo step");
+    ex(&mut s, "edit.redo", json!({}));
+    ex(&mut s, "context.resize", json!({"id": id, "width": 1}));
+    assert_eq!(size(&mut s), (Some(240.0), Some(340.0)), "kept within bounds, the height untouched");
+    for (cmd, p) in [("context.bind", json!({"id": id, "target": f})), ("context.toRail", json!({"id": id})), ("context.place", json!({"id": id}))] {
+        ex(&mut s, cmd, p);
+    }
+    assert_eq!(size(&mut s), (Some(240.0), Some(340.0)), "linking, the rail and placing keep it");
+    assert_eq!(s.doc().unwrap().context.len(), 1, "no second copy");
+    assert!(s.execute("context.resize", &json!({"id": id})).is_err());
+    ex(&mut s, "context.toRail", json!({"id": id}));
+    assert!(s.execute("context.resize", &json!({"id": id, "width": 300})).is_err(), "no card to resize");
+}

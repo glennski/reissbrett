@@ -56,7 +56,7 @@ interaction feel only partly compared: the interactions measured so far, case by
 | Find layers (filter by name) | done | not covered by the documentation |
 | Pages: add, rename, drag to reorder, duplicate ("Copy of"), delete, dividers (a blank page named with a hyphen) | done | the line between Pages and Layers drags to size the pages list, kept in the preferences; a long list scrolls in its own area and a page dropped outside the visible list stays put (#272) (`layers_behaviour_tests`); going back to a page shows it where it was left in the session, only a page not shown yet is fitted to its content (`page.select`, Previous/Next page; `page_view_tests`) |
 | Assets panel: folders from page, frames and slash names (fold away), search, thumbnails, drag onto the canvas or into frames and auto layout, Alt-drop swap, enabled libraries | done | Shift+I (Quick insert), Alt+2 and View ▸ Panels ▸ Assets open it; the toolbar's Resources button was removed (the left rail's Assets tab and those shortcuts are the ways in) |
-| Context tab: Markdown entries of the file (rail only, free card, linked to a layer) with state icon and tooltip, search, add, rename, edit, delete; one editor with formatting toolbar and preview; cards on the canvas that follow a linked layer; Show on canvas; Save a copy and Export list what a copy leaves out | partial | RSB-115, written without a compiler and unchecked: build, tests, screenshots and the accessibility tree on screen are still to be run (`context_ui_tests`, `markdown_tests`). No equivalent in Figma, so no pinned behaviour. Preview supports headings, lists, bold, italic, links and code blocks; tables and images are shown as text |
+| Context tab: Markdown entries of the file (rail only, free card, linked to a layer) with state icon and tooltip, where each sits, search, add, rename, edit, delete and a menu per entry (link, unlink, remove from canvas, export); one editor with formatting toolbar, in a pop-up or inside a large enough card; cards on the canvas that follow a linked layer and are resized at their edges and corner; Show on canvas; Save a copy and Export list what a copy leaves out | partial | RSB-115, written without a compiler and unchecked: build, tests, screenshots and the accessibility tree on screen are still to be run (`context_ui_tests`, `markdown_tests`). No equivalent in Figma, so no pinned behaviour. Preview supports headings, lists, bold, italic, links and code blocks; tables and images are shown as text |
 | Hide when publishing from the Assets panel's context menu | done | a right-click on one of this file's components (also Libraries ▸ Hide when publishing for the selection, `component.hideWhenPublishing {ids?, on?}`): the model's sign of it is the name, so hiding puts a `.` before the name and showing takes the leading `.` and `_` away (one undo step, saved and synced like a rename; a variant or a layer inside hides its whole component or set); a hidden component shows a crossed eye on its tile and a dimmer name, the menu item its check mark; the next publish leaves it out and brings it back when shown again (`hide_publishing_tests`). Library components (read-only here) have no such menu |
 
 ## Selection and transform
@@ -151,12 +151,12 @@ in the table. `crates/ui-egui/src/shortcut_keys_tests.rs` drives the keys a look
 
 | | Count | Notes |
 |---|---|---|
-| Documented shortcuts (rows) | 137 | each with macOS and Windows/Linux keys |
-| Bound as documented | 136 (110 before this suite) | 113 keymap bindings, 16 held keys, gestures and presentation keys, 6 vector edit tool keys |
+| Documented shortcuts (rows) | 138 | each with macOS and Windows/Linux keys |
+| Bound as documented | 137 (110 before this suite) | 114 keymap bindings, 16 held keys, gestures and presentation keys, 6 vector edit tool keys |
 | Bound on other keys (documented conflict) | 1 | Run last plugin: the documentation also gives Ctrl+Alt+P to pixel preview on Windows; the plugin takes Ctrl+Alt+Shift+P there |
 | Missing | 0 | moving the rotation origin (Alt+R, `transform.rotationOrigin`) and placing an object with Enter after choosing its tool (`tool.place`) were the last two |
 | Documented keys a platform keeps | 2 | Ctrl+Space (Windows/Linux keyboard box selection) switches some CJK input methods; F6 goes to a browser's address bar in the web build |
-| Undocumented bindings pinned | 61 | of which Cmd/Ctrl+W, Cmd/Ctrl+N and Ctrl+Tab are taken by browsers (web build) and Ctrl+Alt+T / Ctrl+Alt+L by some Linux desktops |
+| Undocumented bindings pinned | 62 | of which Cmd/Ctrl+W, Cmd/Ctrl+N and Ctrl+Tab are taken by browsers (web build) and Ctrl+Alt+T / Ctrl+Alt+L by some Linux desktops |
 
 - **Newly bound:** A for the Frame tool, Shift+' for the pixel grid (Cmd+' kept: the articles
   disagree), Alt+Cmd+\ / Ctrl+Alt+\ for others' cursors (`view.multiplayerCursors`, new), Ctrl+F6

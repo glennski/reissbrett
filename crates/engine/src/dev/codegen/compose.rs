@@ -147,7 +147,7 @@ fn compose_layer(ctx: &Ctx, n: &Node, depth: usize, out: &mut String) {
     // Nested instances are calls; an instance swap parameter is a composable.
     let call = match ctx.param(n, "mainComponent").filter(|_| n.id != ctx.root) {
         Some(p) => Some(format!("{pad}{}()\n", p.ident)),
-        None => ctx.call(n, CodeLang::Compose, depth).map(|(code, _)| code),
+        None => ctx.call(n, CodeLang::Compose, depth, false).map(|(code, _)| code),
     };
     if let Some(call) = call {
         out.push_str(&call);

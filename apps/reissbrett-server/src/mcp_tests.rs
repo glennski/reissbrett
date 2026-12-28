@@ -10,7 +10,7 @@ use reissbrett_engine::live::Published;
 use serde_json::{Value, json};
 
 use crate::accounts::Account;
-use crate::oauth_tests::{Resp, connect, connect_as, request, serve_with};
+use crate::oauth_tests::{Resp, connect, connect_as, request};
 use crate::test_util::{TempDir, publish, pump, session};
 use crate::web::mcp::{AccountFiles, FileRef};
 
@@ -59,9 +59,13 @@ fn ids(cfg: &crate::config::Config) -> (String, String) {
 }
 
 fn start(tag: &str) -> (TempDir, crate::Running, crate::config::Config, Arc<Files>) {
+    start_tuned(tag, |_| {})
+}
+
+fn start_tuned(tag: &str, tune: impl FnOnce(&mut crate::config::Config)) -> (TempDir, crate::Running, crate::config::Config, Arc<Files>) {
     let dir = TempDir::new(tag);
     let files = Arc::new(Files::default());
-    let (server, cfg) = serve_with(&dir, files.clone());
+    let (server, cfg) = crate::oauth_tests::serve_tuned(&dir, files.clone(), tune);
     *files.server.lock().unwrap() = Some((server.addr(), cfg.data.clone()));
     (dir, server, cfg, files)
 }
@@ -262,11 +266,65 @@ fn a_call_without_a_session_header_reaches_the_workspace_and_a_file_named_in_it_
     let seen = call("inspect_document", json!({"file": p.file}));
     assert!(text(&seen).contains("NoHeaderBox"), "{seen}");
     assert_eq!(call("close_file", json!({"file": p.file}))["isError"], false);
+    // The command catalogue is global: naming a file there is taken and opens nothing.
+    let plain = call("list_commands", json!({"filter": "align"}));
+    assert_eq!(call("list_commands", json!({"file": p.file, "filter": "align"})), plain);
     let status: Value = serde_json::from_str(&text(&call("workspace_status", json!({})))).unwrap();
     assert_eq!(status["open"], json!([]));
     // A tool that names a file and a document at once is refused, not guessed.
     let both = call("inspect_document", json!({"file": p.file, "document": 1}));
     assert_eq!(both["isError"], true, "{both}");
+}
+
+#[test]
+fn a_workspace_keeps_a_few_files_open_and_opens_a_closed_one_again_when_it_is_named() {
+    let (_dir, server, cfg, files) = start_tuned("mcp-keep", |c| c.max_open_files_per_workspace = 2);
+    let addr = server.addr();
+    let (ada, _) = ids(&cfg);
+    let mut human = session("Ada in the browser");
+    let published: Vec<_> = (0..3)
+        .map(|i| {
+            let p = publish(&mut human, &cfg.data, addr);
+            files.add(&ada, &format!("File {i}"), &p);
+            p
+        })
+        .collect();
+    let (t, _, _) = connect(addr, "files mcp");
+    let mut agent = Agent::start(addr, &access(&t));
+    for p in &published {
+        let r = agent.tool("open_file", json!({"file": p.file}));
+        assert_eq!(r["isError"], false, "{r}");
+    }
+    let open = open_files(&mut agent);
+    assert_eq!(open.len(), 2, "the third file made room by closing the one used least recently: {open:?}");
+    assert!(open.iter().all(|(f, _)| f != &published[0].file), "that was the first one");
+    // The agent never has to know: naming the closed file opens it again.
+    let seen = agent.tool("inspect_document", json!({"file": published[0].file}));
+    assert_eq!(seen["isError"], false, "{seen}");
+    assert!(open_files(&mut agent).iter().any(|(f, _)| f == &published[0].file));
+}
+
+#[test]
+fn a_server_short_of_memory_starts_no_new_workspace_until_it_has_room_again() {
+    let (_dir, mut server, _cfg, _files) = start("mcp-short");
+    let addr = server.addr();
+    let (t, _, _) = connect(addr, "files mcp");
+    let token = access(&t);
+    let init = json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "a", "version": "1"}}});
+    let limit = server.limit;
+    let mut first = Agent::start(addr, &token);
+    assert_eq!(first.tool("workspace_status", json!({}))["isError"], false, "a workspace exists");
+    server.guard_memory_at(limit / 100 * 90);
+    // The idlest workspace was ended to give its memory back; asking again starts one, which now waits.
+    let refused = post(
+        addr,
+        &token,
+        None,
+        &json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "workspace_status", "arguments": {}}}),
+    );
+    assert_eq!(refused.status, 503, "{}", refused.text());
+    server.guard_memory_at(limit / 100 * 10);
+    assert_eq!(post(addr, &token, None, &init).status, 200, "with room again it starts");
 }
 
 #[test]
@@ -503,6 +561,8 @@ fn the_development_endpoint_offers_reads_only_and_a_token_for_it_cannot_edit() {
     let mut human = session("Ada in the browser");
     let p = publish(&mut human, &cfg.data, addr);
     files.add(&ada, "Landing", &p);
+    let theirs = publish(&mut session("Bo"), &cfg.data, addr);
+    files.add(&ids(&cfg).1, "Bo's file", &theirs);
     let (t, _, _) = connect(addr, "mcp.dev");
     let token = access(&t);
     let rpc = |method: &str, params: Value| post_dev(addr, &token, &json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}));
@@ -525,7 +585,36 @@ fn the_development_endpoint_offers_reads_only_and_a_token_for_it_cannot_edit() {
     // A read without a file is refused: nothing follows the file in front.
     let unnamed = rpc("tools/call", json!({"name": "dev_spec", "arguments": {"ids": [1]}})).json();
     assert_eq!(unnamed["result"]["isError"], true, "{unnamed}");
+    // The reading commands are the same list with a file named, and nothing is opened for it.
+    let commands = |args: Value| rpc("tools/call", json!({"name": "dev_commands", "arguments": args})).json()["result"].clone();
+    assert_eq!(commands(json!({"file": p.file, "filter": "dev"})), commands(json!({"filter": "dev"})));
+    // Assets are read from the account's own file, never from another's.
+    let own = rpc("tools/call", json!({"name": "dev_assets", "arguments": {"file": p.file, "ids": [987654]}})).json();
+    assert!(!text(&own["result"]).contains("no file"), "{own}");
+    let foreign = rpc("tools/call", json!({"name": "dev_assets", "arguments": {"file": theirs.file, "ids": [1]}})).json();
+    assert_eq!(foreign["result"]["isError"], true, "{foreign}");
+    assert!(text(&foreign["result"]).contains("no file"), "{foreign}");
     // The token has no scope for the editing endpoint.
     let denied = post(addr, &token, None, &json!({"jsonrpc": "2.0", "id": 1, "method": "ping"}));
     assert_eq!(denied.status, 403);
+}
+
+#[test]
+fn a_version_saved_in_a_shared_file_says_it_is_this_sessions_only() {
+    let (_dir, server, cfg, files) = start("mcp-versions");
+    let addr = server.addr();
+    let (ada, _) = ids(&cfg);
+    let mut human = session("Ada in the browser");
+    let p = publish(&mut human, &cfg.data, addr);
+    files.add(&ada, "Landing", &p);
+    let (t, _, _) = connect(addr, "files mcp");
+    let mut agent = Agent::start(addr, &access(&t));
+    let saved = agent.tool("run_command", json!({"file": p.file, "command": "file.saveVersion", "params": {"name": "base"}}));
+    let saved: Value = serde_json::from_str(&text(&saved)).unwrap();
+    assert!(saved["note"].as_str().is_some_and(|n| n.contains("this session only")), "{saved}");
+    // The development profile is another session: it has no version, and says why.
+    let (t, _, _) = connect(addr, "mcp.dev");
+    let call = json!({"name": "dev_changes", "arguments": {"file": p.file, "base": saved["id"]}});
+    let r = post_dev(addr, &access(&t), &json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": call})).json();
+    assert!(text(&r["result"]).contains("does not keep versions"), "{r}");
 }

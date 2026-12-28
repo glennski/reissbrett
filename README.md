@@ -217,12 +217,14 @@ reissbrett-cli run build-card.json --out card.figcraft
 # Every command, with its parameters
 reissbrett-cli commands --filter autoLayout
 
-# Let an agent drive it over MCP (headless, or attached to the running app)
-reissbrett-cli mcp
+# Let an agent drive it over MCP (headless, confined to two folders, or attached to the running app)
+reissbrett-cli mcp --headless --automation-read-root in --automation-write-root out
 reissbrett-cli mcp --attach 47800
 ```
 
-The desktop app also offers a loopback-only control channel (`reissbrett --control <port>`) for inspecting UI state, driving tools with pointer and key events, and taking screenshots. See [`docs/control-protocol.md`](docs/control-protocol.md), [`docs/mcp.md`](docs/mcp.md) and [`docs/cli.md`](docs/cli.md).
+The desktop app also offers a loopback-only control channel (`reissbrett --control <port>`) for inspecting UI state, driving tools with pointer and key events, and taking screenshots.
+
+**Integrating?** The [integration guide](docs/integration.md) says which interface to use, has local and remote quickstarts and leads to the [MCP](docs/mcp-tools.md) and [HTTP](docs/http-api.md) references. Details: [`docs/mcp.md`](docs/mcp.md), [`docs/control-protocol.md`](docs/control-protocol.md), [`docs/cli.md`](docs/cli.md).
 
 ## Under the hood
 
@@ -234,7 +236,7 @@ The desktop app also offers a loopback-only control channel (`reissbrett --contr
 - **Languages:** English, Russian and Turkish (reviewed by native speakers), and Spanish, French, German, Brazilian Portuguese, Japanese, Korean, Simplified Chinese, Czech, Indonesian, Georgian, Vietnamese and Bosnian drafts, picked in Preferences or taken from the system or browser and switched live; adding a language is one catalog file ([`docs/translating.md`](docs/translating.md)).
 - **Plugins:** sandboxed WebAssembly plugins (a metered, pure-Rust interpreter with a memory cap and no file or network access, in the browser too) that act through the same commands, each run one undo step, within the permissions their manifest asks for. A Rust SDK and four example plugins are in [`plugins/`](plugins); see [`docs/plugins.md`](docs/plugins.md).
 - **Live sessions (preview):** share the open file from the app (Share ▸ Start sharing: online through a server, or on your local network), give the others the short join code it shows (or the invite link), and edit it together: everyone's changes sync live, with cursors, selections, avatars and follow, and undo takes back only your own changes. Others join from the desktop app (invite links open it) or from the browser build. See [`docs/collab-protocol.md`](docs/collab-protocol.md).
-- **A server of your own (preview):** `reissbrett-server` keeps a team's files, publishes them from the app (File ▸ Publish to server…, or Share ▸ Online with your server in Preferences) and hands out share links and join codes that let people edit or only view; files survive restarts and apps reconnect where they were. No accounts yet: links are the access. Releases ship it for Linux, and the desktop app joins over `wss://`; [hosting it on a rented Linux server](docs/server.md#deploy-on-a-linux-server) takes a systemd unit and Caddy or nginx (or Docker). See [`docs/server.md`](docs/server.md).
+- **A server of your own (preview):** `reissbrett-server` keeps a team's files, publishes them from the app (File ▸ Publish to server…, or Share ▸ Online with your server in Preferences) and hands out share links and join codes that let people edit or only view; files survive restarts and apps reconnect where they were. With accounts switched on, people sign in, share files with roles and connect AI agents ([`docs/server-accounts.md`](docs/server-accounts.md)); without them, links are the access. Releases ship it for Linux, and the desktop app joins over `wss://`; [hosting it on a rented Linux server](docs/server.md#deploy-on-a-linux-server) takes a systemd unit and Caddy or nginx (or Docker). See [`docs/server.md`](docs/server.md).
 - **Never crashes:** no `unwrap`, `expect` or `panic` in shipped code, enforced by clippy; commands run behind a guard so a bug fails one action, not your session.
 - **Clean-room:** implemented from public documentation and observed behaviour only. No proprietary code, file formats, icons or images.
 

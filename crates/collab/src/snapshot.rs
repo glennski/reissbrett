@@ -23,7 +23,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
-use crate::message::{CatchUp, ClientMsg, Peer, Processed, ServerMsg};
+use crate::message::{CatchUp, ClientMsg, ImageRef, Peer, Processed, ServerMsg};
 use crate::{Access, Error};
 
 /// The smallest chunk message (bytes, envelope included) a client may announce and a server uses.
@@ -217,6 +217,8 @@ struct Pending {
     peers: Vec<Peer>,
     access: Access,
     secret: u64,
+    /// The images a lean welcome left out of the document that is arriving.
+    images: Option<Vec<ImageRef>>,
 }
 
 /// A snapshot being received.
@@ -267,12 +269,24 @@ impl SnapshotReceiver {
     /// snapshot was handed on.
     pub fn feed(&mut self, msg: ServerMsg) -> Result<Fed, Error> {
         match msg {
-            ServerMsg::Welcome { session, client_id, catch_up: CatchUp::Chunked(header), processed, peers, access, secret, .. } => {
+            ServerMsg::Welcome { session, client_id, seq, catch_up, processed, peers, access, secret } => {
+                // A lean welcome's document may come in chunks too.
+                let (header, images) = match catch_up {
+                    CatchUp::Chunked(header) => (header, None),
+                    CatchUp::Lean { base, images } => match *base {
+                        CatchUp::Chunked(header) => (header, Some(images)),
+                        base => {
+                            let catch_up = CatchUp::Lean { base: Box::new(base), images };
+                            return self.other(ServerMsg::Welcome { session, client_id, seq, catch_up, processed, peers, access, secret });
+                        }
+                    },
+                    catch_up => return self.other(ServerMsg::Welcome { session, client_id, seq, catch_up, processed, peers, access, secret }),
+                };
                 if self.active.is_some() {
                     return Err(Error::Protocol("a welcome while a snapshot was still arriving".into()));
                 }
                 self.check(&header)?;
-                let welcome = Pending { session, client_id, processed, peers, access, secret };
+                let welcome = Pending { session, client_id, processed, peers, access, secret, images };
                 self.active =
                     Some(Assembling { welcome, buf: reserve(&header), header: *header, next: 0, acked: 0, held: Vec::new(), complete: false });
                 Ok(Fed::default())
@@ -287,6 +301,9 @@ impl SnapshotReceiver {
                 a.next = 0;
                 a.acked = 0;
                 a.complete = false;
+                // The new snapshot is the whole document as it is now, images and all: a lean
+                // welcome's list is out of date with the document it was made for.
+                a.welcome.images = None;
                 Ok(Fed::default())
             }
             ServerMsg::SnapshotDone { snapshot_id } => {
@@ -302,22 +319,23 @@ impl SnapshotReceiver {
             ServerMsg::SnapshotChunk(chunk) => self.chunk(chunk),
             // These end the connection or mean nothing to the document: always at once.
             m @ (ServerMsg::Refused { .. } | ServerMsg::Pong) => Ok(Fed { deliver: vec![m], reply: Vec::new() }),
-            other => match self.active.as_mut() {
-                None => Ok(Fed { deliver: vec![other], reply: Vec::new() }),
-                Some(a) => {
-                    if let ServerMsg::Presence { client_id, .. } = &other {
-                        // Latest wins: one held presence per person.
-                        let who = *client_id;
-                        a.held.retain(|h| !matches!(h, ServerMsg::Presence { client_id, .. } if *client_id == who));
-                    }
-                    if a.held.len() >= MAX_HELD {
-                        return Err(Error::Protocol(format!("more than {MAX_HELD} messages while the document was arriving")));
-                    }
-                    a.held.push(other);
-                    Ok(Fed::default())
-                }
-            },
+            other => self.other(other),
         }
+    }
+
+    /// A message that isn't the snapshot's: on to the client, or held while one is arriving.
+    fn other(&mut self, other: ServerMsg) -> Result<Fed, Error> {
+        let Some(a) = self.active.as_mut() else { return Ok(Fed { deliver: vec![other], reply: Vec::new() }) };
+        if let ServerMsg::Presence { client_id, .. } = &other {
+            // Latest wins: one held presence per person.
+            let who = *client_id;
+            a.held.retain(|h| !matches!(h, ServerMsg::Presence { client_id, .. } if *client_id == who));
+        }
+        if a.held.len() >= MAX_HELD {
+            return Err(Error::Protocol(format!("more than {MAX_HELD} messages while the document was arriving")));
+        }
+        a.held.push(other);
+        Ok(Fed::default())
     }
 
     /// Whether `header` is a transfer this client takes: its chunk size within what it announced,
@@ -399,6 +417,10 @@ impl Assembling {
             SnapshotFormat::Changes => CatchUp::Snapshot(crate::message::from_postcard(&buf)?),
             SnapshotFormat::Packed => CatchUp::Packed(buf),
             SnapshotFormat::Delta => CatchUp::DeltaSnapshot(buf),
+        };
+        let catch_up = match w.images {
+            Some(images) => CatchUp::Lean { base: Box::new(catch_up), images },
+            None => catch_up,
         };
         Ok(ServerMsg::Welcome {
             session: w.session,

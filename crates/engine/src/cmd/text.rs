@@ -17,9 +17,11 @@ fn finite(v: f64) -> f64 {
     if v.is_finite() { v } else { 0.0 }
 }
 
-/// Apply a style change to the edited range, or to whole text layers in the selection.
+/// Apply a style change to the edited chars (the selection, or the caret's style run in mixed
+/// text; a caret in uniform text means all of it), or to whole text layers in the selection.
 fn style(s: &mut Session, p: &Value, f: impl Fn(&mut TextStyle)) -> Result<Value> {
-    if let Some((id, a, b)) = textedit::selected_range(s) {
+    if let Some((id, a, b)) = textedit::styling_range(s) {
+        s.formatted_range |= a < b;
         let ds = s.ds_mut()?;
         let before = ds.doc.clone();
         let doc = ds.doc_mut();
@@ -100,7 +102,10 @@ fn size_step(s: &mut Session, p: &Value) -> Result<Value> {
 
 fn para(s: &mut Session, p: &Value, f: impl Fn(&mut TextData)) -> Result<Value> {
     let ids = match textedit::selected_range(s) {
-        Some((id, _, _)) => vec![id],
+        Some((id, _, _)) => {
+            s.formatted_range = true;
+            vec![id]
+        }
         None => req_targets("text", s, p)?,
     };
     let ds = s.ds_mut()?;
@@ -161,7 +166,7 @@ fn set_wrap_style(s: &mut Session, p: &Value, w: reissbrett_doc::WrapStyle) -> R
 /// Whether every targeted char has `pred` (to decide toggle direction).
 fn all_have(s: &Session, p: &Value, pred: impl Fn(&TextStyle) -> bool) -> bool {
     let Ok(doc) = s.doc() else { return false };
-    if let Some((id, a, b)) = textedit::selected_range(s) {
+    if let Some((id, a, b)) = textedit::styling_range(s) {
         if let Some(NodeKind::Text(t)) = doc.node(id).map(|n| &n.kind) {
             let (a, b) = if a == b { (0, t.char_count()) } else { (a, b) };
             return (a..b.max(a + 1)).all(|i| pred(t.style_at(i)));
@@ -610,7 +615,7 @@ pub fn specs() -> Vec<CommandSpec> {
         spec!(
             "text.setVariations",
             "Variable font axes",
-            "{variations: {axis: number | null (style default)}, replace? (clear others first), id?/ids?}; while editing: the selected range",
+            "{variations: {axis: number | null (style default)}, replace? (clear others first), id?/ids?}; while editing: the selected chars or the caret's style run",
             true,
             |s, p| {
                 let vars = super::props::variations_of("text.setVariations", get(p, "variations").unwrap_or(&Value::Bool(false)))?;

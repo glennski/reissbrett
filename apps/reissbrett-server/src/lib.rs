@@ -11,11 +11,13 @@
 
 pub mod abuse;
 pub mod accounts;
+pub mod backup;
 pub mod cli;
 pub mod codes;
 pub mod config;
 pub mod directory;
 pub mod disk;
+pub mod memory;
 pub mod store;
 pub mod web;
 
@@ -35,9 +37,53 @@ use crate::web::oauth::{Origin, http_origin};
 /// restarting (their apps reconnect once it is back).
 pub struct Running {
     hosting: Hosting,
+    /// The web service, when accounts are on (it holds the agents' workspaces).
+    web: Option<Arc<WebService>>,
+    memory: memory::Watch,
+    backups: backup::Schedule,
+    /// The memory the server may use, in bytes, and how it stands against it.
+    limit: u64,
+    level: memory::Level,
 }
 
 impl Running {
+    /// Start a backup when one is due (see [`backup`]); call it now and then.
+    pub fn back_up(&mut self) {
+        self.backups.tick();
+    }
+
+    /// Near the memory limit, free what can be freed: the agent workspace nobody asked anything of
+    /// for the longest ends, and no new one starts until memory is back below the limit. Call it now
+    /// and then, with the process's own size.
+    pub fn guard_memory(&mut self) {
+        if let Some(p) = memory::process() {
+            self.guard_memory_at(p.rss);
+        }
+    }
+
+    fn guard_memory_at(&mut self, rss: u64) {
+        let now = memory::level(rss, self.limit, self.level);
+        if now != self.level {
+            log::warn!("event=memory_level level={now:?} rss_mb={} limit_mb={}", rss >> 20, self.limit >> 20);
+        }
+        self.level = now;
+        let Some(mcp) = self.web.as_ref().map(|w| w.mcp()) else { return };
+        mcp.set_short_of_memory(now == memory::Level::Short);
+        if now == memory::Level::Short {
+            mcp.shed_idlest();
+        }
+    }
+
+    /// Write the memory report to the log when one is due (see [`memory`]); call it now and then.
+    pub fn log_memory(&mut self) {
+        if !self.memory.due(memory::process().map(|p| p.rss)) {
+            return;
+        }
+        for line in memory::lines(&self.hosting, self.web.as_ref().map(|w| w.mcp()), store::now()) {
+            log::info!("{line}");
+        }
+    }
+
     /// Where it listens.
     pub fn addr(&self) -> SocketAddr {
         self.hosting.addr()
@@ -61,6 +107,8 @@ impl Running {
     /// Stop (see the type's docs).
     pub fn stop(&mut self) {
         self.hosting.stop();
+        // The web service holds the store (and its lock on the data directory).
+        self.web = None;
     }
 }
 
@@ -110,6 +158,11 @@ fn start_checking(cfg: &Config, recheck: Option<std::time::Duration>) -> Result<
 
 fn launch(cfg: &Config, recheck: Option<std::time::Duration>, agent_files: Option<Arc<dyn AccountFiles>>) -> Result<Running, String> {
     cfg.check()?;
+    // A server keeps far less cached than a desktop does: its memory is shared by every connection.
+    let memory = cfg.memory_bytes();
+    let cpus = std::thread::available_parallelism().map_or(1, |n| n.get());
+    reissbrett_doc::budgets::set(reissbrett_doc::budgets::Budget::server(memory, cpus));
+    log::info!("memory budget {} MiB for caches and history", memory >> 20);
     let mut store = Store::open(&cfg.data, cfg.store())?;
     for p in store.problems() {
         log::warn!("{p}");
@@ -134,12 +187,16 @@ fn launch(cfg: &Config, recheck: Option<std::time::Duration>, agent_files: Optio
         let store = SharedStore::new(store);
         let origin = Origin::new(cfg.public()?.map(|e| http_origin(&e)), http_origin(&public), addr);
         let files = agent_files.unwrap_or_else(|| Arc::new(StoreFiles::new(store.clone())));
-        let web = WebService::new(accounts, store.clone(), cfg.web_dir.clone(), public.secure).with_agents(origin, files, loopback(addr));
-        Hosting::serve_with_http(listener, store, cfg.net(), Arc::new(web))
+        let web = WebService::new(accounts, store.clone(), cfg.web_dir.clone(), public.secure)
+            .with_agents(origin, files, loopback(addr))
+            .keeping(cfg.keep());
+        let web = Arc::new(web);
+        Hosting::serve_with_http(listener, store, cfg.net(), web.clone()).map(|h| (h, Some(web)))
     } else {
-        Hosting::serve(listener, store, cfg.net())
+        Hosting::serve(listener, store, cfg.net()).map(|h| (h, None))
     }
     .map_err(|e| format!("can't start serving: {e}"))?;
+    let (hosting, web) = hosting;
     log::info!(
         "reissbrett-server {}: {files} file{} in {}; listening on {addr}; links name {}",
         env!("CARGO_PKG_VERSION"),
@@ -150,7 +207,14 @@ fn launch(cfg: &Config, recheck: Option<std::time::Duration>, agent_files: Optio
     if addr.ip().is_loopback() && cfg.public_url.is_none() {
         log::info!("only this machine can connect: listen on 0.0.0.0:{} (or behind a reverse proxy) to share", addr.port());
     }
-    Ok(Running { hosting })
+    Ok(Running {
+        hosting,
+        web,
+        memory: memory::Watch::default(),
+        backups: backup::Schedule::new(cfg.backup_plan()),
+        limit: memory,
+        level: memory::Level::Fine,
+    })
 }
 
 #[cfg(test)]
@@ -175,6 +239,8 @@ mod covers_tests;
 mod desktop_client_tests;
 #[cfg(test)]
 mod directory_tests;
+#[cfg(test)]
+mod docs_tests;
 #[cfg(test)]
 mod download_burst_tests;
 #[cfg(test)]

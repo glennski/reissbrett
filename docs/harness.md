@@ -98,8 +98,9 @@ offers a few example requests, or the connection choices when nothing is connect
   (Ctrl+Shift+M) does what *Ask agent…* does.
 - **Images.** The composer's **+** pastes an image from the clipboard or attaches a render of the
   selection (`file.export` PNG); ⌘V in the composer attaches a clipboard image; an image dropped
-  on the Agent tab is attached instead of placed on the canvas. Images are scaled to 1568 px at
-  most, sent as PNG, six per request at most. API-key models get them as image blocks (a model
+  on the Agent tab is attached instead of placed on the canvas. The limits are those of a paste on
+  the canvas, checked before the image is decoded: 256 MB and 100 megapixels. Images are scaled to
+  1568 px at most, sent as PNG, six per request at most. API-key models get them as image blocks (a model
   whose *reads images* is off is told they were left out); Claude Code reads them from a
   `stream-json` message on its input; Codex and OpenCode get files (`--image`, `--file`) written
   under `agent-chats/cli/attachments/`.

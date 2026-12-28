@@ -616,3 +616,43 @@ fn comments_and_restores_in_a_live_session() {
     assert_eq!(x, 0.0, "the restore reached everyone");
     assert!(doc.comment(c).is_some() && doc.comment(d).is_some(), "comments made since the version are kept");
 }
+
+#[test]
+fn switching_versions_keeps_the_previews_page_and_view_and_closing_restores_the_live_ones() {
+    let mut s = Session::new();
+    let first = s.page().unwrap();
+    let a = rect(&mut s, 0.0, 0.0, None);
+    let one_page = ex(&mut s, "file.saveVersion", json!({"name": "One page"}))["id"].clone();
+    let second = id(&ex(&mut s, "page.add", json!({"name": "Two"})));
+    ex(&mut s, "page.select", json!({"id": second}));
+    rect(&mut s, 0.0, 0.0, None);
+    let older = ex(&mut s, "file.saveVersion", json!({"name": "Two pages"}))["id"].clone();
+    rect(&mut s, 50.0, 0.0, None);
+    let newer = ex(&mut s, "file.saveVersion", json!({"name": "Two pages, more"}))["id"].clone();
+    let view = |s: &Session| {
+        let v = &s.ds().unwrap().view;
+        (v.cx, v.cy, v.zoom)
+    };
+    let look = |s: &mut Session, (cx, cy, zoom): (f64, f64, f64)| {
+        let v = &mut s.ds_mut().unwrap().view;
+        (v.cx, v.cy, v.zoom) = (cx, cy, zoom);
+    };
+    ex(&mut s, "page.select", json!({"id": first}));
+    ex(&mut s, "select.set", json!({"ids": [a]}));
+    look(&mut s, (10.0, 20.0, 2.0));
+    let dirty = s.ds().unwrap().is_dirty();
+
+    ex(&mut s, "version.preview", json!({"id": older}));
+    ex(&mut s, "page.select", json!({"id": second}));
+    look(&mut s, (-120.5, 480.0, 3.0));
+    ex(&mut s, "version.preview", json!({"id": newer}));
+    assert_eq!((s.page().unwrap(), view(&s)), (second, (-120.5, 480.0, 3.0)), "switching keeps the page and view");
+    ex(&mut s, "version.preview", json!({"id": one_page}));
+    assert_eq!(s.page().unwrap(), first, "a version without the page shows one it has");
+    assert!(s.execute("shape.rectangle", &json!({"x": 0, "y": 0, "width": 5, "height": 5})).is_err(), "still read-only");
+    assert_eq!(s.ds().unwrap().is_dirty(), dirty, "viewing versions changes nothing");
+
+    ex(&mut s, "version.exitPreview", json!({}));
+    assert_eq!((s.page().unwrap(), s.selection(), view(&s)), (first, vec![a], (10.0, 20.0, 2.0)));
+    assert_eq!(s.ds().unwrap().is_dirty(), dirty);
+}

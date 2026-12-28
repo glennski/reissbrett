@@ -75,6 +75,7 @@ pub(crate) fn target_styles(doc: &Document, ids: &[NodeId], range: Option<(NodeI
     for id in ids {
         let Some(t) = doc.node(*id).and_then(|n| n.kind.text()) else { continue };
         match range {
+            Some((rid, a, b)) if rid == *id && a == b => push(t.style_at(a.saturating_sub(1))),
             Some((rid, a, b)) if rid == *id && a < b => {
                 for (s, e, st) in t.spans() {
                     if s < b && e > a {
@@ -92,13 +93,45 @@ pub(crate) fn target_styles(doc: &Document, ids: &[NodeId], range: Option<(NodeI
     out
 }
 
+#[derive(Clone, Copy)]
+struct CaretRange {
+    caret: (u64, usize),
+    pass: u64,
+    drag: Option<Id>,
+    bounds: (NodeId, usize, usize),
+}
+
+/// The chars the inspector's character controls act on. A caret is resolved once per pass; during
+/// a drag its run can merge with a neighbour, so the bounds it started with hold until release.
+pub(crate) fn formatting_range(app: &FigApp, ui: &Ui) -> Option<(NodeId, usize, usize)> {
+    use reissbrett_engine::textedit;
+    let selected @ (_, a, b) = textedit::selected_range(&app.session)?;
+    if a != b {
+        return Some(selected);
+    }
+    let ctx = ui.ctx();
+    let key = Id::unique(("caret_formatting_range", ctx.viewport_id()));
+    let caret = (app.session.ds().ok()?.text_edit.as_ref()?.editing_session, a);
+    let pass = ctx.cumulative_pass_nr();
+    let drag = ctx.dragged_id().or_else(|| ctx.drag_stopped_id());
+    if let Some(held) = ctx.data(|d| d.get_temp::<CaretRange>(key))
+        && caret == held.caret
+        && (pass == held.pass || (drag.is_some() && drag == held.drag && ctx.drag_started_id().is_none()))
+    {
+        return Some(held.bounds);
+    }
+    let bounds = textedit::styling_range(&app.session)?;
+    ctx.data_mut(|d| d.insert_temp(key, CaretRange { caret, pass, drag, bounds }));
+    Some(bounds)
+}
+
 pub fn typography(app: &mut FigApp, ui: &mut Ui, doc: &Document, sel: &[NodeId]) {
     let ids: Vec<NodeId> = sel.iter().copied().filter(|i| matches!(doc.node(*i).map(|n| &n.kind), Some(NodeKind::Text(_)))).collect();
     if ids.is_empty() {
         return;
     }
     // While editing a range, character edits apply to it.
-    let range = reissbrett_engine::textedit::selected_range(&app.session);
+    let range = formatting_range(app, ui);
     let editing = range.is_some();
     let styles = target_styles(doc, &ids, range);
     let apply_style = |app: &mut FigApp, key: &str, v: Value| commit_text(app, &ids, range, json!({ key: v }));
@@ -114,7 +147,7 @@ pub fn typography(app: &mut FigApp, ui: &mut Ui, doc: &Document, sel: &[NodeId])
     crate::variable_ui::bound_row(app, ui, &ids, "characters", VariableType::String, Lead::Icon(Icon::Text, tr("Text")), f32::INFINITY);
     // A text style: its chip stands for the font rows (they show again when the chars differ).
     crate::style_picker::chip(app, ui, doc, &ids, crate::style_picker::StyleSlot::Text);
-    if !matches!(crate::style_picker::text_link(app, doc, &ids), Some(Some(_))) {
+    if editing || styles.len() > 1 || !matches!(crate::style_picker::text_link(app, doc, &ids), Some(Some(_))) {
         font_rows(app, ui, &ids, &styles, editing, &apply_style);
     }
     paragraph_rows(app, ui, doc, &ids, &styles, &apply_style);

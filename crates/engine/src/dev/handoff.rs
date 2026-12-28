@@ -70,11 +70,16 @@ pub const READ_COMMANDS: &[&str] = &[
     "component.list",
     "context.get",
     "context.list",
+    "dev.assets",
     "dev.changes",
     "dev.compare",
+    "dev.component",
+    "dev.overview",
     "dev.preview",
+    "dev.screen",
     "dev.spec",
     "dev.target",
+    "dev.tokens",
     "devMode.measurements",
     "devResource.list",
     "doc.list",
@@ -165,6 +170,45 @@ fn target(s: &Session, cmd: &str, p: &Value) -> Result<Target> {
     Err(bad(cmd, "name the layers: `ids` (or `page`). Developer reads never follow the selection or the page shown"))
 }
 
+/// What identifies the design as it is now: a hash of its pages, layers, styles, variables,
+/// context and images. Who looks at it, in which tab or session, doesn't change it; the same
+/// design has the same revision again (after an undo, or opened anew).
+pub(crate) fn revision(doc: &Document) -> String {
+    let mut value = serde_json::to_value(doc).unwrap_or(Value::Null);
+    if let Some(o) = value.as_object_mut() {
+        // The id counter, the page last shown and the talk about the design aren't the design.
+        for key in ["next_id", "current_page", "comments", "document_colors"] {
+            o.remove(key);
+        }
+    }
+    let hash = reissbrett_format::content_hash(value.to_string().as_bytes());
+    hash.get(..16).unwrap_or(&hash).to_string()
+}
+
+/// A read of a handover: it says which `revision` it read, and with `expectRevision` it is refused
+/// when the design is another one by now.
+pub(crate) fn at_revision(s: &mut Session, cmd: &str, p: &Value, read: fn(&mut Session, &Value) -> Result<Value>) -> Result<Value> {
+    let doc = s.doc()?;
+    let now = revision(doc);
+    match get(p, "expectRevision") {
+        None | Some(Value::Null) => {}
+        Some(Value::String(want)) if *want == now => {}
+        Some(Value::String(want)) => {
+            return Err(bad(
+                cmd,
+                format!(
+                    "the design changed: you expect revision {want}, `{}` is at revision {now} now. Read again what you build from (dev_overview, then dev_tokens, dev_component, dev_screen and dev_assets) and pass expectRevision \"{now}\"",
+                    doc.name
+                ),
+            ));
+        }
+        Some(_) => return Err(bad(cmd, "expectRevision: the `revision` of an earlier answer")),
+    }
+    let mut out = read(s, p)?;
+    out["revision"] = json!(now);
+    Ok(out)
+}
+
 /// Which document state a read comes from: the file, its branch and where its history stands.
 fn snapshot(s: &Session) -> Result<Value> {
     let ds = s.ds()?;
@@ -178,7 +222,7 @@ fn snapshot(s: &Session) -> Result<Value> {
         "document": ds.doc.name,
         // `null`: the main file.
         "branch": branch.unwrap_or(Value::Null),
-        "revision": {"live": live, "latestSavedVersion": saved, "unsavedChanges": ds.is_dirty()},
+        "revision": {"content": revision(&ds.doc), "live": live, "latestSavedVersion": saved, "unsavedChanges": ds.is_dirty()},
         "consistency": "one read of one document state: every block of this answer comes from it",
     }))
 }
@@ -472,6 +516,16 @@ fn states_block(doc: &Document, n: &reissbrett_doc::Node) -> Value {
     block(PRESENT, "file variants", json!({"property": key, "values": values, "variants": variants}))
 }
 
+/// The prototype block: what the layer does when the viewer clicks, hovers or presses it, and
+/// which screen it goes to. A layer with no interaction has nothing to build.
+fn prototype_block(doc: &Document, n: &reissbrett_doc::Node) -> Value {
+    let list = crate::handover::interactions_on(doc, n.id);
+    if list.is_empty() {
+        return nothing(NOT_APPLICABLE, "no interaction starts on this layer");
+    }
+    block(PRESENT, "prototype interactions", json!({"interactions": list}))
+}
+
 /// The notes block: annotations, dev resources and the handoff status.
 fn notes_block(doc: &Document, n: &reissbrett_doc::Node) -> Value {
     let annotations: Vec<Value> = n.annotations.iter().enumerate().map(|(i, a)| crate::annotations::annotation_json(doc, n.id, i, a)).collect();
@@ -553,6 +607,7 @@ fn layer(doc: &Document, id: NodeId, depth: usize, cap: usize, used: &mut Used) 
     out.insert("tokens".into(), tokens_block(doc, n, used));
     out.insert("component".into(), component_block(doc, n, used));
     out.insert("states".into(), states_block(doc, n));
+    out.insert("prototype".into(), prototype_block(doc, n));
     out.insert("notes".into(), notes_block(doc, n));
     out.insert("motion".into(), motion_block(doc, id));
     if n.children.is_empty() {
@@ -890,20 +945,26 @@ fn dev_changes(s: &mut Session, p: &Value) -> Result<Value> {
     };
     let ds = s.ds()?;
     let known: Vec<String> = ds.versions.iter().map(|v| v.id.clone()).collect();
+    // On a shared file an empty history is the rule, not an oversight: say what to use instead.
+    let why = if known.is_empty() && s.joined_as_guest(ds.uid) {
+        format!(". {} Use the `revision` of dev_overview to notice changes.", crate::cmd::file::SHARED_HAS_NO_VERSIONS)
+    } else {
+        String::new()
+    };
     let find = |key: &str, id: &str| -> Result<(Value, std::sync::Arc<Document>)> {
         let v = ds.versions.iter().find(|v| v.id == id).ok_or_else(|| {
             bad(
                 cmd,
                 format!(
-                    "{key}: no saved version `{id}` in this file (version.list has: {}). It is not replaced by another baseline",
+                    "{key}: no saved version `{id}` in this file (version.list has: {}). It is not replaced by another baseline{why}",
                     known.join(", ")
                 ),
             )
         })?;
         Ok((version_json(v), crate::cmd::file::read_version(v)?))
     };
-    let base_id =
-        string(p, "base").ok_or_else(|| bad(cmd, format!("base: the saved version to compare from (version.list has: {})", known.join(", "))))?;
+    let base_id = string(p, "base")
+        .ok_or_else(|| bad(cmd, format!("base: the saved version to compare from (version.list has: {}){why}", known.join(", "))))?;
     let (base_info, before) = find("base", &base_id)?;
     let (to_info, after): (Value, std::sync::Arc<Document>) = match string(p, "to") {
         Some(id) => find("to", &id)?,

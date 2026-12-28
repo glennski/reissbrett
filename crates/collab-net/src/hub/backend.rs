@@ -93,6 +93,11 @@ pub trait Backend: Send + 'static {
     /// The hub is stopping: save the open files.
     fn stop(&mut self, _open: Vec<(&str, &mut Server)>) {}
 
+    /// Called every few seconds, whatever is going on: where a backend lets go of what it only
+    /// keeps for a while (a closed file's session kept loaded), so memory doesn't wait for the
+    /// next connection to be freed.
+    fn housekeeping(&mut self) {}
+
     /// A managing connection's key: whether it may manage files.
     fn manage(&mut self, _key: &str) -> Result<(), String> {
         Err("this session is hosted by an app: it has no files to manage".into())

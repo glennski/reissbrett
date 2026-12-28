@@ -1,5 +1,6 @@
 //! The Variables editor's commands: renaming, scopes, duplicates, modes, collections and aliases.
 
+use reissbrett_doc::VariableValue;
 use serde_json::{Value, json};
 
 use crate::Session;
@@ -252,4 +253,75 @@ fn sorting_orders_numbers_by_value_within_the_group_asked() {
     assert_eq!(names.last().map(String::as_str), Some("amber"));
     assert!(names.iter().position(|n| n == "indigo/950") < names.iter().position(|n| n == "indigo/50"));
     assert!(s.execute("variable.sort", &json!({"collection": "Palette", "group": "teal"})).is_err());
+}
+
+/// Each variable of `collection`: its name, type, description and value per mode.
+fn contents(s: &Session, collection: &str) -> Vec<Value> {
+    let vars = &s.doc().unwrap().variables;
+    let c = vars.collection(collection).unwrap();
+    vars.variables
+        .iter()
+        .filter(|v| v.collection == c.id)
+        .map(|v| json!([v.name, v.kind.id(), v.description, c.modes.iter().map(|m| v.values.get(&m.id)).collect::<Vec<_>>()]))
+        .collect()
+}
+
+#[test]
+fn copied_variables_paste_into_another_files_collection_as_one_undo_step() {
+    let mut s = Session::new();
+    tokens(&mut s);
+    ex(&mut s, "variable.set", json!({"variable": "space/md", "mode": "Dark", "value": 20}));
+    ex(&mut s, "variable.create", json!({"collection": "Tokens", "name": "gap", "type": "number", "value": {"alias": "space/md"}}));
+    ex(&mut s, "variable.create", json!({"collection": "Tokens", "name": "label", "type": "string", "value": "Hi", "description": "Button"}));
+    ex(&mut s, "variable.create", json!({"collection": "Tokens", "name": "on", "type": "boolean", "value": true}));
+    let source = contents(&s, "Tokens");
+    let ids = ["space/sm", "brand", "gap", "label", "on"].map(|n| s.doc().unwrap().variables.get(n).unwrap().id.clone());
+    let copy = ex(&mut s, "variable.copy", json!({"variables": ids}));
+    assert_eq!(copy["flattened"], 1, "the alias is copied as its values");
+
+    ex(&mut s, "file.new", json!({"name": "Other"}));
+    ex(&mut s, "variable.createCollection", json!({"name": "Theme", "modes": ["Dark", "Contrast"]}));
+    ex(&mut s, "variable.create", json!({"collection": "Theme", "name": "space/sm", "type": "number", "value": 1}));
+    let before = contents(&s, "Theme");
+    let pasted = ex(&mut s, "variable.paste", json!({"collection": "Theme", "variables": copy["text"]}))["ids"].clone();
+    assert_eq!(pasted.as_array().unwrap().len(), 5);
+    let all: std::collections::BTreeSet<&str> = s.doc().unwrap().variables.variables.iter().map(|v| v.id.as_str()).collect();
+    assert_eq!(all.len(), 6, "each pasted variable has an id of its own");
+    let names: Vec<Value> = contents(&s, "Theme").iter().map(|v| v[0].clone()).collect();
+    assert_eq!(names, ["space/sm", "space/sm copy", "brand", "gap", "label", "on"]);
+    let vars = &s.doc().unwrap().variables;
+    let theme = vars.collection("Theme").unwrap();
+    let value = |name: &str, mode: usize| {
+        vars.variables.iter().find(|v| v.collection == theme.id && v.name == name).and_then(|v| v.values.get(&theme.modes[mode].id)).cloned()
+    };
+    // Dark takes the copied Dark value; Contrast, which the copy lacks, the copied default mode's.
+    assert_eq!((value("gap", 0), value("gap", 1)), (Some(VariableValue::Number(20.0)), Some(VariableValue::Number(16.0))));
+    assert_eq!(value("on", 1), Some(VariableValue::Boolean(true)));
+    assert_eq!(value("label", 0), Some(VariableValue::String("Hi".into())));
+    assert_eq!(vars.get("label").unwrap().description, "Button");
+    ex(&mut s, "edit.undo", json!({}));
+    assert_eq!(contents(&s, "Theme"), before, "one undo takes the whole paste away");
+    s.active = 0;
+    assert_eq!(contents(&s, "Tokens"), source, "the originals stay");
+}
+
+#[test]
+fn a_bad_paste_is_refused_without_adding_anything() {
+    let mut s = Session::new();
+    tokens(&mut s);
+    let before = contents(&s, "Tokens");
+    let entry = |name: &str, value: Value| json!({"name": name, "type": "number", "default": value, "values": {}});
+    let many: Vec<Value> = (0..10_001).map(|i| entry(&format!("n{i}"), json!(1))).collect();
+    for text in [
+        json!("not a copy"),
+        json!("{\"reissbrettVariables\": []}"),
+        json!({"reissbrettVariables": [entry("ok", json!(1)), entry("wrong", json!("red"))]}),
+        json!({"reissbrettVariables": [entry("ok", json!(1)), entry("tied", json!({"alias": "space/sm"}))]}),
+        json!({"reissbrettVariables": [entry("ok", json!(1)), {"name": "no values", "type": "number"}]}),
+        json!({"reissbrettVariables": many}),
+    ] {
+        assert!(s.execute("variable.paste", &json!({"collection": "Tokens", "variables": text})).is_err());
+        assert_eq!(contents(&s, "Tokens"), before);
+    }
+    assert!(s.execute("variable.paste", &json!({"collection": "Tokens"})).is_err());
 }

@@ -262,17 +262,28 @@ fn set_variable_mode(app: &mut FigApp, sel: &[NodeId], row: &crate::variable_ui:
     }
 }
 
-/// While a range of text is selected, the Fill section edits that range's colour.
+/// The fills chars `start..end` of text `id` paint with (their own, else the layer's), if they
+/// all share them.
+pub(crate) fn shared_range_fills(doc: &Document, id: NodeId, start: usize, end: usize) -> Option<Vec<Paint>> {
+    let n = doc.node(id)?;
+    let mut it = n
+        .kind
+        .text()?
+        .spans()
+        .into_iter()
+        .filter(|(s, e, _)| *s < end && *e > start)
+        .map(|(_, _, st)| st.fills.clone().unwrap_or_else(|| n.fills.clone()));
+    let first = it.next()?;
+    it.all(|f| f == first).then_some(first)
+}
+
+/// While a range of text is selected (or the caret is in a style run of mixed text), the Fill
+/// section edits that range's colour.
 fn range_fill(app: &mut FigApp, ui: &mut Ui, doc: &Document, id: NodeId, start: usize, end: usize) {
     let t = Tokens::get(ui.ctx());
     widgets::section_header(ui, tr("Fill"), &[], false);
     // The fills over the range, if every character shares them.
-    let fills: Option<Vec<Paint>> = doc.node(id).and_then(|n| n.kind.text().map(|tx| (n, tx))).and_then(|(n, tx)| {
-        let mut it =
-            tx.spans().into_iter().filter(|(s, e, _)| *s < end && *e > start).map(|(_, _, st)| st.fills.clone().unwrap_or_else(|| n.fills.clone()));
-        let first = it.next()?;
-        it.all(|f| f == first).then_some(first)
-    });
+    let fills = shared_range_fills(doc, id, start, end);
     row(ui, 32.0, |ui| {
         let w = ui.available_width() - 28.0;
         let (r, _) = ui.allocate_exact_size(vec2(w, FIELD_H), Sense::hover());
@@ -290,14 +301,20 @@ fn range_fill(app: &mut FigApp, ui: &mut Ui, doc: &Document, id: NodeId, start: 
                         widgets::text_field_inline(&mut child, Id::unique("range_hex"), &c.to_hex(), text_r.shrink2(vec2(0.0, 4.0)), regular(11.0))
                         && let Some(nc) = reissbrett_color::Color::from_hex_or_name(&h)
                     {
-                        app.run("text.style", json!({"id": id, "start": start, "end": end, "textFills": [nc.to_css_hex()]}));
+                        // Only the colour changes: the paint keeps its opacity and blend, the list its others.
+                        let mut next = fills.clone().unwrap_or_default();
+                        if let Some(Paint { kind: PaintKind::Solid { color }, .. }) = next.first_mut() {
+                            *color = nc;
+                        }
+                        app.run("text.style", json!({"id": id, "start": start, "end": end, "textFills": next}));
                     }
                 } else {
                     ui.painter().text(pos2(text_r.min.x, r.center().y), Align2::LEFT_CENTER, tr("Gradient"), regular(11.0), t.text);
                 }
             }
             None => {
-                ui.painter().text(pos2(text_r.min.x, r.center().y), Align2::LEFT_CENTER, tr("Mixed"), regular(11.0), t.text_secondary);
+                let label = if fills.is_some() { tr("None") } else { tr("Mixed") };
+                ui.painter().text(pos2(text_r.min.x, r.center().y), Align2::LEFT_CENTER, label, regular(11.0), t.text_secondary);
                 let response = ui.interact(r, Id::unique("range_mixed"), Sense::click());
                 app.picker_control(crate::colorpicker::PickerTarget::TextRange { id, start, end }, &response);
             }
@@ -313,7 +330,7 @@ fn range_fill(app: &mut FigApp, ui: &mut Ui, doc: &Document, id: NodeId, start: 
 /// stroke align/weight, per-side weights and advanced stroke settings.
 pub(super) fn paints(app: &mut FigApp, ui: &mut Ui, doc: &Document, sel: &[NodeId], fills: bool) {
     if fills
-        && let Some((id, a, b)) = reissbrett_engine::textedit::selected_range(&app.session)
+        && let Some((id, a, b)) = crate::typography::formatting_range(app, ui)
         && a < b
         && sel.contains(&id)
     {

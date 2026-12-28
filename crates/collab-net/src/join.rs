@@ -309,10 +309,30 @@ pub(crate) enum Taken {
 /// Take in one message from the host: events for the UI go to `inbox`, and `resume` follows the
 /// session. On the welcome, `welcomed` runs before the UI hears of it: what the sync client sends
 /// in answer must go out on this connection.
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn take(m: ServerMsg, cfg: &GuestConfig, inbox: &Inbox, seen: &mut Seen, resume: &Resuming, welcomed: &dyn Fn()) -> Taken {
-    // A document in chunks: its welcome and what the host says meanwhile wait until it is whole
-    // and checked (acknowledgements go back through `seen.replies`).
-    if let ServerMsg::Welcome { session, client_id, secret, catch_up: CatchUp::Chunked(_), .. } = &m
+    let ready = match assemble(m, cfg, seen, resume) {
+        Ok(ready) => ready,
+        Err(o) => return Taken::End(o),
+    };
+    let mut taken = Taken::Continue;
+    for m in ready {
+        match take_one(m, cfg, inbox, seen, resume, welcomed) {
+            Taken::Continue => {}
+            Taken::Welcomed => taken = Taken::Welcomed,
+            Taken::End(o) => return Taken::End(o),
+        }
+    }
+    taken
+}
+
+/// The first half of [`take`]: the messages `m` makes ready for the session, in order (none while
+/// a document arrives in chunks).
+pub(crate) fn assemble(m: ServerMsg, cfg: &GuestConfig, seen: &mut Seen, resume: &Resuming) -> Result<Vec<ServerMsg>, Outcome> {
+    // A document in chunks, or one waiting for its images: its welcome and what the host says
+    // meanwhile wait until it is whole and checked (acknowledgements go back through
+    // `seen.replies`).
+    if let ServerMsg::Welcome { session, client_id, secret, catch_up: CatchUp::Chunked(_) | CatchUp::Lean { .. }, .. } = &m
         && let Ok(mut r) = resume.lock()
     {
         // The id is this client's from now on: a connection that drops before the document is
@@ -325,23 +345,15 @@ pub(crate) fn take(m: ServerMsg, cfg: &GuestConfig, inbox: &Inbox, seen: &mut Se
     }
     let fed = match seen.snapshot.feed(m) {
         Ok(fed) => fed,
-        Err(reissbrett_collab::Error::TooLarge(_)) => return Taken::End(too_large(&cfg.limits)),
-        Err(e) => return Taken::End(Outcome::Refused(format!("the host sent a document this version can't read ({e})"))),
+        Err(reissbrett_collab::Error::TooLarge(_)) => return Err(too_large(&cfg.limits)),
+        Err(e) => return Err(Outcome::Refused(format!("the host sent a document this version can't read ({e})"))),
     };
     seen.replies.extend(fed.reply);
-    let mut taken = Taken::Continue;
-    for m in fed.deliver {
-        match take_one(m, cfg, inbox, seen, resume, welcomed) {
-            Taken::Continue => {}
-            Taken::Welcomed => taken = Taken::Welcomed,
-            Taken::End(o) => return Taken::End(o),
-        }
-    }
-    taken
+    Ok(fed.deliver)
 }
 
 /// [`take`] for one message that is ready for the session (a whole welcome, not a chunk).
-fn take_one(mut m: ServerMsg, cfg: &GuestConfig, inbox: &Inbox, seen: &mut Seen, resume: &Resuming, welcomed: &dyn Fn()) -> Taken {
+pub(crate) fn take_one(mut m: ServerMsg, cfg: &GuestConfig, inbox: &Inbox, seen: &mut Seen, resume: &Resuming, welcomed: &dyn Fn()) -> Taken {
     // A compressed document is read here, within the size the welcome could have had unpacked.
     match message::unpack(&mut m, cfg.limits.max_server_message) {
         Ok(()) => {}
@@ -428,8 +440,9 @@ fn take_one(mut m: ServerMsg, cfg: &GuestConfig, inbox: &Inbox, seen: &mut Seen,
         ServerMsg::Reported { error } => inbox.push(Event::Reported(error)),
         // Answers for managing and library connections, and to a join code: not this one's.
         ServerMsg::Pong | ServerMsg::Admin(_) | ServerMsg::Library(_) | ServerMsg::Plugins(_) | ServerMsg::Resolved { .. } => {}
-        // Assembled by `take` above; one that gets here is out of place and means nothing.
-        ServerMsg::SnapshotChunk(_) | ServerMsg::SnapshotRestart(_) | ServerMsg::SnapshotDone { .. } => {}
+        // Assembled by `take` above, and images go into a lean welcome before it gets here; one
+        // that gets here is out of place and means nothing.
+        ServerMsg::SnapshotChunk(_) | ServerMsg::SnapshotRestart(_) | ServerMsg::SnapshotDone { .. } | ServerMsg::Images { .. } => {}
     }
     Taken::Continue
 }

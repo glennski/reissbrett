@@ -6,7 +6,7 @@ use serde_json::json;
 use super::*;
 
 fn entry(id: u64, title: Option<&str>, markdown: &str, placement: ContextPlacement) -> ContextEntry {
-    ContextEntry { id, title: title.map(str::to_string), markdown: markdown.to_string(), placement }
+    ContextEntry { id, title: title.map(str::to_string), markdown: markdown.to_string(), placement, size: None, stamp: None }
 }
 
 #[test]
@@ -123,4 +123,26 @@ fn context_in_versions_and_branches_is_dropped_by_the_compatibility_copy() {
     let bytes = save_bytes_with_history(&d.without_context(), None, &[stripped], &[]).unwrap();
     let back = load_bytes_with_versions(&bytes).unwrap();
     assert!(back.doc.context.is_empty() && back.versions[0].document().unwrap().context.is_empty());
+}
+
+#[test]
+fn a_resized_cards_size_is_saved_and_an_entry_without_one_has_the_default() {
+    let mut d = Document::new("context");
+    let page = d.first_page().unwrap();
+    let mut sized = entry(1, None, "a", ContextPlacement::Canvas { page, x: 1.0, y: 2.0 });
+    sized.size = Some([520.0, 320.0]);
+    d.context = vec![sized, entry(2, None, "b", ContextPlacement::Canvas { page, x: 1.0, y: 2.0 })];
+    let (back, issues) = load_bytes(&save_bytes(&d, None).unwrap()).unwrap();
+    assert!(issues.is_empty(), "{issues:?}");
+    assert_eq!(back.context[0].card_size(), [520.0, 320.0]);
+    assert_eq!((back.context[1].size, back.context[1].card_size()), (None, reissbrett_doc::CONTEXT_CARD_SIZE));
+    // A size that can't be read, or is out of bounds, never costs the entry.
+    let rail = json!({"kind": "rail"});
+    let (odd, _) = from_json(&with_context(json!([
+        {"id": 3, "markdown": "kept", "placement": rail, "size": "wide"},
+        {"id": 4, "markdown": "huge", "placement": rail, "size": [1e9, -5.0]},
+    ])))
+    .unwrap();
+    assert_eq!(odd.context[0].card_size(), reissbrett_doc::CONTEXT_CARD_SIZE);
+    assert_eq!(odd.context[1].card_size(), [reissbrett_doc::CONTEXT_CARD_MAX[0], reissbrett_doc::CONTEXT_CARD_MIN[1]]);
 }

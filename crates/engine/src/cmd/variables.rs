@@ -27,6 +27,20 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         spec!("variable.duplicate", "Duplicate variable", "{variable} → {id}", true, duplicate),
         spec!(
+            "variable.copy",
+            "Copy variables",
+            "{variables [ids or names, in the order to paste them]} → {text, flattened}: the variables (name, type, description and the value each mode shows) as text variable.paste reads, in this file or another. Aliases and colour calculations are copied as the values they show; flattened counts the variables that had one",
+            false,
+            copy_variables
+        ),
+        spec!(
+            "variable.paste",
+            "Paste variables",
+            "{collection (id or name; this file's, not a library's), variables (the text variable.copy returned)} → {ids}: a new variable per copied one, as one undo step; a mode takes the copied value of the mode of its name, else the copied default mode's; a name the collection has already gets \" copy\" (\" copy 2\"…)",
+            true,
+            paste_variables
+        ),
+        spec!(
             "variable.move",
             "Move variables",
             "{variables [ids or names, one collection], before? (variable of that collection; default: the end)}  the order the Variables window and pickers list them in",
@@ -217,6 +231,99 @@ fn duplicate(s: &mut Session, p: &Value) -> Result<Value> {
     let id = copy.id.clone();
     doc.variables.variables.insert(pos + 1, copy);
     Ok(json!({"id": id}))
+}
+
+/// The key of the list in the text `variable.copy` writes.
+const COPIED: &str = "reissbrettVariables";
+
+/// At most this many variables are read from a paste.
+const MAX_PASTE: usize = 10_000;
+
+/// The copied variables in `v`: the text `variable.copy` returned (or that text read as JSON).
+fn copied(v: &Value) -> Option<Vec<Value>> {
+    let parsed;
+    let v = match v {
+        Value::String(t) => {
+            parsed = serde_json::from_str::<Value>(t).ok()?;
+            &parsed
+        }
+        v => v,
+    };
+    v.get(COPIED)?.as_array().filter(|a| !a.is_empty()).cloned()
+}
+
+/// Whether `text` is variables `variable.copy` wrote, which `variable.paste` reads.
+pub fn is_copied_variables(text: &str) -> bool {
+    text.contains(COPIED) && copied(&Value::String(text.to_string())).is_some()
+}
+
+fn copy_variables(s: &mut Session, p: &Value) -> Result<Value> {
+    let cmd = "variable.copy";
+    let vars = &s.doc()?.variables;
+    let keys = get(p, "variables").and_then(Value::as_array).filter(|a| !a.is_empty()).ok_or_else(|| bad(cmd, "variables: [ids or names]"))?;
+    let (mut list, mut flattened) = (Vec::with_capacity(keys.len()), 0);
+    for k in keys {
+        let v = k.as_str().and_then(|k| vars.get(k)).ok_or_else(|| bad(cmd, format!("no variable {k}")))?;
+        let coll = vars.collection_by_id(&v.collection).ok_or_else(|| bad(cmd, "variable has no collection"))?;
+        // The value each mode shows: aliases and calculations read variables the paste's file may lack.
+        let (mut values, mut default) = (serde_json::Map::new(), None);
+        for m in &coll.modes {
+            let modes = std::collections::BTreeMap::from([(coll.id.clone(), m.id.clone())]);
+            let value = match vars.resolve(&v.id, &modes) {
+                Some(VariableValue::Color(c)) => json!(c),
+                Some(VariableValue::Number(x)) => json!(x),
+                Some(VariableValue::String(t)) => json!(t),
+                Some(VariableValue::Boolean(b)) => json!(b),
+                _ => return Err(bad(cmd, format!("`{}` shows no value in mode `{}` (what it reads is missing)", v.name, m.name))),
+            };
+            default.get_or_insert_with(|| value.clone());
+            // Of modes named alike, the first one's value is the name's.
+            values.entry(m.name.clone()).or_insert(value);
+        }
+        flattened += usize::from(v.values.values().any(|x| !x.references().is_empty()));
+        list.push(json!({"name": v.name, "type": v.kind.id(), "description": v.description, "default": default, "values": values}));
+    }
+    Ok(json!({"text": json!({COPIED: list}).to_string(), "flattened": flattened}))
+}
+
+fn paste_variables(s: &mut Session, p: &Value) -> Result<Value> {
+    let cmd = "variable.paste";
+    let c = req_string(cmd, p, "collection")?;
+    let list = get(p, "variables").and_then(copied).ok_or_else(|| bad(cmd, "variables: the text variable.copy returned"))?;
+    if list.len() > MAX_PASTE {
+        return Err(bad(cmd, format!("at most {MAX_PASTE} variables paste at once")));
+    }
+    let doc = s.doc()?;
+    let coll = doc.variables.collection(&c).cloned().ok_or_else(|| bad(cmd, "no such collection"))?;
+    if crate::library::is_remote_collection(doc, &coll.id) {
+        return Err(bad(cmd, "a library's collection is read-only"));
+    }
+    let mut taken: BTreeSet<String> = doc.variables.variables.iter().filter(|v| v.collection == coll.id).map(|v| v.name.clone()).collect();
+    // A plain value: an alias or calculation in a tampered text would tie the paste to this file.
+    let plain = |v: &&Value| !v.is_null() && v.get("alias").is_none() && v.get("alpha").is_none() && v.get("mix").is_none();
+    let damaged = || bad(cmd, "variables: the copied text is damaged");
+    let mut ids = Vec::with_capacity(list.len());
+    for v in &list {
+        let name = v.get("name").and_then(Value::as_str).and_then(clean_name).ok_or_else(damaged)?;
+        let copies = (1..).map(|k| if k == 1 { format!("{name} copy") } else { format!("{name} copy {k}") });
+        let name = std::iter::once(name.clone()).chain(copies).find(|n| !taken.contains(n)).ok_or_else(damaged)?;
+        let kind = v.get("type").and_then(Value::as_str).ok_or_else(damaged)?;
+        let copied = v.get("values").and_then(Value::as_object).ok_or_else(damaged)?;
+        let default = v.get("default").filter(plain).ok_or_else(damaged)?;
+        let mut values = serde_json::Map::new();
+        for m in &coll.modes {
+            let value = match copied.get(&m.name) {
+                Some(x) => Some(x).filter(plain).ok_or_else(damaged)?,
+                None => default,
+            };
+            values.insert(m.id.clone(), value.clone());
+        }
+        let description: String = v.get("description").and_then(Value::as_str).unwrap_or_default().chars().take(10_000).collect();
+        let params = json!({"collection": coll.id, "name": name, "type": kind, "description": description, "values": values});
+        ids.push(super::styles::var_create(s, &params)?["id"].clone());
+        taken.insert(name);
+    }
+    Ok(json!({"ids": ids}))
 }
 
 /// Rearrange the variables at list positions `slots` (in list order) with `order`; each slot takes

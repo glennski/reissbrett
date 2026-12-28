@@ -466,7 +466,7 @@ impl Session {
                 if handle == crate::shape_handles::ShapeHandle::FontSize {
                     self.preview(|doc, _| crate::shape_handles::scale_text(doc, id, start, ev.p(), ev.zoom))?;
                 } else if let Some(props) = crate::shape_handles::drag(&doc, id, handle, ev.p(), ev.alt) {
-                    self.preview(|doc, _| crate::cmd::props::apply("node.set", doc, id, &props))?;
+                    self.preview_props(id, &props)?;
                 }
                 self.tool.overlay.shape = shape_hint(self.doc()?, id, handle, ev.zoom);
                 self.tool.overlay.shape_hover = Some(handle);
@@ -552,7 +552,7 @@ impl Session {
         let doc = self.doc()?.clone();
         let Some(next) = crate::arc_handles::drag(&doc, id, handle, arc, ev.p(), ev.shift, ev.zoom) else { return Ok(()) };
         let props = crate::arc_handles::props(next);
-        self.preview(|doc, _| crate::cmd::props::apply("node.set", doc, id, &props))?;
+        self.preview_props(id, &props)?;
         self.tool.gesture = Gesture::Arc { id, handle, arc: next };
         let at = crate::arc_handles::handle_at(self.doc()?, id, handle, next, ev.zoom);
         self.tool.overlay.arc = at.map(|at| ArcHint { handle, label: next.label(handle), at });

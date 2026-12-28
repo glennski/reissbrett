@@ -9,6 +9,8 @@ use serde_json::Value;
 
 use super::kiwi::Kv;
 
+mod run_styles;
+
 /// Reißbrett's board routing and text measure, for the mapping.
 struct FigGeometry;
 
@@ -66,13 +68,15 @@ impl Geometry for FigGeometry {
 /// vector networks its layers name by `vectorNetworkRef` (for [`crate::rest::import_with_networks`]).
 #[cfg(test)]
 pub(super) fn to_rest(msg: &Kv, name: &str, max_nodes: usize) -> (Value, Vec<String>, Vec<Option<VectorNetwork>>) {
-    to_rest_for(msg, name, max_nodes, false)
+    to_rest_for(&mut msg.clone(), name, max_nodes, false)
 }
 
 /// Map a FigJam whiteboard's stickies as native board items when `board` is true.
-pub(super) fn to_rest_for(msg: &Kv, name: &str, max_nodes: usize, board: bool) -> (Value, Vec<String>, Vec<Option<VectorNetwork>>) {
+pub(super) fn to_rest_for(msg: &mut Kv, name: &str, max_nodes: usize, board: bool) -> (Value, Vec<String>, Vec<Option<VectorNetwork>>) {
     let options = rest::Options { max_nodes, geometry: &FigGeometry, outlined_stroke: Some(super::export::STASH), board };
+    let run_styles = run_styles::prepare(msg);
     let mut mapped = rest::to_rest(msg, name, &options);
+    run_styles::restore(&mut mapped.json, &run_styles);
     snap_table_cells(msg, &mut mapped.json, &mut mapped.warnings);
     connector_label_pills(&mut mapped.json, max_nodes, &mut mapped.warnings);
     library_keys(msg, &mut mapped.json);
@@ -97,8 +101,7 @@ pub(super) fn to_rest_for(msg: &Kv, name: &str, max_nodes: usize, board: bool) -
 
 /// The library key of each main the file holds (a component, or a component set's frame), on its
 /// mapped layer's source as `key`: a paste keeps it so instances pasted later find the main by it
-/// (#2022). Copies an instance expands are left alone. Walks the document and the cached library
-/// branches with an explicit stack, both already bounded by `max_nodes`.
+/// (#2022). Copies an instance expands are left alone.
 fn library_keys(msg: &Kv, json: &mut Value) {
     let keys: std::collections::HashMap<String, &str> = msg
         .get("nodeChanges")
@@ -118,6 +121,19 @@ fn library_keys(msg: &Kv, json: &mut Value) {
     if keys.is_empty() {
         return;
     }
+    each_mapped_layer(json, &mut |layer| {
+        if let Some(source) = layer.get_mut(craft_fig::rest::FIG_SOURCE_FIELD)
+            && source.get("expanded").and_then(Value::as_bool) == Some(false)
+            && let Some(key) = source.get("origin").and_then(Value::as_str).and_then(|o| keys.get(o))
+        {
+            source["key"] = Value::from(*key);
+        }
+    });
+}
+
+/// Every mapped layer of the document and of the cached library branches, with an explicit stack
+/// (both already bounded by `max_nodes`).
+fn each_mapped_layer(json: &mut Value, f: &mut impl FnMut(&mut Value)) {
     let Value::Object(fields) = json else { return };
     let mut pending: Vec<&mut Value> = Vec::new();
     for (name, value) in fields.iter_mut() {
@@ -130,14 +146,9 @@ fn library_keys(msg: &Kv, json: &mut Value) {
         }
     }
     while let Some(layer) = pending.pop() {
-        if let Some(source) = layer.get_mut(craft_fig::rest::FIG_SOURCE_FIELD)
-            && source.get("expanded").and_then(Value::as_bool) == Some(false)
-            && let Some(key) = source.get("origin").and_then(Value::as_str).and_then(|o| keys.get(o))
-        {
-            source["key"] = Value::from(*key);
-        }
+        f(layer);
         if let Some(children) = layer.get_mut("children").and_then(Value::as_array_mut) {
-            pending.extend(children.iter_mut());
+            pending.extend(children.iter_mut().rev());
         }
     }
 }

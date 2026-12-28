@@ -61,9 +61,15 @@ fn leave(s: &mut Session, p: &Value) -> Result<Value> {
 
 /// Back into the open file's session now: a reconnect that is waiting tries at once, and a session
 /// that couldn't go on is joined again in its tab.
-fn reconnect(s: &mut Session, _: &Value) -> Result<Value> {
+fn reconnect(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "collab.reconnect";
-    let live = s.live();
+    let live = match get(p, "session") {
+        None => s.live(),
+        Some(v) => {
+            let id = v.as_u64().ok_or_else(|| bad(CMD, "`session` must be a session id (`collab.peers` lists them)"))?;
+            s.live.sessions.get(&id).ok_or_else(|| bad(CMD, "there is no such live session"))?
+        }
+    };
     let (id, reconnecting, rejoinable) = (live.id, matches!(live.status, Status::Reconnecting { .. }), live.rejoinable());
     if reconnecting {
         if let Some(why) = crate::file_access::network_refused() {
@@ -77,7 +83,18 @@ fn reconnect(s: &mut Session, _: &Value) -> Result<Value> {
     } else {
         return Err(bad(CMD, "this file has no lost live session to reconnect"));
     }
-    Ok(json!({"status": s.live().status.id()}))
+    Ok(json!({"status": s.live.sessions.get(&id).map_or("off", |l| l.status.id())}))
+}
+
+/// Leave a session whose file nobody looks at (the app does it for tabs in the background).
+fn pause(s: &mut Session, p: &Value) -> Result<Value> {
+    const CMD: &str = "collab.pause";
+    let id = match get(p, "session") {
+        Some(v) => v.as_u64().ok_or_else(|| bad(CMD, "`session` must be a session id (`collab.peers` lists them)"))?,
+        None => s.live.shown(s.tab()).ok_or_else(|| bad(CMD, "this file has no live session to pause"))?,
+    };
+    s.live_pause(CMD, id)?;
+    Ok(json!({"status": "paused"}))
 }
 
 fn stop(s: &mut Session, p: &Value) -> Result<Value> {
@@ -228,9 +245,16 @@ pub fn specs() -> Vec<CommandSpec> {
         spec!(
             "collab.reconnect",
             "Reconnect live session",
-            "{} → {status}: for the open file's session when it is disconnected: a reconnect that is waiting tries now, and a session that couldn't go on (`failed`, the file open in its tab) is joined again there, what you changed since going on top (your whole version opening beside it when some of it can't). Refused when nothing was lost",
+            "{session? (default: the open file's session)} → {status}: for the open file's session when it is disconnected: a reconnect that is waiting tries now, and a session that couldn't go on (`failed`, the file open in its tab) or was paused (`collab.pause`) is joined again there, what you changed since going on top (your whole version opening beside it when some of it can't). Refused when nothing was lost",
             false,
             reconnect
+        ),
+        spec!(
+            "collab.pause",
+            "Pause live session",
+            "{session? (a session's id from `collab.peers`'s `sessions`; default: the open file's session)} → {status: \"paused\"}: leave the session while nobody looks at its file. The tab keeps the file as it is and the server lets go of what it held for it; `collab.reconnect` (the app does it when the tab is shown again) joins it again, and what others changed meanwhile arrives then, with your own changes on top. Refused while your last changes are still being sent, and for a session that isn't one this app joined",
+            false,
+            pause
         ),
         spec!(
             "collab.leave",

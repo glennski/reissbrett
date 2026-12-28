@@ -286,6 +286,20 @@ fn list_commands_filters() {
 }
 
 #[test]
+fn list_commands_takes_a_file_context_and_ignores_it() {
+    let mut c = Client::new();
+    let before = c.ok("inspect_document", json!({}));
+    let plain = c.ok("list_commands", json!({"filter": "dev", "brief": true}));
+    assert_eq!(c.ok("list_commands", json!({"file": "no-such-file", "filter": "dev", "brief": true})), plain);
+    assert_eq!(c.ok("list_commands", json!({"document": 999999, "filter": "dev", "brief": true})), plain);
+    assert!(c.err("list_commands", json!({"file": 1})).contains("`file`"));
+    assert!(c.err("list_commands", json!({"document": true})).contains("`document`"));
+    assert!(c.err("list_commands", json!({"file": "a", "document": 1})).contains("not both"));
+    assert!(c.err("list_commands", json!({"page": 1})).contains("unknown argument `page`"));
+    assert_eq!(c.ok("inspect_document", json!({})), before);
+}
+
+#[test]
 fn serve_over_streams() {
     let input = b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{}}\n\xff\xfe garbage\n{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"ping\"}\n";
     let mut out = Vec::new();

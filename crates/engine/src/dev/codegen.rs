@@ -31,11 +31,12 @@ pub(crate) use compose::{compose, kotlin_color};
 pub(crate) use css::Tokens;
 #[cfg(test)]
 pub(crate) use css::css_decls;
+pub(crate) use css::naming_order;
 pub use css::{CssNames, css_var_name, css_var_of};
 use css::{css, tok};
 pub(crate) use flutter::{FLUTTER_IMPORT, Place, flutter, flutter_indent};
 use html::html;
-pub(crate) use html::{Markup, Names, class_name};
+pub(crate) use html::{Markup, Names, Side, Union, class_name, classes};
 pub(crate) use swift::swift;
 pub(crate) use uno::uno;
 #[cfg(test)]
@@ -348,17 +349,30 @@ impl<'a> Ctx<'a> {
             .collect()
     }
 
+    /// What a layer shows that the styles of its element don't say and no parameter sets: two
+    /// layers of one name that differ here are two elements.
+    fn shows(&self, n: &Node, calls: bool) -> String {
+        match &n.kind {
+            NodeKind::Text(t) if self.param(n, "characters").is_none() => t.characters.clone(),
+            NodeKind::Vector { .. } => format!("{:?}{:?}{:?}", n.kind, n.fills, n.strokes),
+            NodeKind::Instance { .. } if calls && self.param(n, "mainComponent").is_none() => {
+                crate::component_codegen::usage(self.doc, n.id, CodeLang::React, 0).unwrap_or_default()
+            }
+            _ => String::new(),
+        }
+    }
+
     pub(crate) fn too_deep(&self, depth: usize) -> bool {
         depth > self.base + MAX_DEPTH
     }
 
     /// A call for an instance below the root (`None` for other layers, or a missing main), with
     /// the CSS its slot content generated.
-    fn call(&self, n: &Node, lang: CodeLang, depth: usize) -> Option<(String, String)> {
+    fn call(&self, n: &Node, lang: CodeLang, depth: usize, tailwind: bool) -> Option<(String, String)> {
         if n.id == self.root || !matches!(n.kind, NodeKind::Instance { .. }) {
             return None;
         }
-        crate::component_codegen::usage_with_styles(self.doc, n.id, lang, depth)
+        crate::component_codegen::usage_with_styles(self.doc, n.id, lang, depth, tailwind)
     }
 }
 
@@ -449,6 +463,14 @@ fn css_borders(doc: &Document, n: &Node, t: &mut Tokens) -> Vec<(String, String)
             (format!("border-{side}"), format!("{} solid {color}", tok(doc, n, &[field], format!("{}px", num(weight)), t)))
         })
         .collect()
+}
+
+/// The widths of the left and top borders [`css_borders`] gives a layer.
+fn border_start(n: &Node) -> (f64, f64) {
+    if matches!(n.kind, NodeKind::Vector { .. }) || stroke_color(n).is_none() {
+        return (0.0, 0.0);
+    }
+    n.stroke.sides.map_or((n.stroke.weight, n.stroke.weight), |[top, _, _, left]| (left.max(0.0), top.max(0.0)))
 }
 
 fn drop_shadow(n: &Node) -> Option<&Shadow> {

@@ -647,7 +647,7 @@ fn tabbed(nav: &mut Nav, ctx: &Context, at_end: Option<Option<Id>>, focused: Opt
 }
 
 /// The first of the commands `ids` a key pressed this frame is bound to (canvas keys), with the key.
-fn binding_pressed(ctx: &Context, ids: &[&str]) -> Option<(&'static str, Key, Modifiers)> {
+pub(crate) fn binding_pressed(ctx: &Context, ids: &[&str]) -> Option<(&'static str, Key, Modifiers)> {
     ctx.input(|i| {
         i.events.iter().find_map(|e| match e {
             Event::Key { key, physical_key, pressed: true, modifiers, .. } => {
@@ -920,7 +920,7 @@ fn last_widget(ctx: &Context, id: Id) -> Option<egui::WidgetRect> {
 
 /// The first control of `layer` the last frame drew (not the area itself: egui's `Area` senses
 /// clicks on its background as `<area id>.with("move")`).
-fn first_in(ctx: &Context, layer: LayerId) -> Option<Id> {
+pub(crate) fn first_in(ctx: &Context, layer: LayerId) -> Option<Id> {
     let background = layer.id.with("move");
     ctx.viewport(|v| {
         v.prev_pass.widgets.get_layer(layer).find(|w| w.enabled && w.sense.is_focusable() && w.rect.is_positive() && w.id != background).map(|w| w.id)

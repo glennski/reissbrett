@@ -4,6 +4,10 @@ use std::process::ExitCode;
 
 use reissbrett_server::cli::{self, Command};
 
+// Freed memory goes back to the system (see Cargo.toml); the memory report names the allocator.
+#[global_allocator]
+static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let cli = match cli::parse(&args) {
@@ -46,7 +50,16 @@ fn main() -> ExitCode {
             std::thread::park();
         }
     }
-    let _ = stopped.recv();
+    // Between stop signals, now and then write what the process holds to the log (memory.rs).
+    loop {
+        running.log_memory();
+        running.guard_memory();
+        running.back_up();
+        match stopped.recv_timeout(std::time::Duration::from_secs(30)) {
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+            _ => break,
+        }
+    }
     log::info!("stopping: saving open files and telling everyone the server is restarting");
     running.stop();
     log::info!("stopped");

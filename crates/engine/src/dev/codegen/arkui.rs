@@ -165,7 +165,7 @@ fn arkui_layer(ctx: &Ctx, n: &Node, depth: usize, out: &mut String, extra: &[Str
     let swap = ctx.param(n, "mainComponent").filter(|_| n.id != ctx.root);
     let call = match swap {
         Some(p) => Some(format!("{pad}this.{}()\n", p.ident)),
-        None => ctx.call(n, CodeLang::ArkUi, depth).map(|(code, _)| code),
+        None => ctx.call(n, CodeLang::ArkUi, depth, false).map(|(code, _)| code),
     };
     if let Some(call) = call {
         if let Some(p) = swap.filter(|_| !extra.is_empty()) {

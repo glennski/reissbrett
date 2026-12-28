@@ -1,7 +1,9 @@
+use std::collections::{BTreeMap, BTreeSet};
+
 use base64::Engine as _;
 
 use super::css::{Tokens, css_decls_for_markup};
-use super::{CodeLang, Ctx, Document, LayoutMode, Node, NodeId, NodeKind, Param, Sizing, indent, num, with_v_if};
+use super::{CodeLang, Ctx, Document, LayoutMode, Node, NodeId, NodeKind, Param, Sizing, border_start, indent, num, with_v_if};
 
 // ------------------------------------------------------------------ HTML and React markup
 
@@ -135,6 +137,91 @@ pub(super) fn html(doc: &Document, id: NodeId) -> String {
     format!("{}\n<style>\n{css}</style>\n", out.markup)
 }
 
+/// The class the HTML code of `root` gives each of its layers.
+pub(crate) fn classes(doc: &Document, root: NodeId) -> Vec<(NodeId, String)> {
+    let ctx = Ctx::new(doc, root);
+    let mut out = Markup::new(&ctx, CodeLang::Html);
+    out.node(root, None, 0, "");
+    out.classes
+}
+
+/// Two trees written as one markup: a component's default variant and another one. Layers are
+/// matched by name, in order, and by what they show (a text, a vector's shape and paint, a
+/// component's call); what only one tree has is written too, and hidden where the other one is shown.
+#[derive(Default)]
+pub(crate) struct Union {
+    /// The children to write under a layer of the base tree, where another tree adds to them.
+    pub merged: BTreeMap<NodeId, Vec<NodeId>>,
+    /// The layers of other trees written into the base tree (the topmost of each).
+    pub extras: BTreeSet<NodeId>,
+}
+
+/// What one of the other trees is to a [`Union`].
+#[derive(Default)]
+pub(crate) struct Side {
+    /// Layers of the union this tree has, each with its own layer for it.
+    pub pairs: Vec<(NodeId, NodeId)>,
+    /// Layers of the base tree it doesn't have (the topmost of each).
+    pub missing: Vec<NodeId>,
+}
+
+impl Union {
+    /// Adds the tree under `other` to the one under `base`. With `calls`, instances are component
+    /// calls, matched whole.
+    pub fn add(&mut self, ctx: &Ctx, base: NodeId, other: NodeId, calls: bool) -> Side {
+        let mut side = Side::default();
+        self.pair(ctx, base, other, calls, 0, &mut side);
+        side
+    }
+
+    /// Every layer written into the union or missing from a side needs an element of its own.
+    pub fn apart<'a>(&'a self, sides: impl Iterator<Item = &'a Side>) -> BTreeSet<NodeId> {
+        self.extras.iter().copied().chain(sides.flat_map(|s| s.missing.iter().copied())).collect()
+    }
+
+    fn pair(&mut self, ctx: &Ctx, base: NodeId, other: NodeId, calls: bool, depth: usize, side: &mut Side) {
+        side.pairs.push((base, other));
+        let (Some(b), Some(o)) = (ctx.doc.node(base), ctx.doc.node(other)) else { return };
+        if ctx.too_deep(depth) || (calls && depth > 0 && matches!(b.kind, NodeKind::Instance { .. })) {
+            return;
+        }
+        let mut kids = self.merged.get(&base).cloned().unwrap_or_else(|| ctx.kids(b));
+        let had = kids.len();
+        let mut used = BTreeSet::new();
+        let mut matched = Vec::new();
+        let mut at = 0;
+        for k in ctx.kids(o) {
+            let Some(kn) = ctx.doc.node(k) else { continue };
+            let shown = ctx.shows(kn, calls);
+            let named = |m: &NodeId| ctx.doc.node(*m).filter(|n| !used.contains(m) && n.name == kn.name);
+            let found = kids.iter().position(|m| named(m).is_some_and(|n| ctx.shows(n, calls) == shown));
+            let into = match found {
+                Some(i) => {
+                    at = i + 1;
+                    kids[i]
+                }
+                None => {
+                    // Beside the layer of its name that shows something else.
+                    at = kids.iter().position(|m| named(m).is_some()).map_or(at, |i| i + 1).min(kids.len());
+                    kids.insert(at, k);
+                    at += 1;
+                    self.extras.insert(k);
+                    k
+                }
+            };
+            used.insert(into);
+            matched.push((into, k));
+        }
+        side.missing.extend(kids.iter().copied().filter(|k| !used.contains(k) && !self.extras.contains(k)));
+        if kids.len() != had {
+            self.merged.insert(base, kids);
+        }
+        for (b, o) in matched {
+            self.pair(ctx, b, o, calls, depth + 1, side);
+        }
+    }
+}
+
 /// Markup being built for a layer tree: HTML (`class`), React JSX (`className`), Vue
 /// (`{{ }}` interpolation, `v-if`, `:attr` bindings) or Leptos `view!` markup (text as Rust
 /// string literals); the last three with component parameters and instances as calls. With its
@@ -159,9 +246,15 @@ pub(crate) struct Markup<'c, 'a> {
     /// Each layer's path in the tree (names with sibling counts), class and declarations, so
     /// variants can be compared layer by layer.
     pub rules: Vec<(String, String, String)>,
+    /// The class each layer got, so other stylesheets (motion) can name the same elements.
+    pub classes: Vec<(NodeId, String)>,
     /// Instances as their own (overridden) layers instead of component calls, except those
     /// connected to code (page code).
     pub inline: bool,
+    /// A [`Union`]'s children, in place of a layer's own.
+    pub merged: BTreeMap<NodeId, Vec<NodeId>>,
+    /// Instances written in an element of their own even without declarations, so it can be hidden.
+    pub apart: BTreeSet<NodeId>,
     /// Auto layout frames and text as fluid boxes (`width: 100%` up to their width) for pages.
     pub fluid: bool,
     /// With `fluid`, other layers at least this share of the root's width are fluid too (a
@@ -176,6 +269,23 @@ fn placement_decls(n: &Node, parent: Option<&Node>, root: bool, in_flow: bool) -
     let mut decls = String::new();
     if root {
         decls.push_str("position: relative;\n");
+    } else if in_flow && parent.and_then(|p| p.layout.as_ref()).is_some_and(|l| l.mode == LayoutMode::Grid) {
+        // A cell of a grid: a Fill child stretches over it, a placed or spanning one names its cells.
+        let cl = &n.child_layout;
+        if cl.sizing_h == Sizing::Fill {
+            decls.push_str("justify-self: stretch;\n");
+        }
+        if cl.sizing_v == Sizing::Fill {
+            decls.push_str("align-self: stretch;\n");
+        }
+        if cl.grid_column.is_some() || cl.column_span() > 1 {
+            let start = cl.grid_column.map_or_else(|| "auto".to_string(), |c| (c + 1).to_string());
+            decls.push_str(&format!("grid-column: {start} / span {};\n", cl.column_span()));
+        }
+        if cl.grid_row.is_some() || cl.row_span() > 1 {
+            let start = cl.grid_row.map_or_else(|| "auto".to_string(), |r| (r + 1).to_string());
+            decls.push_str(&format!("grid-row: {start} / span {};\n", cl.row_span()));
+        }
     } else if in_flow {
         let vertical = parent.and_then(|p| p.layout.as_ref()).is_some_and(|l| l.mode == LayoutMode::Vertical);
         let (main, cross) =
@@ -188,7 +298,9 @@ fn placement_decls(n: &Node, parent: Option<&Node>, root: bool, in_flow: bool) -
         }
     } else {
         let c = n.transform.as_coeffs();
-        decls.push_str(&format!("position: absolute;\nleft: {}px;\ntop: {}px;\n", num(c[4]), num(c[5])));
+        // CSS places it inside the parent's border; the design measures from the outer edge.
+        let (left, top) = parent.map_or((0.0, 0.0), border_start);
+        decls.push_str(&format!("position: absolute;\nleft: {}px;\ntop: {}px;\n", num(c[4] - left), num(c[5] - top)));
         let rot = reissbrett_geom::rotation_degrees(n.transform);
         if rot.abs() > 0.01 {
             decls.push_str(&format!("transform: rotate({}deg);\ntransform-origin: 0 0;\n", num(-rot)));
@@ -223,7 +335,10 @@ impl<'c, 'a> Markup<'c, 'a> {
             v_if: None,
             class_prefix: None,
             rules: Vec::new(),
+            classes: Vec::new(),
             inline: false,
+            merged: BTreeMap::new(),
+            apart: BTreeSet::new(),
             fluid: false,
             fluid_leaves: f64::INFINITY,
             asset_doc: None,
@@ -290,18 +405,24 @@ impl<'c, 'a> Markup<'c, 'a> {
             let (inner, css) = match self.ctx.param(n, "mainComponent") {
                 Some(p) if self.lang == CodeLang::Vue => (Some(format!("{}<component :is=\"{}\" />\n", self.pad(at), self.ident(p))), String::new()),
                 Some(p) => (Some(format!("{}{{{}{run}}}\n", self.pad(at), self.ident(p))), String::new()),
-                None => self.ctx.call(n, self.lang, at).map_or((None, String::new()), |(code, css)| (Some(code), css)),
+                None => self.ctx.call(n, self.lang, at, self.tokens.tailwind).map_or((None, String::new()), |(code, css)| (Some(code), css)),
             };
             self.styles.push_str(&css);
+            // Shared definitions: a component instances resize fills its place, so the place says
+            // how wide each instance is.
+            let decls = match n.plugin_data.get(crate::shared_components::WIDTH) {
+                Some(w) => format!("{decls}width: {w};\n"),
+                None => decls.to_string(),
+            };
             if let Some(inner) = inner {
                 // A Vue guard set by `node` rides on the call when there is no wrapper.
                 let guard = if self.lang == CodeLang::Vue { self.v_if.take() } else { None };
-                if decls.is_empty() {
+                if decls.is_empty() && !self.apart.contains(&n.id) {
                     self.markup.push_str(&with_v_if(&inner, guard.as_deref()));
                 } else {
                     let guard = guard.map(|g| format!(" v-if=\"{g}\"")).unwrap_or_default();
                     self.markup.push_str(&format!("{pad}<div {attr}=\"{class}\"{guard}>\n{inner}{pad}</div>\n"));
-                    self.rule(path, class, decls.to_string());
+                    self.rule(path, class, decls);
                 }
                 return true;
             }
@@ -365,6 +486,7 @@ impl<'c, 'a> Markup<'c, 'a> {
                 }
             }
         };
+        self.classes.push((n.id, class.clone()));
         let pad = self.pad(depth);
         let attr = if self.lang == CodeLang::React { "className" } else { "class" };
         // How it sits in its parent: in the flex flow, or placed at its position.
@@ -377,14 +499,30 @@ impl<'c, 'a> Markup<'c, 'a> {
             return;
         }
         let hugs = n.layout.is_some() || matches!(n.kind, NodeKind::Text(_));
-        let hug = (hugs && n.child_layout.sizing_h == Sizing::Hug, hugs && n.child_layout.sizing_v == Sizing::Hug);
+        // A layer that fills its parent along an axis takes that size from the parent (`flex: 1`,
+        // `align-self: stretch`): its own width or height is not written, it would win over them.
+        let fills = in_flow && !root;
+        let hug = (
+            (hugs && n.child_layout.sizing_h == Sizing::Hug) || (fills && n.child_layout.sizing_h == Sizing::Fill),
+            (hugs && n.child_layout.sizing_v == Sizing::Hug) || (fills && n.child_layout.sizing_v == Sizing::Fill),
+        );
         let mut own = css_decls_for_markup(doc, n, &mut self.tokens, hug);
         let page = self.ctx.doc.node(self.ctx.root).map_or(f64::INFINITY, |r| r.width);
-        if self.fluid && (n.layout.is_some() || matches!(n.kind, NodeKind::Text(_)) || (!root && n.width >= page * self.fluid_leaves)) {
+        // A page follows the window at its root; a layer in a flow keeps the size the designer fixed.
+        // A cell of a grid keeps the size its track gives it: capping it to the page would shrink a 48px slot.
+        let in_grid = parent.and_then(|p| p.layout.as_ref()).is_some_and(|l| l.mode == LayoutMode::Grid);
+        if self.fluid && !in_grid && (n.layout.is_some() || matches!(n.kind, NodeKind::Text(_)) || (!root && n.width >= page * self.fluid_leaves)) {
             // Full width, or sized by the flex row (`flex: 1`): no cap needed.
             own = fluid(&own, n.width >= page - 0.5 || decls.contains("flex: 1 1 0;"), n.layout.is_some());
         }
-        if n.layout.is_none() && !n.children.is_empty() && !root && in_flow {
+        // Children placed at their position (no auto layout, or taken out of it) need this layer to
+        // be their reference.
+        let places_kids = if n.layout.is_none() {
+            !n.children.is_empty() || self.merged.contains_key(&n.id)
+        } else {
+            n.children.iter().any(|c| doc.node(*c).is_some_and(|k| k.child_layout.absolute))
+        };
+        if places_kids && !root && in_flow {
             own.push_str("position: relative;\n");
         }
         vector_wrapper_decls(n, in_flow, &mut own);
@@ -405,7 +543,7 @@ impl<'c, 'a> Markup<'c, 'a> {
                 self.markup.push_str(&format!("{}{body}</p>\n", open("p")));
             }
             _ => {
-                let kids = self.ctx.kids(n);
+                let kids = self.merged.get(&n.id).cloned().unwrap_or_else(|| self.ctx.kids(n));
                 let slot = self.ctx.param(n, "slot").filter(|_| self.code());
                 let vue = self.lang == CodeLang::Vue;
                 let leptos = self.lang == CodeLang::Leptos;

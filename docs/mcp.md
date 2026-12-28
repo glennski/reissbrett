@@ -5,6 +5,10 @@ design with it: create and edit layers, run any menu command, inspect the result
 it as a PNG. It speaks newline-delimited JSON-RPC 2.0 over stdio (MCP protocol `2025-06-18`;
 `2025-03-26` and `2024-11-05` clients are accepted too).
 
+To connect a client, start with the [integration guide](integration.md): quickstarts, sign-in,
+rights, errors. Every tool, resource and prompt with its parameters, per profile, is in the
+generated [MCP reference](mcp-tools.md).
+
 Incoming lines are limited to **32 MiB before the newline**, including whitespace. The limit is
 enforced while reading: an oversized or unterminated frame stops at the first excess byte, returns
 JSON-RPC error `-32600` (`message too large`, null id), and closes the stdio session without reading
@@ -307,7 +311,8 @@ log says what each step saw (`event=oauth_register`, `oauth_allowed`, `oauth_tok
 `mcp_token_refused`).
 
 **What the agent can do.** Everything the other tools do in a design (create, inspect, comments,
-screenshots, exports as data, `run_command`), on **your account's files only**: `list_files`
+screenshots, exports as data, `run_command`), on **your account's files only** (its own and those
+it was invited to, within the role it has there; `GET /api/v1/files` says which): `list_files`
 lists them, `open_file {file}` opens one as the file in front (once: asked again it says
 `reused: true`), `create_file {name}` makes a new one, `close_file {file}` lets go of one, and
 `resolve_link {link}` reads a link copied from the Share panel (a file, branch, page, layers and
@@ -335,8 +340,10 @@ profile is the same server with only the tools that read, so connecting an agent
 change, save, open or delete anything. It is three separate walls, so a mistake in one does not
 open the others:
 
-1. **Its tools.** `tools/list` offers only `dev_target`, `dev_spec`, `dev_preview`, `dev_changes`,
-   `dev_read` and `dev_commands` (and, on the server, `list_files` and `workspace_status`). There
+1. **Its tools.** `tools/list` offers only the [handover tools](#handing-a-design-over-to-code)
+   (`dev_overview`, `dev_screen`, `dev_component`, `dev_assets`, `dev_tokens`), `dev_target`,
+   `dev_spec`, `dev_preview`, `dev_changes`, `dev_read` and `dev_commands` (and, on the server,
+   `list_files` and `workspace_status`). There
    is no `run_command`, `batch`, `create_node`, `set_properties`, `open_file`, `save_file`, `undo`,
    screenshot or pointer tool, no resource and no prompt.
 2. **Its backend.** Every call runs on a backend that passes only `engine.commands`,
@@ -358,9 +365,10 @@ kept apart from the app's editing one.
 claude mcp add --transport http reissbrett-dev https://YOUR-SERVER/mcp/dev
 ```
 
-**On this computer.** `reissbrett-cli mcp --dev` serves the same tools on stdio over a headless
-session (both automation roots are still required, as without `--dev`), over the open window
-(`--attach PORT`) or, with the ArtCraft Launcher's agents switch on, over the open app:
+**On this computer.** `reissbrett-cli mcp --dev` serves the same tools on stdio over the open
+window (`--attach PORT`) or, with the ArtCraft Launcher's agents switch on, over the open app.
+Without either it runs a session without a window, which has **nothing to read**: the profile
+opens no file and the command line takes none. (Both automation roots are still required there.)
 
 ```sh
 claude mcp add reissbrett-dev -- /path/to/reissbrett-cli mcp --dev --automation-read-root DIR --automation-write-root DIR
@@ -385,9 +393,12 @@ on the server, an id from `list_files`; `document` elsewhere, an id from
 open in the session, because the profile opens nothing, and a branch that is not there is an
 error, never the main file in its place) and which layers (`ids`) or `page`. Nothing follows the tab
 in front or the selection, so two agents, or an agent and a person, never read each other's state.
-A call without a file is refused. Every answer carries a `snapshot` (the file, its branch and
-where its history stands: the live revision of a shared file, the latest saved version, whether
-there are unsaved changes), so an agent can see which state it read.
+A call that reads a file is refused without one. Which state was read is in the answer:
+`dev_overview`, `dev_tokens`, `dev_component`, `dev_screen` and `dev_assets` say its `revision`;
+`dev_target`, `dev_spec`, `dev_preview` and `dev_changes` say a `snapshot` (the file, its branch and
+where its history stands: that revision as `revision.content`, the live revision of a shared file,
+the latest saved version, whether there are unsaved changes); `dev_read` answers what its command
+answers.
 
 **`dev_target`** says which of the named layers exist in that state and which are gone
 (`status: ok | missing | empty`); a layer that is gone is reported, never replaced.
@@ -431,6 +442,9 @@ with `nextCursor`, and `readiness` lists the layers' development status.
   you name, and does not claim a layer was reviewed.
 - A branch is read only while it is open in the session. On a server, a branch lives with the person
   who made it: the workspace sees the branches of the joined file only.
+- A shared file keeps no version history. `file.saveVersion` in a joined session (every server
+  workspace is one) keeps the version in that session only and says so in its `note`, so `/mcp/dev`
+  has no baseline for `dev_changes` there; compare the `revision` of `dev_overview` instead.
 - Stagger and reduced motion are `unsupported`: the file format does not store them.
 - Starting and stopping the local listener from the app's Developer Mode panel is not built yet; it is
   started with `reissbrett-cli mcp --dev --listen`.
@@ -586,7 +600,9 @@ with `nextCursor`, and `readiness` lists the layers' development status.
   when given (`text.style {id, start, end, …}` does the same). Styled ranges come back as
   `styledRuns`. Variable fonts: `fontVariations` (alias `variationSettings`) sets axis values in
   user units, e.g. `{"wght": 550, "wdth": 85}` (`null` = back to what the style name implies);
-  `text.setVariations {variations, replace?}` merges instead. `text.fonts {family, style?, axes: true}`
+  `text.setVariations {variations, replace?}` merges instead. While text is edited, formatting
+  commands change the selected chars; at a caret in mixed text they change the style run the caret
+  is in (the one to its left, the first at the start). `text.fonts {family, style?, axes: true}`
   lists a font's axes and named instances (named instances are also valid `fontStyle` values).
   `text.missingFonts` lists the families the document names that aren't installed
   (`{families: [{family, layers, source}]}`); their text draws in a fallback font. On the desktop,
@@ -688,7 +704,8 @@ with `nextCursor`, and `readiness` lists the layers' development status.
   at an item's start step out of the list, and typing `- `, `* ` or `1. ` at a paragraph's start
   starts one.
 - **Text styles** link chars, not just layers: `style.apply {style, ids?, start?, end?}` with a text
-  style links chars `start`..`end` (while text is edited, the selected chars; else whole layers), and
+  style links chars `start`..`end` (while text is edited, the selected chars or the caret's style run
+  in mixed text; else whole layers), and
   `style.detach {which: "text", start?, end?}` unlinks them (values stay). A layer's `styles.text` is
   the style all its chars share (none when they differ); `get_node` lists the linked chars as
   `textStyleRanges` (`[start, end, style id]`). Editing linked chars keeps them linked: what they set
@@ -702,7 +719,7 @@ with `nextCursor`, and `readiness` lists the layers' development status.
   Changing what a text style sets (font, size, line height, letter spacing, decoration, case, axis
   values; at the paragraph level the spacing, indent, list and features) on linked chars unlinks
   them; `style.update` moves every linked char. `style.create {type: "text", name}` takes the
-  selected chars while editing; a `value` may use the `node.set` spellings (`{"fontSize": 32,
+  selected chars or the caret's style run while editing; a `value` may use the `node.set` spellings (`{"fontSize": 32,
   "lineHeight": "120%", "letterSpacing": "2%", "paragraphSpacing": 12, "listStyle": "bulleted",
   "features": {"liga": false}}`).
 - **Styles stay true to their layers**: editing a styled fill, stroke, effect or layout grid list
@@ -730,7 +747,27 @@ with `nextCursor`, and `readiness` lists the layers' development status.
   (index 0 is the default mode, which layers on Auto follow). `variable.move {variables, before?}`
   reorders variables within their collection (the order the Variables window and the pickers list),
   `variable.sort {collection, group?, descending?}` sorts them by name, numbers by value (50 before
-  100). `variable.update {codeSyntax: {WEB?,
+  100). `variable.copy {variables}` → `{text, flattened}` and `variable.paste {collection,
+  variables: text}` → `{ids}` carry variables to another collection or open file without the system
+  clipboard: name, type, description and each mode's value (modes matched by name, else the copied
+  default mode's). Aliases and colour calculations arrive as the values they showed; `flattened`
+  counts them. A paste is one undo step, and nothing of it is added when the text is damaged, holds
+  more than 10,000 variables or the collection is a library's. `variable.import {variables,
+  collection, mode}` reads a token file into that one mode only (matched by name; the file's mode of
+  the same name, else its default mode), leaves other modes and text styles alone, and overrides in an
+  extended collection only what differs from the inherited value.
+- `edit.paste {targets}` pastes into each of those frames as one undo step: one copied layer goes into
+  every frame, several are spread over them in order (again from the first when there are more frames,
+  the rest into the last when there are fewer). A layer that is no such frame refuses the whole paste.
+- `edit.findReplace {find, replace?, layerNames?, scope?, type?, picked?}` returns `{matches, results}`:
+  each result names its layer, page, the matched text and its position. `scope: "all"` searches every
+  page, `type` one layer type. `picked` replaces in those results only and refuses the whole call
+  when one of them is no longer a result; without `replace` nothing changes.
+- `variable.suggest {scope?: selection|page|file, ids?}` lists the hard-coded values of layers that a
+  variable or style of this file or an enabled library holds, each with its matches (`exact`, origin
+  in `collection`, `library`, `libraryName`). It changes nothing: bind a match with `variable.bind`,
+  `library.bindVariable`, `style.apply` or `library.applyStyle`. Near matches are never applied on
+  their own. `variable.update {codeSyntax: {WEB?,
   iOS?, ANDROID?}}` sets code names (`""` clears); generated CSS uses the Web one, SwiftUI the iOS one and
   Compose the Android one (a variable without one keeps its value there).
 - **Live previews**: `text.preview {command, params}` shows what `style.apply`,
@@ -755,25 +792,30 @@ a later step can use `{"$step": 0, "field": "ids/0"}` to target the first match.
 
 ## Tools
 
+Parameters and types are in the generated [MCP reference](mcp-tools.md).
+
 | Tool | What it does |
 |---|---|
-| `list_commands {filter?, brief?}` | Every command: id, label, menu, shortcut, undoable, params doc. `brief: true` leaves the params docs out (a fraction of the size, for scanning all commands) and matches `filter` against the id, label and menu only; one command's params come from `figcraft://command/{id}` (#2534). |
+| `list_commands {filter?, brief?, file?, document?}` | Every command: id, label, menu, shortcut, undoable, params doc. The catalogue is global: `file` (on a server) and `document` are accepted so a call that names its file like the others works, but they choose and open nothing; give one, not both. `dev_commands` of the read-only profile takes them the same way. `brief: true` leaves the params docs out (a fraction of the size, for scanning all commands) and matches `filter` against the id, label and menu only; one command's params come from `figcraft://command/{id}` (#2534). |
 | `run_command {command, params}` | Run any command (e.g. `align.left`, `layout.add`, `component.create`, `instance.place` (drop an instance at a page point into the frame or auto layout slot under it), `component.exposeInstance` / `instance.exposed` (nested instance properties on instances), `component.makeSlot` / `instance.slotInsert` / `instance.resetSlot` (slots, below), `inspect.code` (CSS, HTML + CSS for a whole frame, React, Leptos, Vue, SwiftUI, Jetpack Compose, ArkUI or Flutter for a layer; components take their properties as parameters and instances are calls, see Developer Mode below), `inspect.properties` (layout, auto layout, typography, fills, strokes and effects with their style and variable names; `colorFormat`: hex, rgb, css, hsl or hsb), `inspect.assets` (layers under the selection with export settings, icons and images, each with its `kind`), `inspect.code` takes `unit: rem` and `rootFontSize` for CSS, HTML, React, Leptos and Vue, `style.create`, `variable.bind`, `variable.update` (rename, describe, scope), `variable.set` with `{alias}` or a colour calculation (`{alpha}`, `{mix}`), `variable.renameMode` / `variable.removeMode`, `variable.deleteCollection`, `proto.interaction.add`, `codeConnect.set` (components linked to real code, see Developer Mode below)). |
 | `batch {commands: [{command, params}], label?}` | Several commands as one undo step (`command.batch`), which keeps one copy of the document however many steps there are (an `edit.undo` step undoes the batch's edits so far together); all-or-nothing for open documents and their document state. Failed inner commands are removed from the journal; preferences, clipboard, tool state and UI requests are not rolled back. A step can use what an earlier step returned: name it with `"as": "card"` and `{"$ref": "card"}` anywhere in a later step's params becomes the `id` in its result (`{"$step": n}` does the same by zero-based position); `"field"` takes another key or a slash path such as `ids/0` (see Step references below). |
 | `create_node {type, x, y, width, height, parent, index, name, text, path, props, fields?, outline?}` | Create a frame, rectangle, ellipse, polygon, star, line, arrow, text, vector, section, component or slice; returns `{id, node}`. `warnings` reports a fontStyle that draws in another face. `fields` / `outline` shrink `node` as they do for `get_node`; a bad option is an error and creates nothing. |
 | `set_properties {ids, props, fields?, outline?}` | `node.set` on layers (geometry, fills, strokes, effects, corner radius, auto layout, sizing, constraints, masks (`isMask`, `maskType: alpha\|vector\|luminance`), handoff status (`devStatus: none\|readyForDev\|completed`; marking again clears "Changed"), a section's `sectionContentsHidden`, text…); returns the updated layers (up to 20), which `fields` / `outline` shrink as they do for `get_node`; a bad option is an error and sets nothing. |
-| `create_node {type, x, y, width, height, parent, index, name, text, path, props, children}` | Create a frame, rectangle, ellipse, polygon, star, line, arrow, text, vector, section, component or slice; returns `{id, node}`. `warnings` reports a fontStyle that draws in another face. `children` makes the layers inside it in the same call and undo step: each takes the same keys but `parent`, its own `children` included, and the result's `children` mirrors the tree (`[{id, children?}, …]`), so a batch step names any of them with a `field` path such as `children/1/id`. A refused child is named by its place (`children[1].children[0]: …`) and nothing is made (#2185). |
-| `set_properties {ids, props}` | `node.set` on layers (geometry, fills, strokes, effects, corner radius, auto layout, sizing, constraints, masks (`isMask`, `maskType: alpha\|vector\|luminance`), handoff status (`devStatus: none\|readyForDev\|completed`; marking again clears "Changed"), a section's `sectionContentsHidden`, text…); returns the updated layers. |
 | `inspect_document {depth, allPages, fields?, outline?}` | The document as JSON (its `id`, layer tree, styles, selection, history); `fields` selects layer properties, `outline: true` gives a compact tree (below). The tools that act on a document also take `document` (see Naming the document below). |
 | `get_node {id, depth, fields?, outline?}` | One layer as JSON; takes the same `fields` and `outline` options; `pluginData` (`{key: value}`, values as strings) when the layer or page has layer data written with `set_properties {props: {pluginData}}`. |
-| `design_context {ids?, scope?, depth?, maxNodes?, maxBytes?}` | Everything needed to build a design in one read: see [Design context](#design-context). |
+| `design_context {ids?, scope?, depth?, maxNodes?, compact?, fields?, derived?, absoluteBounds?, modes?, aliases?, maxBytes?}` | Everything needed to build a design in one read: see [Design context](#design-context). |
+| `dev_overview {page?, skipHelpers?, expectRevision?}` | What there is to build: screens, components, flows, tokens, output formats and the `revision`: see [Handing a design over to code](#handing-a-design-over-to-code). |
+| `dev_tokens {format?, collections?, maxBytes?, expectRevision?}` | The variables as CSS, SCSS, Tailwind, DTCG, JSON or Dart. |
+| `dev_component {id, framework?, styling?, maxBytes?, expectRevision?}` | A component: properties, variants, use and code. |
+| `dev_screen {id, framework?, styling?, outline?, image?, responsive?, maxBytes?, expectRevision?}` | A screen: facts, code as files and a picture. |
+| `dev_assets {ids, files?, maxBytes?, expectRevision?}` | The pictures and vectors of layers as data; nothing is written. |
 | `export_assets {ids?, dir?, dryRun?}` | Write the selection's images and vectors into `dir` as files named by their content: see [Asset handoff](#asset-handoff). |
 | `compare_design {image, id?, density?, tolerance?}` | Compare a capture of the built page with a frame, on this computer: see [Visual verification](#visual-verification). |
 | `component_mappings {ids?, unmapped?, root?}` | Which code component each design component is: `import`, `name`, `source` (and `sourceFound` under `root`, default the server's folder), a ready `snippet`, `properties` with variants, and `values` that need translating. |
 | `sync_mappings {direction, path?}` | Apply a code repository's `reissbrett.connect.json` to the open design (`import`) or write the design's mappings to it (`export`); `path` defaults to that file in the server's folder. |
 | `select {ids}` | Replace the selection (`[]` deselects). |
 | `export {ids, format, scale \| size, path?, bleed?, cropMarks?, bleedMarks?, cmyk?, contentsOnly?, includeBoundingBox?, svgOutlineText?, svgIdAttribute?, svgSimplifyStroke?, vdCompat?, colorProfile?, quality?}` | png, jpg, svg, webp, pdf, xml (an Android Vector Drawable: `svgIdAttribute` writes `android:name`, `vdCompat` is `bestEffort` (default: approximated with a warning), `exact` (left out with a warning) or `ignore` (no warnings: overlapping layer opacity dropped, even-odd fills kept as `fillType="evenOdd"`, diamond gradients left out), and the result lists `warnings` for what was changed or left out), or `fig`: the whole file as `.fig`, experimental (see Exporting `.fig` files below); `size` is `2x`, `512w` or `512h`; `quality` is the JPG quality, 1 to 100 (default 90). The image covers what the layers paint (shadows towards their offset, strokes, unclipped children, a mask group's mask; hidden layers take no room; a slice is its area with everything under it, or only the frame or group it sits in while `contentsOnly` is on); `contentsOnly: false` also draws every other layer showing in that area, `includeBoundingBox` exports the layers' own boxes; SVG: `svgOutlineText: false` keeps `<text>`, `svgIdAttribute` writes unique ids from layer names, `svgSimplifyStroke: false` writes every stroke as an outline; png, jpg and webp: `colorProfile` is `sameAsFile` (default: the document's profile), `srgb` or `displayP3`, the pixels converted (out-of-gamut colors clip) and the file tagged for it (PNG: `sRGB` chunk, or ICC and `cICP` for Display P3; JPG: ICC profile; WebP: ICC profile for Display P3, none for sRGB) (SVG, XML and RGB PDF output are always sRGB; PDF with `cmyk` is DeviceCMYK). The same options go in export settings (`export.add` / `export.update`). PDF: frames one page each (sized in points), anything else together on one page; print options: `bleed` (points or a length like `"3mm"`, `"0.125in"`), crop and bleed marks, CMYK colour (see Exports below), also taken by `file.export`, `file.exportLayers`, `file.exportFramesPdf` and stored per export setting by `export.add` / `export.update`; `run_command` `file.exportFramesPdf {page?, path?}` writes every top-level frame of a page. Without `path`, images come back as MCP image content, SVG as text, XML as text followed by `{format, bytes, warnings}`. Layers' own export settings: `run_command` with `export.add` / `export.update {index, size?, suffix?, format?}` / `export.remove` and `file.exportLayers {ids?, dir?, assets?}` (every layer once per setting, named `<layer><suffix>.<format>`, a slash in a layer name making a folder; `assets: true` exports the Inspect tab's assets instead: icons as SVG, images as PNG; `layout: "flutter" | "ios" | "android"` exports the layers as PNGs in that app project's folders instead: `2.0x/` and `3.0x/` folders, an `.imageset` with `@2x`, `@3x` and `Contents.json`, or `drawable-mdpi` … `drawable-xxxhdpi`, names in lower snake case). |
-| `screenshot {ids?, scale?, maxSize?, path?, window?}` | PNG of the page (with background) or of layers, scaled to fit `maxSize` (default 1600). With `path` the PNG is written to that file (inside the write root) and the result is JSON text only (`path`, `width`, `height`, `scale`), for callers that cannot take an image block, such as programmatic tool calling. `window: true` captures the app window in front when attached, a window id (see Windows below) that window. |
+| `screenshot {ids?, scale?, maxSize?, separate?, path?, window?}` | PNG of the page (with background) or of layers, scaled to fit `maxSize` (default 1600). Several `ids` are one picture over their common bounds at one scale, which the JSON beside it says (`note`, `bounds`); `separate: true` gives one picture per id instead (see below). With `path` the PNG is written to that file (inside the write root) and the result is JSON text only (`path`, `width`, `height`, `scale`), for callers that cannot take an image block, such as programmatic tool calling. `window: true` captures the app window in front when attached, a window id (see Windows below) that window. |
 | `open_file {path, variables?, reload?}` / `save_file {path?, overwrite?}` | Open `.figcraft`, `.json` (Reißbrett JSON or REST API file JSON with its variables, see below), `.fig` or FigJam `.jam` (best effort, see below), `.sketch` (Sketch 48 and newer, best effort), `.xd` (Adobe XD, best effort; `warnings` list what was left out, and a corrupt or oversized archive is an error), `.svg` (see Importing SVG below) or an image; save as `.figcraft`. `save_file` never replaces what another window or app wrote to the file since the document read or saved it: it is refused, the document keeps its changes and the call can be repeated; `run_command file.refresh` shows the state of the open files (`conflict`, `missing`, `failed`, and `server` / `unsaved` for files that are not compared), `file.revert` takes the file's version, `overwrite: true` replaces the file. Files kept on a server are not compared (the server merges every window's edits; no revision or ETag is checked), and the result of `file.refresh` says so. `open_file` returns `opened` (for a file opened anew, a `summary` of `name`, `pages`, `layers` and `images`, and `warnings` or `repairs`; a file that was already open gives its `index`, with `stale: true` when the file changed on disk since that tab read or saved it; `reload: true` reads it again into the tab, refused while the tab has unsaved changes) and the document's `document` outline. |
 | `undo` / `redo` | Step through history. |
 | `pointer {kind, x, y, to?, steps?, tool?, shift, alt, cmd, pressure?, pressureTo?}` | Mouse gestures in page coordinates with the current tool: `click`, `double`, `drag`, `down`, `move`, `up`, `hover`. A dragged layer drops into the frame or auto layout slot under the pointer, except one inside a group, a boolean group or an instance (outside its slots), which only moves. `pressure` (0–1) is pen pressure; a drag goes from `pressure` to `pressureTo` (see Brushes and pen pressure). |
@@ -781,6 +823,17 @@ a later step can use `{"$step": 0, "field": "ids/0"}` to target the first match.
 | `type_text {text, id?}` | Type into the text being edited, or replace the contents of text layer `id`. |
 | `inspect_ui {a11y?}` | Tool, view and status (and panels, timings and the app's `windows` when attached). With `a11y: true` and an attached app, also `a11y`: the screen-reader tree (see `ui.inspect` in [control-protocol.md](control-protocol.md)); headless has no window and no tree. |
 | `wait_for_changes {after?, timeoutMs?, topics?, limit?}` | Wait for new comment events in the attached app; returns pending events at once, else waits up to `timeoutMs` (default 20 s, max 25 s). Pass the returned `cursor` back to keep watching. Headless returns immediately. |
+
+### Screenshots of several layers
+
+`screenshot {ids: [a, b]}` renders one picture of the layers' common bounds at one scale: two frames
+far apart on the page come out too small to read, and the JSON beside the picture then has `note`
+and `bounds`. `screenshot {ids: [a, b], separate: true}` returns, per id and in the order given, an
+image block followed by `{source: "layer", id, name, scale, width, height}`, each scaled on its own
+to fit `maxSize`. A repeated id is pictured once and listed in `repeatedIdsPicturedOnce`. At most 8
+pictures come back a call; together they fit one 8 MiB message (all of them are made smaller if not).
+An id that isn't in the file, too many ids, or `separate` with `path` or `window` is an error: no
+picture is left out unsaid. Nothing is written to disk.
 
 ### Output schemas
 
@@ -790,8 +843,7 @@ the same text block, which stays for clients that read only text. A client that 
 functions, such as Code Mode or programmatic tool calling, reads the shape from the schema instead of
 guessing it. `list_commands` returns `{commands: [{id, label, menu, shortcut, undoable, params?}]}`.
 Only the stable keys are described and every object allows more: `fields` and `outline` change which
-layer keys appear, and keys are added without a version change. The writing tools have none. The
-schemas add about 3.3 KB to `tools/list` (49.4 KB in all, 24 tools).
+layer keys appear, and keys are added without a version change. The writing tools have none.
 
 ### Design context
 
@@ -811,7 +863,7 @@ schemas add about 3.3 KB to `tools/list` (49.4 KB in all, 24 tools).
 | `assets` | What `inspect.assets` lists, for the layers in the tree |
 | `responsive` | What the designer stated about other screen sizes, as `responsive.list` gives it for the target: `explicit`, `versions`, `rules`. Nothing is inferred from names or sizes |
 | `missing` | `{what, why}`: what the design doesn't specify. Says that the file stores no breakpoints unless `responsive` is `explicit` |
-| `truncated` | When `depth` or `maxNodes` cut the tree, or `maxBytes` made the tool ask for fewer layers: `layersLeftOut`, `assetsLeftOut`, `depth`, `maxNodes`; and `variables` when aliases went deeper than the 10,000 variables followed |
+| `truncated` | When `depth` or `maxNodes` cut the tree, or `maxBytes` made the tool ask for fewer layers: `layersLeftOut`, `assetsLeftOut`, `depth`, `maxNodes`, `remaining` (the first 100 ids still to ask for); and `variables` when aliases went deeper than the 10,000 variables followed |
 
 Each layer in `nodes` has `id`, `name`, `type` and:
 
@@ -828,6 +880,41 @@ Each layer in `nodes` has `id`, `name`, `type` and:
 
 Values are the file's own. Nothing is converted to CSS or guessed. Hidden layers are in the tree, with
 `visible: false` in `explicit`.
+
+#### Compact form
+
+Without further parameters every layer lists all its stored settings, and every variable every mode.
+An agent that builds a screen should pass `compact: true`:
+
+- **Auto layout** lists what takes effect in the frame's mode: no grid fields in a row or column,
+  `crossGap` and `contentAlign` only when it wraps, no `wrap` or `contentAlign` in a grid, and
+  `strokesIncluded` only with a visible stroke.
+- **Geometry**: `x` and `y` are relative to the parent. `absoluteBounds` and the positions an auto
+  layout decides are left out; derived sizes, rotation and grid cells stay.
+- **Variables**: only those bound directly, each with `resolved` in the modes in effect on the layers
+  that use them. Where one mode gives two values, `in` says the modes of the other collections. A
+  variable that resolves to nothing says `unresolved` and is in `missing`.
+- **Repeated components**: a component that two or more instances in the tree are built from is in
+  `definitions`, by its id. Each such instance is `{id, name, type, instanceOf, properties?, explicit?,
+  derived?, tokens?, unset?, layers, overrides?}`: take the definition, drop the keys `unset` lists,
+  lay the entry's `explicit`, `derived` and `tokens` over it, then do the same with each of
+  `overrides` for the definition layer it names (`layer`, `path`). `layers` maps the definition's
+  layer ids to this instance's. An override with `children` replaces that layer's children (a swapped
+  or filled one). Connected instances are not listed there: they give their `code`.
+
+`compact` in the result repeats what was left out. Further parameters, with or without `compact`
+unless noted:
+
+| Parameter | Effect |
+|---|---|
+| `fields` | Only these layer keys, as in `get_node`. `id`, `name`, `type`, `children`, `tokens`, `code` and `unsupported` are always kept |
+| `derived: false` | No derived sizes and positions (rotation and grid cells stay) |
+| `absoluteBounds` | Page coordinates; on by default, off with `compact` |
+| `modes` (compact) | Mode names to resolve in, instead of the ones in effect |
+| `aliases: true` (compact) | Also each mode's stored `value`, and the variables an alias reads |
+
+For a 1440 × 900 screen of 36 layers with three instances of a button, the compact answer is 12.4 KB
+and the detailed one 17.8 KB. Most of what remains is text layers that aren't components.
 
 ### Asset handoff
 
@@ -849,6 +936,17 @@ and hidden layers stay out. It reads what `inspect.assets` finds, up to 200 laye
 
 Fonts are never exported. The file holds only family and style names, and `design_context` lists them
 under `fonts`. Their licences are for the project to check.
+
+**Over a connection: `dev_assets {ids, files?, maxBytes?}`** (the command `dev.assets`, in the full
+and the read-only profile) gives the same files under the same names as data, for an agent whose
+project is on another machine than Reißbrett. `ids` are the layers to read, usually a screen. The
+answer is a JSON manifest (`assets` with `file`, `mimeType`, `bytes`, `source`, `adjustments`,
+`layers`; `skipped`), then one embedded resource per file, `reissbrett://asset/<file>`, holding its
+bytes as `blob` (base64) or an SVG as `text`; write them into the project under `file`. Nothing is
+written by Reißbrett and the document doesn't change. An answer holds 4 MiB of file data
+(`maxBytes`, at most 7 MiB): what didn't fit is listed in `remaining` (ask again with `files`), a
+file too large for `maxBytes` in `tooLarge` with its size and why, a name that isn't one of the
+layers' files in `unknown`.
 
 ### Visual verification
 
@@ -891,11 +989,102 @@ difference to the layer under it.
 ### Building from a design
 
 The `implement_design` prompt takes an agent through building the selected design in a codebase with
-these tools: `design_context` for what the designer set, `component_mappings` and `sync_mappings` to
-reuse connected components, `export_assets` for the files, the annotations and `responsive` for what
-the design states beyond its size, and `compare_design` to check the result. It tells the agent to
-ask when nothing is selected and before changing the design, and to report what it approximated,
-assumed or couldn't check instead of presenting it as done.
+the handover tools below, `component_mappings` and `sync_mappings` to reuse connected components,
+`dev_assets` (or `export_assets`) for the files, the annotations and `responsive` for what the design states beyond its
+size, and `compare_design` to check the result. It takes the `framework` and `styling` the project
+uses (default: ask the project). It tells the agent to ask when nothing is selected and before
+changing the design, and to report what it approximated, assumed or couldn't check instead of
+presenting it as done.
+
+### Handing a design over to code
+
+Five tools hand a design over in pieces a client can read, in the full profile (`/mcp`) and in the
+read-only profile (`/mcp/dev`) alike, under the same names. They are the commands `dev.overview`,
+`dev.screen`, `dev.component`, `dev.tokens` and `dev.assets` (read-only; the CLI and the control channel run them
+too). `design_context` stays the raw layer tree; a screen of a few hundred layers is more than an
+agent client reads in one answer (Claude Code stops at about 25,000 tokens), so these tools size
+their answers to about 60,000 bytes (`maxBytes`) and never cut a tree from the top.
+
+| Tool | What it gives |
+|---|---|
+| `dev_overview` | The pages and their screens (id, size, viewport, layers, links), the components with how often screens use them, the flows (start screen and what it reaches), the variables and styles, and the output formats with how far each goes. A few KB, whatever the file's size. |
+| `dev_assets` | The pictures and vectors of a screen as data, under the manifest's names (the code names the pictures and inlines the vectors): see [Asset handoff](#asset-handoff). |
+| `dev_tokens` | The variables as `css` (custom properties), `scss` (variables plus the `:root` block), `tailwind` (`@theme`), `dtcg`, `json` or `dart`, in every mode. Ask once, keep it: the code of the screens uses these names. |
+| `dev_component` | A component, its set or an instance: properties, variants, where screens use it, the code connection and the code for it (React: the shared definition with its props). |
+| `dev_screen` | One frame: `facts` (size, responsive context, annotations, components with their code connection, fonts, prototype links and flows, assets to export), the code as `files`, and a PNG of the screen to compare with (`image: false` leaves it out). A screen over `maxBytes` comes as `parts`, the frames it is made of with their size; ask for each by its `id`. Without a `framework` it returns the layer outline only. |
+
+A flow lists what the viewer reaches from its start: the screens a "Navigate to" leads to, on any
+page, and overlay frames (`role: "overlay"`). A "Change to" and a "Scroll to" stay where they are,
+so they add no screen, and the gallery a variant's main component sits in is not one. In a screen's
+`facts.prototype` every action with a target says its `to.role`: `screen`, `overlay`, `variant`
+(with the `component` set, and no screen) or `scroll`. Instances count with the interactions they
+inherit from their main component, as the prototype plays them.
+
+**One state of the design.** A handover is several calls, and the design can change between them.
+`dev_overview`, `dev_tokens`, `dev_component`, `dev_screen` and `dev_assets` each say the `revision`
+they read: a 16-digit hash of the pages, layers, styles, variables, context and images. It is the same
+in every tab and session of the same design, and the same again after an undo; comments and the page
+shown don't change it. Pass `expectRevision` (the `revision` of `dev_overview`) to the calls that
+follow: if the design is another one by now, the call is an error that names the revision now and
+what to read again. Nothing is kept or frozen, and calls without it read what is there.
+`dev_screen`'s facts, code and picture are of one revision: an edit made while the picture is drawn
+reads the screen again. `dev_target` and `dev_spec` report the same value as
+`snapshot.revision.content`. Name the file (`document`, on a server `file`) and the `branch` in every
+call: which tab is in front doesn't matter.
+
+Screens and components say what they are with `role` (`screen`, `component`, `componentSet`,
+`variant`, `instance` or `layer`), and ids tell layers of one name apart. Only real components are
+reused: a frame that repeats stays a frame until it is made one (`component.create`).
+`facts.components` lists each component a screen uses with its instances: the `variant` each shows,
+its `properties` as they apply, the layers it `overrides` and the code connection (or that there is
+none).
+
+React code calls components instead of copying their layers. A component connected to code is its
+snippet and import; every other one is written once, as a file of its own (`Button.tsx`) with a props
+interface, which the screen imports. What instances change that the design has no property for (a
+text, a shown or hidden layer, the variant of a nested instance) becomes a prop of that file, so two
+screens get the same definition. The file is not changed by this. Changes a prop cannot say (a fill,
+a height) are listed in `notes`. When the component files don't fit in `maxBytes`, the screen comes
+alone and `components` names the ids to ask `dev_component` for. The other frameworks write out or
+call instances as `inspect.code` does, without shared files.
+
+What a frame is for is the designer's word, kept in layer data (`reissbrett.implementation`, so the
+file format doesn't change): undoable `dev.setImplementation {ids?, implementation}` with `screen`
+(an app screen to build), `helper` (a prototype or documentation aid, not to be built) or `null`, on
+frames and sections; in the app, the Inspect tab's Implementation section. A section's mark holds for
+the frames in it that have none. `dev_overview`, `dev_screen` and `design_context` give it as
+`implementation`, `unmarked` where nobody said (which is no sign of a helper), beside the
+development status `devStatus` (`none`, `readyForDev`, `completed`), which it doesn't change.
+`dev_overview {skipHelpers: true}` leaves helpers out of the screens and flows and lists them by id
+as `helpers`; prototype links and `dev_screen` on a helper work as before.
+
+The code is chosen with `framework` and `styling`:
+
+| framework | styling | state |
+|---|---|---|
+| `react` | `tailwind` (default), `css`, `css-modules`, `scss-modules` | checked |
+| `html`, `vue` | `css` (default), `tailwind` | checked |
+| `svelte`, `angular` | `css` | static markup of the screen, without the framework's logic |
+| `leptos` | `css` | checked |
+| `swiftui`, `compose`, `flutter`, `arkui`, `uno` | their own | approximate: a starting point |
+
+Some details an agent can rely on: a frame with a grid layout is written as a CSS grid with its
+tracks; a layer that fills its parent takes its size from the parent and states no width of its own;
+a layer with a positioned child gets `position: relative`; three or more identical siblings in
+Tailwind are one list (`Array.from`); raster image fills point at `./assets/<hash>.<ext>`, the files
+`dev_assets` returns and `export_assets` writes, while vectors are inline `data:image/svg+xml` URIs in
+the web code (React, HTML, Vue, Leptos), which needs no SVG files (by design: `dev_assets` still
+delivers them, under their manifest names); a variable the design uses keeps its plain name, the primitive it points at
+takes a suffix. With `responsive` (default) a React and Tailwind screen is built mobile-first from
+the frame the designer marked as its mobile version. Every answer carries `notes` telling the agent
+the code is a reference to adapt to the project. `dev_screen`'s picture needs a backend that can
+render; where it can't, the answer says `image: not attached` and the code and facts stand. In the
+read-only profile the only rendering it allows is a PNG that comes back as data, never a file.
+
+In the app, Edit ▸ Copy as ▸ Copy prompt for a coding agent (`edit.copyForAgent`, also in the
+canvas context menu) puts words on the clipboard that send an agent to these tools with the
+selected layer's link. For a component, set, variant or instance they ask for that component
+(`dev_component`); for anything else for the screen, after its components.
 
 ### Compact layer trees
 
@@ -1516,7 +1705,7 @@ A `.figcraft` file can be published as a library and used from other files (libr
 libraries kept on a `reissbrett-server` for a team: [Team libraries](#team-libraries); the browser
 build has no file system, so there the commands that read library files return an error).
 
-- **Publish** (in the library file): `library.publish {description?, include?, exclude?}` publishes
+- **Publish** (in the library file): `library.publish {description?, include?, exclude?, context?}` publishes
   the file's components, component sets, styles and variable collections as a new version (by
   default everything except names starting with `.` or `_`, or what the last publish offered;
   `include`/`exclude` take component ids and style or collection ids or names). A collection comes
@@ -1525,6 +1714,12 @@ build has no file system, so there the commands that read library files return a
   published assets use (a component's bound variables, a variable's alias targets) come along,
   unoffered. Each asset keeps the version it last changed in; publishing with no changes is refused.
   Save the file (`file.save`) so other files see the new version.
+- **Guidelines**: `context` lists the context entries (ids or names) that go along; `[]` takes them
+  all back. Without it, the entries the last version published go again (but not one now named with
+  a leading `.` or `_`); a first publish carries none, because an entry may be a private note.
+  `include` and `exclude` don't touch them. A change of a chosen entry is a new version. Files using
+  the library read them with [`context.list`](#context-entries); `library.list {assets: true}` names
+  them per library and, under `publishable.context`, marks what a publish would take.
 - **Enable**: `library.add {path}` / `library.remove {id}` (id, name or path) / `library.list
   {assets?}` (versions, pending updates, errors; with `assets: true` each library's components,
   styles, variable collections (with their modes) and variables, and what this file can publish). Libraries are read read-only with size limits, and read
@@ -1582,7 +1777,7 @@ A file kept on a `reissbrett-server` ([`server.md`](server.md#team-libraries)) c
 other files use through one of its share links. Each call waits for the server (a few seconds at
 most when it can't be reached).
 
-- `library.publishToServer {server?, key?, description?, include?, exclude?}` publishes the active
+- `library.publishToServer {server?, key?, description?, include?, exclude?, context?}` publishes the active
   document's library as the next version of the one the server keeps under the file (selection and
   per-asset versions as `library.publish`, following the server's version): `server` is an edit
   link of the file, or omit it while the document is in a live session on a server with edit
@@ -1656,6 +1851,32 @@ most when it can't be reached).
   instances keep the values they have; an edit inside an instance is that instance's value.
 - `component.pushChanges {id?}` copies the instance's overrides into its main (from a layer of a
   nested instance too: always into the outer instance's main).
+
+### Editing variants together
+
+- `select.matchingVariants` (Q in a design file; on a board Q stays the sticky tool) selects the
+  layers like the selected ones in the other variants of their set, so they can be checked before
+  an edit. It is refused unless the first selected layer is inside a variant.
+- **Which layers match**, for the selection and for the mode: the layer of the same type at the
+  same name path (names from the variant down, and the place among layers of the same name). A text
+  still named by its characters is paired by its text style and place in its parent, whatever it
+  reads; a variant that styles it otherwise (another size) matches the text of the same name.
+  A variant without such a layer is left alone.
+- `component.multiEditVariants {on?}` (Alt+Shift+Cmd/Ctrl+M, Object menu) turns the mode on for
+  this file's window; it is not saved. While it is on, an edit to a layer inside a variant also
+  goes to its counterparts, in the same undo step: commands (`node.set`, fills, strokes, effects,
+  styles, variable bindings, alignment, nudging), canvas drags and handles, and typing.
+- **Only what changed** goes over, where the counterpart has that field. Moves are relative. New
+  characters are typed into each counterpart's own styled text. Inside an instance a counterpart
+  takes what an instance can override.
+- **What stays in its variant**: formatting a range, the selected characters or the caret's style
+  run; adding, removing, reordering, grouping, detaching or swapping layers; instance property
+  values; prototype interactions, annotations and code connections; and component, style,
+  variable, library and file management.
+- **The variant frames themselves** are not changed together (their fill or padding often is what
+  tells them apart): select several variants to edit them at once.
+- One-shot CLI calls each start with the mode off; turn it on in the same batch or script as the
+  edits.
 
 ### Swapping instances
 
@@ -1981,12 +2202,28 @@ returning keep `id`, title and text, and each is one undo step. When the page or
 deleted the entry reads as `rail` with `detached: true` (and `boundTo`) and is kept; undoing the delete
 brings the card back. `context.show {id}` switches to the card's page and centres it.
 
+A card is 440×198 screen points until `context.resize {id, width?, height?}` gives it another size
+(kept within 240×160 and 1200×1000; one undo step; in the app the right and bottom edges and the
+corner grip). The size belongs to the entry, so placing, linking and returning it to the rail keep it,
+and an entry on a canvas reports it as `width` and `height`.
+
 `context.get {id}` returns one entry with its whole Markdown text. `context.list {placement?, page?,
 node?, query?, full?}` returns `{entries}` with a text preview (the whole text with `full`): `page`
 lists a page's cards, free and bound; `node` answers "what applies to this layer": the document-wide
 entries, those bound to the layer and those bound to its ancestors, each with a `relation`
 (`document`, `target` or `ancestor`). The same data is the resources `figcraft://context`,
 `figcraft://context/{id}` and `figcraft://context/node/{id}`.
+
+**Library guidelines.** The entries that the file's enabled libraries published come in the same
+answer, apart from the file's own: `libraryEntries: [{id, contextId, source: "library", library:
+{id, name, version}, name, title, preview | markdown}]`. `id` is `<library id>/<entry id>`, which
+`context.get` and `figcraft://context/{library id}/{entry id}` read; `contextId` is the entry's id
+in the library file. They apply to the whole document (with `node` their `relation` is `library`;
+`placement` and `page` leave them out). They are read from the library as it is now, so a new
+publish or a withdrawn entry shows without accepting updates, and this file keeps no copy: they
+can't be edited, linked or placed. A library that can't be read is named in `unavailable: [{library,
+error}]`. A team library's server is asked only when the library was added or checked on this
+computer (`library.check`).
 
 Entries are saved in the file (`document.json`, key `context`, a block `{version, entries}`; absent
 when there are none) and reopen with the same ids, text and placement (see
@@ -2041,7 +2278,71 @@ what the layer holds. It writes nothing: the layers keep their own values, and t
 the rules of `node.set`. `file.export`, `file.exportSvg` and `file.exportLayers` take `motionClip` (an
 id or name; the file's only clip when there is just one) and `motionTime` (ms, default 0) for a **still
 frame** of that moment and report it as `motion: {clip, name, time, still: true}`. The CLI has
-`--motion-time` and `--motion-clip` for `export` and `render`. Nothing here plays the animation.
+`--motion-time` and `--motion-clip` for `export` and `render`. None of these animate; `motion.export`
+does.
+
+#### Exporting the animation
+
+`motion.export {format, clip?, ids?, path?}` writes one clip (`format`: `json`, `css`, `svg`, `gif`, `mp4` or `webm`), as the file `path` or as base64 `data`
+(`format` may come from the extension of `path`). It does not change the document, and it is the same
+command the Export dialog, the CLI (`reissbrett-cli run`) and MCP (`run_command`) use. The result is
+`{format, clip, layers, warnings, bytes, path | data}`: `layers` counts the animated layers and
+`warnings` says what was left out or approximated. When nothing would animate (no clip, no live
+track, or only values the layers already have) the call is refused with the reason instead of writing a
+still file. `clip` is needed when the file has several.
+
+- **`json`** is the data itself: a versioned file (`"format": "reissbrett.motion", "version": 1`),
+  described by [`schemas/motion-1.schema.json`](schemas/motion-1.schema.json). Per layer and property:
+  the keyframes with times in ms, the values (px, degrees counter-clockwise, opacity 0 to 1, sRGB
+  colours), the easing as CSS writes it, and the layer's own value as `base`. A property without a track
+  is not listed and keeps the layer's value. Tracks that are not live (deleted layer, property this
+  version doesn't know or the layer doesn't have, no keyframes) are left out and named in `warnings`.
+  `ids` limits it to those layers and what is inside them.
+- **`css`** is one `@keyframes` rule per layer and property and one class rule per layer. The class
+  names are those of the HTML code of the same layers (`inspect.code`, `dev.screen` with
+  `framework: "html"`) with the layer's top-level frame (or `ids`) as the root. Position and turn are
+  written as `translate` and `rotate` on top of that code's `left`, `top` and `transform`; the rest as
+  `width`, `height`, `border-radius`, `opacity`, `font-size` and `color` or `background-color` (as
+  `oklab()`, so colours mix as on the canvas). Easing is `animation-timing-function` where the value
+  follows one curve, else steps of 1/60 s (for example the position of a layer turning about its
+  centre). Only layers with tracks are written: layers that auto layout or constraints move along are
+  named in `warnings`, as are a vector's fill and corner radius (the code draws it as an image).
+- **`svg`** is an SVG of `ids` (default: the top layers of the current page) as the clip starts, animated
+  with SMIL: transforms for position and turn, `opacity`, and the shapes' `d`, `fill` and
+  `fill-opacity` for size, corner radius, colour and text size, including what auto layout and
+  constraints make of them. A viewer without SMIL (and a design tool importing the file) shows the
+  first frame. The picture is as large as the layers at any point of the clip. SMIL has no overshoot
+  and no `steps()`, so those are written as keys, and an outline follows its curve to within half a
+  pixel. Effects the SVG export draws as images, gradient and
+  image fills and spread shadows keep their size from the start (`warnings` says when), and with
+  `svgOutlineText: false` live text does not change size. The other SVG options of `file.export` apply.
+
+**GIF and video.** `gif`, `mp4` (H.264) and `webm` (VP9) draw one layer, usually a frame, as the
+canvas shows it at each frame's time. `ids` names it; without `ids` it is the only top-level layer of
+a page that holds something the clip animates (of the current page, when it has one), and with
+several the call is refused and names them.
+
+| Param | Meaning |
+|---|---|
+| `fps` | frames a second: GIF 1 to 50 (default 25; players slow down faster ones), MP4 and WebM 1 to 60 (default 30) |
+| `quality` | 1 to 100, default 80: how hard the video is compressed; for a GIF, how closely the colours are sampled |
+| `loop` | GIF only: repeat or play once; default as the clip does |
+| `scale` | the size, 1 by default |
+
+The result is `{format, clip, frame: {id, name}, frames, fps, width, height, warnings, bytes, path | data}`
+(a GIF also says `loop`). The picture is as large as the layer at any point of the clip. What repeats
+(a GIF with `loop`, a video of a looping clip) stops one frame short of the end, which is the start
+again; what plays once shows the end state in its last frame. A video has no sound and no
+transparency (see-through parts show over white, and `warnings` says so), and an odd width or height
+is coded one pixel larger. A GIF's pixels are opaque or clear.
+
+Refused before anything is drawn or written: more than 3600 frames (GIF 1000), more than 2 billion
+pixels over all frames (GIF 256 million), a side over 8192 px, and a size and rate H.264 has no level
+for. A clip that leaves every frame alike is refused too. The file is written whole or not at all.
+In the desktop app, an export from the dialog or the control channel runs on its own thread, with a
+progress card and a Cancel button, and one at a time; `batch` and the CLI wait for it. A control
+request is answered when the file is done: give a long export a `timeoutMs`, or the transport stops
+waiting after 60 s while the export goes on. The browser version has no encoders and says so.
 
 **Deleted layers.** A track whose layer is deleted is kept and reads `state: "orphaned"` (the other
 states are `live`, `unsupported` for a property or value this build doesn't know and `inapplicable`,
@@ -2054,7 +2355,7 @@ there are none), a file without them is unchanged, and they reopen with the same
 each change is one undo step; a peer of an older build that doesn't read them gets the rest of every
 batch.
 
-What a format without motion drops: SVG, PDF, Android Vector Drawable, PNG, JPG, WebP, `.fig` and
+What a format without motion drops: the still SVG of `file.export`, PDF, Android Vector Drawable, PNG, JPG, WebP, `.fig` and
 Penpot exports hold the layers at rest, and so does a compatibility copy
 (`file.saveCopy {compat: true}`, also in its versions and branches). `motion.loss` lists the clips
 they leave out, and the results of those exports and of the compatibility copy carry the same list as
@@ -2065,7 +2366,8 @@ they leave out, and the results of those exports and of the compatibility copy c
 
 Named snapshots of the document, kept in the `.figcraft` file (they persist once the file is saved;
 a new, renamed or deleted version marks the file as changed). Driven with `run_command`:
-`file.saveVersion {name?, description?}` (returns `{id, index, name, description, time}`; untitled
+`file.saveVersion {name?, description?}` (returns `{id, index, name, description, time}`, in a
+joined shared file also `note`; untitled
 versions are named "Version N"), `version.list` (oldest first; `time` is Unix seconds),
 `version.restore {id | index}` (replaces the design with the version as one undo step; the file
 name and the comments stay, comments on layers the version lacks staying where they were, and the
@@ -2074,7 +2376,9 @@ design it replaces is first kept as an autosave unless a version of it was just 
 `version.delete {id | index}` and
 `version.duplicate {id | index}` (opens the version as a new document tab).
 `version.preview {id | index}` shows a version in place of the document, read-only: edits, undo and
-gestures are refused until `version.restore` keeps it or `version.exitPreview` goes back. Saving,
+gestures are refused until `version.restore` keeps it or `version.exitPreview` goes back. Going on
+to another version keeps the page and view you are looking at (a version without that page shows one
+it has); going back to the current version restores its page, selection, centre and zoom. Saving,
 closing or saving a version ends the preview first, and `version.list` marks the shown version
 `previewing`. Indexes are validated
 (a negative or out-of-range index is an error). A file keeps at most 100 versions.
@@ -3036,7 +3340,7 @@ A name a tool or command doesn't take (`run_command {args}` for `params`, a step
 | `prototype_flow` | `screens` (comma-separated), `transition` |
 | `fix_comments` | `page` (default "all"), `auto_resolve` (default "yes"), `author` (default "AI") |
 | `watch_comments` | `minutes` (default 5) |
-| `implement_design` | `destination`: where it goes in the code (default: ask if it isn't clear) |
+| `implement_design` | `destination`: where it goes in the code (default: ask if it isn't clear); `framework`, `styling`: what to write (default: what the project uses) |
 
 Each returns a step-by-step plan naming the exact tools and commands to use and how to verify.
 

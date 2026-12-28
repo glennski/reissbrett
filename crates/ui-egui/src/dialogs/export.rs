@@ -95,8 +95,52 @@ fn motion_notice_text(doc: &reissbrett_doc::Document) -> Option<&'static str> {
     (!doc.motion.is_empty()).then(|| tr("This file's motion clips are left out of these exports, which show the layers as they are at rest."))
 }
 
+/// Write clip `clip` with `motion.export` as `format`, through a save dialog (or a download), and say
+/// what it left out. SVG draws `selection` (empty: the current page); CSS and JSON take the clip.
+fn save_motion(app: &mut FigApp, format: &'static str, clip: u64, name: &str, selection: Vec<reissbrett_doc::NodeId>) {
+    let file = format!("{}.{format}", reissbrett_engine::cmd::file::safe_file_name(name));
+    let mut params = json!({"format": format, "clip": clip});
+    if format == "svg" && !selection.is_empty() {
+        params["ids"] = json!(selection);
+    }
+    if app.services.downloads() {
+        if let Some(r) = app.run("motion.export", params)
+            && app.download(&file, &r)
+        {
+            app.toast(motion_exported(&file, &r));
+        }
+        return;
+    }
+    app.pick_save(tr("Export"), &file, &[format], move |app, p| {
+        params["path"] = json!(p.to_string_lossy());
+        if let Some(r) = app.run("motion.export", params) {
+            let name = p.file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_default();
+            app.toast(motion_exported(&name, &r));
+        }
+    });
+}
+
+/// The toast of a motion export: the file, and the first things it left out or approximated.
+pub(crate) fn motion_exported(file: &str, result: &Value) -> String {
+    let message = trf("Exported {name}", &[("name", &file)]);
+    let notes: Vec<&str> = result["warnings"].as_array().into_iter().flatten().filter_map(Value::as_str).take(3).collect();
+    if notes.is_empty() {
+        return message;
+    }
+    trf("{message}. {note}", &[("message", &message), ("note", &notes.join(" · "))])
+}
+
+/// The motion export formats the Export dialog offers: the command's `format` and its row.
+const MOTION_FORMATS: [(&str, &str); 3] =
+    [("svg", tr_noop("Animated SVG")), ("css", tr_noop("CSS keyframes")), ("json", tr_noop("Motion data (JSON)"))];
+
 /// What the Export dialog was asked to do.
 enum ExportChoice {
+    /// A motion clip in one of [`MOTION_FORMATS`].
+    Motion(&'static str, u64),
+    /// A motion clip drawn frame by frame (one of [`VIDEO_FORMATS`]), at a rate, a quality and
+    /// whether a GIF repeats.
+    Frames(&'static str, u64, (u32, u8, bool)),
     /// Every layer with export settings, with those settings.
     Layers,
     /// The layers together as one file.
@@ -114,6 +158,42 @@ const APP_LAYOUTS: [(&str, &str, &str); 3] = [
     ("android", tr_noop("Android: mdpi to xxxhdpi"), tr_noop("drawable-mdpi/ to drawable-xxxhdpi/, at 1x, 1.5x, 2x, 3x and 4x")),
 ];
 
+/// The formats that draw a frame of the clip at its times.
+const VIDEO_FORMATS: [(&str, &str); 3] = [("gif", tr_noop("GIF")), ("mp4", tr_noop("MP4 video")), ("webm", tr_noop("WebM video"))];
+const FRAME_RATES: [u32; 7] = [10, 15, 24, 25, 30, 50, 60];
+
+/// The frame rate, quality and GIF repeat of [`VIDEO_FORMATS`] (kept while the app runs); a GIF
+/// repeats as the clip does (`repeats`) until it is chosen.
+fn frame_options(ui: &mut egui::Ui, ctx: &Context, t: &Tokens, repeats: bool) -> (u32, u8, bool) {
+    let [rate_id, quality_id, repeat_id] = ["fps", "quality", "repeat"].map(|k| egui::Id::unique(("export_dialog_motion", k)));
+    let mut fps: u32 = ctx.data(|d| d.get_temp(rate_id)).unwrap_or(30);
+    let quality: u8 = ctx.data(|d| d.get_temp(quality_id)).unwrap_or(80);
+    let repeat: bool = ctx.data(|d| d.get_temp(repeat_id)).unwrap_or(repeats);
+    let caption = |ui: &mut egui::Ui, s: &str| {
+        ui.label(RichText::new(s).font(regular(11.0)).color(t.text_secondary));
+    };
+    let rate = |n: u32| trf("{n} fps", &[("n", &n)]);
+    caption(ui, tr("Frame rate"));
+    let resp = egui::ComboBox::from_id_salt(rate_id).width(300.0).selected_text(rate(fps)).show_ui(ui, |ui| {
+        for n in FRAME_RATES {
+            if ui.selectable_label(n == fps, rate(n)).clicked() {
+                fps = n;
+                ctx.data_mut(|d| d.insert_temp(rate_id, n));
+            }
+        }
+    });
+    crate::a11y::combo(&resp.response, tr("Frame rate"), &rate(fps), crate::a11y::menu_open(&resp.response));
+    caption(ui, tr("Animation quality"));
+    if let Some(q) = quality_field(ui, egui::Id::unique("export_dialog_motion_quality_field"), quality, tr("Animation quality")) {
+        ctx.data_mut(|d| d.insert_temp(quality_id, q));
+    }
+    if crate::widgets::checkbox(ui, repeat, tr("Repeat the GIF")) {
+        ctx.data_mut(|d| d.insert_temp(repeat_id, !repeat));
+    }
+    ui.add_space(4.0);
+    (fps, quality, repeat)
+}
+
 /// The Export dialog: the layers' own export settings when they have some, and one-off presets for
 /// the selection (or the page) as one file.
 pub(super) fn export_dialog(app: &mut FigApp, ctx: &Context) {
@@ -126,6 +206,11 @@ pub(super) fn export_dialog(app: &mut FigApp, ctx: &Context) {
     };
     let (doc, page) = (ds.doc.clone(), ds.page);
     let ids = if sel.is_empty() { doc.node(page).map(|p| p.children.clone()).unwrap_or_default() } else { sel.clone() };
+    // The clip the Animation rows export (kept while the app runs).
+    let clip_id = egui::Id::unique("export_dialog_motion_clip");
+    let clip = ctx.data(|d| d.get_temp::<u64>(clip_id)).and_then(|c| doc.motion_clip(c)).or_else(|| doc.motion.first());
+    let clip = clip.map(|c| (c.id, c.name.clone()));
+    let selection = sel.clone();
     // With nothing selected, every layer on the page that has export settings.
     let with_settings = if sel.is_empty() { exportable_layers(&doc, page) } else { sel };
     let jobs = export_jobs(&doc, &with_settings);
@@ -228,6 +313,45 @@ pub(super) fn export_dialog(app: &mut FigApp, ctx: &Context) {
                     _ => {}
                 }
             }
+            if let Some((id, name)) = &clip {
+                divider(ui);
+                caption(ui, tr("Animation"));
+                ui.add_space(4.0);
+                if doc.motion.len() > 1 {
+                    let resp = egui::ComboBox::from_id_salt(clip_id).width(300.0).selected_text(name).show_ui(ui, |ui| {
+                        for c in &doc.motion {
+                            if ui.selectable_label(c.id == *id, &c.name).clicked() {
+                                ctx.data_mut(|d| d.insert_temp(clip_id, c.id));
+                            }
+                        }
+                    });
+                    crate::a11y::combo(&resp.response, tr("Motion clip"), name, crate::a11y::menu_open(&resp.response));
+                    ui.add_space(4.0);
+                }
+                for (format, label) in MOTION_FORMATS {
+                    if row(ui, tr(label)) {
+                        choice = Some(ExportChoice::Motion(format, *id));
+                    }
+                }
+                let note = |ui: &mut egui::Ui, hint: &str| {
+                    let resp = ui.add(egui::Label::new(RichText::new(hint).font(regular(11.0)).color(t.text_secondary)).wrap());
+                    crate::a11y::label(&resp, hint);
+                };
+                note(ui, tr("SVG draws the selection, or else the page. CSS and JSON hold every layer the clip animates."));
+                ui.add_space(8.0);
+                if cfg!(target_arch = "wasm32") {
+                    note(ui, tr("GIF and video export need the desktop app."));
+                } else {
+                    let repeats = doc.motion_clip(*id).is_some_and(|c| c.looping);
+                    let options = frame_options(ui, ctx, &t, repeats);
+                    for (format, label) in VIDEO_FORMATS {
+                        if row(ui, tr(label)) {
+                            choice = Some(ExportChoice::Frames(format, *id, options));
+                        }
+                    }
+                    note(ui, tr("GIF and video draw the selected layer, or else the one frame that moves."));
+                }
+            }
             divider(ui);
             caption(ui, &trn("{n} layers as PNGs in an app project's folders", ids.len(), &[]));
             ui.add_space(4.0);
@@ -250,11 +374,37 @@ pub(super) fn export_dialog(app: &mut FigApp, ctx: &Context) {
             // A .fig file has no place for the file's context entries: which ones are left out.
             let downloads = app.services.downloads();
             crate::context_panel::loss_notice(ui, &t, &doc, (!downloads).then_some(&mut app.ui.context.markdown_copy));
+            // The row the keyboard moved to comes into view.
+            let focused = ui.memory(|m| m.focused()).and_then(|id| ui.ctx().read_response(id));
+            if let Some(r) = focused
+                && r.layer_id == ui.layer_id()
+                && r.gained_focus()
+            {
+                r.scroll_to_me(None);
+            }
         });
     });
     let close = choice.is_some() || !open;
     match choice {
         Some(ExportChoice::Layers) => export_layers(app, &with_settings, false),
+        Some(ExportChoice::Frames(format, id, (fps, quality, repeat))) => {
+            let name = doc.motion_clip(id).map_or("motion", |c| c.name.as_str());
+            let file = format!("{}.{format}", reissbrett_engine::cmd::file::safe_file_name(name));
+            let mut params = json!({"format": format, "clip": id, "fps": fps, "quality": quality});
+            if format == "gif" {
+                // A GIF player slows down faster frame rates.
+                params["fps"] = json!(fps.min(50));
+                params["loop"] = json!(repeat);
+            }
+            if let [one] = selection.as_slice() {
+                params["ids"] = json!([one]);
+            }
+            crate::motion_export::save(app, params, file);
+        }
+        Some(ExportChoice::Motion(format, id)) => {
+            let name = doc.motion_clip(id).map_or("motion", |c| c.name.as_str());
+            save_motion(app, format, id, name, selection)
+        }
         Some(ExportChoice::Once(s)) if !ids.is_empty() => save_one(app, &ids, &s, &suggested_name(&doc, &ids, &s, "Export")),
         Some(ExportChoice::App(layout)) if !ids.is_empty() => export_files(app, json!({"ids": ids, "layout": layout})),
         Some(ExportChoice::Once(_) | ExportChoice::App(_)) => app.toast(tr("Nothing to export")),
@@ -276,6 +426,60 @@ mod tests {
         assert!(motion_notice_text(&doc).is_none(), "a file without clips has nothing to say");
         doc.motion.push(reissbrett_doc::MotionClip::new(doc.next_motion_id(), "Intro", 1000));
         assert!(motion_notice_text(&doc).is_some_and(|t| t.contains("motion clips")));
+    }
+
+    #[test]
+    fn the_export_dialog_offers_the_animation_of_a_file_with_motion_clips() {
+        let mut u = crate::layers_drag_tests::Ui::new(reissbrett_engine::Session::new());
+        u.ctx.enable_accesskit();
+        u.app.ui.export_preview = true;
+        let labels = |u: &mut crate::layers_drag_tests::Ui| {
+            let mut nodes = Vec::new();
+            for _ in 0..3 {
+                nodes = u.frame_output(vec![]).platform_output.accesskit_update.expect("an AccessKit update").nodes;
+            }
+            nodes.iter().filter_map(|(_, n)| n.label().map(str::to_string)).collect::<Vec<_>>()
+        };
+        assert!(!labels(&mut u).iter().any(|l| l == "Animated SVG"), "no clip, no animation rows");
+        u.app.session.execute("motion.clip.create", &json!({"name": "Intro"})).expect("a clip");
+        let shown = labels(&mut u);
+        for row in ["Animated SVG", "CSS keyframes", "Motion data (JSON)"] {
+            assert!(shown.iter().any(|l| l == row), "{row} in {shown:?}");
+        }
+
+        // Tab to a row and press Enter: the save dialog is asked for the clip's file.
+        let asked = Picker::default();
+        u.app.services = Box::new(asked.clone());
+        let key = |key| egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() };
+        let mut reached = false;
+        for _ in 0..80 {
+            u.frame(vec![key(egui::Key::Tab)]);
+            let tree = u.frame_output(vec![]).platform_output.accesskit_update.expect("an AccessKit update");
+            reached = tree.nodes.iter().any(|(id, n)| *id == tree.focus && n.label() == Some("CSS keyframes"));
+            if reached {
+                break;
+            }
+        }
+        assert!(reached, "Tab reaches the animation rows");
+        // The rows are past the dialog's fold: the keyboard brings the one it is on into view.
+        for _ in 0..30 {
+            u.frame(vec![]);
+        }
+        let row = u.ctx.memory(|m| m.focused()).and_then(|id| u.ctx.read_response(id)).expect("the focused row");
+        assert!(row.interact_rect.height() >= row.rect.height() - 0.5, "out of view: {:?} of {:?}", row.interact_rect, row.rect);
+        u.frame(vec![key(egui::Key::Enter)]);
+        assert_eq!(*asked.0.lock().unwrap(), ["Intro.css"]);
+    }
+
+    /// Records the file names the save dialog is asked for, and picks none.
+    #[derive(Clone, Default)]
+    struct Picker(std::sync::Arc<std::sync::Mutex<Vec<String>>>);
+
+    impl crate::Services for Picker {
+        fn pick_save(&mut self, _title: &str, name: &str, _exts: &[&str]) -> crate::DialogFuture {
+            self.0.lock().unwrap().push(name.into());
+            Box::pin(std::future::ready(None))
+        }
     }
 
     fn doc_embedding(family: &str) -> reissbrett_doc::Document {

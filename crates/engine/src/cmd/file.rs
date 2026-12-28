@@ -28,6 +28,8 @@ pub(crate) use export::FORBIDDEN_FILE_NAME_CHARS;
 #[cfg(test)]
 use export::add_member;
 pub(super) use export::export_setting;
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) use export::quality_param;
 pub use export::{
     ExportJob, backdrop_layers, copy_png, drawn_layers, export_area, export_bytes, export_bytes_with, export_jobs, export_scale, exportable_layers,
     fig_bytes, frames_pdf, jobs_for, penpot_bytes, safe_file_name,
@@ -48,7 +50,7 @@ pub(crate) use save::save_ends_preview;
 pub use save::{FileSnapshot, file_bytes, file_bytes_at, thumbnail};
 use save::{color_profile, mark_saved, save, save_as, save_copy};
 pub use version::MAX_AUTOSAVES;
-pub(crate) use version::{add_version, keep_in_history, read_version, unique_id};
+pub(crate) use version::{SHARED_HAS_NO_VERSIONS, add_version, keep_in_history, read_version, unique_id};
 use version::{autosave, restore_version, save_version, version_index, version_json, version_list};
 
 /// A new file of `kind` in a tab of its own.

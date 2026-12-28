@@ -84,6 +84,10 @@ fn opening_a_file_naming_an_unknown_team_library_contacts_nothing() {
     for _ in 0..3 {
         s.refresh_server_libraries();
     }
+    // Nor does an agent reading the context, which names the library it couldn't read.
+    let context = s.execute("context.list", &json!({})).unwrap();
+    assert_eq!(context["unavailable"][0]["library"]["id"], "lib", "{context}");
+    assert!(!context.to_string().contains("per-file-secret"), "{context}");
     assert!(sent(&wire).is_empty(), "no connection attempt: {:?}", sent(&wire));
     assert!(!s.library_allowed(LINK));
     // You check it: now it is asked, and from then on by itself.

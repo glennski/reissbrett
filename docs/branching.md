@@ -1,9 +1,7 @@
 # Branching in Reißbrett
 
-This is how this fork works. It replaces upstream's habit of one branch and one pull request per
-change; everything else in [`AGENTS.md`](../AGENTS.md) (checks, tests, licences, one topic per commit
-series) still holds. `AGENTS.md` is a verbatim copy of upstream's standard and stays unedited, so the
-branch rules live here. Where `AGENTS.md` speaks of a pull request for each change, this file wins.
+The repository workflow in [`AGENTS.md`](../AGENTS.md) applies to maintainers and agents. This
+page records the version, branch, pull request and release procedures in full.
 
 The fork has one maintainer. The aim is one gate and one review point per **version**, not per change.
 **There is exactly one pull request per version: `X.Y.Z` → `main`, opened when the version is
@@ -23,14 +21,11 @@ The type comes first and the version second because git cannot hold both `0.20.0
 
 ## Order of work for a version
 
-The maintainer's order for every version, whichever it is. It decides **when** checks run, so where
-[`AGENTS.md`](../AGENTS.md) says to run the checks of a crate for each change (rule 33, "Checks"), this
-file wins: they run bundled, after the development, not per change.
+Run focused checks during development and the full checks for the version together.
 
-1. **Read every ticket of the version first** (all of them, with descriptions and comments).
-2. **Develop the code for all tickets** and **commit locally**. While developing, compile only
-   (`cargo fmt`, `cargo check -p <crate>`) and run just the targeted tests of the code you write.
-   No full test suite, no workspace clippy, no review per change. Nothing is pushed and no release is cut.
+1. **Read the tickets relevant to the work** and check the existing code and history.
+2. **Develop and commit locally** in small changes. Run `cargo fmt --all --check`,
+   `cargo check -p <crate>` and the affected tests. Use Web preview when browser feedback is needed.
 3. **Then test once, bundled** (`scripts/test/run.sh` runs all of it and reports each stage; see [`scripts/README.md`](../scripts/README.md)): `cargo fmt --check`, `cargo xtask layers`, `cargo xtask parity`,
    `cargo xtask assets`, `cargo clippy --workspace --all-targets`, `cargo test --workspace`, an
    independent review of the changes and, for UI work, a real run of the app with screenshots and
@@ -59,9 +54,9 @@ file wins: they run bundled, after the development, not per change.
 4. **Merge the sub-branch into `X.Y.Z` yourself** with a merge commit (`git merge --no-ff`) once it
    is done and compiles (the bundled checks run on the version branch afterwards), then delete it, locally and on GitHub if it was pushed. **There is no
    pull request for it.** A sub-branch that does not land is deleted unmerged, or kept local.
-5. **Check the version branch yourself, and run CI when it counts.** A push to `X.Y.Z` starts no
-   workflow: the bundled checks (step 2 and "Order of work") are the gate while you work, and each push
-   used to cost a full CI run. Continuous integration (`ci.yml`, `lockfile.yml`, `packaging-lint.yml`,
+5. **Run CI at the version gate.** Ordinary pushes to `X.Y.Z` do not start CI. For a browser
+   build, start [Web preview](../packaging/web/README.md#development-preview) on demand.
+   Continuous integration (`ci.yml`, `lockfile.yml`, `packaging-lint.yml`,
    `sonarcloud.yml`) runs on the version's pull request, on pushes to `main`, and when started by
    hand. Start it by hand before a prerelease, since its tag points at the branch tip:
    `gh workflow run ci.yml --ref X.Y.Z`, then `gh run list --branch X.Y.Z`. In `ci.yml` formatting and
@@ -97,14 +92,6 @@ release exists (draft or published), start
 version (`gh workflow run prerelease-macos.yml --ref 0.20.0 -f version=0.20.0-rc.1`). It attaches the
 macOS files and their checksums to that release. If the branch has moved on since, it refuses; cut the
 next release candidate instead.
-
-## Agents
-
-An agent commits on the version branch as described and runs the bundled checks of "Order of work" before it pushes (not a full test run per change). It
-puts a major change on a `<type>/X.Y.Z/<topic>` sub-branch and merges it into the version branch
-itself; it never opens a pull request for it. It asks before it opens the version's pull request,
-merges a version into `main`, deletes a branch that was not its own sub-branch, or starts a release,
-unless the maintainer has given a standing permission for that step.
 
 ## Deleting
 

@@ -17,6 +17,7 @@ this code; the upstream history is part of this repository. Both are MIT OR Apac
 | Icon and wordmarks | ArtCraft's | own artwork ([`reissbrett_brand/`](reissbrett_brand/), [`assets/app-icon/`](../assets/app-icon/)) |
 | Releases | signed and notarized, from `storytold/figcraft` | unsigned releases and prereleases, from [`prerelease.yml`](../.github/workflows/prerelease.yml) |
 | Server image | `ghcr.io/storytold/figcraft-server` | `ghcr.io/glennski/reissbrett-server` |
+| Development workflow | Shared Craft standards | Repository-specific rules in [`AGENTS.md`](../AGENTS.md) |
 
 ## What stays compatible
 
@@ -29,7 +30,6 @@ this code; the upstream history is part of this repository. Both are MIT OR Apac
 ## What is still upstream's
 
 - The default sharing server `collab.craftapps.dev` ([`online-sharing-terms.md`](online-sharing-terms.md)).
-- The rules for contributors and agents in [`AGENTS.md`](../AGENTS.md), a copy of upstream's standard.
 - The names ArtCraft and FigCraft; they are not covered by the licence.
 
 ## Following upstream

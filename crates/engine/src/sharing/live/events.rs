@@ -461,6 +461,7 @@ impl Session {
         live.client = Some(client);
         live.deferred.clear();
         live.stranded = None;
+        live.resuming = false;
         self.live.send(id, merged);
     }
 
@@ -503,10 +504,24 @@ impl Session {
     /// Join session `id` again in its tab (see [`Live::strand`]): nothing is needed from the
     /// connection that was lost.
     pub(super) fn live_rejoin(&mut self, cmd: &str, id: SessionId) -> Result<()> {
+        let was_paused = self.live.sessions.get(&id).is_some_and(Live::paused);
+        let joined = self.live_rejoin_now(cmd, id);
+        // A paused session that can't be joined again says so (and offers to try again) instead of
+        // waiting for ever.
+        if let (Err(e), true) = (&joined, was_paused)
+            && let Some(live) = self.live.sessions.get_mut(&id)
+        {
+            live.status = Status::Failed { reason: e.to_string() };
+        }
+        joined
+    }
+
+    fn live_rejoin_now(&mut self, cmd: &str, id: SessionId) -> Result<()> {
         let name = display_name(&self.prefs);
         let Some((link, resume)) = self.live.sessions.get(&id).and_then(|l| l.stranded.as_ref()).map(|s| (s.link.clone(), s.resume)) else {
             return Err(crate::bad(cmd, "this file has no live session to join again"));
         };
+        let was_paused = self.live.sessions.get(&id).is_some_and(Live::paused);
         self.live.leave(id);
         if let Some(why) = crate::file_access::network_refused() {
             return Err(EngineError::Disabled(cmd.to_string(), why));
@@ -517,6 +532,34 @@ impl Session {
         net.join_resuming(id, &link, &name, Some(Resume { seq: u64::MAX, ..resume })).map_err(|e| crate::bad(cmd, e))?;
         if let Some(live) = self.live.sessions.get_mut(&id) {
             live.status = Status::Connecting;
+            live.resuming = was_paused;
+        }
+        Ok(())
+    }
+
+    /// Leave session `id` while nobody looks at its file: what was sent is confirmed first, the tab
+    /// keeps the file as it is, and the server lets go of what it held for the session. Showing the
+    /// file again joins it (`collab.reconnect`, what the app does itself), and what others changed
+    /// meanwhile arrives then. Refused (nothing changes) while edits are still on their way or the
+    /// session isn't one this app joined.
+    pub(super) fn live_pause(&mut self, cmd: &str, id: SessionId) -> Result<()> {
+        let Some(live) = self.live.sessions.get(&id) else { return Err(crate::bad(cmd, "there is no such live session")) };
+        if live.status != Status::Live || !live.pausable() || live.client.is_none() {
+            return Err(crate::bad(cmd, "only a live session this app joined can be paused"));
+        }
+        let Some(uid) = live.doc_uid else { return Err(crate::bad(cmd, "this session has no file open")) };
+        self.live_edit(uid, None);
+        let Some(live) = self.live.sessions.get(&id) else { return Err(crate::bad(cmd, "the live session ended")) };
+        let sent = live.client.as_ref().is_some_and(|c| c.pending() == 0);
+        let current =
+            live.hold == 0 && self.docs.iter().find(|d| d.uid == uid).is_some_and(|d| live.synced.as_ref().is_some_and(|s| Arc::ptr_eq(s, &d.doc)));
+        if !sent || !current {
+            return Err(crate::bad(cmd, "the changes made here are still being sent; try again in a moment"));
+        }
+        self.live.leave(id);
+        if let Some(live) = self.live.sessions.get_mut(&id) {
+            live.strand();
+            live.status = Status::Paused;
         }
         Ok(())
     }
@@ -543,6 +586,12 @@ impl Session {
             None if live.status.active() && live.role() != Some(Role::Host) && !live.disconnected() => Some(PUBLISHING),
             None => None,
         }
+    }
+
+    /// Whether document `uid` is a shared file this session joined. Its version history is not
+    /// part of what is shared: a version saved here stays in this tab.
+    pub(crate) fn joined_as_guest(&self, uid: u64) -> bool {
+        self.live.doc(uid).is_some_and(|l| l.role() == Some(Role::Guest))
     }
 
     /// Where live document `uid` stands: the number of the last server batch it applied and what its

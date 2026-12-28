@@ -57,13 +57,32 @@ struct LayoutCache {
 
 /// Layouts kept before the cache starts over (a page of distinct texts stays cached while it
 /// renders, pans and zooms).
-const LAYOUT_CACHE_MAX: usize = 4_096;
+fn layout_cache_max() -> usize {
+    reissbrett_doc::budgets::text_layouts()
+}
 /// Entries per fingerprint (texts that compare unequal to themselves, e.g. NaN sizes, can't pile up).
 const BUCKET_MAX: usize = 8;
 
 fn layout_cache() -> &'static std::sync::Mutex<LayoutCache> {
     static C: std::sync::OnceLock<std::sync::Mutex<LayoutCache>> = std::sync::OnceLock::new();
     C.get_or_init(Default::default)
+}
+
+/// What the text engine keeps in memory (for an operator's memory report).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Memory {
+    /// Layouts in the cache.
+    pub layouts: usize,
+    /// Faces in the font database, and the heap bytes of their files.
+    pub faces: usize,
+    pub font_bytes: u64,
+}
+
+/// What the text engine keeps now.
+pub fn memory() -> Memory {
+    let layouts = layout_cache().lock().unwrap_or_else(std::sync::PoisonError::into_inner).len;
+    let (faces, font_bytes) = fontdb::loaded_faces();
+    Memory { layouts, faces, font_bytes }
 }
 
 static LAYOUT_GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -122,7 +141,7 @@ fn store_layout(
     if layout_generation() != started {
         return l;
     }
-    if c.len >= LAYOUT_CACHE_MAX {
+    if c.len >= layout_cache_max() {
         *c = LayoutCache::default();
     }
     let bucket = c.buckets.entry(key).or_default();

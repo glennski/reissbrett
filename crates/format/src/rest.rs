@@ -47,7 +47,7 @@ mod text;
 mod text_position_tests;
 mod variables;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use reissbrett_doc::color::{Paint, PaintKind};
@@ -414,6 +414,9 @@ pub(crate) struct Ctx<'a> {
     /// The ids of the styles imported so far (`doc.styles` is a Vec: a lookup per reference
     /// would be quadratic in a document with many distinct references).
     style_ids: BTreeSet<String>,
+    /// Where `doc.styles` holds the file's own definitions (`styleDefinitions`): text runs take
+    /// their values from them.
+    defined_styles: BTreeMap<String, usize>,
     /// Instances (imported as frames until their main is resolved) with their JSON.
     instances: Vec<(NodeId, &'a Value)>,
     /// `SLOT` layers (imported as frames until their slot property is resolved) with their JSON.
@@ -463,6 +466,7 @@ impl<'a> Ctx<'a> {
             set_meta: BTreeMap::new(),
             style_meta: BTreeMap::new(),
             style_ids: BTreeSet::new(),
+            defined_styles: BTreeMap::new(),
             instances: Vec::new(),
             slots: Vec::new(),
             slot_defaults: BTreeMap::new(),
@@ -998,6 +1002,10 @@ impl<'a> Ctx<'a> {
         }
     }
 
+    fn defined_style(&self, id: &str) -> Option<&Style> {
+        self.defined_styles.get(id).and_then(|&i| self.doc.styles.get(i))
+    }
+
     /// Shared styles with their values (`styleDefinitions`, written by the `.fig` import: a list of
     /// `{id, name, description, styleType, node}`, the node being a layer that shows the style), in
     /// the file's order. Layers then link to them; styles that no layer uses come across too.
@@ -1044,6 +1052,7 @@ impl<'a> Ctx<'a> {
             self.bindings(&mut sample, node);
             let bound = sample.bound.iter().filter_map(|(k, v)| Some((style_binding(slot, k)?, v.clone()))).collect();
             self.style_ids.insert(id.to_string());
+            self.defined_styles.insert(id.to_string(), self.doc.styles.len());
             self.doc.styles.push(Style { id: id.to_string(), name, description, kind, bound });
         }
     }
@@ -1075,6 +1084,13 @@ impl<'a> Ctx<'a> {
             let description = meta.and_then(|m| text(m, "description")).map(|s| clip_str(s).to_string()).unwrap_or_default();
             self.style_ids.insert(sid.to_string());
             self.doc.styles.push(Style { id: sid.to_string(), name, description, kind, bound: BTreeMap::new() });
+        }
+        // Text whose chars link different styles (or some none) has no style as a layer.
+        if self.fig_sources.is_some()
+            && let Some(t) = n.kind.text()
+            && !t.runs.is_empty()
+        {
+            n.styles.text = t.text_style_link().flatten().map(str::to_owned);
         }
     }
 
@@ -1341,15 +1357,16 @@ impl<'a> Ctx<'a> {
         let owner = |doc: &Document, id: NodeId| {
             doc.ancestors(id).into_iter().find(|a| doc.node(*a).is_some_and(|n| matches!(n.kind, NodeKind::Component { .. })))
         };
-        let mut uses: BTreeMap<NodeId, BTreeSet<NodeId>> = BTreeMap::new();
+        let mut uses: HashMap<NodeId, Vec<NodeId>> = HashMap::new();
         for (inst, c, _) in &links {
             if let Some(o) = owner(&self.doc, *inst) {
-                uses.entry(o).or_default().insert(*c);
+                uses.entry(o).or_default().push(*c);
             }
         }
+        let groups = cycle_groups(&uses);
         let mut linked = Vec::new();
         for (inst, c, j) in links {
-            if owner(&self.doc, inst).is_some_and(|o| reaches(&uses, c, o)) {
+            if owner(&self.doc, inst).is_some_and(|o| groups.get(&o).is_some_and(|g| groups.get(&c) == Some(g))) {
                 self.warn("instances that would nest a component inside itself were imported as frames");
                 continue;
             }
@@ -1523,19 +1540,80 @@ fn short_prop_name(raw: &str) -> &str {
     }
 }
 
-/// Whether component `to` is reachable from component `from` through the instances inside them.
-fn reaches(uses: &BTreeMap<NodeId, BTreeSet<NodeId>>, from: NodeId, to: NodeId) -> bool {
-    let mut seen = BTreeSet::new();
-    let mut stack = vec![from];
-    while let Some(c) = stack.pop() {
-        if c == to {
-            return true;
+/// The strongly connected component of every component that takes part in `uses` (which component
+/// holds instances of which): a link from `o` to `c` lies on a cycle exactly when both share one.
+/// Tarjan's algorithm with its own work stack, so the graph is walked once, in linear time, and a
+/// long chain needs no deep recursion.
+fn cycle_groups(uses: &HashMap<NodeId, Vec<NodeId>>) -> HashMap<NodeId, usize> {
+    struct Walk<'g> {
+        uses: &'g HashMap<NodeId, Vec<NodeId>>,
+        index: HashMap<NodeId, usize>,
+        low: HashMap<NodeId, usize>,
+        on_stack: HashSet<NodeId>,
+        stack: Vec<NodeId>,
+        work: Vec<(NodeId, std::slice::Iter<'g, NodeId>)>,
+        group: HashMap<NodeId, usize>,
+        groups: usize,
+    }
+    impl Walk<'_> {
+        fn enter(&mut self, n: NodeId) {
+            let at = self.index.len();
+            self.index.insert(n, at);
+            self.low.insert(n, at);
+            self.stack.push(n);
+            self.on_stack.insert(n);
+            let used = self.uses.get(&n).map_or(&[][..], Vec::as_slice);
+            self.work.push((n, used.iter()));
         }
-        if seen.insert(c) {
-            stack.extend(uses.get(&c).into_iter().flatten().copied());
+        fn run(&mut self, start: NodeId) {
+            self.enter(start);
+            while let Some((n, used)) = self.work.last_mut() {
+                let n = *n;
+                if let Some(&m) = used.next() {
+                    if !self.index.contains_key(&m) {
+                        self.enter(m);
+                    } else if self.on_stack.contains(&m) {
+                        let m_index = self.index.get(&m).copied().unwrap_or(0);
+                        let low = self.low.get(&n).copied().unwrap_or(0);
+                        self.low.insert(n, low.min(m_index));
+                    }
+                    continue;
+                }
+                self.work.pop();
+                let low = self.low.get(&n).copied().unwrap_or(0);
+                if self.index.get(&n).copied() == Some(low) {
+                    while let Some(top) = self.stack.pop() {
+                        self.on_stack.remove(&top);
+                        self.group.insert(top, self.groups);
+                        if top == n {
+                            break;
+                        }
+                    }
+                    self.groups += 1;
+                }
+                if let Some((parent, _)) = self.work.last() {
+                    let parent_low = self.low.get(parent).copied().unwrap_or(0);
+                    self.low.insert(*parent, parent_low.min(low));
+                }
+            }
         }
     }
-    false
+    let mut walk = Walk {
+        uses,
+        index: HashMap::new(),
+        low: HashMap::new(),
+        on_stack: HashSet::new(),
+        stack: Vec::new(),
+        work: Vec::new(),
+        group: HashMap::new(),
+        groups: 0,
+    };
+    for n in uses.keys().copied() {
+        if !walk.index.contains_key(&n) {
+            walk.run(n);
+        }
+    }
+    walk.group
 }
 
 /// The override group of an overridden field name.

@@ -12,11 +12,13 @@ use reissbrett_color::{GradientKind, PaintKind};
 use reissbrett_doc::{Document, EffectKind, Node, NodeId, NodeKind, Sizing, StrokeAlign, TextAutoResize};
 use serde_json::{Map, Value, json};
 
+use super::design_compact;
+
 use crate::cmd::CommandSpec;
 use crate::cmd::component::describe_props;
 use crate::code_connect;
 use crate::codegen::CodeLang;
-use crate::inspect::{camel, node_json};
+use crate::inspect::{InspectOptions, camel, node_json};
 use crate::params::{get, num, string, targets};
 use crate::{Result, Session, bad, spec};
 
@@ -49,6 +51,19 @@ struct Used {
     placed: BTreeSet<NodeId>,
     /// Font families of the text layers placed, with their styles.
     fonts: BTreeMap<String, BTreeSet<String>>,
+    /// Layers to ask for to get the rest, the first [`MAX_REMAINING`] of them.
+    remaining: Vec<NodeId>,
+}
+
+/// Most layers named as still to be read.
+const MAX_REMAINING: usize = 100;
+
+impl Used {
+    fn remaining(&mut self, id: NodeId) {
+        if self.remaining.len() < MAX_REMAINING {
+            self.remaining.push(id);
+        }
+    }
 }
 
 /// `property` of a layer has no direct CSS equivalent, because `why`.
@@ -190,8 +205,18 @@ fn code(doc: &Document, id: NodeId) -> Vec<Value> {
         .collect()
 }
 
+/// How the layers are written.
+struct Want {
+    compact: bool,
+    /// Only these layer properties.
+    fields: Option<BTreeSet<String>>,
+    /// The sizes and positions layout worked out, and the absolute bounds among them.
+    derived: bool,
+    bounds: bool,
+}
+
 /// Layer `id` and, to `depth`, what's under it, while the cap holds.
-fn layer(doc: &Document, id: NodeId, depth: usize, cap: usize, used: &mut Used) -> Option<Value> {
+fn layer(doc: &Document, id: NodeId, depth: usize, cap: usize, want: &Want, used: &mut Used) -> Option<Value> {
     let n = doc.node(id)?;
     used.nodes += 1;
     used.placed.insert(id);
@@ -208,7 +233,30 @@ fn layer(doc: &Document, id: NodeId, depth: usize, cap: usize, used: &mut Used) 
             out.insert(key.into(), v);
         }
     }
-    let derived = split(doc, n, &mut explicit);
+    // What a frame is for and how far it is: said for screens and for whatever was marked.
+    let top = n.parent.and_then(|p| doc.node(p)).is_some_and(|p| matches!(p.kind, NodeKind::Page { .. } | NodeKind::Section { .. }));
+    if crate::implementation::can_mark(&n.kind) && (top || crate::implementation::mark_of(n).is_some()) {
+        out.insert("implementation".into(), json!(crate::implementation::of(doc, id)));
+        out.insert("devStatus".into(), serde_json::to_value(n.dev_status).unwrap_or(Value::Null));
+        explicit.remove("devStatus");
+    }
+    let mut derived = split(doc, n, &mut explicit);
+    if want.compact {
+        design_compact::effective_layout(n, &mut explicit);
+        // Where the layout puts a child follows from the settings around it.
+        derived.remove("x");
+        derived.remove("y");
+    }
+    if !want.bounds {
+        derived.remove("absoluteBounds");
+    }
+    if !want.derived {
+        derived.retain(|k, _| matches!(k.as_str(), "rotation" | "gridCell"));
+    }
+    if let Some(fields) = &want.fields {
+        explicit.retain(|k, _| fields.contains(k));
+        derived.retain(|k, _| fields.contains(k));
+    }
     let tokens = tokens(doc, n, used);
     let unsupported = limits(n);
     out.insert("explicit".into(), Value::Object(explicit));
@@ -239,6 +287,7 @@ fn layer(doc: &Document, id: NodeId, depth: usize, cap: usize, used: &mut Used) 
     }
     if depth == 0 {
         used.cut_by_depth = true;
+        used.remaining(id);
         out.insert("childCount".into(), json!(n.children.len()));
         return Some(Value::Object(out));
     }
@@ -246,9 +295,10 @@ fn layer(doc: &Document, id: NodeId, depth: usize, cap: usize, used: &mut Used) 
     for c in &n.children {
         if used.nodes >= cap {
             used.left_out += 1;
+            used.remaining(*c);
             continue;
         }
-        children.extend(layer(doc, *c, depth - 1, cap, used));
+        children.extend(layer(doc, *c, depth - 1, cap, want, used));
     }
     if children.len() < n.children.len() {
         out.insert("childCount".into(), json!(n.children.len()));
@@ -258,7 +308,7 @@ fn layer(doc: &Document, id: NodeId, depth: usize, cap: usize, used: &mut Used) 
 }
 
 /// A value as the panels show it: colours in hex.
-fn value_json(v: &reissbrett_doc::VariableValue) -> Value {
+pub(crate) fn value_json(v: &reissbrett_doc::VariableValue) -> Value {
     match v {
         reissbrett_doc::VariableValue::Color(c) => json!(c.to_css_hex()),
         reissbrett_doc::VariableValue::Number(n) => json!(n),
@@ -409,6 +459,41 @@ fn roots(s: &Session, p: &Value) -> Result<(&'static str, Vec<NodeId>)> {
     }
 }
 
+/// An on/off parameter.
+fn flag(p: &Value, key: &str, default: bool) -> Result<bool> {
+    match get(p, key) {
+        None | Some(Value::Null) => Ok(default),
+        Some(Value::Bool(v)) => Ok(*v),
+        Some(_) => Err(bad("inspect.designContext", format!("{key}: true or false"))),
+    }
+}
+
+/// How the request wants the layers, the modes it names and whether it wants alias chains.
+fn want(p: &Value) -> Result<(Want, Option<Vec<String>>, bool)> {
+    let cmd = "inspect.designContext";
+    let compact = flag(p, "compact", false)?;
+    let fields = match get(p, "fields") {
+        None | Some(Value::Null) => None,
+        Some(list) => {
+            InspectOptions::parse(&json!({"fields": list})).map_err(|e| bad(cmd, e))?;
+            Some(list.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect())
+        }
+    };
+    let modes = match get(p, "modes") {
+        None | Some(Value::Null) => None,
+        Some(Value::Array(list)) if !list.is_empty() && list.iter().all(Value::is_string) => {
+            Some(list.iter().filter_map(Value::as_str).map(str::to_string).collect())
+        }
+        Some(_) => return Err(bad(cmd, "modes: a list of mode names")),
+    };
+    let aliases = flag(p, "aliases", false)?;
+    if !compact && (modes.is_some() || aliases) {
+        return Err(bad(cmd, "modes and aliases go with compact: true; without it every mode is listed"));
+    }
+    let want = Want { compact, fields, derived: flag(p, "derived", true)?, bounds: flag(p, "absoluteBounds", !compact)? };
+    Ok((want, modes, aliases))
+}
+
 /// A whole-number parameter within `1..=max`.
 fn limit_param(p: &Value, key: &str, default: usize, max: usize) -> Result<usize> {
     match get(p, key) {
@@ -424,15 +509,31 @@ fn design_context(s: &mut Session, p: &Value) -> Result<Value> {
     let (source, ids) = roots(s, p)?;
     let depth = limit_param(p, "depth", DEFAULT_DEPTH, MAX_DEPTH)?;
     let cap = limit_param(p, "maxNodes", DEFAULT_NODES, MAX_NODES)?.max(1);
+    let (want, modes, aliases) = want(p)?;
     let doc = s.doc()?;
     let mut used = Used::default();
     let mut nodes = Vec::new();
     for id in &ids {
         if used.nodes >= cap {
             used.left_out += 1;
+            used.remaining(*id);
             continue;
         }
-        nodes.extend(layer(doc, *id, depth, cap, &mut used));
+        nodes.extend(layer(doc, *id, depth, cap, &want, &mut used));
+    }
+    let layers = used.nodes;
+    // A component two or more instances are built from is written once. Its layers count against
+    // no cap: each is in the tree already, once per instance.
+    let mut definitions = Map::new();
+    if want.compact {
+        for component in design_compact::repeated(doc, &nodes) {
+            if let Some(tree) = layer(doc, component, MAX_DEPTH, usize::MAX, &want, &mut used) {
+                definitions.insert(component.to_string(), design_compact::definition(tree));
+            }
+        }
+        for node in &mut nodes {
+            design_compact::reference(doc, node, &definitions);
+        }
     }
     // Only what the designer stated about other sizes; without it, the gap is named.
     let responsive = crate::responsive::context(doc, &ids);
@@ -440,20 +541,33 @@ fn design_context(s: &mut Session, p: &Value) -> Result<Value> {
     if responsive["explicit"] != true {
         missing.push(json!({"what": "responsive behaviour", "why": "the file stores no breakpoints: sizes are as designed here, and constraints, sizing and annotations are all it says about other widths"}));
     }
-    let (joined, complete) = referenced(doc, &used.variables, &used.styles, MAX_VARIABLES);
-    let variables = variables_json(doc, &joined, &mut missing);
+    let (mut joined, complete) = referenced(doc, &used.variables, &used.styles, MAX_VARIABLES);
+    let variables = if want.compact {
+        if !aliases {
+            // What an alias reads is already in the resolved value.
+            let styled = doc.styles.iter().filter(|st| used.styles.contains(&st.id)).flat_map(|st| st.bound.values());
+            let direct: BTreeSet<&String> = used.variables.iter().chain(styled).collect();
+            joined.retain(|id| direct.contains(id));
+        }
+        let sets = design_compact::mode_sets(doc, modes.as_deref(), &used.placed)?;
+        design_compact::variables(doc, &joined, &sets, aliases, &mut missing)
+    } else {
+        variables_json(doc, &joined, &mut missing)
+    };
     let styles = styles_json(doc, &used.styles, &mut missing);
     let components = components_json(doc, &used.components);
     let fonts = fonts(&used.fonts);
-    let page = doc.node(s.page()?).map(|n| n.name.clone());
+    // The page the layers are on (the first of them), not the page the workspace shows.
+    let page_id = ids.first().and_then(|i| doc.page_of(*i)).map_or_else(|| s.page(), Ok)?;
+    let page = doc.node(page_id).map(|n| n.name.clone());
     // The assets of the layers returned: a smaller tree means a smaller list.
     let found = crate::devinspect::assets(doc, &ids);
     let assets: Vec<&crate::devinspect::Asset> = found.iter().filter(|a| used.placed.contains(&a.id)).collect();
     let assets_left_out = found.len() - assets.len();
     let mut out = json!({
         "version": VERSION,
-        "document": {"name": doc.name, "page": {"id": s.page()?, "name": page}, "colorProfile": doc.color_profile.id()},
-        "target": {"source": source, "ids": ids, "layers": used.nodes},
+        "document": {"name": doc.name, "page": {"id": page_id, "name": page}, "colorProfile": doc.color_profile.id()},
+        "target": {"source": source, "ids": ids, "layers": layers},
         "nodes": nodes,
         "variables": variables,
         "styles": styles,
@@ -464,7 +578,13 @@ fn design_context(s: &mut Session, p: &Value) -> Result<Value> {
         "missing": missing,
     });
     if used.left_out > 0 || used.cut_by_depth {
-        out["truncated"] = json!({"layersLeftOut": used.left_out, "assetsLeftOut": assets_left_out, "depth": used.cut_by_depth, "maxNodes": cap, "hint": "call again with the ids of the parts you need"});
+        out["truncated"] = json!({"layersLeftOut": used.left_out, "assetsLeftOut": assets_left_out, "depth": used.cut_by_depth, "maxNodes": cap, "remaining": used.remaining, "hint": "call again with the ids of the parts you need (remaining lists the first of them)"});
+    }
+    if want.compact {
+        out["compact"] = design_compact::explanation(want.bounds, want.derived, aliases);
+        if !definitions.is_empty() {
+            out["definitions"] = Value::Object(definitions);
+        }
     }
     if !complete {
         out["truncated"]["variables"] =
@@ -477,7 +597,7 @@ pub fn specs() -> Vec<CommandSpec> {
     vec![spec!(
         "inspect.designContext",
         "Design context",
-        "{ids? | id? (those layers), scope?: selection|page|document (default the selection, or the page with nothing selected), depth? (default 32), maxNodes? (default 2000)}  everything needed to build them, in one read  → {version, document, target {source, ids, layers}, nodes [{id, name, type, explicit, derived?, tokens?, unsupported? [{property, why}], code?, children?, childCount?}], variables, styles, components, fonts, assets, responsive {explicit, versions, rules, truncated?}, missing [{what, why}], truncated?}",
+        "{ids? | id? (those layers), scope?: selection|page|document (default the selection, or the page with nothing selected), depth? (default 32), maxNodes? (default 2000), compact? (effective settings only, resolved variables, repeated components once in definitions), fields? [layer keys], derived? (default true), absoluteBounds? (default true, false when compact), modes? [mode names] (with compact), aliases? (with compact)}  everything needed to build them, in one read  → {version, document, target {source, ids, layers}, nodes [{id, name, type, explicit, derived?, tokens?, unsupported? [{property, why}], code?, children?, childCount?}], definitions?, compact?, variables, styles, components, fonts, assets, responsive {explicit, versions, rules, truncated?}, missing [{what, why}], truncated?}",
         false,
         design_context
     )]

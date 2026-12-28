@@ -18,6 +18,7 @@ mod batch_rename;
 mod color_profile;
 mod context_copy;
 mod export;
+mod find;
 mod html_export;
 mod menu_input;
 mod preferences;
@@ -30,12 +31,17 @@ pub(crate) use batch_rename::open_batch_rename;
 use color_profile::color_profile_dialog;
 use context_copy::copy_dialog;
 use export::export_dialog;
-pub(crate) use export::{fig_exported, file_saved};
+pub(crate) use export::{fig_exported, file_saved, motion_exported};
+use find::find_dialog;
+pub use find::{FindResult, FindUi};
+#[cfg(test)]
+pub(crate) use find::{replace_picked, search, step_to};
 use html_export::html_export_dialog;
 pub use menu_input::MenuInput;
 use menu_input::menu_input_dialog;
 pub use preferences::PrefsTab;
 pub mod branch_ui;
+pub mod check_designs;
 pub mod credits;
 pub mod file_conflict;
 pub mod fonts;
@@ -318,10 +324,15 @@ fn about_body(ui: &mut egui::Ui, t: &Tokens) {
 /// shortcuts see it (it doesn't deselect), like a system dialog: from one of its fields too. A menu
 /// open over the dialog (Preferences ▸ Interface size) takes the first Escape and closes alone.
 pub fn keys(app: &mut FigApp, ctx: &Context) {
-    if !app.ui.fig_import_retries.is_empty() || egui::Popup::is_any_open(ctx) {
+    crate::variables_panel::clipboard_keys(app, ctx);
+    // The context editor is an egui modal, which closes on Escape itself.
+    if !app.ui.fig_import_retries.is_empty() || egui::Popup::is_any_open(ctx) || app.ui.context.popup_open() {
         return;
     }
-    if !open(&app.ui) || !ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+    // Check designs closes too, but isn't in [`open`]: it stays up while the design is edited, so the
+    // keyboard still moves between the regions behind it.
+    let any = open(&app.ui) || app.ui.check_designs.is_some();
+    if !any || !ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
         return;
     }
     // The Fonts and Missing fonts windows may both be open: Escape closes the one in front.
@@ -341,6 +352,7 @@ pub fn keys(app: &mut FigApp, ctx: &Context) {
         || u.shortcuts_import.take().is_some()
         || u.plugins_manage.confirm.take().is_some()
         || u.plugin_form.take().is_some()
+        || u.check_designs.take().is_some()
     {
         return;
     }
@@ -385,6 +397,7 @@ pub(crate) fn open(u: &crate::UiState) -> bool {
         || !u.fig_import_retries.is_empty()
         || u.missing_fonts.is_some()
         || u.context.copy.is_some()
+        || u.context.popup_open()
         || u.file_conflict.is_some()
         || u.shortcuts_import.is_some()
         || u.plugins_manage.confirm.is_some()
@@ -432,53 +445,13 @@ pub fn show(app: &mut FigApp, ctx: &Context) {
         }
     }
     preferences::show(app, ctx);
+    crate::context_panel::popup(app, ctx);
     crate::shortcuts_panel::show(app, ctx);
-    if let Some((mut find, mut replace)) = app.ui.find.clone() {
-        let mut open = true;
-        let mut action = None;
-        let id = egui::Id::unique("Find and replace");
-        floating(tr("Find and replace"), ctx).id(id).anchor(Align2::LEFT_TOP, vec2(260.0, 120.0)).show_dialog(
-            ctx,
-            tr("Find and replace"),
-            &mut open,
-            |ui| {
-                ui.set_width(300.0);
-                let r = crate::widgets::text_input(ui, egui::Id::unique("find_text"), &mut find, 300.0, tr("Find"));
-                crate::a11y::text(&r, tr("Find"), &find);
-                crate::widgets::select_all_on_focus(ui, &r, &find);
-                ui.add_space(6.0);
-                let r = crate::widgets::text_input(ui, egui::Id::unique("find_replace_text"), &mut replace, 300.0, tr("Replace with"));
-                crate::a11y::text(&r, tr("Replace with"), &replace);
-                crate::widgets::select_all_on_focus(ui, &r, &replace);
-                ui.add_space(12.0);
-                ui.horizontal(|ui| {
-                    if crate::widgets::button(ui, tr("Find"), false, true).clicked() {
-                        action = Some(false);
-                    }
-                    if crate::widgets::button(ui, tr("Replace all"), true, true).clicked() {
-                        action = Some(true);
-                    }
-                });
-            },
-        );
-        if let Some(rep) = action
-            && !find.is_empty()
-        {
-            let r = if rep {
-                app.run("edit.findReplace", json!({"find": find, "replace": replace, "layerNames": false}))
-            } else {
-                app.run("edit.findReplace", json!({"find": find, "layerNames": true}))
-            };
-            if let Some(v) = r {
-                let n = v["matches"].as_array().map(|a| a.len()).unwrap_or(0);
-                app.toast(trn("{n} matches", n, &[]));
-            }
-        }
-        app.ui.find = if open { Some((find, replace)) } else { None };
-    }
+    find_dialog(app, ctx);
     batch_rename_dialog(app, ctx);
     menu_input_dialog(app, ctx);
     crate::variables_panel::show(app, ctx);
+    crate::check_designs::show(app, ctx);
     crate::dev_compare::show(app, ctx);
     crate::branch_ui::show(app, ctx);
     crate::file_conflict::show(app, ctx);

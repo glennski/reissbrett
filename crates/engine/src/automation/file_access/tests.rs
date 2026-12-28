@@ -776,3 +776,13 @@ fn only_resolved_paths_count_as_the_apps_own_folder() {
 fn sizes_read_as_a_person_says_them() {
     assert_eq!((super::size(300), super::size((12 << 20) - 5), super::size(13 << 29)), ("300 bytes".into(), "12 MB".into(), "6.5 GB".into()));
 }
+
+#[test]
+fn a_file_that_grows_past_the_cap_while_it_is_read_is_refused() {
+    // The reader holds more than the size looked at before opening allowed.
+    let mut bytes = Vec::new();
+    assert!(super::read_within(&b"four"[..], 4, &mut bytes).unwrap());
+    bytes.clear();
+    assert!(!super::read_within(std::io::repeat(0), 4, &mut bytes).unwrap());
+    assert_eq!(bytes.len(), 5, "no more than one byte past the cap is read");
+}

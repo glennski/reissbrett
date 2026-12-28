@@ -232,12 +232,12 @@ pub(in crate::cmd) fn export_setting(cmd: &str, mut e: ExportSetting, p: &Value)
 }
 
 /// The JPG `quality` `p` passes: a whole number from 1 to 100 (anything else is an error).
-fn quality_param(cmd: &str, p: &Value) -> Result<Option<u8>> {
+pub(in crate::cmd) fn quality_param(cmd: &str, p: &Value) -> Result<Option<u8>> {
     let Some(v) = get(p, "quality") else { return Ok(None) };
     let q = if v.is_boolean() { None } else { f64_of(v) };
     match q.filter(|q| q.fract() == 0.0 && (1.0..=100.0).contains(q)) {
         Some(q) => Ok(Some(q as u8)),
-        None => Err(bad(cmd, "quality: a whole number from 1 to 100 (JPG)")),
+        None => Err(bad(cmd, "quality: a whole number from 1 to 100")),
     }
 }
 

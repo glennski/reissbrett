@@ -602,3 +602,22 @@ fn accepting_updates_keeps_variables_only_library_styles_use() {
     healthy(&s);
     let _ = std::fs::remove_dir_all(&d);
 }
+
+#[test]
+fn copied_variables_do_not_paste_into_a_librarys_collection() {
+    let d = dir("paste-remote");
+    let path = path_str(&d.join("lib.figcraft"));
+    let mut lib = Session::new();
+    theme(&mut lib);
+    let id = publish_to(&mut lib, &path);
+
+    let mut s = Session::new();
+    ex(&mut s, "library.add", json!({"path": path}));
+    ex(&mut s, "library.importVariable", json!({"library": id, "variable": "radius"}));
+    let text = ex(&mut s, "variable.copy", json!({"variables": ["radius"]}))["text"].clone();
+    let before = s.doc().unwrap().variables.clone();
+    let e = s.execute("variable.paste", &json!({"collection": "Theme", "variables": text})).unwrap_err().to_string();
+    assert!(e.contains("read-only"), "{e}");
+    assert_eq!(s.doc().unwrap().variables, before);
+    let _ = std::fs::remove_dir_all(&d);
+}

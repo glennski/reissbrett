@@ -21,7 +21,11 @@ mod select;
 mod vector_clipboard;
 pub use vector_clipboard::clipboard_svg;
 #[cfg(test)]
+mod find_replace_tests;
+#[cfg(test)]
 mod nudge_rotated_parent_tests;
+#[cfg(test)]
+mod paste_frames_tests;
 #[cfg(test)]
 mod vector_clipboard_tests;
 
@@ -35,7 +39,7 @@ use props::{
 pub use select::opacity_from_digits;
 use select::{
     hide_others, layers_at, nudge, nudge_size, opacity_keys, select_all, select_area, select_children, select_inverse, select_matching,
-    select_parent, select_same, select_sibling, toggle,
+    select_matching_variants, select_parent, select_same, select_sibling, toggle,
 };
 
 /// The layer types `node.find` takes, as `NodeKind::type_name` spells them.
@@ -150,7 +154,7 @@ pub fn specs() -> Vec<CommandSpec> {
         spec!(
             "edit.paste",
             "Paste",
-            "{parent?, x?, y? (page coordinates of the pasted top-left; give both or neither, one alone is refused), mains? (\"copies\" default | \"instances\": as edit.duplicate, for layers copied in this file whose mains still exist)}  in vector edit mode (and no parent): the copied vectors' segments and the outlines of shapes, booleans and lines join the edited vector's network (at x/y when given, else in place), their points selected, as one undo step; layers with no outline (text, images, instances, frames, groups) are skipped and named in `skipped` (present only when some were), and when none has an outline the paste is refused (Disabled), as it is past 500,000 segments in one vector. Returns {ids: [] (always empty: no layer is created), edited (the vector's id), vertices (points added), skipped?}, unlike a paste outside edit mode, which returns the new layers' `ids`; a copied main component pastes as an instance of it within its file (cut ones, and pastes into other files, keep the component)",
+            "{parent?, x?, y? (page coordinates of the pasted top-left; give both or neither, one alone is refused), targets? (frame ids: a copy goes into each, placed as a paste into that one frame places it; defaults to the selection when it is two or more such frames and no parent, x or y is given; one copied layer goes into every frame, several are spread over the frames in target order and copied order: one each when the counts match, repeating when there are more frames, with the rest in the last frame when there are fewer; one undo step; refused with parent, x or y, a repeated frame, or a layer that is not a frame a paste goes into), mains? (\"copies\" default | \"instances\": as edit.duplicate, for layers copied in this file whose mains still exist)}  in vector edit mode (and no parent): the copied vectors' segments and the outlines of shapes, booleans and lines join the edited vector's network (at x/y when given, else in place), their points selected, as one undo step; layers with no outline (text, images, instances, frames, groups) are skipped and named in `skipped` (present only when some were), and when none has an outline the paste is refused (Disabled), as it is past 500,000 segments in one vector. Returns {ids: [] (always empty: no layer is created), edited (the vector's id), vertices (points added), skipped?}, unlike a paste outside edit mode, which returns the new layers' `ids`; a copied main component pastes as an instance of it within its file (cut ones, and pastes into other files, keep the component)",
             true,
             paste
         ),
@@ -174,7 +178,7 @@ pub fn specs() -> Vec<CommandSpec> {
         spec!(
             "edit.findReplace",
             "Find and replace",
-            "{find, replace? (text layers), layerNames? (bool), select? (default true)}",
+            "{find, replace? (text layers), layerNames? (bool), scope? (page (default) | all: every page), type? (all (default) | text | frame | group | section | component | instance | image | shape | vector), picked? ([result ids]: replace in these results only), select? (default true: the matches on the current page)} → {matches, results: [{id, name, page, pageName, field, text, at}]}",
             true,
             find_replace
         ),
@@ -251,6 +255,13 @@ pub fn specs() -> Vec<CommandSpec> {
         spec!("select.next", "Select next sibling", "{}", false, |s, _| select_sibling(s, 1)),
         spec!("select.previous", "Select previous sibling", "{}", false, |s, _| select_sibling(s, -1)),
         spec!("select.matching", "Select matching layers", "{}", false, select_matching),
+        spec!(
+            "select.matchingVariants",
+            "Select matching layers in all variants",
+            "{} → {selection}  the selected layers inside variants and their counterparts in the set's other variants (same type and name path; an unnamed text by its style and place); refused unless the first selected layer is inside a variant",
+            false,
+            select_matching_variants
+        ),
         spec!("select.sameFill", "Select same fill", "{}", false, |s, _| select_same(s, |a, b| a.fills == b.fills && !a.fills.is_empty())),
         spec!("select.sameStroke", "Select same stroke", "{}", false, |s, _| select_same(s, |a, b| a.strokes == b.strokes
             && a.stroke == b.stroke

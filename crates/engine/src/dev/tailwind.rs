@@ -5,11 +5,11 @@
 //! boxes, and instances inlined with their overrides. Given a mobile frame too, the code is mobile
 //! first: the mobile frame's classes, and the desktop frame's where they differ behind `lg:`.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeSet, HashMap};
 
 use reissbrett_doc::{Document, NodeId, NodeKind, Variable, VariableId, VariableType};
 
-use crate::codegen::{CodeLang, Ctx, Markup, css_var_name, css_var_of, num};
+use crate::codegen::{CodeLang, Ctx, Markup, Union, css_var_name, css_var_of, num};
 use crate::component_codegen::component_type_name;
 use crate::token_roles::{NumberRole, Roles};
 
@@ -41,7 +41,8 @@ impl Theme {
         }
         let mut taken: std::collections::HashSet<String> = std::collections::HashSet::new();
         let mut next: HashMap<String, usize> = HashMap::new();
-        for (v, s) in vars.iter().zip(&short) {
+        for i in crate::codegen::naming_order(vars) {
+            let (v, s) = (&vars[i], &short[i]);
             let base = if count.get(s.as_str()).copied().unwrap_or(0) > 1 { t.candidate(v, true) } else { s.clone() };
             let mut name = base.clone();
             if taken.contains(&name) {
@@ -259,6 +260,14 @@ fn decl(key: &str, value: &str) -> Vec<(String, String)> {
     match (key, value) {
         ("display", "flex") => kw("flex"),
         ("display", "block") => kw("block"),
+        ("display", "grid") => kw("grid"),
+        ("display", "none") => kw("hidden"),
+        ("grid-template-columns", v) => one(format!("grid-cols-{}", arb(v))),
+        ("grid-template-rows", v) => one(format!("grid-rows-{}", arb(v))),
+        ("row-gap", v) => one(spacing("gap-y", v)),
+        ("column-gap", v) => one(spacing("gap-x", v)),
+        ("justify-items", v) => one(format!("justify-items-{v}")),
+        ("justify-self", "stretch") => kw("justify-self-stretch"),
         ("flex-direction", "column") => kw("flex-col"),
         ("flex-direction", _) => kw("flex-row"),
         ("flex-wrap", "wrap") => kw("flex-wrap"),
@@ -359,7 +368,7 @@ pub fn classes(decls: &str) -> Vec<(String, String)> {
 }
 
 /// The utility that undoes a mobile class at the breakpoint when desktop sets nothing for it.
-fn reset(key: &str) -> Option<String> {
+pub(crate) fn reset(key: &str) -> Option<String> {
     // Border widths by side: `border-t-width` → `border-t-0`.
     if let Some(side) = key.strip_prefix("border").and_then(|k| k.strip_suffix("-width")) {
         return Some(format!("border{side}-0"));
@@ -432,16 +441,31 @@ fn zero_padding(sides: [bool; 4]) -> Vec<&'static str> {
     out
 }
 
+/// The pixels of a fixed width class (`w-75`, `w-[337px]`); none for `w-full` and the like.
+fn width_px(class: &str) -> Option<f64> {
+    let v = class.strip_prefix("w-")?;
+    match v.strip_prefix('[') {
+        Some(v) => v.strip_suffix("px]")?.parse().ok(),
+        None => v.parse::<f64>().ok().map(|steps| steps * 4.0),
+    }
+}
+
 /// Mobile classes plus, behind the breakpoint, the desktop ones that differ (and resets for what
 /// desktop leaves unset). A layer missing on mobile is hidden there.
 pub(crate) fn merge(mobile: Option<&[(String, String)]>, desktop: &[(String, String)]) -> Vec<String> {
     let hidden = [("display".to_string(), "hidden".to_string())];
     // A mobile frame's widths are the phone's, not caps: below the breakpoint boxes fill the page.
-    // Except a cap desktop has too: that is the layer's own size (a badge, an avatar), kept at every width.
+    // Except a cap that is the layer's own size (a badge, an avatar, a 300 px illustration): desktop
+    // caps or sizes it the same, or it is placed absolutely. That one is kept at every width.
     let fluid: Vec<(String, String)>;
     let mobile = match mobile {
         Some(m) => {
-            fluid = m.iter().filter(|(k, c)| k != "max-width" || desktop.iter().any(|(_, d)| d == c)).cloned().collect();
+            let placed = m.iter().any(|(_, c)| c == "absolute");
+            let own = |cap: &str| {
+                let size = cap.strip_prefix("max-w-[").and_then(|c| c.strip_suffix("px]")).and_then(|c| c.parse().ok());
+                placed || desktop.iter().any(|(k, d)| d == cap || (k == "width" && size.is_some() && width_px(d) == size))
+            };
+            fluid = m.iter().filter(|(k, c)| k != "max-width" || own(c)).cloned().collect();
             fluid.as_slice()
         }
         None => &hidden,
@@ -477,52 +501,135 @@ pub(crate) fn merge(mobile: Option<&[(String, String)]>, desktop: &[(String, Str
     out
 }
 
-/// The markup walk for `id` in Tailwind mode: (markup, rules by path).
-fn walk(doc: &Document, id: NodeId) -> (String, Vec<(String, String, String)>) {
+/// A layer a rule styles (`true`: its vector's inner picture).
+type Styled = (NodeId, bool);
+
+/// Classes by the CSS property each sets.
+type Classes = Vec<(String, String)>;
+
+/// A rule of a walk (its path, class and declarations) and the layer it styles.
+type Rule<'a> = (&'a (String, String, String), Option<Styled>);
+
+/// A Tailwind walk: the markup, its rules by path and the class each layer got.
+struct Walk {
+    markup: String,
+    rules: Vec<(String, String, String)>,
+    classes: Vec<(NodeId, String)>,
+}
+
+/// The markup walk for `id` in Tailwind mode, in `lang` (React, HTML or Vue). With `calls`,
+/// instances are calls of their component; else they are written out with their overrides.
+/// `union` writes another tree's layers into this one.
+fn walk(doc: &Document, id: NodeId, lang: CodeLang, calls: bool, union: Option<(&Union, BTreeSet<NodeId>)>) -> Walk {
     let ctx = Ctx::new(doc, id);
-    let mut m = Markup::new(&ctx, CodeLang::React);
-    m.inline = true;
+    let mut m = Markup::new(&ctx, lang);
+    m.inline = !calls;
     m.fluid = true;
     m.fluid_leaves = 0.5;
     m.tokens.tailwind = true;
+    if let Some((union, apart)) = union {
+        m.merged = union.merged.clone();
+        m.apart = apart;
+    }
     m.node(id, None, 2, "");
-    (m.markup, m.rules)
+    Walk { markup: m.markup, rules: m.rules, classes: m.classes }
+}
+
+impl Walk {
+    /// The layer each rule styles (`true`: a vector's inner picture), in the rules' order.
+    fn layers(&self) -> Vec<Option<Styled>> {
+        let by_class: HashMap<&str, NodeId> = self.classes.iter().map(|(n, c)| (c.as_str(), *n)).collect();
+        let by_path: HashMap<&str, NodeId> = self.rules.iter().filter_map(|(p, c, _)| Some((p.as_str(), *by_class.get(c.as_str())?))).collect();
+        self.rules
+            .iter()
+            .map(|(p, c, _)| {
+                let own = by_class.get(c.as_str()).map(|n| (*n, false));
+                own.or_else(|| by_path.get(p.strip_suffix("/$svg")?).map(|n| (*n, true)))
+            })
+            .collect()
+    }
+}
+
+/// The Tailwind markup of `id` alone, without a component around it: elements with utility
+/// classes in `class`, as HTML or a Vue template (`lang`: HTML or Vue).
+pub fn markup(doc: &Document, id: NodeId, lang: CodeLang) -> String {
+    let Walk { mut markup, mut rules, .. } = walk(doc, id, lang, false, None);
+    // Longest class names first, so "card" never rewrites inside "card-2"'s attribute.
+    rules.sort_by_key(|(_, c, _)| std::cmp::Reverse(c.len()));
+    for (_, class, decls) in &rules {
+        let list: Vec<String> = classes(decls).into_iter().map(|(_, c)| c).collect();
+        markup = markup.replace(&format!("class=\"{class}\""), &format!("class=\"{}\"", list.join(" ")));
+    }
+    collapse_repeats(&markup)
 }
 
 /// React + Tailwind for `id` (with `mobile`, mobile first with desktop classes behind `lg:`).
 pub fn code(doc: &Document, id: NodeId, mobile: Option<NodeId>) -> String {
+    page(doc, id, mobile, false)
+}
+
+/// [`code`]; with `calls`, instances call their component (the caller adds the imports).
+pub(crate) fn page(doc: &Document, id: NodeId, mobile: Option<NodeId>, calls: bool) -> String {
     let Some(n) = doc.node(id) else { return String::new() };
-    let (mut markup, rules) = walk(doc, id);
-    let small: Option<BTreeMap<String, Vec<(String, String)>>> =
-        mobile.filter(|m| doc.contains(*m) && *m != id).map(|m| walk(doc, m).1.into_iter().map(|(p, _, d)| (p, classes(&d))).collect());
-    // ponytail: layers only on mobile are listed, not merged in; their place in the tree is ambiguous.
-    let only_mobile: Vec<String> = small
-        .iter()
-        .flat_map(BTreeMap::keys)
-        .filter(|p| !rules.iter().any(|(d, _, _)| d == *p))
-        .map(|p| p.trim_start_matches('/').split('/').map(|seg| seg.rsplit_once('#').map_or(seg, |(n, _)| n)).collect::<Vec<_>>().join(" › "))
-        .take(20)
-        .collect();
+    // Both sizes as one tree: what only the mobile frame has (or shows differently) is written
+    // where it is there, and hidden from the breakpoint.
+    let mobile = mobile.filter(|m| doc.contains(*m) && *m != id);
+    let mut union = Union::default();
+    let side = mobile.map(|m| union.add(&Ctx::new(doc, id), id, m, calls));
+    let desktop = walk(doc, id, CodeLang::React, calls, Some((&union, union.apart(side.iter()))));
+    let layers = desktop.layers();
+    // Each layer's mobile classes, under the layer of the tree written.
+    let small: Option<HashMap<Styled, Classes>> = mobile.zip(side.as_ref()).map(|(m, side)| {
+        let theirs = walk(doc, m, CodeLang::React, calls, None);
+        let found: HashMap<Styled, Classes> =
+            theirs.layers().into_iter().zip(&theirs.rules).filter_map(|(l, (_, _, d))| Some((l?, classes(d)))).collect();
+        let pairs: HashMap<NodeId, NodeId> = side.pairs.iter().copied().collect();
+        layers
+            .iter()
+            .flatten()
+            .filter_map(|(n, svg)| {
+                let theirs = pairs.get(n)?;
+                // A call with nothing to place it has no rule there, but is there.
+                Some(((*n, *svg), found.get(&(*theirs, *svg)).cloned().unwrap_or_default()))
+            })
+            .collect()
+    });
+    let only_small: BTreeSet<NodeId> = union.extras.iter().flat_map(|e| doc.subtree(*e)).collect();
+    let present: BTreeSet<&str> = match &small {
+        Some(small) => {
+            layers.iter().zip(&desktop.rules).filter(|(l, _)| l.is_some_and(|l| small.contains_key(&l))).map(|(_, (p, _, _))| p.as_str()).collect()
+        }
+        None => BTreeSet::new(),
+    };
+    let mut markup = desktop.markup.clone();
     // Longest class names first, so "card" never rewrites inside "card-2"'s attribute.
-    let mut rules = rules;
-    rules.sort_by_key(|(_, c, _)| std::cmp::Reverse(c.len()));
-    let paths: Vec<String> = rules.iter().map(|(p, _, _)| p.clone()).collect();
-    for (path, class, decls) in &rules {
+    let mut rules: Vec<Rule> = desktop.rules.iter().zip(layers.iter().copied()).collect();
+    rules.sort_by_key(|((_, c, _), _)| std::cmp::Reverse(c.len()));
+    let paths: Vec<&str> = desktop.rules.iter().map(|(p, _, _)| p.as_str()).collect();
+    for ((path, class, decls), layer) in rules {
         let own = classes(decls);
         // Layer names may contain "/": the parent is the longest other path this one extends.
-        let parent =
-            paths.iter().filter(|p| p.len() < path.len() && path.starts_with(&format!("{p}/"))).max_by_key(|p| p.len()).map_or("", String::as_str);
-        let list = match &small {
+        let parent = paths
+            .iter()
+            .filter(|p| p.len() < path.len() && path.strip_prefix(**p).is_some_and(|rest| rest.starts_with('/')))
+            .max_by_key(|p| p.len())
+            .map_or("", |p| *p);
+        let mine = layer.and_then(|l| small.as_ref()?.get(&l));
+        let list: Vec<String> = match (&small, layer) {
+            (Some(_), Some((n, svg))) if only_small.contains(&n) => {
+                let hide = (!svg && union.extras.contains(&n)).then(|| format!("{BREAKPOINT}:hidden"));
+                mine.into_iter().flatten().map(|(_, c)| c.clone()).chain(hide).collect()
+            }
             // Inside a layer hidden on mobile: desktop's classes as they are.
-            Some(m) if !path.is_empty() && !m.contains_key(parent) => own.into_iter().map(|(_, c)| c).collect(),
-            Some(m) => merge(m.get(path).map(Vec::as_slice), &own),
-            None => own.into_iter().map(|(_, c)| c).collect(),
+            (Some(_), _) if !path.is_empty() && !present.contains(parent) => own.into_iter().map(|(_, c)| c).collect(),
+            (Some(_), _) => merge(mine.map(Vec::as_slice), &own),
+            (None, _) => own.into_iter().map(|(_, c)| c).collect(),
         };
         markup = markup.replace(&format!("className=\"{class}\""), &format!("className=\"{}\"", list.join(" ")));
     }
     // Imports of the instances written as their connected code component, once each.
     let mut imports: Vec<String> = Vec::new();
-    for i in doc.subtree(id).into_iter().take(20_000) {
+    for i in doc.subtree(id).into_iter().take(if calls { 0 } else { 20_000 }) {
         if i != id
             && doc.node(i).is_some_and(|k| matches!(k.kind, NodeKind::Instance { .. }))
             && let Some(l) = crate::code_connect::link(doc, i, CodeLang::React)
@@ -534,13 +641,99 @@ pub fn code(doc: &Document, id: NodeId, mobile: Option<NodeId>) -> String {
         }
     }
     let imports = if imports.is_empty() { String::new() } else { format!("{}\n\n", imports.join("\n")) };
+    let markup = collapse_repeats(&markup);
     let name = component_type_name(&n.name);
-    let mut mode = if small.is_some() { format!(", mobile first; desktop from {BREAKPOINT}") } else { String::new() };
-    if !only_mobile.is_empty() {
-        mode.push_str(&format!(". Only in the mobile frame, add by hand with {BREAKPOINT}:hidden: {}", only_mobile.join(", ")));
-    }
+    let mode = if small.is_some() { format!(", mobile first; desktop from {BREAKPOINT}") } else { String::new() };
     let header = comment_safe(&format!("{} as React + Tailwind CSS v4{mode}. Theme: variable.export {{format: \"tailwind\"}}.", n.name));
     format!("// {header}\n{imports}export function {name}() {{\n  return (\n{markup}  );\n}}\n")
+}
+
+/// Neighbours that are written exactly alike (a grid of slots, the rows of a list) become one
+/// element in `Array.from`, so the code says "36 of these" instead of repeating them. Three or
+/// more in a row; `markup` is the indented JSX of [`walk`], one tag per line.
+fn collapse_repeats(markup: &str) -> String {
+    let lines: Vec<&str> = markup.lines().collect();
+    let mut out = collapse_siblings(&lines).join("\n");
+    out.push('\n');
+    out
+}
+
+fn indent_of(line: &str) -> usize {
+    line.len() - line.trim_start().len()
+}
+
+/// The sibling blocks of `lines`, which all start at the indentation of the first line.
+fn blocks<'a>(lines: &[&'a str]) -> Vec<Vec<&'a str>> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < lines.len() {
+        let first = lines[i];
+        let t = first.trim();
+        let opens = t.starts_with('<') && !t.starts_with("</") && !t.ends_with("/>") && !t.contains("</") && t.ends_with('>');
+        let mut end = i;
+        if opens {
+            let base = indent_of(first);
+            if let Some(j) = (i + 1..lines.len()).find(|j| indent_of(lines[*j]) == base && lines[*j].trim().starts_with("</")) {
+                end = j;
+            }
+        }
+        out.push(lines[i..=end].to_vec());
+        i = end + 1;
+    }
+    out
+}
+
+fn collapse_siblings(lines: &[&str]) -> Vec<String> {
+    // Each block with its own children collapsed first.
+    let rendered: Vec<Vec<String>> = blocks(lines)
+        .into_iter()
+        .map(|b| {
+            if b.len() <= 2 {
+                return b.iter().map(|l| (*l).to_string()).collect();
+            }
+            let mut v = vec![b[0].to_string()];
+            v.extend(collapse_siblings(&b[1..b.len() - 1]));
+            v.push(b[b.len() - 1].to_string());
+            v
+        })
+        .collect();
+    let mut out: Vec<String> = Vec::new();
+    let mut i = 0;
+    while i < rendered.len() {
+        let mut j = i + 1;
+        while j < rendered.len() && rendered[j] == rendered[i] {
+            j += 1;
+        }
+        let count = j - i;
+        if count >= 3 && rendered[i].first().is_some_and(|l| l.trim().starts_with('<')) {
+            let pad = " ".repeat(indent_of(&rendered[i][0]));
+            out.push(format!("{pad}{{Array.from({{ length: {count} }}, (_, i) => ("));
+            for (k, line) in rendered[i].iter().enumerate() {
+                let line = if k == 0 { keyed(line) } else { line.clone() };
+                out.push(format!("  {line}"));
+            }
+            out.push(format!("{pad})) }}"));
+        } else {
+            for block in &rendered[i..j] {
+                out.extend(block.iter().cloned());
+            }
+        }
+        i = j;
+    }
+    out
+}
+
+/// `line`'s first tag with a `key={i}` attribute.
+fn keyed(line: &str) -> String {
+    let body = line.trim_start();
+    let indent = line.len() - body.len();
+    // The tag name ends at the first space after the `<`; a tag with no attribute has none to put it before.
+    match body.find([' ', '>']) {
+        Some(at) if body.starts_with('<') && !body.starts_with("</") => {
+            format!("{}{} key={{i}}{}", &line[..indent], &body[..at], &body[at..])
+        }
+        _ => line.to_string(),
+    }
 }
 
 /// `text` for one `//` comment line: every JS line terminator (control characters, U+2028,

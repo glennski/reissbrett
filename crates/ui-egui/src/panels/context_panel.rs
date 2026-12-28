@@ -1,5 +1,7 @@
-//! The Context tab (RSB-115): every context entry of the file in one list, with the one editor
-//! that all of them share. An entry is a Markdown note that sits only in the rail, free on a page,
+//! The Context tab (RSB-115): every context entry of the file in one list that manages them (where
+//! each one sits, Edit, placing, linking, export, delete; no text is edited in the list), and the
+//! one editor that all of them share, in a pop-up ([`popup`]) or in a large enough card on the canvas
+//! ([`card_editor`]). An entry is a Markdown note that sits only in the rail, free on a page,
 //! or bound to a layer; an icon says which. Titles are optional ("Context 1" stands in), the text
 //! is stored as Markdown. The text is edited in one field with two views of it: Formatted (the
 //! Markdown source laid out with its formatting, edited in place, see [`crate::markdown_live`]) and
@@ -21,11 +23,16 @@ use serde_json::{Value, json};
 use crate::a11y::{self, Tip};
 use crate::i18n::{tr, trf, trn};
 use crate::icons::{self, Icon};
-use crate::theme::{Tokens, regular, semibold};
+use crate::theme::{RADIUS_PANEL, Tokens, regular, semibold};
 use crate::{FigApp, LeftTab, markdown, markdown_live, widgets};
 
 const PAD: f32 = 16.0;
 const ROW_H: f32 = 44.0;
+/// How far the rows' wash and the buttons under the list keep from the panel's sides.
+const LIST_INSET: f32 = 8.0;
+/// The height the buttons for the selected entry take under the list, and the export button's.
+const ACTIONS_H: f32 = 84.0;
+const EXPORT_H: f32 = 52.0;
 /// Typing that has not been sent to the document for this long (seconds) is sent.
 const IDLE_SECS: f64 = 0.8;
 /// The editor field of the design (page 15): its corner radius, the toolbar's height, the status
@@ -34,17 +41,40 @@ const FIELD_RADIUS: u8 = 20;
 const TOOLBAR_H: f32 = 44.0;
 const STATUS_H: f32 = 28.0;
 const TEXT_INSET: i8 = 12;
-const FIELD_MIN_H: f32 = 360.0;
 const TOOL: f32 = 28.0;
-/// What the panel's other parts take of its height (search, list row, title, mode switch, notes and
-/// buttons): the field gets the rest, and never less than [`FIELD_MIN_H`].
-const AROUND_FIELD_H: f32 = 280.0;
+/// The mode switch above the field, with the gap under it.
+const MODE_H: f32 = 34.0;
+/// The pop-up of the design (`Context/Editor`): its size where the window has room, and its inset.
+const POPUP: egui::Vec2 = vec2(720.0, 526.0);
+const POPUP_PAD: i8 = 24;
+/// A card this large has room for the editor itself; a smaller one opens the pop-up.
+pub const INLINE_EDIT_MIN: egui::Vec2 = vec2(560.0, 320.0);
+/// The height of a pill button ([`pill`]).
+pub const PILL_H: f32 = 28.0;
 
 /// Which field of the editor takes the keyboard on the next frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Focus {
     Title,
     Text,
+}
+
+/// Where the one editor is drawn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Host {
+    Popup,
+    Card,
+}
+
+/// The editor that is open.
+#[derive(Clone, Copy, Debug)]
+pub struct Editing {
+    /// The file the entry is in.
+    uid: u64,
+    pub id: u64,
+    pub host: Host,
+    /// Opened from the entry's card: closing gives the keyboard back to it, else to the list row.
+    from_card: bool,
 }
 
 /// What is typed into the editor and not yet in the document.
@@ -70,6 +100,19 @@ pub struct CardDrag {
     pub moved: bool,
 }
 
+/// A card being resized on the canvas.
+#[derive(Clone, Copy, Debug)]
+pub struct CardResize {
+    pub id: u64,
+    /// Where the press began (screen).
+    pub from: egui::Pos2,
+    /// The card's size then, and now (screen points).
+    pub start: egui::Vec2,
+    pub size: egui::Vec2,
+    /// Which of width and height the handle changes (1 or 0).
+    pub axes: egui::Vec2,
+}
+
 /// What a copy of the file keeps of its context entries (the Save a copy dialog).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CopyKind {
@@ -84,8 +127,12 @@ pub enum CopyKind {
 /// The Context tab's state (and the cards').
 #[derive(Default)]
 pub struct ContextUi {
-    /// The entry open in the editor, in the file with this uid.
+    /// The entry selected in the list, in the file with this uid.
     selected: Option<(u64, u64)>,
+    pub editing: Option<Editing>,
+    /// The pass in which a card last drew the editor: the pop-up waits for the next one, so the
+    /// text field is never drawn twice.
+    card_pass: Option<u64>,
     buf: Option<Buffer>,
     pub query: String,
     /// The editor shows the Markdown source. Off: the formatted view, which is edited in place;
@@ -99,7 +146,10 @@ pub struct ContextUi {
     /// The card whose header takes the keyboard once it is drawn: Show on canvas from the keyboard
     /// leaves the keyboard on the card, where the arrows move it and Enter opens it.
     pub card_focus: Option<u64>,
+    /// The row the keyboard goes back to once the pop-up is gone.
+    row_focus: Option<u64>,
     pub drag: Option<CardDrag>,
+    pub resize: Option<CardResize>,
     /// The Save a copy dialog: which kind of copy is picked while it is open.
     pub copy: Option<CopyKind>,
     /// A copy that leaves the entries out also writes each text as a `.md` file beside it.
@@ -107,9 +157,14 @@ pub struct ContextUi {
 }
 
 impl ContextUi {
-    /// The entry open in the editor.
+    /// The selected entry.
     pub fn selected(&self, uid: u64) -> Option<u64> {
         self.selected.filter(|(u, _)| *u == uid).map(|(_, id)| id)
+    }
+
+    /// The editor is open as a pop-up (a dialog: it has the keyboard and blocks the rest).
+    pub fn popup_open(&self) -> bool {
+        self.editing.is_some_and(|e| e.host == Host::Popup)
     }
 
     /// A card is being dragged.
@@ -124,6 +179,10 @@ pub fn inspect(app: &FigApp) -> Value {
     let c = &app.ui.context;
     json!({
         "selected": c.selected(uid),
+        "editor": c.editing.map(|e| match e.host {
+            Host::Popup => "popup",
+            Host::Card => "card",
+        }),
         "query": c.query,
         "mode": if c.markdown { "markdown" } else { "formatted" },
         "pending": c.buf.as_ref().is_some_and(|b| b.dirty),
@@ -171,6 +230,16 @@ pub fn state_text(doc: &Document, e: &ContextEntry) -> String {
     }
 }
 
+/// Where an entry is kept, in a few words (under its title).
+pub fn place_text(doc: &Document, e: &ContextEntry, page: Option<NodeId>) -> String {
+    match doc.context_site(e) {
+        ContextSite::Rail => tr("Context document").to_string(),
+        ContextSite::Canvas { page: p, .. } if Some(p) == page => tr("On this page").to_string(),
+        ContextSite::Canvas { page: p, .. } => trf("On the page {page}", &[("page", &node_name(doc, p))]),
+        ContextSite::Layer { target, .. } => trf("Follows {layer}", &[("layer", &node_name(doc, target))]),
+    }
+}
+
 /// The first line of the text without its Markdown marks, cut short.
 fn preview_line(markdown: &str) -> String {
     let line = markdown.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("");
@@ -182,19 +251,30 @@ fn preview_line(markdown: &str) -> String {
 struct Row {
     id: u64,
     name: String,
+    /// Where the entry sits, under its name.
+    place: String,
+    /// The start of its text, on hover: tells entries with alike names apart.
     preview: String,
     site: ContextSite,
     state: String,
 }
 
 fn rows(app: &FigApp, query: &str) -> Vec<Row> {
-    let Ok(doc) = app.session.doc() else { return Vec::new() };
+    let Ok(ds) = app.session.ds() else { return Vec::new() };
+    let doc = &ds.doc;
     let q = query.trim().to_lowercase();
     doc.context
         .iter()
         .map(|e| (e, name(doc, e)))
         .filter(|(e, n)| q.is_empty() || n.to_lowercase().contains(&q) || e.markdown.to_lowercase().contains(&q))
-        .map(|(e, n)| Row { id: e.id, name: n, preview: preview_line(&e.markdown), site: doc.context_site(e), state: state_text(doc, e) })
+        .map(|(e, n)| Row {
+            id: e.id,
+            name: n,
+            place: place_text(doc, e, Some(ds.page)),
+            preview: preview_line(&e.markdown),
+            site: doc.context_site(e),
+            state: state_text(doc, e),
+        })
         .collect()
 }
 
@@ -250,7 +330,7 @@ fn refresh(buf: &mut Buffer, entry: &ContextEntry) {
 /// [`FigApp::run`] and the control channel's `engine.execute` call it first, so a save, an undo or a
 /// script's command sees the typing. Typing that belongs to another file than the front one stays.
 pub fn flush(app: &mut FigApp) {
-    if app.ui.context.selected.is_none_or(|(u, _)| u != current_uid(app)) {
+    if app.ui.context.editing.is_none_or(|e| e.uid != current_uid(app)) {
         return;
     }
     if let Some(mut buf) = app.ui.context.buf.take() {
@@ -263,21 +343,45 @@ fn entry_name(app: &FigApp, id: u64) -> String {
     app.session.doc().ok().and_then(|d| d.context_entry(id).map(|e| name(d, e))).unwrap_or_default()
 }
 
-/// Open entry `id` in the editor (not the tab: see [`open_editor`]).
+/// Select entry `id` in the list; an editor open on another one closes.
 pub fn select(app: &mut FigApp, id: Option<u64>) {
     flush(app);
     let uid = current_uid(app);
     app.ui.context.selected = id.map(|i| (uid, i));
-    app.ui.context.buf = None;
+    if app.ui.context.editing.is_some_and(|e| Some(e.id) != id) {
+        app.ui.context.editing = None;
+        app.ui.context.buf = None;
+    }
 }
 
-/// Show the Context tab with entry `id` open in the editor and the keyboard in its text.
+/// Open the editor on entry `id` in `host`, with the keyboard in its text. What was typed, the
+/// cursor, the selection and the text's undo history are those of the entry, whichever the host.
+pub fn edit(app: &mut FigApp, id: u64, host: Host, from_card: bool) {
+    select(app, Some(id));
+    app.ui.context.editing = Some(Editing { uid: current_uid(app), id, host, from_card });
+    app.ui.context.focus = Some(Focus::Text);
+}
+
+/// Send what was typed, close the editor and give the keyboard back to the card or row it came from.
+pub fn close_editor(app: &mut FigApp, ctx: &egui::Context) {
+    flush(app);
+    app.ui.context.buf = None;
+    app.ui.context.focus = None;
+    let Some(e) = app.ui.context.editing.take() else { return };
+    if e.from_card {
+        app.ui.context.card_focus = Some(e.id);
+    } else {
+        app.ui.context.row_focus = Some(e.id);
+    }
+    ctx.request_repaint();
+}
+
+/// Show the Context tab with entry `id` selected and its editor open in the pop-up.
 pub fn open_editor(app: &mut FigApp, id: u64) {
     app.ui.left_tab = LeftTab::Context;
     app.ui.open_left_panel();
     app.ui.versions = Default::default();
-    select(app, Some(id));
-    app.ui.context.focus = Some(Focus::Text);
+    edit(app, id, Host::Popup, false);
     app.ui.context.scroll_to = Some(id);
 }
 
@@ -311,31 +415,32 @@ pub fn show_on_canvas(app: &mut FigApp, ctx: &egui::Context, id: u64) {
     app.toast(trf("Showing {name} on the page {page}", &[("name", &n), ("page", &page)]));
 }
 
-/// Idle work, once a frame: send typing after a pause (or when the panel is not showing), forget
-/// an entry that is gone, and keep the flash of a jumped-to card going.
+/// Idle work, once a frame: send typing after a pause, close the editor of an entry that is gone,
+/// and keep the flash of a jumped-to card going.
 pub fn tick(app: &mut FigApp, ctx: &egui::Context) {
     let now = ctx.input(|i| i.time);
     let uid = current_uid(app);
-    if app.ui.context.selected.is_some_and(|(u, _)| u != uid) {
+    if app.ui.context.editing.is_some_and(|e| e.uid != uid) {
         // Another file came to the front: what was typed belongs to the one before.
-        app.ui.context.selected = None;
+        app.ui.context.editing = None;
         app.ui.context.buf = None;
     }
     if let Some(mut buf) = app.ui.context.buf.take() {
         if buf.dirty {
-            let showing = app.ui.left_tab == LeftTab::Context && !app.ui.left_collapsed && !app.ui.versions.open;
-            if !showing || now - buf.last_edit > IDLE_SECS {
+            if now - buf.last_edit > IDLE_SECS {
                 commit(app, &mut buf);
             } else {
                 ctx.request_repaint_after(std::time::Duration::from_secs_f64(IDLE_SECS));
             }
         }
-        let alive = app.session.doc().is_ok_and(|d| d.context_entry(buf.id).is_some());
-        if alive {
-            app.ui.context.buf = Some(buf);
-        } else {
-            app.ui.context.selected = None;
-        }
+        app.ui.context.buf = Some(buf);
+    }
+    if let Some(e) = app.ui.context.editing
+        && app.session.doc().is_ok_and(|d| d.context_entry(e.id).is_none())
+    {
+        app.ui.context.editing = None;
+        app.ui.context.buf = None;
+        app.ui.context.selected = None;
     }
     if let Some((_, since)) = app.ui.context.flash {
         if now - since > FLASH_SECS {
@@ -380,60 +485,129 @@ pub fn show(app: &mut FigApp, ui: &mut Ui) {
     app.ui.context.query = query;
     ui.add_space(4.0);
     widgets::separator(ui);
+    ui.add_space(4.0);
+
+    let rows = rows(app, &app.ui.context.query.clone());
+    let total = app.session.doc().map_or(0, |d| d.context.len());
+    let selected = app.ui.context.selected(uid);
+    let picked = rows.iter().find(|r| selected == Some(r.id));
+    let export = total > 0 && !app.services.downloads();
+    let layer_name = layer.and_then(|l| app.session.doc().ok().map(|d| node_name(d, l)));
+    let ids: Vec<Id> = rows.iter().map(|r| row_id(r.id)).collect();
+    let mut toggle: Option<u64> = None;
+    let mut managed: Option<(&Row, Manage)> = None;
+    let mut jump: Option<u64> = None;
+    let mut place: Option<&Row> = None;
+    let mut open: Option<u64> = None;
+    // egui takes the keyboard from everything below a modal, and the pop-up still counts as one in
+    // the pass after it closed: the row gets it in the first pass without.
+    let back = app.ui.context.row_focus.filter(|_| ctx.memory(|m| m.top_modal_layer()).is_none());
+    if back.is_some() {
+        app.ui.context.row_focus = None;
+    } else if app.ui.context.row_focus.is_some() {
+        ctx.request_repaint();
+    }
+    // The list scrolls above what acts on the selection, which stays in reach however long it is.
+    let footer = if picked.is_some() { ACTIONS_H } else { 0.0 } + if export { EXPORT_H } else { 0.0 };
+    let list_h = (ui.available_height() - footer).max(ROW_H);
+    egui::ScrollArea::vertical().id_salt("context-list").auto_shrink([false, true]).max_height(list_h).show(ui, |ui| {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        if total == 0 {
+            add_plain |= empty_list(ui, &t);
+        } else if rows.is_empty() {
+            widgets::note(ui, tr("No context entry matches the search."), t.text_secondary);
+        }
+        for (i, row) in rows.iter().enumerate() {
+            let (resp, more) = list_row(ui, &t, row, selected == Some(row.id), &ids, i);
+            if app.ui.context.scroll_to == Some(row.id) {
+                resp.scroll_to_me(None);
+                app.ui.context.scroll_to = None;
+            }
+            if back == Some(row.id) {
+                resp.request_focus();
+            }
+            if resp.clicked() {
+                toggle = Some(row.id);
+            }
+            if let Some(act) = manage_menu(&more, row, layer_name.as_deref(), app.services.downloads()) {
+                managed = Some((row, act));
+            }
+        }
+    });
+    if let Some(row) = picked {
+        ui.add_space(8.0);
+        let edit_button = wide_pill(ui, tr("Edit"), lit(&t));
+        a11y::describe(&edit_button, &row.name);
+        if edit_button.clicked() {
+            open = Some(row.id);
+        }
+        ui.add_space(4.0);
+        let on_canvas = !matches!(row.site, ContextSite::Rail);
+        let (label, tip) = if on_canvas {
+            (tr("Show on canvas"), tr("Go to the page of the card and bring it into view"))
+        } else {
+            (tr("Place on canvas"), tr("Put the entry on the page as a free card"))
+        };
+        let canvas_button = wide_pill(ui, label, Color32::TRANSPARENT);
+        a11y::describe(&canvas_button, &row.name);
+        if canvas_button.on_hover_text(tip).clicked() {
+            if on_canvas {
+                jump = Some(row.id);
+            } else {
+                place = Some(row);
+            }
+        }
+    }
+    if export {
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            ui.add_space(LIST_INSET);
+            let label = if rows.len() == total { tr("Export as Markdown…") } else { tr("Export these as Markdown…") };
+            if widgets::button(ui, label, false, !rows.is_empty()).on_hover_text(tr("Write each text as a .md file into a folder")).clicked() {
+                export_markdown(app, rows.iter().map(|r| r.id).collect(), rows.len() == total);
+            }
+        });
+    }
+
     if add_plain {
         add(app, None);
     } else if add_bound {
         add(app, layer);
     }
-
-    let rows = rows(app, &app.ui.context.query.clone());
-    let total = app.session.doc().map_or(0, |d| d.context.len());
-    let selected = app.ui.context.selected(uid);
-    let ids: Vec<Id> = rows.iter().map(|r| row_id(r.id)).collect();
-    let mut toggle: Option<u64> = None;
-    let mut jump: Option<u64> = None;
-    egui::ScrollArea::vertical().id_salt("context-list").auto_shrink([false, false]).show(ui, |ui| {
-        if total == 0 {
-            widgets::note(
-                ui,
-                tr("No context entries yet. Context is Markdown that travels with the file: design principles, tone, a hint on one frame."),
-                t.text_secondary,
-            );
-        } else if rows.is_empty() {
-            widgets::note(ui, tr("No context entry matches the search."), t.text_secondary);
-        }
-        for (i, row) in rows.iter().enumerate() {
-            let open = selected == Some(row.id);
-            let resp = list_row(ui, &t, row, open, &ids, i);
-            if app.ui.context.scroll_to == Some(row.id) {
-                resp.scroll_to_me(Some(Align::Center));
-                app.ui.context.scroll_to = None;
-            }
-            if resp.clicked() {
-                toggle = Some(row.id);
-            }
-            if open && let Some(id) = editor(app, ui, &ctx, &t, row) {
-                jump = Some(id);
-            }
-        }
-        if total > 0 && !app.services.downloads() {
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                ui.add_space(PAD);
-                let label = if rows.len() == total { tr("Export as Markdown…") } else { tr("Export these as Markdown…") };
-                if widgets::button(ui, label, false, true).on_hover_text(tr("Write each text as a .md file into a folder")).clicked() {
-                    export_markdown(app, rows.iter().map(|r| r.id).collect(), rows.len() == total);
-                }
-            });
-            ui.add_space(12.0);
-        }
-    });
     if let Some(id) = toggle {
-        select(app, if selected == Some(id) { None } else { Some(id) });
+        let now = (selected != Some(id)).then_some(id);
+        select(app, now);
+        // The buttons that appear under the list must not cover the row just picked.
+        app.ui.context.scroll_to = now;
+        ctx.request_repaint();
     }
     if let Some(id) = jump {
         show_on_canvas(app, &ctx, id);
     }
+    if let Some(row) = place {
+        run_entry(app, "context.place", json!({"id": row.id}), trf("{name} is now a free card on the canvas", &[("name", &row.name)]));
+    }
+    if let Some(id) = open {
+        edit(app, id, Host::Popup, false);
+    }
+    if let Some((row, act)) = managed {
+        manage(app, row, act, layer, layer_name.as_deref().unwrap_or_default());
+    }
+}
+
+/// The list of a file without entries: what they are for, and the way to the first one. Returns
+/// whether that was asked for.
+fn empty_list(ui: &mut Ui, t: &Tokens) -> bool {
+    let mut add = false;
+    egui::Frame::NONE.inner_margin(egui::Margin::symmetric(PAD as i8, 8)).show(ui, |ui| {
+        ui.add(egui::Label::new(egui::RichText::new(tr("No context documents yet")).font(semibold(13.0)).color(t.text)).wrap());
+        ui.add_space(4.0);
+        let text = tr("Create a document to record rules and notes about the design. It is Markdown that travels with the file.");
+        ui.add(egui::Label::new(egui::RichText::new(text).font(regular(12.0)).color(t.text_secondary)).wrap());
+        ui.add_space(8.0);
+        add = pill(ui, tr("Create document"), t.selected_row).clicked();
+    });
+    add
 }
 
 fn row_id(id: u64) -> Id {
@@ -451,33 +625,28 @@ pub fn export_markdown(app: &mut FigApp, ids: Vec<u64>, all: bool) {
     });
 }
 
-/// Where a row's name is centred: above the start of the text, or in the row's middle (beside the
-/// icon) when there is no text, so a row without one has no empty line.
-fn name_y(row: Rect, has_preview: bool) -> f32 {
-    if has_preview { row.min.y + 15.0 } else { row.center().y }
-}
-
-/// One entry of the list: its state icon (with the state as a tooltip), its name and the start of
-/// its text. Up and Down move between rows, Enter opens or closes the editor.
-fn list_row(ui: &mut Ui, t: &Tokens, row: &Row, open: bool, ids: &[Id], index: usize) -> egui::Response {
+/// One entry of the list: its state icon (with the state as a tooltip), its name, where it sits and
+/// the button of its menu ([`manage_menu`]), drawn on the row the pointer, the keyboard or the
+/// selection is on. Up and Down move between rows, Enter selects a row. Returns the row and the
+/// menu button.
+fn list_row(ui: &mut Ui, t: &Tokens, row: &Row, open: bool, ids: &[Id], index: usize) -> (egui::Response, egui::Response) {
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), ROW_H), Sense::hover());
     let resp = ui.interact(rect, ids[index], Sense::click());
     // An inset, rounded wash, not a block over the whole row.
-    let wash = rect.shrink2(vec2(PAD, 2.0));
-    crate::anim::state_wash(ui, &resp, open, wash, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.selected_row, t.hover);
+    let wash = rect.shrink2(vec2(LIST_INSET, 2.0));
+    crate::anim::state_wash(ui, &resp, open, wash, CornerRadius::same(crate::theme::RADIUS_CONTROL), lit(t), t.hover);
     let icon = Rect::from_center_size(pos2(rect.min.x + PAD + 8.0, rect.center().y), vec2(16.0, 16.0));
     icons::paint(ui.painter(), icon, state_icon(row.site), if open { t.accent_text } else { t.icon });
     ui.interact(icon.expand(4.0), ids[index].with("state"), Sense::hover()).on_hover_text(row.state.as_str());
     let x = rect.min.x + PAD + 28.0;
-    let room = (rect.max.x - x - PAD).max(20.0);
+    let button = Rect::from_center_size(pos2(wash.max.x - 16.0, rect.center().y), vec2(24.0, 24.0));
+    let room = (button.min.x - 4.0 - x).max(20.0);
     let shown = widgets::elide_font(ui, &row.name, room, semibold(12.0));
-    ui.painter().text(pos2(x, name_y(rect, !row.preview.is_empty())), egui::Align2::LEFT_CENTER, shown, semibold(12.0), t.text);
-    if !row.preview.is_empty() {
-        let shown = widgets::elide_font(ui, &row.preview, room, regular(11.0));
-        ui.painter().text(pos2(x, rect.min.y + 31.0), egui::Align2::LEFT_CENTER, shown, regular(11.0), t.text_secondary);
-    }
+    ui.painter().text(pos2(x, rect.min.y + 15.0), egui::Align2::LEFT_CENTER, shown, semibold(12.0), t.text);
+    let shown = widgets::elide_font(ui, &row.place, room, regular(11.0));
+    ui.painter().text(pos2(x, rect.min.y + 31.0), egui::Align2::LEFT_CENTER, shown, regular(11.0), t.text_secondary);
     a11y::list_item(&resp, &row.name, open);
-    a11y::describe(&resp, &row.state);
+    a11y::describe(&resp, &format!("{}. {}", row.place, row.state));
     a11y::ring_around(ui, rect, &resp);
     // Up and Down move the keyboard between the rows.
     if resp.has_focus() {
@@ -487,7 +656,104 @@ fn list_row(ui: &mut Ui, t: &Tokens, row: &Row, open: bool, ids: &[Id], index: u
             ui.memory_mut(|m| m.request_focus(*next));
         }
     }
-    resp
+    let more = ui.interact(button, ids[index].with("more"), Sense::click());
+    let pointed = ui.rect_contains_pointer(rect);
+    if open || pointed || resp.has_focus() || more.has_focus() || a11y::menu_open(&more) {
+        crate::anim::wash(ui, &more, button, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
+        icons::paint(ui.painter(), widgets::icon_glyph_rect(button), Icon::Dots, t.icon);
+    }
+    let label = trf("Manage {name}", &[("name", &row.name)]);
+    a11y::menu_button(&more, &label, a11y::menu_open(&more));
+    a11y::ring_around(ui, button, &more);
+    let resp = if row.preview.is_empty() { resp } else { resp.on_hover_text(row.preview.as_str()) };
+    (resp, more.on_hover_text(label))
+}
+
+/// The fill of the picked row and of Edit under the list. The light theme's `selected_row` is lost
+/// on a panel lying over a dark page, as `hover` is on the rail.
+fn lit(t: &Tokens) -> Color32 {
+    if t.dark { t.selected_row } else { t.rail_hover }
+}
+
+/// What a row's menu does.
+#[derive(Clone, Copy)]
+enum Manage {
+    Link,
+    Unlink,
+    ToRail,
+    Export,
+    Delete,
+}
+
+/// The menu of one entry: link or unlink, take the card off the canvas, export the text, and,
+/// apart from those, delete.
+fn manage_menu(anchor: &egui::Response, row: &Row, layer: Option<&str>, downloads: bool) -> Option<Manage> {
+    let mut picked = None;
+    let bound = matches!(row.site, ContextSite::Layer { .. });
+    crate::right::menu_popup(anchor).show(|ui| {
+        let mut item = |ui: &mut Ui, label: &str, act: Manage| {
+            if crate::right::menu_item(ui, label, "") {
+                picked = Some(act);
+                ui.close();
+            }
+        };
+        ui.add_enabled_ui(layer.is_some(), |ui| {
+            item(ui, if bound { tr("Link to selection") } else { tr("Link to layer") }, Manage::Link);
+        });
+        if bound {
+            item(ui, tr("Unlink"), Manage::Unlink);
+        }
+        if !matches!(row.site, ContextSite::Rail) {
+            item(ui, tr("Remove from canvas"), Manage::ToRail);
+        }
+        // The browser build has no folder to write into.
+        if !downloads {
+            item(ui, tr("Export as Markdown…"), Manage::Export);
+        }
+        ui.separator();
+        item(ui, tr("Delete"), Manage::Delete);
+    });
+    picked
+}
+
+/// Run a command on an entry and say what it did.
+fn run_entry(app: &mut FigApp, cmd: &str, params: Value, done: String) -> bool {
+    let ran = app.run(cmd, params).is_some();
+    if ran {
+        app.toast(done);
+    }
+    ran
+}
+
+fn manage(app: &mut FigApp, row: &Row, act: Manage, layer: Option<NodeId>, layer_name: &str) {
+    let id = row.id;
+    let n: &str = &row.name;
+    match act {
+        Manage::Link => {
+            if let Some(l) = layer {
+                run_entry(
+                    app,
+                    "context.bind",
+                    json!({"id": id, "target": l}),
+                    trf("{name} is now linked to {layer}", &[("name", &n), ("layer", &layer_name)]),
+                );
+            }
+        }
+        Manage::Unlink => {
+            run_entry(app, "context.unbind", json!({"id": id}), trf("{name} is no longer linked and stays on the canvas", &[("name", &n)]));
+        }
+        Manage::ToRail => {
+            run_entry(app, "context.toRail", json!({"id": id}), trf("{name} is no longer on the canvas", &[("name", &n)]));
+        }
+        Manage::Export => export_markdown(app, vec![id], false),
+        Manage::Delete => {
+            if run_entry(app, "context.remove", json!({"id": id}), trf("Deleted {name}", &[("name", &n)]))
+                && app.ui.context.selected(current_uid(app)) == Some(id)
+            {
+                app.ui.context.selected = None;
+            }
+        }
+    }
 }
 
 /// What a toolbar button does to the text.
@@ -708,32 +974,77 @@ fn clip_bytes(s: &mut String, max: usize) -> bool {
     true
 }
 
-/// The editor of the open entry, under its row: title, the mode switch, the field (toolbar, text,
-/// status) and the buttons that place, link, show, return and delete it. Returns the entry to jump
-/// to on the canvas.
-fn editor(app: &mut FigApp, ui: &mut Ui, ctx: &egui::Context, t: &Tokens, row: &Row) -> Option<u64> {
-    let now = ctx.input(|i| i.time);
-    let id = row.id;
+/// The buffer of entry `id`, showing what the document has unless something typed waits. `None`
+/// when the entry is gone.
+fn take_buffer(app: &mut FigApp, ctx: &egui::Context, id: u64) -> Option<(ContextEntry, Buffer)> {
     let entry = app.session.doc().ok().and_then(|d| d.context_entry(id)).cloned()?;
     let mut buf = match app.ui.context.buf.take() {
         Some(b) if b.id == id => b,
-        _ => Buffer { id, title: entry.title.clone().unwrap_or_default(), text: entry.markdown.clone(), dirty: false, last_edit: now },
+        _ => Buffer {
+            id,
+            title: entry.title.clone().unwrap_or_default(),
+            text: entry.markdown.clone(),
+            dirty: false,
+            last_edit: ctx.input(|i| i.time),
+        },
     };
     // What another hand changed (undo, an agent, a peer) shows, while nothing typed is waiting.
     refresh(&mut buf, &entry);
-    let te_id = text_id(id);
-    let mut jump = None;
-    let mut status: Option<String> = None;
-    egui::Frame::NONE.inner_margin(egui::Margin { left: PAD as i8, right: PAD as i8, top: 8, bottom: 12 }).show(ui, |ui| {
-        let w = ui.available_width();
-        a11y::container(ui, egui::accesskit::Role::Group, &trf("Editor for {name}", &[("name", &row.name)]));
-        // Title.
-        let title_id = Id::unique(("context-title", id));
-        let r = widgets::text_input(ui, title_id, &mut buf.title, w, &trf("Title (optional): shows as {name}", &[("name", &row.name)]));
+    Some((entry, buf))
+}
+
+/// The editor in a pop-up over the window: title, where the entry sits, the text, and the buttons
+/// that show it on the canvas or close (also Escape and a click outside).
+pub fn popup(app: &mut FigApp, ctx: &egui::Context) {
+    let uid = current_uid(app);
+    let Some(e) = app.ui.context.editing.filter(|e| e.uid == uid && e.host == Host::Popup) else { return };
+    let id = e.id;
+    if app.ui.context.card_pass == Some(ctx.cumulative_pass_nr()) {
+        ctx.request_repaint();
+        return;
+    }
+    let Some((entry, mut buf)) = take_buffer(app, ctx, id) else { return };
+    let t = Tokens::get(ctx);
+    let screen = ctx.content_rect().size();
+    let inset = f32::from(POPUP_PAD) * 2.0;
+    let size = POPUP.min(screen - vec2(32.0, 32.0)) - vec2(inset, inset);
+    let (title, place, icon) = match app.session.ds() {
+        Ok(ds) => (name(&ds.doc, &entry), place_text(&ds.doc, &entry, Some(ds.page)), state_icon(ds.doc.context_site(&entry))),
+        Err(_) => return,
+    };
+    let frame = egui::Frame::NONE
+        .fill(t.glass_dialog)
+        .stroke(Stroke::new(1.0, t.border))
+        .corner_radius(CornerRadius::same(RADIUS_PANEL))
+        .inner_margin(Margin::same(POPUP_PAD))
+        .shadow(egui::epaint::Shadow { offset: [0, 8], blur: 32, spread: 0, color: t.shadow });
+    let (mut done, mut to_canvas) = (false, false);
+    let modal = egui::Modal::new(Id::unique("context_editor")).frame(frame).backdrop_color(t.modal_backdrop).show(ctx, |ui| {
+        ui.set_width(size.x);
+        ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
+        a11y::container(ui, egui::accesskit::Role::Dialog, &trf("Edit {name}", &[("name", &title)]));
+        // The header: icon tile, the title (edited in place) and where the entry sits.
+        let (head, _) = ui.allocate_exact_size(vec2(size.x, 48.0), Sense::hover());
+        let tile = Rect::from_min_size(pos2(head.min.x, head.min.y + 4.0), vec2(40.0, 40.0));
+        ui.painter().rect_filled(tile, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.selected_row);
+        icons::paint(ui.painter(), Rect::from_center_size(tile.center(), vec2(16.0, 16.0)), icon, t.text);
+        let x = tile.max.x + 12.0;
+        let line = Rect::from_min_max(pos2(x, head.min.y), pos2(head.max.x, head.min.y + 28.0));
+        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(line));
+        let r = egui::TextEdit::singleline(&mut buf.title)
+            .id(Id::unique(("context-title", id)))
+            .frame(egui::Frame::NONE)
+            .margin(Margin::same(0))
+            .font(semibold(22.0))
+            .hint_text(egui::RichText::new(&title).color(t.text_tertiary))
+            .desired_width(line.width())
+            .show(&mut child)
+            .response
+            .response;
         a11y::text(&r, tr("Title"), &buf.title);
         if r.changed() {
             buf.dirty = true;
-            buf.last_edit = now;
+            buf.last_edit = ctx.input(|i| i.time);
             if buf.title.chars().count() > MAX_CONTEXT_TITLE {
                 buf.title = buf.title.chars().take(MAX_CONTEXT_TITLE).collect();
             }
@@ -745,12 +1056,93 @@ fn editor(app: &mut FigApp, ui: &mut Ui, ctx: &egui::Context, t: &Tokens, row: &
         if r.lost_focus() {
             commit(app, &mut buf);
         }
-        ui.add_space(8.0);
+        let shown = widgets::elide_font(ui, &place, line.width(), regular(12.0));
+        ui.painter().text(pos2(x, head.min.y + 40.0), egui::Align2::LEFT_CENTER, shown, regular(12.0), t.text_secondary);
+        ui.add_space(16.0);
+        // The field takes what the header and the buttons leave, so both stay in reach of a long text.
+        editor_field(app, ui, &t, &mut buf, size.y - 48.0 - 16.0 - 16.0 - PILL_H);
+        ui.add_space(16.0);
+        ui.allocate_ui_with_layout(vec2(size.x, PILL_H), egui::Layout::right_to_left(Align::Center), |ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            done = pill(ui, tr("Done"), t.selected_row).clicked();
+            to_canvas = pill(ui, tr("Open on canvas"), t.field).on_hover_text(tr("Show the entry's card, placing it first if it has none")).clicked();
+        });
+    });
+    app.ui.context.buf = Some(buf);
+    if to_canvas {
+        let in_rail = app.session.doc().is_ok_and(|d| d.context_entry(id).is_some_and(|e| matches!(d.context_site(e), ContextSite::Rail)));
+        close_editor(app, ctx);
+        if !in_rail || app.run("context.place", json!({"id": id})).is_some() {
+            show_on_canvas(app, ctx, id);
+        }
+    } else if done || modal.should_close() {
+        close_editor(app, ctx);
+    }
+}
+
+/// The editor inside entry `id`'s card, filling `ui`. Escape in the text closes it.
+pub fn card_editor(app: &mut FigApp, ui: &mut Ui, id: u64) {
+    let ctx = ui.ctx().clone();
+    app.ui.context.card_pass = Some(ctx.cumulative_pass_nr());
+    // egui has already taken the keyboard away on Escape by now.
+    if ui.memory(|m| m.has_focus(text_id(id)) || m.had_focus_last_frame(text_id(id)))
+        && !egui::Popup::is_any_open(&ctx)
+        && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape))
+    {
+        close_editor(app, &ctx);
+        return;
+    }
+    let Some((_, mut buf)) = take_buffer(app, &ctx, id) else { return };
+    let t = Tokens::get(&ctx);
+    let height = ui.available_height();
+    editor_field(app, ui, &t, &mut buf, height);
+    app.ui.context.buf = Some(buf);
+}
+
+/// A button of the design: a filled, rounded pill as wide as its label.
+pub fn pill(ui: &mut Ui, label: &str, fill: Color32) -> egui::Response {
+    pill_at_least(ui, label, fill, 72.0)
+}
+
+/// [`pill`] across the panel, inset like the rows.
+fn wide_pill(ui: &mut Ui, label: &str, fill: Color32) -> egui::Response {
+    let width = ui.available_width() - 2.0 * LIST_INSET;
+    ui.horizontal(|ui| {
+        ui.add_space(LIST_INSET);
+        pill_at_least(ui, label, fill, width)
+    })
+    .inner
+}
+
+fn pill_at_least(ui: &mut Ui, label: &str, fill: Color32, width: f32) -> egui::Response {
+    let t = Tokens::get(ui.ctx());
+    let galley = ui.painter().layout_no_wrap(label.to_string(), regular(12.0), t.text);
+    let (rect, resp) = ui.allocate_exact_size(vec2((galley.size().x + 24.0).max(width), PILL_H), Sense::click());
+    let radius = CornerRadius::same(crate::theme::RADIUS_CONTROL);
+    ui.painter().rect_filled(rect, radius, fill);
+    crate::anim::wash(ui, &resp, rect, radius, t.hover);
+    ui.painter().galley(rect.center() - galley.size() / 2.0, galley, t.text);
+    a11y::named_button(&resp, label);
+    a11y::ring_around(ui, rect, &resp);
+    resp
+}
+
+/// The one editor: the mode switch and the field (toolbar, text, status line), `height` tall. Both
+/// hosts draw it with the same ids, so the cursor, the selection and the undo history carry over.
+fn editor_field(app: &mut FigApp, ui: &mut Ui, t: &Tokens, buf: &mut Buffer, height: f32) {
+    let ctx = ui.ctx().clone();
+    let ctx = &ctx;
+    let now = ctx.input(|i| i.time);
+    let id = buf.id;
+    let te_id = text_id(id);
+    let mut status: Option<String> = None;
+    ui.scope(|ui| {
+        ui.spacing_mut().item_spacing = vec2(4.0, 0.0);
 
         // Formatted or Markdown: two views of the one text. The same text field serves both, so the
         // cursor, the selection and the undo history carry over.
-        if let Some(i) = widgets::segmented_text(ui, &[tr("Markdown"), tr("Formatted")], usize::from(!app.ui.context.markdown)) {
-            app.ui.context.markdown = i == 0;
+        if let Some(i) = widgets::segmented_text(ui, &[tr("Formatted"), tr("Markdown")], usize::from(app.ui.context.markdown)) {
+            app.ui.context.markdown = i == 1;
         }
         ui.add_space(6.0);
         let formatted = !app.ui.context.markdown;
@@ -789,14 +1181,14 @@ fn editor(app: &mut FigApp, ui: &mut Ui, ctx: &egui::Context, t: &Tokens, row: &
             };
             if let Some(edit) = edit {
                 ui.input_mut(|i| i.consume_key(Modifiers::NONE, k));
-                if put(ctx, te_id, &mut buf, edit, now) {
+                if put(ctx, te_id, buf, edit, now) {
                     status = Some(trf("The text is cut at {kb} KB", &[("kb", &(MAX_CONTEXT_MARKDOWN / 1024))]));
                 }
             }
         }
 
         // The field: toolbar, divider, the scrolling text, status line.
-        let field_h = (ui.clip_rect().height() - AROUND_FIELD_H).max(FIELD_MIN_H);
+        let field_h = height - MODE_H;
         let ring = if focused { t.focus } else { t.border };
         let field_w = ui.available_width();
         egui::Frame::NONE.fill(t.field).stroke(Stroke::new(1.0, ring)).corner_radius(CornerRadius::same(FIELD_RADIUS)).show(ui, |ui| {
@@ -812,7 +1204,7 @@ fn editor(app: &mut FigApp, ui: &mut Ui, ctx: &egui::Context, t: &Tokens, row: &
             let inset = f32::from(TEXT_INSET);
             ui.painter()
                 .line_segment([pos2(rule.min.x + inset, rule.center().y), pos2(rule.max.x - inset, rule.center().y)], Stroke::new(1.0, t.border));
-            let body_h = (field_h - TOOLBAR_H - 1.0 - STATUS_H).max(FIELD_MIN_H - TOOLBAR_H - 1.0 - STATUS_H);
+            let body_h = (field_h - TOOLBAR_H - 1.0 - STATUS_H - 2.0).max(f32::from(TEXT_INSET) * 2.0 + 20.0);
             let text_w = inner_w - inset * 2.0 - 8.0;
             let caret = cursor_range(ctx, te_id).map(|c| c.0);
             egui::ScrollArea::vertical().id_salt(("context-field", id)).max_height(body_h).auto_shrink([false, false]).show(ui, |ui| {
@@ -850,7 +1242,7 @@ fn editor(app: &mut FigApp, ui: &mut Ui, ctx: &egui::Context, t: &Tokens, row: &
                         app.ui.context.focus = None;
                     }
                     if resp.lost_focus() {
-                        commit(app, &mut buf);
+                        commit(app, buf);
                     }
                     // The cursor never rests inside a hidden mark: it hops over it.
                     if formatted && let Some(r) = out.cursor_range {
@@ -906,30 +1298,16 @@ fn editor(app: &mut FigApp, ui: &mut Ui, ctx: &egui::Context, t: &Tokens, row: &
         if let Some(f) = format {
             let (from, to) = selection(ctx, te_id, &buf.text);
             let edit = f.apply(&buf.text, from, to);
-            if put(ctx, te_id, &mut buf, edit, now) {
+            if put(ctx, te_id, buf, edit, now) {
                 status = Some(trf("The text is cut at {kb} KB", &[("kb", &(MAX_CONTEXT_MARKDOWN / 1024))]));
             }
-            commit(app, &mut buf);
+            commit(app, buf);
             ctx.request_repaint();
-        }
-        ui.add_space(8.0);
-
-        // Where it sits, and what can be done with it.
-        let doc_note = app.session.doc().ok().map(|d| state_text(d, &entry)).unwrap_or_default();
-        ui.add(egui::Label::new(egui::RichText::new(&doc_note).font(regular(11.0)).color(t.text_secondary)).wrap());
-        ui.add_space(6.0);
-        if let Some(j) = actions(app, ui, row, &mut buf) {
-            jump = Some(j);
         }
     });
     if let Some(msg) = status {
         app.toast(msg);
     }
-    // Typing is kept while the entry still exists (a Delete drops it).
-    if app.session.doc().is_ok_and(|d| d.context_entry(id).is_some()) && app.ui.context.selected(current_uid(app)) == Some(id) {
-        app.ui.context.buf = Some(buf);
-    }
-    jump
 }
 
 /// The selection of the text field `id` (characters), else the end of the text.
@@ -942,65 +1320,6 @@ fn selection(ctx: &egui::Context, id: Id, text: &str) -> (usize, usize) {
         }
         None => (end, end),
     }
-}
-
-/// The buttons under the editor. Returns the entry to show on the canvas.
-fn actions(app: &mut FigApp, ui: &mut Ui, row: &Row, buf: &mut Buffer) -> Option<u64> {
-    let id = row.id;
-    let n = row.name.clone();
-    let layer = selected_layer(app);
-    let layer_name = layer.and_then(|l| app.session.doc().ok().map(|d| node_name(d, l)));
-    let site = row.site;
-    let on_canvas = !matches!(site, ContextSite::Rail);
-    let bound = matches!(site, ContextSite::Layer { .. });
-    let mut jump = None;
-    let mut run: Option<(&str, Value, String)> = None;
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
-        if on_canvas {
-            if widgets::button(ui, tr("Show on canvas"), true, true).on_hover_text(tr("Go to the page of the card and bring it into view")).clicked()
-            {
-                jump = Some(id);
-            }
-        } else if widgets::button(ui, tr("Place on canvas"), false, true).on_hover_text(tr("Put the entry on the page as a free card")).clicked() {
-            run = Some(("context.place", json!({"id": id}), trf("{name} is now a free card on the canvas", &[("name", &n)])));
-        }
-        let link_tip = match &layer_name {
-            Some(l) => trf("The card follows {layer}", &[("layer", l)]),
-            None => tr("Select a frame, component or other layer first").to_string(),
-        };
-        let link = widgets::button(ui, if bound { tr("Link to selection") } else { tr("Link to layer") }, false, layer.is_some());
-        if link.on_hover_text(link_tip).clicked()
-            && let Some(l) = layer
-        {
-            let target = layer_name.clone().unwrap_or_default();
-            run = Some(("context.bind", json!({"id": id, "target": l}), trf("{name} is now linked to {layer}", &[("name", &n), ("layer", &target)])));
-        }
-        if bound && widgets::button(ui, tr("Unlink"), false, true).on_hover_text(tr("The card stays where it is, free on the page")).clicked() {
-            run = Some(("context.unbind", json!({"id": id}), trf("{name} is no longer linked and stays on the canvas", &[("name", &n)])));
-        }
-        if on_canvas
-            && widgets::button(ui, tr("Return to rail"), false, true)
-                .on_hover_text(tr("Take the card off the canvas: title, text and id stay"))
-                .clicked()
-        {
-            run = Some(("context.toRail", json!({"id": id}), trf("{name} is back in the rail", &[("name", &n)])));
-        }
-        if widgets::button(ui, tr("Delete"), false, true).on_hover_text(tr("Delete the entry (undo brings it back)")).clicked() {
-            run = Some(("context.remove", json!({"id": id}), trf("Deleted {name}", &[("name", &n)])));
-        }
-    });
-    if let Some((cmd, params, done)) = run {
-        commit(app, buf);
-        if app.run(cmd, params).is_some() {
-            app.toast(done);
-            if cmd == "context.remove" {
-                app.ui.context.selected = None;
-                app.ui.context.buf = None;
-            }
-        }
-    }
-    jump
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1068,13 +1387,6 @@ pub fn write_markdown_beside(app: &mut FigApp, path: &str) {
 mod tests {
     use super::*;
     use reissbrett_engine::Session;
-
-    #[test]
-    fn a_row_without_text_centres_its_name_beside_the_icon() {
-        let row = Rect::from_min_size(pos2(0.0, 100.0), vec2(200.0, ROW_H));
-        assert!(name_y(row, true) < row.center().y, "with a text line below, the name sits in the upper half");
-        assert_eq!(name_y(row, false), row.center().y, "alone, the name shares the icon's line");
-    }
 
     #[test]
     fn an_entry_without_a_title_is_numbered_among_the_untitled_and_a_title_replaces_it() {

@@ -221,3 +221,26 @@ fn the_toolbar_strip_is_zero_when_the_interface_is_hidden() {
     u.frame(vec![]);
     assert_eq!(u.app.session.ds().unwrap().view.bottom_inset, 0.0, "hidden");
 }
+
+#[test]
+fn q_selects_matching_variant_layers_in_a_design_and_stays_the_sticky_on_a_board() {
+    let mut s = Session::new();
+    let mut variants = Vec::new();
+    let mut boxes = Vec::new();
+    for (k, size) in ["S", "L"].into_iter().enumerate() {
+        let f = id(s.execute("frame.create", &json!({"x": k * 200, "y": 0, "width": 100, "height": 60, "name": format!("Size={size}")})).unwrap());
+        boxes.push(id(s
+            .execute("shape.rectangle", &json!({"x": 5, "y": 5, "width": 20, "height": 20, "parent": f, "props": {"name": "Box"}}))
+            .unwrap()));
+        variants.push(id(s.execute("component.create", &json!({"ids": [f]})).unwrap()));
+    }
+    s.execute("component.combineVariants", &json!({"ids": variants})).unwrap();
+    s.execute("select.set", &json!({"ids": [boxes[0]]})).unwrap();
+    let mut u = Ui::new(s);
+    press(&mut u, Key::Q, Modifiers::NONE);
+    assert_eq!(u.app.session.selection(), boxes);
+
+    u.app.run("file.newBoard", json!({}));
+    press(&mut u, Key::Q, Modifiers::NONE);
+    assert_eq!(u.app.session.tool.tool, reissbrett_engine::tools::ToolId::Sticky);
+}

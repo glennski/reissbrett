@@ -135,6 +135,55 @@ such an app (it refuses them: the app does the confining). `ui.screenshot` and `
 `path` return the PNG as data, which is how the attached MCP server takes them, so it writes no
 temporary files.
 
+## Commands, targets, revisions and long work
+
+What holds for engine commands over this channel, over MCP ([tools](mcp-tools.md)) and from the CLI.
+
+**Discovery.** `engine.commands` lists every command with its parameters; MCP has `list_commands`
+(`dev_commands` in the read-only profile) and `figcraft://command/{id}`, the CLI
+`reissbrett-cli commands`. The catalogue is the same for every file.
+
+**Targets.** Name what a request acts on; what is left out follows what is in front.
+
+| Target | How | Left out |
+|---|---|---|
+| file | `document`: an id from `doc.list` or `document.inspect`, or a path; on a server's MCP `file` | the file in front |
+| window | `window`: an id from `window.list` | the window last in front |
+| branch | `branch.list`, then `branch.open` (a branch has its own tab); the development reads take `branch` (it must be open) | the file of the tab |
+| page | `page`, where a command lists it | the current page |
+| layers | `ids` (numbers, or `figcraft://node/{id}` links over MCP) | the selection |
+
+Layer and page ids belong to one file.
+
+**Answers.** Here `{id, ok, result}` or `{id, ok: false, error}`; `id` is yours and comes back.
+MCP is JSON-RPC 2.0: a command that fails is a tool result with `isError: true`.
+
+**Events.** Only comment events are recorded ([`events.poll`](#eventspoll-after-timeoutms-topics-limit),
+MCP `wait_for_changes`). To see whether a design changed, compare the `revision` of `dev.overview`,
+or ask `dev.changes` against a saved version.
+
+**Revisions and conflicts.** The reads that hand a design over take `expectRevision` and refuse when
+the design changed, naming the revision now. Edits are not conditional: there is no
+`expectRevision` for a write. In a shared file the server merges everyone's edits as they arrive.
+For a file on disk, a save is refused when another window or app changed the file since it was read
+(`file.refresh` shows the state; `overwrite: true` or `file.revert` decides).
+
+**Undo.** An editing command is one undo step; `command.batch` (MCP `batch`) is one step and rolls
+everything back when a step fails, unless `onError: "continue"`. `edit.undo` and `edit.redo` step
+through the history of that tab; closing the tab drops it. In a shared file you undo your own edits.
+
+**Long work.** Requests run one after another. A request that isn't answered in time may still be
+running: check the document before repeating it. The wait is 60 s here (`timeoutMs`, up to 600 s),
+`--timeout` for `mcp --attach` (1 to 600 s), and 120 s on a server's MCP (`503`). Commands that ask
+a server from the app run in the background and say so.
+
+**With and without a window.** A session without a window (`mcp --headless`, a server's MCP,
+`reissbrett-cli run`) has no canvas to show: over MCP's headless backend these methods exist:
+`engine.execute`, `engine.commands`, `document.inspect`, `node.get`, `events.poll` (returns at once),
+`ui.inspect`, `ui.pointer`, `ui.key`, `ui.type`, `ui.render`, `ui.screenshot` (draws the page) and
+`app.quit`. `window.new`, `window.list`, `window.focus`, `ui.input`, `ui.set` and `ui.menu.invoke`
+need the app.
+
 ## Methods
 
 ### `engine.execute {command, params?}`
@@ -248,7 +297,7 @@ returns one level of children.
 
 ### `ui.inspect {a11y?}`
 
-UI state (`context`: the Context tab, `{selected, query, preview, pending, text, title}`: the entry open in the editor, its search, whether the preview is on, whether typing is still waiting to be committed as one undo step, and the buffered text and title): panels and tabs (`panels`: the `left` and `right` panels' widths as asked for and whether the left one is closed, `leftCollapsed`), the navigation bar (`navBar`: `autoHide`, whether it hides itself, `view.autoHideNavBar`; `out`, whether it shows over the layers panel now), the cursor the canvas shows (`cursor`: a CSS cursor name such as `default`, `crosshair`, `ew-resize`, `grab`, `copy`, `not-allowed`, `zoom-in`, or one Reißbrett draws: `rotate <degrees>`, `pen`, `pen-close`, `pen-add`, `pen-bend`, `eyedropper`, `comment`; `null` while the pointer is elsewhere or over something with a cursor of its own, a ruler guide or a gradient handle; the engine's own hint is `tool.overlay.cursor`), current tool (`tool`: its id, overlay hints and, for a selected
+UI state (`context`: the Context tab and its editor, `{selected, editor, query, mode, pending, text, title}`: the selected entry, where the editor is open (`popup`, `card` or `null`), the search, `formatted` or `markdown`, whether typing is still waiting to be committed as one undo step, and the buffered text and title): panels and tabs (`panels`: the `left` and `right` panels' widths as asked for and whether the left one is closed, `leftCollapsed`), the navigation bar (`navBar`: `autoHide`, whether it hides itself, `view.autoHideNavBar`; `out`, whether it shows over the layers panel now), the cursor the canvas shows (`cursor`: a CSS cursor name such as `default`, `crosshair`, `ew-resize`, `grab`, `copy`, `not-allowed`, `zoom-in`, or one Reißbrett draws: `rotate <degrees>`, `pen`, `pen-close`, `pen-add`, `pen-bend`, `eyedropper`, `comment`; `null` while the pointer is elsewhere or over something with a cursor of its own, a ruler guide or a gradient handle; the engine's own hint is `tool.overlay.cursor`), current tool (`tool`: its id, overlay hints and, for a selected
 ellipse, its arc handles `arcHandles`, for a selected rectangle, frame, polygon or star, its corner radius and ratio handles, for a selected text its size handle, `shapeHandles`; see [mcp.md](mcp.md#measuring-the-scale-tool-arc-handles-and-selecting)), canvas rect, dialogs, view, timings (`frameMs`,
 `renderMs`), frames drawn since start or the last `ui.set {resetFrameStats: true}` (`framesDrawn`;
 an idle window draws none), how long building them took (`frameTimes`: `{frames, meanMs, maxMs}`, the

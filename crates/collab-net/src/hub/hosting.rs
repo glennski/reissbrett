@@ -150,6 +150,18 @@ impl Hosting {
         self.in_flight.0.load(Ordering::Relaxed)
     }
 
+    /// What each open file holds now, biggest backlog first (empty when the hub doesn't answer in
+    /// two seconds).
+    pub fn rooms(&self) -> Vec<super::RoomStat> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        if self.hub.send(HubIn::Stats(tx)).is_err() {
+            return Vec::new();
+        }
+        let mut rooms = rx.recv_timeout(Duration::from_secs(2)).unwrap_or_default();
+        rooms.sort_by(|a, b| b.log_bytes.cmp(&a.log_bytes).then_with(|| a.file.cmp(&b.file)));
+        rooms
+    }
+
     /// Where it listens.
     pub fn addr(&self) -> SocketAddr {
         self.addr

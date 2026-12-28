@@ -52,6 +52,9 @@ pub enum Status {
     Reconnecting { attempt: u32 },
     /// Couldn't join, or the connection was lost for good.
     Failed { reason: String },
+    /// Left on purpose because nobody was looking at the file (`collab.pause`): the tab keeps what it
+    /// showed, the server holds nothing for it, and showing the file again joins it again.
+    Paused,
 }
 
 impl Status {
@@ -62,6 +65,7 @@ impl Status {
             Status::Live => "live",
             Status::Reconnecting { .. } => "reconnecting",
             Status::Failed { .. } => "failed",
+            Status::Paused => "paused",
         }
     }
 
@@ -78,6 +82,7 @@ impl Status {
             Status::Live => "Live".into(),
             Status::Reconnecting { attempt } => format!("Connection lost, reconnecting (attempt {attempt})…"),
             Status::Failed { reason } => reason.clone(),
+            Status::Paused => "Paused while this tab is in the background".into(),
         }
     }
 }

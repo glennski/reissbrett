@@ -36,8 +36,11 @@ pub(crate) use inspect::{inspect_section, prop_row};
 pub(crate) use menu::menu_row_width;
 #[cfg(test)]
 pub(crate) use menu::preview_blend;
-pub use menu::{blend_menu, context_popup, menu_check, menu_icon_item, menu_item, menu_item_beside_checks, menu_item_with, menu_popup, menu_row};
+pub use menu::{
+    Menu, blend_menu, context_popup, menu_check, menu_icon_item, menu_item, menu_item_beside_checks, menu_item_with, menu_popup, menu_row,
+};
 pub(crate) use menu::{block, menu_row_lit, menu_style, row, row_rect};
+pub(crate) use paints::shared_range_fills;
 use paints::{appearance, page_variable_modes, paints, variable_modes};
 pub(crate) use stroke::{CAP_ART_W, cap_art, join_label};
 
@@ -281,6 +284,24 @@ fn design_selection(app: &mut FigApp, ctx: &egui::Context) -> Vec<NodeId> {
     sel
 }
 
+/// While variants are edited together, a selected layer inside a variant says so, with the way
+/// out: the edits made here reach layers that aren't in view.
+fn variant_multi_edit_note(app: &mut FigApp, ui: &mut Ui, doc: &Document, sel: &[NodeId]) -> bool {
+    if !app.session.ds().is_ok_and(|d| d.view.variant_multi_edit) || !sel.iter().any(|i| reissbrett_engine::components::in_variant(doc, *i)) {
+        return false;
+    }
+    let t = crate::theme::Tokens::get(ui.ctx());
+    egui::Frame::NONE.inner_margin(egui::Margin::symmetric(widgets::PAD as i8, 8)).show(ui, |ui| {
+        let note = egui::RichText::new(tr("Editing matching layers in all variants")).font(crate::theme::regular(11.0)).color(t.text);
+        ui.add(egui::Label::new(note).wrap());
+        ui.add_space(6.0);
+        if widgets::button(ui, tr("Edit one variant at a time"), false, true).clicked() {
+            app.run("component.multiEditVariants", json!({"on": false}));
+        }
+    });
+    true
+}
+
 fn design(app: &mut FigApp, ui: &mut Ui) {
     let sel = design_selection(app, ui.ctx());
     let Ok(ds) = app.session.ds() else { return };
@@ -300,6 +321,9 @@ fn design(app: &mut FigApp, ui: &mut Ui) {
     crate::selection_cache::show(&shown, &sel);
     header(app, ui, &shown, &sel);
     widgets::divider(ui);
+    if variant_multi_edit_note(app, ui, &shown, &sel) {
+        widgets::divider(ui);
+    }
     if crate::mind_outline::section(app, ui, &shown, &sel) {
         widgets::divider(ui);
     }
@@ -458,6 +482,14 @@ fn page_section(app: &mut FigApp, ui: &mut Ui, doc: &Document) {
     if reissbrett_engine::library::local_styles(doc).next().is_some() {
         ui.add_space(SECTION_END);
     }
+    widgets::divider(ui);
+    widgets::section_header(ui, tr("Check designs"), &[], false);
+    row(ui, 32.0, |ui| {
+        if widgets::button(ui, tr("Find hard-coded values"), false, true).clicked() {
+            crate::check_designs::open(app);
+        }
+    });
+    ui.add_space(SECTION_END);
     widgets::divider(ui);
     crate::export_panel::page_section(app, ui, doc, page);
 }

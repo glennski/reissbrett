@@ -1,5 +1,281 @@
 # Changelog
 
+## [0.22.0] - 2026-12-27
+
+Version 0.22.0 makes a coding agent build a design the way it was drawn. Until now an agent that was
+given a Reißbrett design read a layer tree too big for its client, got CSS that turned grids into
+rows, and guessed the rest. It now asks what there is to build, picks the framework and styling, and
+gets one screen at a time as facts, code and a picture.
+
+The server also stops filling its memory and keeps backups of its own data. This was prepared as
+0.21.2, which only got a release candidate, and is part of this version.
+
+### Added
+- **Hand a design over in pieces.** Four tools, the same in the full MCP profile and in the read-only
+  development profile: `dev_overview` (screens, components with their use, flows, tokens, output
+  formats), `dev_tokens` (the variables as CSS, SCSS, Tailwind, DTCG, JSON or Dart), `dev_component`
+  (properties, variants, use, code) and `dev_screen` (facts, code as files, and a picture of the
+  screen). They are the commands `dev.overview`, `dev.tokens`, `dev.component` and `dev.screen`, so the
+  CLI and the control channel run them too. Answers stay near 60,000 bytes (`maxBytes`); a screen
+  that is bigger comes as `parts` (the frames it is made of) instead of a tree cut from the top.
+- **Choose the output.** `framework` and `styling` select the code: React with Tailwind (the
+  default), CSS, CSS modules or SCSS modules; HTML and Vue with CSS or Tailwind; Svelte, Angular and
+  Leptos; and SwiftUI, Compose, Flutter, ArkUI and Uno as approximate starting points. `dev_overview`
+  says how far each goes.
+- **Facts the file states.** Per screen: size, responsive context (a React and Tailwind screen is
+  built mobile-first from the frame marked as its mobile version), annotations, components with
+  their code connection, fonts, assets, and the prototype: what a layer does on click or hover, which
+  screen it reaches, and the flows. `dev.spec` has the same as a `prototype` block per layer.
+- **Documentation for integrators.** An [integration guide](docs/integration.md) says which
+  interface to use and has local and remote quickstarts, sign-in and rights, design handoff, errors,
+  limits and what changed since 0.21.1. A [tool reference](docs/mcp-tools.md) generated from the MCP
+  server and an [HTTP reference](docs/http-api.md) are checked against the software by tests. (RSB-26)
+- **Say which frames are app screens.** The Inspect tab's Implementation section, and
+  `dev.setImplementation`, mark a frame or section as an app screen or as a helper that isn't to be
+  built. `dev_overview`, `dev_screen` and `design_context` report it as `implementation`
+  (`unmarked` where nobody said) beside the development status, and `dev_overview {skipHelpers: true}`
+  leaves the helpers out. A screen reader says which of the two buttons is pressed. (RSB-30)
+- **A compact design context.** `design_context {compact: true}` lists only the auto layout settings
+  that take effect, variables as the values they resolve to in the modes in effect, and a component
+  used more than once in `definitions`, each instance as what differs from it. `fields`, `derived`,
+  `absoluteBounds`, `modes` and `aliases` choose more or less; `truncated.remaining` names the layers
+  still to ask for. Without `compact` the answer is as before. (RSB-28)
+- **Get a design's pictures over the connection.** `dev_assets` (command `dev.assets`), in the full
+  and the read-only development profile, returns the images and SVGs of a screen as files, without
+  writing anything on Reißbrett's side; `implement_design` and the code notes point to it. The
+  generated web code names the raster images as these files are named and carries SVGs inline as
+  data URIs. (RSB-2)
+- **A handover stays on one design state.** `dev_overview`, `dev_tokens`, `dev_component`,
+  `dev_screen` and `dev_assets` say the `revision` they read; with `expectRevision` a later call is
+  refused, naming the revision now, if the design changed in between, and a screen's facts, code and
+  picture are always of the same one. (RSB-3)
+- **Export the animation.** A motion clip leaves the editor as versioned JSON, as CSS `@keyframes`
+  for the class names of the generated HTML, or as an animated SVG: **Export** ▸ Animation, or
+  `motion.export {format: json|css|svg, clip?, ids?, path?}` from the CLI and MCP. Position, size,
+  turn, opacity, corner radius, colour and text size keep their easing; what a format cannot show is
+  named in `warnings`, and a call that would animate nothing is refused. The document is not changed.
+  (RSB-23)
+- **GIF and video of a motion clip.** A frame of the clip is written as an animated GIF, an MP4
+  (H.264) or a WebM (VP9), at a chosen frame rate, quality and size, the GIF repeating or playing
+  once: **Export** ▸ Animation, or `motion.export {format: gif|mp4|webm, fps?, quality?, loop?, scale?}`.
+  The window stays usable and shows the progress with a **Cancel** button. Exports too large to draw
+  or encode are refused before they start. Desktop and CLI; no sound. (RSB-24)
+- **Resize context cards.** A card on the canvas is resized at its right or bottom edge or its
+  corner grip (with the grip focused, the arrow keys), in one undo step, and keeps the size with the
+  file. CLI and MCP: `context.resize`. (RSB-6)
+- **Copy prompt for a coding agent.** Edit ▸ Copy as, and the canvas context menu, put words on the
+  clipboard that send an agent to these tools with the selected layer's link (`edit.copyForAgent`; it
+  needs the clipboard, so it has no headless form).
+- **`implement_design` takes `framework` and `styling`** and walks through tokens, components, screen,
+  assets and behaviour with the new tools.
+- **Edit matching layers in all variants together.** Object ▸ Edit matching layers in all variants
+  (Alt+Shift+Cmd/Ctrl+M, `component.multiEditVariants`) sends an edit of a layer inside a variant to
+  its counterparts in the other variants of the set, in one undo step: padding, colours, fonts,
+  relative moves and typing. Only what you changed goes over; each counterpart keeps its own
+  formatting and overrides. Edit ▸ Select matching layers in all variants (Q in a design file,
+  `select.matchingVariants`) selects them first, to check what an edit will reach; on a board Q is
+  still the sticky tool. The mode belongs to the window and is not saved, and the Design panel says
+  while it is on. The variant frames themselves are not changed together, and adding, removing,
+  reordering or swapping layers stays in its variant. (RSB-18)
+- **A library can carry your design rules.** **Assets ▸ Libraries** now lists the file's context
+  documents under the things to publish. None is checked until you check it, and the next publish
+  remembers the choice. In a file that uses the library, agents get the checked documents with
+  `context.list`, named with their library and version and kept apart from the file's own entries;
+  they are read-only there and are not copied. Publishing again updates them, and unchecking one
+  takes it back. CLI and MCP: `library.publish {context}`. (RSB-22)
+- **Look at a variant before you insert it.** A click on a component set in **Assets** opens a
+  preview: switch between the variants, then **Insert instance** places the one you see, or cancel
+  and nothing changes. A library set with an update you have not accepted shows the copy the file
+  already has, which is what gets inserted; if the components change while the preview is open, it
+  closes and asks you to open it again. A new menu in the panel narrows the list to this file or
+  one library, and the search now reads component descriptions as well as names. (RSB-21)
+- **Copy and paste variables.** In **Local variables**, select rows and press Cmd/Ctrl+C (or choose
+  Copy on a row), then Cmd/Ctrl+V, or Paste on a collection's menu, to put them into another
+  collection or another file, as one undo step. Names, types, descriptions and each mode's value come
+  along; modes are matched by name, and a mode without a match takes the copied default mode's value.
+  A taken name gets "copy". Aliases and colour calculations are pasted as the values they show, not
+  as links, and the notice after copying says so. Scopes and code syntax are not copied, and library
+  collections take no paste. CLI and MCP: `variable.copy`, `variable.paste` (no system clipboard
+  needed). (RSB-15)
+- **Import a token file into one mode.** In **Local variables**, a mode's header menu (right-click,
+  or Shift+F10 with the header focused) has **Import into this mode…**: a variables JSON or design
+  tokens file fills just that mode, such as Dark, and leaves the others and the text styles alone.
+  Variables are matched by name and take the file's mode of the same name, else its default mode;
+  new ones are added. In an extended collection a different value becomes an override and the
+  inherited value removes it. A type that does not fit is skipped and named; a name that occurs
+  twice refuses the import. CLI and MCP: `variable.import {collection, mode}`. Without them the
+  import is as before. In the browser, choosing a file here or with **Import…** now imports it;
+  before, nothing happened. (RSB-16)
+- **Paste into several frames at once.** With two or more frames selected, Paste puts a copy into each
+  of them, where a paste into that one frame would put it, as one undo step. Several copied layers are
+  spread over the frames in the copied order: one each when the counts match, again from the first
+  when there are more frames, and the rest into the last frame when there are fewer. CLI and MCP:
+  `edit.paste {targets}`. (RSB-20)
+- **Check designs: find hard-coded values.** With nothing selected, the Design panel's **Check
+  designs** section opens a window with every typed-in fill and stroke colour, auto layout gap and
+  padding, corner radius, font size, line height, letter spacing and unstyled text of the page that
+  a variable or style of this file or an enabled library holds, exact matches first, then near ones
+  with their value. **Apply** binds one, **Apply to all** binds every row as one undo step; nothing
+  changes until then. Escape closes the window. CLI and MCP: `variable.suggest {scope, ids}` returns the same list, also for
+  the selection or the whole file. (RSB-17)
+- **Find and replace lists what it found.** The window lists every match with its layer, page and
+  text; a row, **Previous match** and **Next match** select and frame it, on its page. **All pages**,
+  **Layer names** and a layer type say what is searched. **Replace** changes only the ticked results
+  and **Replace all** every text match, each as one undo step; a layer deleted or rewritten since the
+  search is left alone. CLI and MCP: `edit.findReplace` takes `scope`, `type` and `picked` and also
+  returns `results`; a search without `replace` is no longer an undo step. (RSB-19)
+- **A server memory report.** Every five minutes, and whenever the resident size moves by 128 MiB, the
+  log gets an `event=memory` line (process size, connections and their queues, open files and
+  backlogs, agent workspaces, and what the image, text and blur caches hold), plus
+  `event=memory_room` and `event=memory_workspace` lines for the largest.
+- **Memory settings.** `memory_budget_mb` (0: the container's limit or the machine's memory) sizes what
+  a server caches; a server keeps far less than a desktop (decoded images 16 to 128 MiB, 200 undo
+  steps, at most four render threads). `max_open_files_per_workspace` and `workspace_idle_leave_secs`
+  as above. The packaged compose files cap the container at 3500m (`REISSBRETT_MEM_LIMIT`).
+- **Server backups.** `backup_every_hours`, `backup_keep` and `backup_dir` make the server copy its
+  data directory while it runs, into `reissbrett-YYYYMMDD-HHMMSS` folders, keeping the newest few. The
+  Docker compose files turn it on: every 24 hours into a `/backups` volume, seven kept. A copy
+  of a running server restores but may miss a file's changes since its last compaction (see *Backups*
+  in `docs/server.md`), and it does not replace a copy on another disk.
+- **Files nobody shows leave their live session.** A shared file in a tab that is in the background
+  for two minutes is left (`collab.pause`); the server then holds nothing for it. Showing the tab
+  joins again (`collab.reconnect`, now with an optional `session`), and a notice at the top says the
+  file is being updated while what changed meanwhile arrives. The tab keeps the file as it was and
+  shows no "connection lost"; your own changes made in between go on top, as after a lost connection.
+- **The desktop app sizes its caches to the computer.** The image cache and the undo history grow with
+  the installed memory (128 MiB to 1 GiB of images), instead of one fixed size for every machine.
+
+### Changed
+- **Opening a shared file again in the browser loads only what changed.** The web version keeps the
+  images of live files in the browser's storage and asks the server for the ones it lacks, so a file
+  full of pictures no longer downloads them every time. Kept images are checked before use; a browser
+  without storage, or a server or app of an earlier version, works as before. The pictures stay in
+  the browser until its site data is cleared. (RSB-25)
+- **A handed-over React screen calls its components.** `dev_screen` no longer writes out every
+  instance's layers: each component is one file with a props interface, the screen imports and calls
+  it with the variant, texts and nested variants of that instance, and a component connected to code
+  stays the project's own. What no prop can say is listed in the notes. (RSB-1)
+- **Roles and instances in the handover.** Screens, components, sets, variants and instances say what
+  they are and are told apart by ids; `facts.components` lists each instance with its variant,
+  properties, overrides and code connection. The `implement_design` prompt and the copied agent prompt
+  ask for a selected component as a component, and for a screen's components before its code. (RSB-1)
+- **The Context tab manages documents.** Selecting a row no longer unfolds a text editor in the
+  list. Rows show the name and where the entry sits (the start of its text on hover); under the
+  list, Edit opens the editor and one button places the entry on the canvas or shows its card. Each
+  row has a menu for linking and unlinking, Remove from canvas (was Return to rail), Export as
+  Markdown and Delete. A file without entries says so and offers the first document. The panel's
+  title is Context documents. (RSB-5)
+- **One context editor, in a pop-up or in the card.** Edit in the Context tab or on a small card
+  opens the editor in a pop-up; a card of at least 560×320 screen points is edited where it lies.
+  Both are the same editor with the same toolbar, Markdown view, cursor and undo history. Open on
+  canvas shows the entry's card, placing it first if it has none. Done or Escape close the editor,
+  in the pop-up also a click outside, and the keyboard goes back to the row or card. The editor no
+  longer unfolds inside the list. (RSB-7)
+- **Context cards look like the design.** A card is larger (440×198 screen points until resized),
+  with an icon tile, the title, where it sits, the text and an Edit button. Cards of existing files
+  take the new default size at their stored position. (RSB-6)
+- **The read-only development profile may render a picture.** `ui.render` without a `path` is allowed
+  there, so `dev_screen` can attach a PNG; writing a file or capturing a window is still refused.
+- **`design_context` points at the new tools** in its description, and names the page the layers are
+  on instead of the page the workspace shows.
+
+### Fixed
+- **Screenshots of layers far apart can be read.** `screenshot {separate: true}` returns one picture
+  per layer with its id and name, each at its own scale; a picture of several layers together now says
+  so and gives their common bounds, and an id that is not in the file is an error. (RSB-29)
+- **Galleries showed up as screens of a flow.** A click that only swaps a component's variant or
+  scrolls no longer adds a screen to the flows of `dev_overview` and `dev_screen`. Overlay frames say
+  `role: "overlay"`, every prototype action says what its target is, and a link defined on a main
+  component now counts for the screens that place it. (RSB-9)
+- **Listing commands with a file named failed.** `list_commands` and `dev_commands` now take `file`
+  or `document` like the other MCP tools. The command catalogue is the same for every file, so they
+  open and switch nothing. (RSB-27)
+- **Grid frames were written as rows.** A frame with a grid layout is now a CSS grid with its tracks
+  and gaps (and `grid-cols-[…]` in Tailwind); children keep their cell and span.
+- **A layer that fills took a fixed size too.** It now states no width or height of its own along the
+  axis it fills, so it follows its parent; children placed by hand get a `position: relative` parent.
+- **Repeated siblings were written out every time.** Three or more identical siblings in Tailwind are
+  one list.
+- **Variable names.** A variable a design uses keeps its plain name and the primitive it points at
+  takes the suffix, instead of `space-20-2`; image fills point at the exported asset files.
+- **Images attached in the Agent panel are limited like a paste.** A file or clipboard image of
+  more than 256 MB, or one that declares more than 100 megapixels, is refused with a message before
+  it takes that much memory; a dropped file is no longer read whole first. (RSB-12)
+- **Looking through saved versions keeps your place.** Switching from one version to another keeps
+  the page, centre and zoom you are looking at (a version without that page shows one it has), and
+  Back to current version returns to the page, selection, centre and zoom you came from. (RSB-14)
+- **Large design systems import faster over the REST API.** Which components would end up inside
+  themselves is now worked out once for the whole file instead of again for every instance. What is
+  imported does not change. (RSB-13)
+- **Embedded web editor: Save As and same-named tabs.** Save As now always reaches the host page
+  as `saveAs: true`, also when the name did not change. Only the tab the host's file opened as (or
+  the one a Save As made) saves under that name, so a second tab of the same name is a new file
+  instead of silently replacing the host's, and an export never takes the host's file over. Not
+  tried in a browser against a real host page. (RSB-11)
+- **Mixed text styles stay mixed.** Opening a `.fig` file keeps the text and colour style each range
+  of characters links to, with its size, line height, letter spacing and fill, also in scaled
+  instances. Formatting at the text cursor changes only the style run the cursor is in, and a new
+  colour for stacked fills keeps the other fills. (RSB-10)
+- **A swapped component lost its variant in React code.** A screen that puts another variant into a
+  component's swap property (a Markdown view in place of the formatted one) was written with the
+  default variant. The call now names the variant and its texts. (RSB-1)
+- **An overlay kept in a gallery showed the gallery as a screen.** A flow now lists the overlay
+  itself, marked as a component where it is one. (RSB-9)
+- **The overview of a large file was not small.** Its flows share a limit of listed screens; a flow
+  that shows fewer says how many it reaches (`screenCount`), and `page` lists only that page's
+  flows.
+- **Component code showed layers a variant doesn't have.** A layer that only some variants have (a
+  check mark, a badge, a hint) is now hidden in the others, or written hidden and shown in the
+  variant that has it; a text or vector that differs between variants is one layer each. (RSB-4)
+- **Mobile-first code left out what only the phone layout has.** A layer of the mobile frame alone
+  (a status bar) was only named in a comment, to be added by hand, and a text or component call that
+  reads differently on the phone showed the desktop one. Both are now in the code, where the mobile
+  frame has them and hidden from the breakpoint. (RSB-4)
+- **Mobile-first code stretched layers of a fixed size.** A 300 px illustration on the phone filled
+  the whole width when desktop states that size without a cap. A layer desktop sizes the same, or one
+  placed absolutely, now keeps its width on the phone. (RSB-4)
+- **Layers placed inside a bordered box sat off by the border.** CSS and code output counted the
+  position from inside the border, so a layer at 2 px in a frame with a 1 px stroke came out at
+  3 px. It is now where the design has it. (RSB-4)
+- **Saving a version of a shared file did not say it would be lost.** Versions stay with the session
+  that saved them, so an agent on a server's MCP endpoint got "saved" and nothing was there later.
+  The answer now says so, and `dev_changes` explains why it has no version to compare with. (RSB-4)
+- **A big file no longer needs ten times its size in server memory.** A saved file holds one value per
+  property of every node; read into parsed values they took about ten times their text, and the server
+  held that while it opened the file and again when it saved it. The values now stay the JSON text
+  they were written as and are parsed when a change is applied or merged. Measured on a 34,000-layer
+  file of 181 MB: opening it peaked at 2.4 GB before and 0.45 GB now; the wire format is unchanged, so
+  apps and servers of other versions still work together.
+- **The memory comes back.** The server's allocator is now mimalloc and returns freed memory at once
+  (the image and the systemd unit set `MIMALLOC_PURGE_DELAY=0`); a file everyone left is dropped from
+  memory after a minute by a timer, not only when someone connects next; restoring a file builds it
+  once instead of twice.
+- **Agents do not pile up open files.** An agent workspace (MCP) keeps at most
+  `max_open_files_per_workspace` (6) files open and closes the one used least recently to open
+  another; a file not used for `workspace_idle_leave_secs` (300) is closed. The next call that names a
+  closed file opens it again, so an agent notices nothing.
+- **Near its limit the server sheds load.** From 80% of the memory it may use, the server ends the
+  agent workspace nobody has asked anything of for the longest, every 30 seconds, and answers new
+  workspaces with a 503 until it is below 65% again. It tells in the log (`event=memory_level`).
+
+### Known gaps
+- Svelte and Angular output is the static markup of a screen, without state or handlers; the native
+  frameworks (SwiftUI, Compose, Flutter, ArkUI, Uno) are approximate.
+- The picture of `dev_screen` is drawn with the file's own fonts; a server without them draws
+  substitutes (the answer lists the fonts).
+- **Joining again after a pause downloads the file again.** It takes the whole file as it is now, not
+  only what changed; a cache of the file in the browser (so a pause costs only the difference) is not
+  built yet. For a file of several hundred MB expect a wait, with the notice shown.
+- **Only sessions of files a tab joined are paused.** A file you host yourself is never paused, and a
+  tab shown in a second window counts as shown.
+- **The memory limit guard ends agent workspaces only.** People's open files and their connections are
+  never ended by it.
+- **The command line (`reissbrett-cli`) keeps the desktop cache sizes.** Only the server and the
+  desktop app size them.
+- **macOS and FreeBSD memory detection is not tried here.** The app reads the installed memory with
+  the system's own call on Windows, Linux and macOS, and `sysctl` on FreeBSD; if it can't, the fixed
+  defaults stay. Only the Windows and Linux readings were built and run for this version.
+
 ## [0.21.1] - 2026-12-15
 
 Version 0.21.1 finishes the glass look in the browser and the server image, and gives waiting a clear

@@ -2,8 +2,7 @@
 
 `CHANGELOG.MD` in the repository root tells, per released version, what changed, in prose that a
 user can read. It is the source of the release message: the section of a version is attached to
-that version's GitHub release. It sits next to [`AGENTS.md`](../AGENTS.md) (a verbatim copy of
-upstream's standard, so this file carries the repo's own rule) and [`branching.md`](branching.md).
+that version's GitHub release. It sits next to [`AGENTS.md`](../AGENTS.md) and [`branching.md`](branching.md).
 The file name is exactly `CHANGELOG.MD`; scripts must not guess another spelling.
 
 ## What is tracked

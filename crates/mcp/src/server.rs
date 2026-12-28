@@ -59,17 +59,19 @@ design.assert {failOn, minScore} is a read-only CI gate. \
 Context: the document carries Markdown context entries (design principles, tone, notes on a frame) that you should \
 read before designing. context.list {node} returns the document-wide entries plus those bound to a layer and its \
 ancestors (each with a relation); context.list {page} returns a page's cards; context.get {id} returns one entry's \
-Markdown text. context.add, context.edit, context.bind, context.place, context.toRail and context.remove change them. \
+Markdown text. context.add, context.edit, context.bind, context.place, context.resize, context.toRail and context.remove change them. \
+Libraries the file uses can publish guidelines: context.list returns them as libraryEntries (follow them too; they \
+are read-only, and context.get reads one by its `<library id>/<entry id>`). \
 Motion: keyframe animation lives in clips of tracks (a layer and a property: x, y, width, height, rotation, \
 opacity, cornerRadius, fill, fontSize) of keyframes with an easing. motion.list shows them, motion.keyframe.set {clip, \
 node, property, time, value, easing} sets one, motion.evaluate {clip, time} reads the values as of a time without \
-changing a layer, and file.export {motionClip, motionTime} writes a still frame. SVG, PDF, raster, .fig and Penpot \
+changing a layer, file.export {motionClip, motionTime} writes a still frame, and motion.export {format: json|css|svg|gif|mp4|webm} the animation itself. SVG, PDF, raster, .fig and Penpot \
 exports hold no animation: their results say so in motionLoss. \
 Resources: figcraft://document, figcraft://node/{id}, figcraft://command/{id}, figcraft://comments, \
 figcraft://context, figcraft://context/{id}, figcraft://context/node/{id}. \
 A layer link the user copied (Copy link to selection, Cmd/Ctrl+L: figcraft://node/{id}) works wherever a layer id \
 goes, and as that layer's resource. \
-prompts/list has workflows, including fix_comments, design_review and implement_design (build the selected design in a codebase).";
+To build a design in code, use dev_overview, then dev_tokens, dev_component and dev_screen (dev_assets for its pictures): they hand a screen over as facts, code in the framework and styling you choose (react with tailwind by default) and a picture, in pieces a client can read; design_context is the raw tree (pass compact: true unless you need every stored setting). prompts/list has workflows, including fix_comments, design_review and implement_design (build the selected design in a codebase).";
 
 /// What a host adds to the standard tools: its own tools, replacing the standard ones of the same
 /// name, and the standard ones that mean nothing there (a server with no file system has no
@@ -94,6 +96,10 @@ pub trait Extension {
     fn file_schema(&self) -> Option<Value> {
         None
     }
+
+    /// Called by the host every little while between requests: where an extension lets go of what
+    /// it keeps open for an agent that has stopped using it.
+    fn housekeeping(&mut self, _backend: &mut dyn Backend) {}
 
     /// The engine `document` a tool's `file` names, opening the file when it isn't open yet.
     /// Only called when [`Extension::file_schema`] is `Some`.
@@ -226,6 +232,13 @@ impl Server {
 
     pub fn backend(&mut self) -> &mut dyn Backend {
         self.backend.as_mut()
+    }
+
+    /// Let the extension (if any) let go of what an idle agent left open; call it between requests.
+    pub fn housekeeping(&mut self) {
+        if let Some((x, _)) = self.extension.as_mut() {
+            x.housekeeping(self.backend.as_mut());
+        }
     }
 
     /// Whether the client has sent `notifications/initialized`.

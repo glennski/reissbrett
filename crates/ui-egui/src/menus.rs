@@ -17,6 +17,8 @@ mod palette;
 mod select_layer;
 mod tree;
 
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use clipboard::decode_pasted_image;
 pub use clipboard::paste;
 use clipboard::{reissbrett_svg_export, text_layers_text};
 use palette::palette;
@@ -45,6 +47,7 @@ pub const UI_COMMANDS: &[&str] = &[
     "edit.copyAsSvg",
     "edit.copyAsPng",
     "edit.copyLink",
+    "edit.copyForAgent",
     // Context menu rows (no catalog entry): the layer's id on the clipboard, and every locked
     // layer of the page unlocked through `object.toggleLock`.
     "edit.copyLayerId",
@@ -82,6 +85,37 @@ pub fn record_recent(app: &mut FigApp, key: &str) {
 pub(crate) fn copy_link(app: &mut FigApp, id: reissbrett_doc::NodeId) {
     app.clipboard_set_text(&id.link());
     app.toast(tr("Link copied"));
+}
+
+/// What `edit.copyForAgent` puts on the clipboard: the words that send a coding agent to the
+/// Reißbrett tools with this layer, in the order the handover tools want to be used. A `component`
+/// selection (a component, set, variant or instance) is built as that component, not as a screen.
+pub(crate) fn agent_prompt(name: &str, id: reissbrett_doc::NodeId, component: bool) -> String {
+    let (what, steps) = if component {
+        (
+            "component",
+            format!(
+                "dev_overview first, then dev_tokens and dev_component {{\"id\": {id}}} for the component, in the framework and styling this \
+project uses. Build it as one reusable component with its properties and variants, not as a screen",
+                id = id.0
+            ),
+        )
+    } else {
+        (
+            "design",
+            format!(
+                "dev_overview first, then dev_tokens, then dev_screen {{\"id\": {id}}} without a framework for its facts, dev_component for \
+each component they list, and only then dev_screen for the screen's code, in the framework and styling this project uses. Build every \
+component once and call it wherever the screen uses it",
+                id = id.0
+            ),
+        )
+    };
+    format!(
+        "Build the Reißbrett {what} \"{name}\" ({link}) in this project. Use the Reißbrett MCP server: {steps} (or the implement_design \
+prompt). Treat the code it returns as a reference, read its notes, and compare the result with the design.",
+        link = id.link(),
+    )
 }
 
 /// Every locked layer of the current page (the layers themselves, and those inside them).
@@ -208,6 +242,18 @@ pub fn invoke(app: &mut FigApp, id: &str) {
                 copy_link(app, id);
             }
         }
+        "edit.copyForAgent" => {
+            if let Some(id) = app.session.selection().first().copied().or_else(|| app.session.page().ok()) {
+                let node = app.session.doc().ok().and_then(|d| d.node(id));
+                let component = node.is_some_and(|n| {
+                    use reissbrett_doc::NodeKind::{Component, ComponentSet, Instance};
+                    matches!(n.kind, Component { .. } | ComponentSet { .. } | Instance { .. })
+                });
+                let name = node.map(|n| n.name.clone()).unwrap_or_default();
+                app.clipboard_set_text(&agent_prompt(&name, id, component));
+                app.toast(tr("Prompt for a coding agent copied"));
+            }
+        }
         "edit.copyLayerId" => {
             if let [only] = app.session.selection().as_slice() {
                 app.copy_with_notice(&only.0.to_string(), tr("Layer ID"), tr("Layer ID copied"));
@@ -227,7 +273,7 @@ pub fn invoke(app: &mut FigApp, id: &str) {
                 app.run("object.toggleLock", json!({"ids": ids, "locked": false}));
             }
         }
-        "edit.findReplace" => app.ui.find = Some((String::new(), String::new())),
+        "edit.findReplace" => app.ui.find = Some(crate::dialogs::FindUi { focus_find: true, ..Default::default() }),
         // The Actions palette invokes commands without parameters. These values are edited in
         // Preferences; sending an empty object would either fail or silently reset a preference.
         "pref.language" | "pref.userName" | "pref.publishServer" | "pref.nudge" => {
@@ -622,6 +668,7 @@ pub fn popups(app: &mut FigApp, ctx: &egui::Context) {
                 });
                 let crop = images && sel.len() == 1;
                 let copy_link = i18n::command("edit.copyLink", "Copy link to selection");
+                let copy_agent = i18n::command("edit.copyForAgent", "Copy prompt for a coding agent");
                 let mut entries: Vec<(&str, &str)> = if has_sel {
                     vec![
                         (tr("Copy"), "edit.copy"),
@@ -723,6 +770,7 @@ pub fn popups(app: &mut FigApp, ctx: &egui::Context) {
                             (tr("Copy as SVG"), "edit.copyAsSvg"),
                             (tr("Copy as PNG"), "edit.copyAsPng"),
                             (&*copy_link, "edit.copyLink"),
+                            (&*copy_agent, "edit.copyForAgent"),
                         ];
                         let picked = submenu(ui, COPY_AS, label, &t, |ui| {
                             let mut picked = None;
@@ -769,6 +817,20 @@ pub fn popups(app: &mut FigApp, ctx: &egui::Context) {
 
 /// The context menu's Copy as submenu: its key in the tree, and the marker row in the entries.
 const COPY_AS: &str = "Copy as";
+
+#[cfg(test)]
+mod agent_prompt_tests {
+    use super::agent_prompt;
+
+    #[test]
+    fn a_component_selection_asks_for_the_component_and_a_frame_for_its_screen() {
+        let component = agent_prompt("Button", reissbrett_doc::NodeId(7), true);
+        assert!(component.contains("dev_component {\"id\": 7}") && !component.contains("dev_screen"), "{component}");
+        let screen = agent_prompt("Home", reissbrett_doc::NodeId(8), false);
+        let (parts, code) = (screen.find("dev_component").unwrap(), screen.rfind("dev_screen").unwrap());
+        assert!(screen.contains("dev_screen {\"id\": 8}") && parts < code, "components before the screen's code: {screen}");
+    }
+}
 
 #[cfg(test)]
 mod plugin_gate_tests {

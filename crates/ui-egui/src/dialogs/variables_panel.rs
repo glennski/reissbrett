@@ -4,8 +4,9 @@
 //! value's variable button turns it into an alias of another variable (a library one too).
 //! A collection (this file's or a library's) can be extended: a collection of this file with its
 //! modes and variables, whose overridden values are marked (with a reset). Import and export read
-//! and write the variables JSON (or CSS). Everything goes through `variable.*` / `library.*`
-//! commands, so it's undoable and the same over MCP.
+//! and write the variables JSON (or CSS); a mode header's menu imports a file into that one mode. Everything goes through `variable.*` / `library.*`
+//! commands, so it's undoable and the same over MCP. Selected rows copy and paste (into another
+//! collection or file) with the usual keys and from the row and collection menus.
 
 use crate::dialogs::DialogExt;
 use egui::{Align2, Context, CornerRadius, Id, Rect, Sense, Stroke, StrokeKind, Ui, UiBuilder, pos2, vec2};
@@ -80,6 +81,9 @@ pub struct Editor {
     /// The variable whose row is being dragged to another place (Escape or a release outside the
     /// rows ends it without moving anything).
     drag: Option<String>,
+    /// The sidebar's collection rows as last drawn: each row's id and, for this file's, the
+    /// collection a paste goes into while the row has the keyboard (None for a library's).
+    collection_rows: Vec<(Id, Option<String>)>,
 }
 
 /// The columns of the table being drawn: the row width and each mode's value column width.
@@ -173,6 +177,7 @@ fn bulk_menu(app: &mut FigApp, ui: &mut Ui, st: &mut Editor, coll_groups: &[Stri
         st.bulk_tab = 0;
         ui.close();
     }
+    copy_item(app, ui, || copy_selection(st));
     if menu_item(ui, &trn("Delete {n} variables", n, &[]), "") {
         bulk_run(app, "Delete variables", vars, |v| Some(("variable.delete", json!({"variable": v.id}))));
         ui.close();
@@ -325,7 +330,7 @@ pub fn show(app: &mut FigApp, ctx: &Context) {
     let size = vec2(880.0_f32.min(screen.width() - 80.0), 480.0_f32.min(screen.height() - 120.0)).clamp(min, max);
     let mut open = true;
     egui::Window::new(tr("Local variables"))
-        .id(Id::unique("variables_window"))
+        .id(window_id())
         .title_bar(false)
         .collapsible(false)
         .resizable(true)
@@ -358,6 +363,133 @@ pub fn show(app: &mut FigApp, ctx: &Context) {
     app.ui.variables = open.then_some(st);
 }
 
+/// The selected rows in table order, inherited variables included.
+fn copy_selection(st: &Editor) -> Vec<String> {
+    st.order.iter().filter(|id| st.selected.contains(id)).cloned().collect()
+}
+
+/// The menu row copying the variables `ids`.
+fn copy_item(app: &mut FigApp, ui: &mut Ui, ids: impl FnOnce() -> Vec<String>) {
+    if menu_item(ui, tr("Copy"), &crate::toolbar::pretty_shortcut("Cmd+C")) {
+        copy_variables(app, &ids());
+        ui.close();
+    }
+}
+
+/// Copy this file's variables `ids` to the clipboard as text `variable.paste` reads, in this file
+/// or another, saying so where links to other variables were left behind.
+fn copy_variables(app: &mut FigApp, ids: &[String]) {
+    let Some(r) = app.run("variable.copy", json!({"variables": ids})) else { return };
+    let Some(text) = r["text"].as_str() else { return };
+    let done = if r["flattened"].as_u64().unwrap_or(0) > 0 {
+        trn("{n} variables copied; aliases and colour calculations as the values they show, not as links", ids.len(), &[])
+    } else {
+        trn("{n} variables copied", ids.len(), &[])
+    };
+    app.copy_with_notice(text, tr("Variables"), &done);
+}
+
+/// The editor window's id.
+fn window_id() -> Id {
+    Id::unique("variables_window")
+}
+
+/// Whether Cmd/Ctrl+C and Cmd/Ctrl+V go to the editor: something of it has the keyboard, or
+/// nothing but the canvas has and the pointer is over it. A text field keeps its own copy and paste.
+fn has_clipboard_keys(ctx: &Context) -> bool {
+    let ours = |l: egui::LayerId| l.id == window_id();
+    match ctx.memory(|m| m.focused()).filter(|_| crate::a11y::field_focused(ctx)) {
+        Some(f) => egui::text_edit::TextEditState::load(ctx, f).is_none() && ctx.read_response(f).is_some_and(|r| ours(r.layer_id)),
+        None => ctx.pointer_hover_pos().and_then(|p| ctx.layer_id_at(p)).is_some_and(ours),
+    }
+}
+
+/// Cmd/Ctrl+C copies the selected variables, Cmd/Ctrl+V pastes copied ones into the focused
+/// collection row, else the collection shown. Call before the canvas's shortcuts see the keys.
+pub fn clipboard_keys(app: &mut FigApp, ctx: &Context) {
+    let Some(st) = app.ui.variables.as_ref() else { return };
+    if ctx.current_pass_index() > 0 || st.rename.is_some() || egui::Popup::is_any_open(ctx) || !has_clipboard_keys(ctx) {
+        return;
+    }
+    // A focused row keeps the canvas's shortcuts from running: a paste is still undone from here.
+    let focused = crate::a11y::field_focused(ctx);
+    if focused && let Some((id, key, modifiers)) = crate::a11y::binding_pressed(ctx, &["edit.undo", "edit.redo"]) {
+        ctx.input_mut(|i| i.consume_key(modifiers, key));
+        crate::shortcuts::run_binding(app, id);
+        return;
+    }
+    let chord = |e: &egui::Event, k: egui::Key| matches!(e, egui::Event::Key { key, pressed: true, modifiers, .. } if *key == k && modifiers.command);
+    if ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Copy))) && !st.selected.is_empty() {
+        let ids = copy_selection(st);
+        ctx.input_mut(|i| i.events.retain(|e| !matches!(e, egui::Event::Copy) && !chord(e, egui::Key::C)));
+        copy_variables(app, &ids);
+        return;
+    }
+    let Some(text) = ctx.input(|i| i.events.iter().find_map(|e| if let egui::Event::Paste(t) = e { Some(t.clone()) } else { None })) else {
+        return;
+    };
+    // Other text over the window pastes onto the canvas as ever; a focused row has no use for it.
+    if !focused && !reissbrett_engine::cmd::variables::is_copied_variables(&text) {
+        return;
+    }
+    let row = ctx.memory(|m| m.focused()).and_then(|f| st.collection_rows.iter().find(|(id, _)| *id == f));
+    let into = match row {
+        Some((_, local)) => local.clone(),
+        None => st.collection.clone().filter(|_| st.library.is_none()),
+    };
+    ctx.input_mut(|i| i.events.retain(|e| !matches!(e, egui::Event::Paste(_)) && !chord(e, egui::Key::V)));
+    paste_variables(app, into.as_deref(), &text);
+}
+
+/// Paste the copied variables `text` into this file's collection `into` and select them.
+fn paste_variables(app: &mut FigApp, into: Option<&str>, text: &str) {
+    if !reissbrett_engine::cmd::variables::is_copied_variables(text) {
+        app.toast(tr("The clipboard holds no copied variables"));
+        return;
+    }
+    let Some(into) = into else {
+        app.toast(tr("Paste into a collection of this file: library collections are read-only"));
+        return;
+    };
+    let Some(r) = app.run("variable.paste", json!({"collection": into, "variables": text})) else { return };
+    let ids: Vec<String> = r["ids"].as_array().into_iter().flatten().filter_map(|x| x.as_str().map(str::to_string)).collect();
+    if let Some(st) = app.ui.variables.as_mut() {
+        // A group or search showing could hide the pasted rows.
+        st.library = None;
+        st.collection = Some(into.to_string());
+        st.group = None;
+        st.query.clear();
+        st.anchor = ids.first().cloned();
+        st.selected = ids;
+    }
+}
+
+/// Paste from a menu brings no paste event: the clipboard is read, for the file and collection
+/// it was asked in. The control channel never reads the user's clipboard.
+fn paste_from_menu(app: &mut FigApp, into: String) {
+    use crate::services::Picked;
+    if app.control_synthetic {
+        return;
+    }
+    app.start_pick(
+        |services| {
+            let read = services.clipboard_read_text();
+            Box::pin(async move {
+                Some(read.await.map_or_else(
+                    |()| Picked::Unreadable(tr("Couldn't read the clipboard.").to_string()),
+                    |text| Picked::Contents(String::new(), text.unwrap_or_default().into_bytes()),
+                ))
+            })
+        },
+        true,
+        move |app, picked| match picked {
+            Picked::Contents(_, text) => paste_variables(app, Some(&into), &String::from_utf8_lossy(&text)),
+            Picked::Unreadable(why) => app.toast(why),
+            Picked::Path(_) => {}
+        },
+    );
+}
+
 /// Draw the variables header: the title at the left, and the import/export/Close controls at the
 /// right.
 fn header(app: &mut FigApp, ui: &mut Ui, open: &mut bool) {
@@ -383,7 +515,7 @@ fn header(app: &mut FigApp, ui: &mut Ui, open: &mut bool) {
         }
     });
     if widgets::button(&mut bar, tr("Import…"), false, true).on_hover_text(tr("Add or update collections from a variables JSON")).clicked() {
-        import_dialog(app);
+        import_dialog(app, None);
     }
     ui.painter().text(pos2(r.min.x + 16.0, r.center().y), Align2::LEFT_CENTER, tr("Local variables"), semibold(13.0), t.text);
     if widgets::icon_button_at(
@@ -424,14 +556,36 @@ pub(crate) fn export_dialog(app: &mut FigApp, format: &str) {
     });
 }
 
-/// Import a variables JSON picked in an open dialog.
-fn import_dialog(app: &mut FigApp) {
-    app.pick_open(tr("Import variables"), &["json"], |app, p| {
-        let Some(r) = app.run("variable.import", json!({"variables": p.to_string_lossy()})) else { return };
+/// Import a variables JSON picked in an open dialog, into one mode where `into` names a collection
+/// and its mode.
+fn import_dialog(app: &mut FigApp, into: Option<(String, String)>) {
+    app.pick_file(tr("Import variables"), &["json"], true, move |app, file| {
+        // A path, or the file's text where the platform has no paths (the browser).
+        let variables = match file["data"].as_str() {
+            Some(data) => {
+                use base64::Engine as _;
+                let bytes = base64::engine::general_purpose::STANDARD.decode(data).unwrap_or_default();
+                match serde_json::from_slice::<Value>(&bytes) {
+                    Ok(v) => v,
+                    Err(e) => return app.show_error(format!("variable.import: variables: {e}")),
+                }
+            }
+            None => file["path"].clone(),
+        };
+        let mut params = json!({"variables": variables});
+        if let Some((collection, mode)) = &into {
+            params["collection"] = json!(collection);
+            params["mode"] = json!(mode);
+        }
+        let Some(r) = app.run("variable.import", params) else { return };
         let (added, updated) = (r["variables"].as_u64().unwrap_or(0), r["updated"].as_u64().unwrap_or(0));
         let skipped = r["warnings"].as_array().map_or(0, Vec::len);
         let mut msg = trn("Imported {n} new variables, updated {updated}", added as usize, &[("updated", &updated)]);
-        if skipped > 0 {
+        if into.is_some() && skipped > 0 {
+            // Into one mode the reasons matter (a type that clashes, a mode the file lacks): name them.
+            let why: Vec<&str> = r["warnings"].as_array().into_iter().flatten().filter_map(Value::as_str).take(3).collect();
+            msg = format!("{msg}. {}", why.join("; "));
+        } else if skipped > 0 {
             msg = format!("{msg} {}", trn("({n} warnings: some entries were skipped)", skipped, &[]));
         }
         app.toast(msg);
@@ -496,6 +650,7 @@ fn sidebar(app: &mut FigApp, ui: &mut Ui, views: &[View], local: &Variables, st:
     ) {
         create_collection(app, local, st);
     }
+    st.collection_rows.clear();
     egui::ScrollArea::vertical().id_salt("vars_collections").auto_shrink([false, false]).show(ui, |ui| {
         for view in views {
             if let Some((_, name)) = view.library
@@ -524,7 +679,12 @@ fn library_title(ui: &mut Ui, name: &str) {
 /// One collection in the sidebar (with its groups while selected).
 fn collection_row(app: &mut FigApp, ui: &mut Ui, view: &View, c: &Collection, st: &mut Editor) {
     let t = Tokens::get(ui.ctx());
-    let (r, resp) = ui.allocate_exact_size(vec2(SIDEBAR_W, 30.0), Sense::click());
+    let (r, _) = ui.allocate_exact_size(vec2(SIDEBAR_W, 30.0), Sense::hover());
+    // An id of its own, so the row keeps the keyboard while the list above it changes.
+    let id = Id::unique(("var_collection", view.id(), &c.id));
+    let resp = ui.interact(r, id, Sense::click());
+    crate::a11y::named_button(&resp, &c.name);
+    st.collection_rows.push((id, view.editable().then(|| c.id.clone())));
     let r = r.shrink2(vec2(8.0, 1.0));
     let selected = view.is(st.library.as_deref()) && st.collection.as_deref() == Some(c.id.as_str());
     crate::anim::state_wash(ui, &resp, selected, r, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.selected_row, t.hover);
@@ -563,6 +723,10 @@ fn collection_row(app: &mut FigApp, ui: &mut Ui, view: &View, c: &Collection, st
             ui.close();
         }
         if view.editable() {
+            if menu_item(ui, tr("Paste"), &crate::toolbar::pretty_shortcut("Cmd+V")) {
+                paste_from_menu(app, c.id.clone());
+                ui.close();
+            }
             sort_items(app, ui, json!({"collection": c.id}));
         }
         if view.editable() && menu_item(ui, tr("Delete collection"), "") {
@@ -1020,6 +1184,43 @@ fn finish_drag(app: &mut FigApp, ui: &mut Ui, view: &View, coll: &Collection, st
     }
 }
 
+/// A context menu that the keyboard opens too (Shift+F10 on the focused control), below it. Then the
+/// menu takes the keyboard and gives it back to the control when it closes (a window keeps egui's own
+/// keyboard handling, so [`crate::a11y::popup`] doesn't reach here).
+fn keyboard_context_popup(ui: &Ui, resp: &egui::Response) -> crate::right::Menu {
+    let id = egui::Popup::default_response_id(resp);
+    // Opened from the keyboard: true until the menu has it, then false until the control has it back.
+    let key = id.with("keyboard");
+    let mut state = ui.data(|d| d.get_temp::<bool>(key));
+    if resp.has_focus()
+        && let Some((_, pressed, modifiers)) = crate::a11y::binding_pressed(ui.ctx(), &["view.contextMenu"])
+    {
+        ui.input_mut(|i| i.consume_key(modifiers, pressed));
+        egui::Popup::open_id(ui.ctx(), id);
+        state = Some(true);
+        ui.ctx().request_repaint();
+    } else if egui::Popup::is_id_open(ui.ctx(), id) {
+        if state == Some(true)
+            && let Some(first) = crate::a11y::first_in(ui.ctx(), egui::LayerId::new(egui::Order::Foreground, id))
+        {
+            ui.memory_mut(|m| m.request_focus(first));
+            state = Some(false);
+            ui.ctx().request_repaint();
+        }
+    } else if state.take().is_some() && ui.memory(|m| m.focused()).is_none() {
+        resp.request_focus();
+    }
+    ui.data_mut(|d| match state {
+        Some(v) => {
+            d.insert_temp(key, v);
+        }
+        None => d.remove::<bool>(key),
+    });
+    let menu = crate::right::context_popup(resp);
+    // Opened by the pointer the menu stays where it was pressed.
+    if resp.secondary_clicked() || egui::Popup::position_of_id(ui.ctx(), id).is_some() { menu } else { menu.at(resp.rect.left_bottom()) }
+}
+
 /// Draw a collection's mode header row with rename, duplicate, reorder and delete actions
 /// and an add-mode button when the collection is editable and not extended.
 fn header_row(app: &mut FigApp, ui: &mut Ui, view: &View, coll: &Collection, st: &mut Editor, grid: Grid) {
@@ -1041,7 +1242,7 @@ fn header_row(app: &mut FigApp, ui: &mut Ui, view: &View, coll: &Collection, st:
         let name_pos = pos2(cell.min.x + widgets::INSET, cell.center().y);
         let name_w = cell.width() - 2.0 * widgets::INSET;
         let font = regular(widgets::CONTROL_FONT);
-        if !editable {
+        if !view.editable() {
             let shown = widgets::elide_font(ui, &m.name, name_w, font.clone());
             ui.painter().text(name_pos, Align2::LEFT_CENTER, shown, font, t.text_secondary);
             continue;
@@ -1050,10 +1251,18 @@ fn header_row(app: &mut FigApp, ui: &mut Ui, view: &View, coll: &Collection, st:
         crate::anim::wash(ui, &resp, cell, CornerRadius::same(widgets::FIELD_RADIUS), t.hover);
         let shown = widgets::elide_font(ui, &m.name, name_w, font.clone());
         ui.painter().text(name_pos, Align2::LEFT_CENTER, shown, font, t.text_secondary);
-        if resp.double_clicked() {
+        crate::a11y::named_button(&resp, &m.name);
+        if editable && resp.double_clicked() {
             start_rename(st, target.clone());
         }
-        crate::right::context_popup(&resp).show(|ui| {
+        keyboard_context_popup(ui, &resp).show(|ui| {
+            if menu_item(ui, tr("Import into this mode…"), "") {
+                import_dialog(app, Some((coll.id.clone(), m.id.clone())));
+                ui.close();
+            }
+            if !editable {
+                return;
+            }
             if menu_item(ui, tr("Rename mode"), "") {
                 start_rename(st, target.clone());
                 ui.close();
@@ -1164,6 +1373,7 @@ fn var_row(app: &mut FigApp, ui: &mut Ui, view: &View, coll: &Collection, v: &Va
                 st.details = Some(v.id.clone());
                 ui.close();
             }
+            copy_item(app, ui, || if st.selected.contains(&v.id) { copy_selection(st) } else { vec![v.id.clone()] });
             if !inherited && menu_item(ui, tr("Rename"), "") {
                 start_rename(st, target.clone());
                 ui.close();

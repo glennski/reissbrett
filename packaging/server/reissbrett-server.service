@@ -13,6 +13,8 @@ After=network-online.target
 Type=simple
 User=reissbrett
 Group=reissbrett
+# Freed memory goes back to the system at once (the allocator otherwise holds it while idle).
+Environment=MIMALLOC_PURGE_DELAY=0
 ExecStart=/usr/local/bin/reissbrett-server --config /etc/reissbrett-server/server.toml
 # SIGTERM (systemctl stop/restart) stops it gracefully: open files are saved and compacted, and
 # apps are told the server is restarting (they reconnect when it is back).

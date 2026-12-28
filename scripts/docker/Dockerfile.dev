@@ -7,9 +7,10 @@ FROM scratch AS craft-fonts
 
 # --- the web client ---------------------------------------------------------------------------
 FROM rust:1-bookworm AS web
-ARG TRUNK_VERSION=
+COPY packaging/web/install-trunk.sh /tmp/install-trunk.sh
 RUN rustup target add wasm32-unknown-unknown \
- && cargo install trunk --locked ${TRUNK_VERSION:+--version "$TRUNK_VERSION"}
+ && sh /tmp/install-trunk.sh \
+ && rm /tmp/install-trunk.sh
 WORKDIR /src
 COPY . .
 COPY --from=craft-fonts / /craft-fonts
@@ -31,7 +32,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/usr/local/cargo/git \
     --mount=type=cache,target=/src/target,id=reissbrett-server-target \
     cargo build --release --locked -p reissbrett-server -p reissbrett-cli \
- && mkdir -p /out/data \
+ && mkdir -p /out/data /out/backups \
  && cp target/release/reissbrett-server target/release/reissbrett-cli /out/ \
  && printf 'listen = "0.0.0.0:47900"\ndata = "/data"\nweb_dir = "/srv/reissbrett-web"\n' > /out/server.toml
 
@@ -42,8 +43,14 @@ COPY --from=build /out/reissbrett-cli /usr/local/bin/reissbrett-cli
 COPY --from=build /out/server.toml /etc/reissbrett-server/server.toml
 COPY --from=web /src/dist/web /srv/reissbrett-web
 COPY --from=build --chown=nonroot:nonroot /out/data /data
+COPY --from=build --chown=nonroot:nonroot /out/backups /backups
+# The server's allocator (mimalloc) hands freed memory back to the system at once; by default it
+# waits for a later allocation, which an idle server may not make for a long time (measured: a
+# 180 MB file's memory stayed resident for minutes after everyone left).
+ENV MIMALLOC_PURGE_DELAY=0
 USER nonroot
 VOLUME /data
+VOLUME /backups
 EXPOSE 47900
 STOPSIGNAL SIGTERM
 ENTRYPOINT ["/usr/local/bin/reissbrett-server", "--config", "/etc/reissbrett-server/server.toml"]

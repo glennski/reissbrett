@@ -638,3 +638,37 @@ fn copied_text_layers_join_one_per_line_with_their_runs_in_place() {
     assert_eq!(joined.text, "ab\ncdé");
     assert_eq!(joined.spans.iter().map(|(a, b, _)| (*a, *b)).collect::<Vec<_>>(), [(0, 2), (3, 6)]);
 }
+
+/// The ticket RSB-10 case: formatting at a caret leaves the other style runs alone.
+#[test]
+fn formatting_at_a_caret_in_mixed_text_stays_in_its_style_run() {
+    let (mut s, id) = setup("Hello world");
+    s.execute("text.setVariations", &json!({"id": id, "variations": {"wght": 500}})).unwrap();
+    s.execute("text.style", &json!({"id": id, "start": 0, "end": 5, "fontSize": 40})).unwrap();
+    let before = data(&s, id);
+    begin(&mut s, id, Some(2), false).unwrap();
+    s.execute("text.caseUpper", &json!({})).unwrap();
+    s.execute("text.sizeUp", &json!({})).unwrap();
+    s.execute("text.preview", &json!({"command": "text.setVariations", "params": {"variations": {"wght": 700}}})).unwrap();
+    s.execute("text.setVariations", &json!({"variations": {"wght": 700}})).unwrap();
+    let t = data(&s, id);
+    for i in [0, 4] {
+        let st = t.style_at(i);
+        assert_eq!((st.font_size, st.case, st.variations.get("wght")), (41.0, TextCase::Upper, Some(&700.0)), "{i}");
+    }
+    assert_eq!(t.style_at(5), before.style_at(5));
+
+    // A selection changes exactly its chars.
+    let run = t.style_at(0).clone();
+    set_caret(&mut s, 6, false).unwrap();
+    set_caret(&mut s, 8, true).unwrap();
+    s.execute("text.caseLower", &json!({})).unwrap();
+    let t = data(&s, id);
+    let lower: Vec<usize> = (0..t.char_count()).filter(|i| t.style_at(*i).case == TextCase::Lower).collect();
+    assert_eq!(lower, [6, 7]);
+    assert_eq!(t.style_at(0), &run);
+
+    end(&mut s).unwrap();
+    s.undo().unwrap();
+    assert_eq!(data(&s, id), before);
+}

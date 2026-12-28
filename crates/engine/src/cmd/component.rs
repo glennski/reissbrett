@@ -185,6 +185,13 @@ pub fn specs() -> Vec<CommandSpec> {
             true,
             hide_when_publishing
         ),
+        spec!(
+            "component.multiEditVariants",
+            "Edit matching layers in all variants",
+            "{on? (default: toggle)}  while on, an edit to a layer inside a variant also goes to its counterparts in the set's other variants (the layers select.matchingVariants selects: same type and name path; an unnamed text by its style and place), in the same undo step. Only the changed fields go over, where the counterpart has them; new text keeps the counterpart's own formatting; formatting a range or the caret's run stays in its layer, as does what changes the tree (adding, removing, reordering, detaching, swapping) and instance property values. The variant frames themselves are not changed together. A mode of this file's window, not saved → {on}",
+            false,
+            |s, p| super::view::toggle(s, p, "component.multiEditVariants")
+        ),
         spec!("component.detach", "Detach instance", "{ids?}", true, detach),
         spec!("component.resetInstance", "Reset all changes", "{ids?}", true, reset_instance),
         spec!(

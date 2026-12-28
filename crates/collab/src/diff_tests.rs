@@ -95,7 +95,14 @@ fn an_edit_past_the_review_limits_is_refused_but_a_snapshot_clamps() {
 fn context_entries_round_trip_reach_a_snapshot_and_stay_out_of_what_an_old_peer_reads() {
     let (a, page, frame, _) = setup();
     let mut b = a.document().clone();
-    let entry = |id: u64, placement| ContextEntry { id, title: Some(format!("Note {id}")), markdown: format!("# Text {id}"), placement };
+    let entry = |id: u64, placement| ContextEntry {
+        id,
+        title: Some(format!("Note {id}")),
+        markdown: format!("# Text {id}"),
+        placement,
+        size: Some([300.0, 200.0]),
+        stamp: None,
+    };
     b.context = vec![
         entry(1, ContextPlacement::Rail),
         entry(2, ContextPlacement::Canvas { page, x: 5.0, y: 6.0 }),
@@ -121,7 +128,14 @@ fn context_entries_round_trip_reach_a_snapshot_and_stay_out_of_what_an_old_peer_
 #[test]
 fn a_peer_cannot_hand_over_an_oversized_context_entry() {
     let (a, _, _, _) = setup();
-    let big = ContextEntry { id: 9, title: None, markdown: "x".repeat(reissbrett_doc::MAX_CONTEXT_MARKDOWN + 1), placement: ContextPlacement::Rail };
+    let big = ContextEntry {
+        id: 9,
+        title: None,
+        markdown: "x".repeat(reissbrett_doc::MAX_CONTEXT_MARKDOWN + 1),
+        placement: ContextPlacement::Rail,
+        size: None,
+        stamp: None,
+    };
     let change = Change::Put { entry: Entry::Context(9), value: Json::of(&big).unwrap() };
     let mut r = a.clone();
     assert!(r.apply(std::slice::from_ref(&change), Mode::Strict).is_err());
@@ -360,7 +374,7 @@ fn keys_respace_before_they_grow_long() {
 #[test]
 fn invalid_changes_are_refused_and_lenient_mode_skips_them() {
     let (a, page, frame, kids) = setup();
-    let set = |id: NodeId, prop: Prop, v: serde_json::Value| Change::Set { id, prop, value: Json(v) };
+    let set = |id: NodeId, prop: Prop, v: serde_json::Value| Change::Set { id, prop, value: Json::from_value(v) };
     let frame_kind = || Json::of(&NodeKind::Frame).unwrap();
     let bad: Vec<(Change, &str)> = vec![
         (set(NodeId(999), Prop::Name, "x".into()), "unknown node"),

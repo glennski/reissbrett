@@ -365,3 +365,30 @@ fn share_popover_and_join_dialog() {
     h.frames(1);
     assert!(h.app.ui.live.join.is_none());
 }
+
+#[test]
+fn a_shared_file_nobody_shows_leaves_its_session_and_a_notice_says_it_is_updating_when_shown_again() {
+    let (mut h, _) = Harness::new();
+    h.joined();
+    h.sync();
+    h.frames(2);
+    let shared = h.app.session.active;
+    assert_eq!(h.app.session.live().status, Status::Live);
+    // Another file in front: the shared one is in the background, and stays joined for a while.
+    h.app.session.execute("file.new", &json!({})).unwrap();
+    h.frames(2);
+    h.skip(crate::live::PAUSE_AFTER / 2.0);
+    h.frames(2);
+    assert_eq!(h.app.session.live_of(h.app.session.docs[shared].uid).status, Status::Live, "not yet");
+    h.skip(crate::live::PAUSE_AFTER);
+    h.frames(2);
+    let uid = h.app.session.docs[shared].uid;
+    assert!(h.app.session.live_of(uid).paused(), "after a while it leaves the session");
+    assert!(!h.app.session.live_of(uid).disconnected(), "and says nothing about a lost connection");
+    // Shown again: it joins again, and the notice says the file is being updated.
+    h.app.session.execute("doc.switch", &json!({"index": shared})).unwrap();
+    h.frame(vec![]);
+    assert_eq!(h.app.session.live().status, Status::Connecting);
+    let shapes = h.frame(vec![]).0;
+    assert!(has_text(&shapes, crate::i18n::tr("Updating this file with the changes made while it was in the background…")));
+}

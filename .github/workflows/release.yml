@@ -216,6 +216,8 @@ jobs:
           file: packaging/server/Dockerfile
           platforms: linux/amd64,linux/arm64
           push: true
+          cache-from: type=gha,scope=reissbrett-server-release
+          cache-to: type=gha,scope=reissbrett-server-release,mode=max,ignore-error=true
           tags: ${{ steps.image.outputs.tags }}
           build-contexts: |
             craft-fonts=craft-fonts

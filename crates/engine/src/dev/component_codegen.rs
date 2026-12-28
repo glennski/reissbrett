@@ -7,12 +7,15 @@
 //! and used by `inspect.code`. A component connected to code (see [`crate::code_connect`]) shows
 //! its real snippet instead.
 
+use std::collections::BTreeMap;
+
 use reissbrett_doc::{Document, NodeId, NodeKind, PropDef};
 use serde_json::{Value, json};
 
 use crate::cmd::CommandSpec;
 use crate::codegen::{
-    CodeLang, Ctx, FLUTTER_IMPORT, Markup, Names, Place, arkui, class_name, compose, flutter, flutter_indent, indent, literal, swift, uno,
+    CodeLang, Ctx, FLUTTER_IMPORT, Markup, Names, Place, Side, Union, arkui, class_name, compose, flutter, flutter_indent, indent, literal, swift,
+    uno,
 };
 use crate::components::{prop_default_value, slot_edited, slots_of, variant_options, variant_props, variant_set};
 use crate::params::{id_of, string, targets};
@@ -595,6 +598,12 @@ pub(crate) fn value_expr(doc: &Document, c: &Component, p: &Param, value: &Value
             }
         }
         (ParamKind::InstanceSwap, l) => {
+            // A nested instance as a value (shared definitions): its call, with its own props.
+            if l == CodeLang::React
+                && let Some(call) = id_of(value).and_then(|i| usage_with_styles(doc, i, l, 0, true))
+            {
+                return call.0.trim().to_string();
+            }
             let t = id_of(value).and_then(|i| component_type(doc, i));
             match (t, l) {
                 // A Vue binding takes the component itself, not an element.
@@ -657,12 +666,30 @@ pub(crate) fn instance_values(doc: &Document, id: NodeId, c: &Component) -> Opti
 /// The call for instance `id` at `depth`, passing the values that differ from the defaults and the
 /// content of slots it fills (`None` when it isn't an instance of an existing component).
 pub fn usage(doc: &Document, id: NodeId, lang: CodeLang, depth: usize) -> Option<String> {
-    usage_with_styles(doc, id, lang, depth).map(|(code, _)| code)
+    usage_with_styles(doc, id, lang, depth, false).map(|(code, _)| code)
+}
+
+/// The nested instance of instance `id` that shows its swap property `prop`.
+fn swapped_layer(doc: &Document, id: NodeId, prop: &str) -> Option<NodeId> {
+    let mut stack = doc.node(id)?.children.clone();
+    while let Some(l) = stack.pop() {
+        let n = doc.node(l)?;
+        if matches!(n.kind, NodeKind::Instance { .. }) {
+            // The binding sits on the main's layer this one copies. A nested instance's own
+            // layers answer to its component's properties, not ours.
+            if n.source.and_then(|x| doc.node(x)).and_then(|m| m.prop_refs.get("mainComponent")).is_some_and(|p| p == prop) {
+                return Some(l);
+            }
+            continue;
+        }
+        stack.extend(n.children.iter().copied());
+    }
+    None
 }
 
 /// `usage` and the CSS generated for the slot content it carries (the caller's stylesheet needs
 /// those rules; `usage` alone drops them at a snippet boundary).
-pub(crate) fn usage_with_styles(doc: &Document, id: NodeId, lang: CodeLang, depth: usize) -> Option<(String, String)> {
+pub(crate) fn usage_with_styles(doc: &Document, id: NodeId, lang: CodeLang, depth: usize, tailwind: bool) -> Option<(String, String)> {
     let c = main_of(doc, id).and_then(|m| describe(doc, m))?;
     let values = instance_values(doc, id, &c)?;
     let pad = if matches!(lang, CodeLang::React | CodeLang::Vue | CodeLang::Flutter) { "  ".repeat(depth) } else { indent(depth) };
@@ -680,7 +707,7 @@ pub(crate) fn usage_with_styles(doc: &Document, id: NodeId, lang: CodeLang, dept
                 && let Some((layer, _)) = slots.iter().find(|(_, name)| *name == p.prop)
             {
                 let prefix = format!("slot-{}-", slot_name(&c, p));
-                let (content, css) = slot_content(doc, *layer, lang, depth, &prefix);
+                let (content, css) = slot_content(doc, *layer, lang, depth, &prefix, tailwind);
                 slot_css.push_str(&css);
                 args.push((&p.ident, content, false));
             }
@@ -689,7 +716,10 @@ pub(crate) fn usage_with_styles(doc: &Document, id: NodeId, lang: CodeLang, dept
         if *v == p.default || (p.kind == ParamKind::InstanceSwap && id_of(v) == id_of(&p.default)) {
             continue;
         }
-        let expr = value_expr(doc, &c, p, v, lang);
+        // React writes a swapped instance as its own call, so its variant and texts come with it.
+        let shown =
+            (lang == CodeLang::React && p.kind == ParamKind::InstanceSwap).then(|| swapped_layer(doc, id, &p.prop)).flatten().map(|l| json!(l));
+        let expr = value_expr(doc, &c, p, shown.as_ref().unwrap_or(v), lang);
         let plain = matches!(p.kind, ParamKind::Text | ParamKind::Variant(_)) && !expr.contains('\\');
         args.push((&p.ident, expr, plain));
     }
@@ -749,7 +779,7 @@ pub(crate) fn usage_with_styles(doc: &Document, id: NodeId, lang: CodeLang, dept
 /// The content an instance put in one of its slots, as an expression spanning lines, and the CSS
 /// its layers generated (so the caller's stylesheet keeps it). `prefix` keeps two slots' class
 /// names apart when their layers share a name.
-fn slot_content(doc: &Document, slot: NodeId, lang: CodeLang, depth: usize, prefix: &str) -> (String, String) {
+fn slot_content(doc: &Document, slot: NodeId, lang: CodeLang, depth: usize, prefix: &str, tailwind: bool) -> (String, String) {
     let Some(n) = doc.node(slot) else { return (String::new(), String::new()) };
     let ctx = Ctx { doc, root: slot, comp: None, base: depth };
     let kids = ctx.kids(n);
@@ -757,10 +787,19 @@ fn slot_content(doc: &Document, slot: NodeId, lang: CodeLang, depth: usize, pref
         CodeLang::React => {
             let mut m = Markup::new(&ctx, CodeLang::React);
             m.class_prefix = Some(prefix.to_string());
+            m.tokens.tailwind = tailwind;
             for k in kids {
                 m.node(k, Some(n), depth + 2, "");
             }
             let (p1, p2) = ("  ".repeat(depth), "  ".repeat(depth + 1));
+            if tailwind {
+                // Utility classes in the markup, so there is no stylesheet to carry along.
+                for (_, class, decls) in &m.rules {
+                    let list: Vec<String> = crate::tailwind::classes(decls).into_iter().map(|(_, c)| c).collect();
+                    m.markup = m.markup.replace(&format!("className=\"{class}\""), &format!("className=\"{}\"", list.join(" ")));
+                }
+                m.styles.clear();
+            }
             (format!("(\n{p2}<>\n{}{p2}</>\n{p1})", m.markup), m.styles)
         }
         CodeLang::Leptos => {
@@ -834,64 +873,145 @@ fn data_attrs(variants: &[&Param]) -> Vec<String> {
     variants.iter().map(|p| format!("data-{}", class_name(&p.prop, "prop", &mut used))).collect()
 }
 
+/// What another variant changes about one layer of the default one.
+struct VariantRule {
+    path: String,
+    class: String,
+    /// The `data-*` attributes of the root that select the variant, with their values.
+    attrs: Vec<(String, String)>,
+    decls: String,
+}
+
+/// `c`'s default variant as markup, and what the other variants change.
+struct Walked {
+    root_class: String,
+    markup: String,
+    /// Each layer's path, class and declarations.
+    rules: Vec<(String, String, String)>,
+    styles: String,
+    root_rule: String,
+    variants: Vec<VariantRule>,
+}
+
 /// `c`'s markup in React or Leptos (two levels in) and its stylesheet (variables as custom
 /// properties, other variants as rules on their `data-*` attributes): (root class, markup, CSS).
 fn web(doc: &Document, c: &Component, lang: CodeLang) -> (String, String, String) {
+    let w = walk_component(doc, c, lang, false);
+    let mut variant_rules = String::new();
+    for v in &w.variants {
+        let Some((_, _, base)) = w.rules.iter().find(|(p, _, _)| *p == v.path) else { continue };
+        let base_lines: Vec<&str> = base.lines().collect();
+        let diff: Vec<&str> = v.decls.lines().filter(|l| !base_lines.contains(l)).collect();
+        if diff.is_empty() {
+            continue;
+        }
+        let attrs: String = v.attrs.iter().map(|(a, val)| format!("[{a}=\"{val}\"]")).collect();
+        let (root_class, class) = (&w.root_class, &v.class);
+        let sel = if v.path.is_empty() { format!(".{root_class}{attrs}") } else { format!(".{root_class}{attrs} .{class}") };
+        variant_rules.push_str(&format!("{sel} {{\n{}}}\n", diff.iter().map(|l| format!("  {l}\n")).collect::<String>()));
+    }
+    let css = format!("{}{}{variant_rules}", w.root_rule, w.styles);
+    (w.root_class, w.markup, css)
+}
+
+fn walk_component(doc: &Document, c: &Component, lang: CodeLang, tailwind: bool) -> Walked {
     let ctx = Ctx { doc, root: c.comp, comp: Some(c), base: 2 };
     let root_name = c.set.and_then(|s| doc.node(s)).or_else(|| doc.node(c.comp)).map(|n| n.name.clone()).unwrap_or_default();
     let root_class = class_name(&root_name, "component", &mut Names::default());
     let variants: Vec<&Param> = c.params.iter().filter(|p| matches!(p.kind, ParamKind::Variant(_))).collect();
     let attr_names = data_attrs(&variants);
-    let pass = |root: NodeId| {
+    // The other variants, written into the default one's tree: a layer only some variants have is
+    // written once and hidden in the others.
+    let others: Vec<NodeId> = c.set.and_then(|s| doc.node(s)).map(|s| s.children.clone()).unwrap_or_default();
+    let mut union = Union::default();
+    let sides: Vec<(NodeId, Side)> =
+        others.into_iter().filter(|v| *v != c.comp && is_component(doc, *v)).take(64).map(|v| (v, union.add(&ctx, c.comp, v, true))).collect();
+    let apart = union.apart(sides.iter().map(|(_, s)| s));
+    let pass = |root: NodeId, merged: BTreeMap<NodeId, Vec<NodeId>>| {
         let vctx = Ctx { doc, root, comp: Some(c), base: 2 };
         let mut m = Markup::new(&vctx, lang);
+        m.tokens.tailwind = tailwind;
         m.root_class = Some(root_class.clone());
+        m.merged = merged;
+        m.apart = apart.clone();
+        if root == c.comp {
+            m.root_attrs = variants
+                .iter()
+                .zip(&attr_names)
+                .map(|(p, attr)| match lang {
+                    CodeLang::Leptos => format!(" {attr}={{{}.as_str()}}", rust_ident(&p.ident)),
+                    CodeLang::Vue => format!(" :{attr}=\"{}\"", p.ident),
+                    _ => format!(" {attr}={{{}}}", p.ident),
+                })
+                .collect();
+        }
         m.node(root, None, 2, "");
-        m.rules
+        (m.markup, m.styles, m.rules, m.classes, m.tokens)
     };
-    let mut m = Markup::new(&ctx, lang);
-    m.root_class = Some(root_class.clone());
-    m.root_attrs = variants
-        .iter()
-        .zip(&attr_names)
-        .map(|(p, attr)| match lang {
-            CodeLang::Leptos => format!(" {attr}={{{}.as_str()}}", rust_ident(&p.ident)),
-            CodeLang::Vue => format!(" :{attr}=\"{}\"", p.ident),
-            _ => format!(" {attr}={{{}}}", p.ident),
-        })
-        .collect();
-    m.node(c.comp, None, 2, "");
-    // Other variants: what differs from this one, layer by layer.
-    let mut variant_rules = String::new();
-    let others: Vec<NodeId> = c.set.and_then(|s| doc.node(s)).map(|s| s.children.clone()).unwrap_or_default();
-    for v in others.into_iter().filter(|v| *v != c.comp && is_component(doc, *v)).take(64) {
-        let Some(vn) = doc.node(v) else { continue };
-        let pairs = variant_props(&vn.name);
-        let attrs: String = variants
-            .iter()
-            .zip(&attr_names)
-            .filter_map(|(p, attr)| pairs.get(&p.prop).map(|val| format!("[{attr}=\"{}\"]", val.replace(['"', '\\'], ""))))
-            .collect();
-        for (path, _, decls) in pass(v) {
-            let Some((_, class, base)) = m.rules.iter().find(|(p, _, _)| *p == path) else { continue };
-            let base_lines: Vec<&str> = base.lines().collect();
-            let diff: Vec<&str> = decls.lines().filter(|l| !base_lines.contains(l)).collect();
-            if diff.is_empty() {
-                continue;
-            }
-            let sel = if path.is_empty() { format!(".{root_class}{attrs}") } else { format!(".{root_class}{attrs} .{class}") };
-            variant_rules.push_str(&format!("{sel} {{\n{}}}\n", diff.iter().map(|l| format!("  {l}\n")).collect::<String>()));
+    let (markup, mut styles, mut rules, classes, tokens) = pass(c.comp, union.merged.clone());
+    let class_of: BTreeMap<NodeId, String> = classes.into_iter().collect();
+    // Each layer's rule in a tree written by `pass`: its own, and its vector's inner picture.
+    let rules_of = |rules: &[(String, String, String)], class: &str| -> Vec<(String, String, String)> {
+        let Some(path) = rules.iter().find(|(_, c, _)| c == class).map(|(p, _, _)| p.clone()) else { return Vec::new() };
+        let svg = format!("{path}/$svg");
+        rules.iter().filter(|(p, _, _)| *p == path || *p == svg).cloned().collect()
+    };
+    // A layer the default variant doesn't have is hidden until a variant shows it.
+    for id in &union.extras {
+        let Some(class) = class_of.get(id) else { continue };
+        if let Some((_, _, decls)) = rules.iter_mut().find(|(_, c, _)| c == class) {
+            *decls = format!("{}{HIDDEN}", without_display(decls));
+            styles.push_str(&format!(".{class} {{\n  {HIDDEN}}}\n"));
         }
     }
-    let css = format!("{}{}{variant_rules}", m.tokens.root_rule(), m.styles);
-    (root_class, m.markup, css)
+    let mut changed = Vec::new();
+    for (v, side) in &sides {
+        let Some(vn) = doc.node(*v) else { continue };
+        let pairs = variant_props(&vn.name);
+        let attrs: Vec<(String, String)> = variants
+            .iter()
+            .zip(&attr_names)
+            .filter_map(|(p, attr)| pairs.get(&p.prop).map(|val| (attr.clone(), val.replace(['"', '\\'], ""))))
+            .collect();
+        let (_, _, own, own_classes, _) = pass(*v, BTreeMap::new());
+        let own_classes: BTreeMap<NodeId, String> = own_classes.into_iter().collect();
+        let mut push = |path: &str, class: &str, decls: String| {
+            changed.push(VariantRule { path: path.to_string(), class: class.to_string(), attrs: attrs.clone(), decls });
+        };
+        for (base, mine) in &side.pairs {
+            let (Some(base_class), Some(own_class)) = (class_of.get(base), own_classes.get(mine)) else { continue };
+            let base_rules = rules_of(&rules, base_class);
+            for (i, (_, _, decls)) in rules_of(&own, own_class).into_iter().enumerate() {
+                let Some((path, class, _)) = base_rules.get(i) else { continue };
+                let mut decls = decls;
+                if i == 0 && union.extras.contains(base) && !decls.contains("display: ") {
+                    decls.push_str("display: block;\n");
+                }
+                push(path, class, decls);
+            }
+        }
+        for gone in &side.missing {
+            let Some(class) = class_of.get(gone) else { continue };
+            if let Some((path, _, _)) = rules.iter().find(|(_, c, _)| c == class) {
+                push(path, class, HIDDEN.to_string());
+            }
+        }
+    }
+    Walked { root_class, markup, rules, styles, root_rule: tokens.root_rule(), variants: changed }
 }
 
-/// A TSX function component with its props interface, and its stylesheet.
-fn react(doc: &Document, c: &Component) -> String {
-    let (root_class, markup, css) = web(doc, c, CodeLang::React);
+/// The declaration that leaves a layer out of a variant.
+const HIDDEN: &str = "display: none;\n";
+
+/// `decls` without the line that says how the layer is displayed.
+fn without_display(decls: &str) -> String {
+    decls.lines().filter(|l| !l.starts_with("display: ")).map(|l| format!("{l}\n")).collect()
+}
+
+/// The props interface and the opening of the function of a React component.
+fn react_head(doc: &Document, c: &Component) -> String {
     let t = &c.type_name;
-    let mut out = format!("import \"./{root_class}.css\";\n\n");
+    let mut out = String::new();
     if c.params.is_empty() {
         out.push_str(&format!("export function {t}() {{\n"));
     } else {
@@ -916,8 +1036,71 @@ fn react(doc: &Document, c: &Component) -> String {
             .collect();
         out.push_str(&format!("export function {t}({{\n{}}}: {t}Props) {{\n", args.iter().map(|a| format!("  {a},\n")).collect::<String>()));
     }
-    out.push_str(&format!("  return (\n{markup}  );\n}}\n\n/* {root_class}.css */\n{css}"));
     out
+}
+
+/// `c` as a React function component styled with Tailwind utilities instead of a stylesheet: its
+/// props, and the other variants as classes on the root's `data-*` attributes. `fill` makes the
+/// root as wide as the place it is put in, for components that instances resize.
+pub(crate) fn tailwind_definition(doc: &Document, c: &Component, fill: bool) -> String {
+    let w = walk_component(doc, c, CodeLang::React, true);
+    let group = &w.root_class;
+    let mut grouped = false;
+    let mut lists: Vec<(String, String, Vec<String>)> = w
+        .rules
+        .iter()
+        .map(|(path, class, decls)| {
+            let mut own = crate::tailwind::classes(decls);
+            if fill && path.is_empty() {
+                own.retain(|(k, _)| k != "width" && k != "max-width");
+                own.push(("width".into(), "w-full".into()));
+            }
+            (path.clone(), class.clone(), own.into_iter().map(|(_, c)| c).collect())
+        })
+        .collect();
+    for v in &w.variants {
+        let Some((_, _, base)) = w.rules.iter().find(|(p, _, _)| *p == v.path) else { continue };
+        let (base, mut own) = (crate::tailwind::classes(base), crate::tailwind::classes(&v.decls));
+        // Hiding a layer changes nothing else about it.
+        if v.decls == HIDDEN {
+            own.extend(base.iter().filter(|(k, _)| k != "display").cloned());
+        }
+        let mut add: Vec<String> = own.iter().filter(|(_, c)| !base.iter().any(|(_, b)| b == c)).map(|(_, c)| c.clone()).collect();
+        for (k, _) in base.iter().filter(|(k, _)| !own.iter().any(|(o, _)| o == k)) {
+            add.extend(crate::tailwind::reset(k).iter().flat_map(|r| r.split_whitespace()).map(String::from));
+        }
+        let child = !v.path.is_empty();
+        let prefix: String = v
+            .attrs
+            .iter()
+            .map(|(a, val)| {
+                let name = a.trim_start_matches("data-");
+                let val = val.replace(['[', ']'], "").replace('_', "\\_").replace(' ', "_");
+                if child { format!("group-data-[{name}={val}]/{group}:") } else { format!("data-[{name}={val}]:") }
+            })
+            .collect();
+        if let Some((_, _, list)) = lists.iter_mut().find(|(p, _, _)| *p == v.path) {
+            grouped |= child && !add.is_empty();
+            list.extend(add.into_iter().map(|c| format!("{prefix}{c}")));
+        }
+    }
+    if grouped && let Some((_, _, list)) = lists.iter_mut().find(|(p, _, _)| p.is_empty()) {
+        list.insert(0, format!("group/{group}"));
+    }
+    // Longest class names first, so "card" never rewrites inside "card-2"'s attribute.
+    lists.sort_by_key(|(_, c, _)| std::cmp::Reverse(c.len()));
+    let mut markup = w.markup;
+    for (_, class, list) in lists {
+        markup = markup.replace(&format!("className=\"{class}\""), &format!("className=\"{}\"", list.join(" ")));
+    }
+    format!("{}  return (\n{markup}  );\n}}\n", react_head(doc, c))
+}
+
+/// A TSX function component with its props interface, and its stylesheet.
+fn react(doc: &Document, c: &Component) -> String {
+    let (root_class, markup, css) = web(doc, c, CodeLang::React);
+    let head = react_head(doc, c);
+    format!("import \"./{root_class}.css\";\n\n{head}  return (\n{markup}  );\n}}\n\n/* {root_class}.css */\n{css}")
 }
 
 /// A Vue single-file component: `<script setup>` with typed props and their defaults, the

@@ -16,11 +16,11 @@
 //! - `reissbrett:save` (to the host): `{ name, saveAs, bytes }` for every file the app hands its
 //!   download service; in host mode nothing reaches the browser's downloads. `saveAs` says whether
 //!   the file becomes the document's file ([`crate::hostmode::save_as`]):
-//!   - A Save of the file the host opened, under its own name: `false`.
-//!   - A document file (`.figcraft` or `.json`, the formats `file.save` and `file.saveAs` write)
-//!     under a name the host didn't open — Save As, or a Save of a document the host never sent
-//!     (an untitled one): `true`. It becomes the document's file; the next Save sends its name
-//!     with `false`. Names compare without case.
+//!   - Save As always sends `true`, including when the suggested name matches the current file.
+//!   - A Save of the file the host opened, by the tab it opened as, under its own name: `false`.
+//!     Save of any other tab (an untitled one, a second file of the same name) is a Save As under
+//!     that tab's own name: `true`. It becomes that tab's file; the next Save sends its name with
+//!     `false`. Names compare without case.
 //!   - Everything else is a copy or export that never becomes the document: `false` — rendered
 //!     images, SVG and PDF, `.fig` copies, and the variables exports (a `.variables.json`
 //!     sidecar's `.json` extension doesn't make it a document).
@@ -159,11 +159,21 @@ impl Bridge {
                     break;
                 }
                 FromHost::Open(name, bytes) => {
-                    let forgotten = self.saves.borrow_mut().opened(&name);
+                    let (forgotten, ticket) = {
+                        let mut saves = self.saves.borrow_mut();
+                        (saves.opened(&name), saves.opening())
+                    };
                     if let Some(save) = forgotten {
                         fig.document_not_stored(&save.name, &reissbrett_ui_egui::save_forgotten_on_open());
                     }
-                    queue_open(fig, name, bytes);
+                    // The tab this open makes, and no other, is the host's file's.
+                    let saves = self.saves.clone();
+                    let opened: reissbrett_ui_egui::pending_open::Opened = Box::new(move |_, doc| {
+                        if let Some(ticket) = ticket {
+                            saves.borrow_mut().open_done(ticket, doc);
+                        }
+                    });
+                    queue_open(fig, name, bytes, opened);
                 }
                 FromHost::Saved(id) => {
                     let confirmed = self.saves.borrow_mut().saved(&id);
@@ -244,39 +254,43 @@ impl Bridge {
         let _ = self.host.post_failed(error, None);
     }
 
-    /// The document file the host opened or the last Save As made, if any.
-    pub fn host_file(&self) -> Option<String> {
-        self.saves.borrow().host_file().map(str::to_string)
+    /// The document file the host opened or the last Save As made, when it is the file of the tab
+    /// `doc` (a document uid).
+    pub fn host_file(&self, doc: u64) -> Option<String> {
+        self.saves.borrow().file_of(doc).map(str::to_string)
     }
 
     /// Hand a file the app would otherwise download to the host, without an `id`; `false` when
     /// nothing was delivered. To a host that confirms saves only copies and exports come this way
     /// (the document's own file goes through [`post_document`](Self::post_document)), so they are
     /// `saveAs: false`; to one that doesn't, the `saveAs` rule is this module's documentation's.
-    pub fn post_save(&self, path: &str, bytes: &[u8]) -> bool {
+    /// `doc`: the tab whose own file this is (`None`: a copy or export).
+    pub fn post_save(&self, path: &str, bytes: &[u8], doc: Option<u64>, force_save_as: bool) -> bool {
         let name = file_name(path);
-        let save_as = !self.confirms_saves && self.saves.borrow().save_as(&name);
+        let save_as = !self.confirms_saves && self.saves.borrow().save_as(&name, doc, force_save_as);
         let sent = self.host.post_save(&name, bytes, None, save_as).is_ok();
         // After a Save As hand-over the host has the new file: the next Save of it sends its name
         // with `saveAs: false`. A failed send changes nothing, so a retry is still a Save As.
-        if sent && save_as {
-            self.saves.borrow_mut().adopt(&name);
+        // A copy or export never takes the host's file away from its tab.
+        if sent && save_as && doc.is_some() {
+            self.saves.borrow_mut().adopt(&name, doc);
         }
         sent
     }
 
     /// Hand the host the document's own file (Save, Save As) as `file`. To a host that confirms
     /// saves it goes with an `id` and stays unsaved until the host answers ([`Delivery::Pending`]);
-    /// otherwise as [`post_save`](Self::post_save).
-    pub fn post_document(&self, path: &str, bytes: &[u8], file: FileSnapshot, now_ms: u64, ctx: &egui::Context) -> Delivery {
+    /// otherwise as [`post_save`](Self::post_save). `force_save_as`: the user asked for Save As.
+    pub fn post_document(&self, path: &str, bytes: &[u8], file: FileSnapshot, force_save_as: bool, now_ms: u64, ctx: &egui::Context) -> Delivery {
         if !self.confirms_saves {
-            return if self.post_save(path, bytes) { Delivery::Saved } else { Delivery::Refused };
+            let doc = Some(file.uid());
+            return if self.post_save(path, bytes, doc, force_save_as) { Delivery::Saved } else { Delivery::Refused };
         }
         let name = file_name(path);
         // Recorded before the post: a page host can answer while it is still dispatching.
         let (started, timeout_ms) = {
             let mut saves = self.saves.borrow_mut();
-            (saves.start(&name, file, now_ms), saves.timeout_ms())
+            (saves.start(&name, file.uid(), file, now_ms, force_save_as), saves.timeout_ms())
         };
         match self.host.post_save(&name, bytes, Some(&started.id), started.save_as) {
             Ok(()) => {
@@ -385,8 +399,8 @@ fn field(data: &JsValue, key: &str) -> JsValue {
 }
 
 /// The app's own open queue gets a file the host sent: the same "Opening as a new file" card as a
-/// dropped file, and `file.open` with the contents once read.
-fn queue_open(fig: &mut FigApp, name: String, bytes: Vec<u8>) {
+/// dropped file, and `file.open` with the contents once read. `opened` is told the tab it made.
+fn queue_open(fig: &mut FigApp, name: String, bytes: Vec<u8>, opened: reissbrett_ui_egui::pending_open::Opened) {
     let read: reissbrett_ui_egui::ReadFuture = Box::pin(std::future::ready(Ok(bytes)));
     fig.ui.pending_opens.push(reissbrett_ui_egui::pending_open::PendingOpen {
         label: name.clone(),
@@ -394,6 +408,7 @@ fn queue_open(fig: &mut FigApp, name: String, bytes: Vec<u8>) {
         command: "file.open",
         target: None,
         read: Some(read),
+        opened: Some(opened),
     });
 }
 

@@ -201,6 +201,8 @@ pub enum Slot {
     Bar,
     Connection,
     Conflict,
+    /// The progress of a GIF or video export.
+    Export,
 }
 
 impl Slot {
@@ -209,11 +211,12 @@ impl Slot {
             Slot::Bar => "bar_taken",
             Slot::Connection => "connection_taken",
             Slot::Conflict => "conflict_taken",
+            Slot::Export => "export_taken",
         })
     }
 }
 
-const SLOTS: [Slot; 3] = [Slot::Bar, Slot::Connection, Slot::Conflict];
+const SLOTS: [Slot; 4] = [Slot::Bar, Slot::Connection, Slot::Conflict, Slot::Export];
 
 /// The y the things above `slot` end at (`None`: all of them, for a toast), 0 for none: what was
 /// drawn this frame or the one before.

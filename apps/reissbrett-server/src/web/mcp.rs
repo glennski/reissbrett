@@ -23,6 +23,7 @@ mod tools;
 
 use std::collections::HashMap;
 use std::net::SocketAddr;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -33,6 +34,7 @@ use reissbrett_mcp::{Headless, Profile, SUPPORTED_VERSIONS, Server};
 use serde_json::{Value, json};
 
 use self::tools::AccountTools;
+pub use self::tools::Keep;
 use super::{Ctx, Req};
 use crate::accounts::{Account, Accounts, Granted, random_id};
 use crate::store::{AccountError, AccountFile, SharedStore, hash, now};
@@ -124,6 +126,8 @@ const PER_ACCOUNT: usize = 4;
 const IN_ALL: usize = 64;
 /// A workspace with no request for this long ends.
 const IDLE: u64 = 30 * 60;
+/// How often a workspace looks for files its agent stopped using.
+const HOUSEKEEPING: Duration = Duration::from_secs(20);
 /// Longest a request waits for its answer.
 const ANSWER: Duration = Duration::from_secs(120);
 /// Requests one token may make in a minute.
@@ -148,6 +152,19 @@ struct Entry {
     last: u64,
     /// The read-only development profile (`/mcp/dev`), kept apart from the app's editing workspace.
     dev: bool,
+    /// How many files the session has open (kept by its thread, read by the memory report).
+    open: Arc<AtomicUsize>,
+}
+
+/// What the memory report says about one workspace.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WorkspaceStat {
+    /// The first characters of its account's id.
+    pub account: String,
+    pub dev: bool,
+    pub open_files: usize,
+    /// Seconds since its last request.
+    pub idle_secs: u64,
 }
 
 /// The workspaces, the files they act on and how often each token asks.
@@ -157,11 +174,22 @@ pub struct Mcp {
     files: Arc<dyn AccountFiles>,
     /// Where the server listens, as this machine reaches it (`None`: no workspaces start).
     local: Option<SocketAddr>,
+    /// What a workspace keeps open for an agent.
+    keep: Keep,
+    /// The server is short of memory (see [`crate::memory::Level`]): no new workspace starts.
+    short_of_memory: AtomicBool,
 }
 
 impl Default for Mcp {
     fn default() -> Self {
-        Mcp { workspaces: Mutex::new(Vec::new()), rate: Mutex::new(HashMap::new()), files: Arc::new(NoFiles), local: None }
+        Mcp {
+            workspaces: Mutex::new(Vec::new()),
+            rate: Mutex::new(HashMap::new()),
+            files: Arc::new(NoFiles),
+            local: None,
+            keep: Keep::default(),
+            short_of_memory: AtomicBool::new(false),
+        }
     }
 }
 
@@ -174,6 +202,27 @@ impl Mcp {
     /// Act on `files`, joining them at `local`.
     pub fn serving(files: Arc<dyn AccountFiles>, local: SocketAddr) -> Mcp {
         Mcp { files, local: Some(local), ..Mcp::default() }
+    }
+
+    /// Keep this much open for an agent (see [`Keep`]).
+    pub fn keeping(mut self, keep: Keep) -> Mcp {
+        self.keep = keep;
+        self
+    }
+
+    /// The server is short of memory (`on`): no new workspace starts until it isn't.
+    pub fn set_short_of_memory(&self, on: bool) {
+        self.short_of_memory.store(on, Ordering::Relaxed);
+    }
+
+    /// End the workspace nobody has asked anything of for the longest, to give its memory back (its
+    /// agent's next call starts a new one and opens its files again). Returns whether there was one.
+    pub fn shed_idlest(&self) -> bool {
+        let mut g = self.workspaces.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(i) = g.iter().enumerate().min_by_key(|(_, e)| e.last).map(|(i, _)| i) else { return false };
+        log::warn!("MCP workspace of account {} ended: the server is short of memory", short(&g[i].account));
+        g.remove(i);
+        true
     }
 
     /// End the workspaces `account` has through `client`.
@@ -198,6 +247,19 @@ impl Mcp {
     /// Workspaces open now.
     pub fn open_sessions(&self) -> usize {
         self.workspaces.lock().unwrap_or_else(PoisonError::into_inner).len()
+    }
+
+    /// Each workspace's open files and idle time, at second `at`.
+    pub fn workspaces(&self, at: u64) -> Vec<WorkspaceStat> {
+        let g = self.workspaces.lock().unwrap_or_else(PoisonError::into_inner);
+        g.iter()
+            .map(|e| WorkspaceStat {
+                account: short(&e.account).to_string(),
+                dev: e.dev,
+                open_files: e.open.load(Ordering::Relaxed),
+                idle_secs: at.saturating_sub(e.last),
+            })
+            .collect()
     }
 
     /// Whether the token `key` (a hash) may make another request this minute.
@@ -241,6 +303,10 @@ impl Mcp {
             let (account, client) = (e.account.clone(), e.client.clone());
             g.retain(|e| !(e.account == account && e.client == client));
         }
+        // Short of memory: nothing new starts (and no workspace ends to make room for it).
+        if self.short_of_memory.load(Ordering::Relaxed) {
+            return Err(HttpResponse::text(503, "the server is short of memory; try again in a minute\n"));
+        }
         // The account's least recently used workspace makes room for a new one.
         while g.iter().filter(|e| e.account == who.id).count() >= PER_ACCOUNT {
             let Some(oldest) = g.iter().enumerate().filter(|(_, e)| e.account == who.id).min_by_key(|(_, e)| e.last).map(|(i, _)| i) else { break };
@@ -256,13 +322,31 @@ impl Mcp {
             log::error!("can't make a hello token: {e}");
             HttpResponse::text(500, "can't start a session\n")
         })?;
-        let env = Env { account: who.clone(), files: self.files.clone(), local, hello, agent: format!("{display} (for {})", who.name), dev };
+        let open = Arc::new(AtomicUsize::new(0));
+        let env = Env {
+            account: who.clone(),
+            files: self.files.clone(),
+            local,
+            hello,
+            agent: format!("{display} (for {})", who.name),
+            dev,
+            open: open.clone(),
+            keep: self.keep,
+        };
         std::thread::Builder::new().name("reissbrett-mcp-session".into()).spawn(move || run_session(&inbox, &env)).map_err(|e| {
             log::error!("can't start an MCP session: {e}");
             HttpResponse::text(500, "can't start a session\n")
         })?;
         log::info!("MCP workspace started for account {} (app {})", short(&who.id), short(&granted.client));
-        g.push(Entry { account: who.id.clone(), client: granted.client.clone(), origin: granted.family.clone(), jobs: jobs.clone(), last: at, dev });
+        g.push(Entry {
+            account: who.id.clone(),
+            client: granted.client.clone(),
+            origin: granted.family.clone(),
+            jobs: jobs.clone(),
+            last: at,
+            dev,
+            open,
+        });
         Ok((jobs, true))
     }
 }
@@ -278,6 +362,9 @@ struct Env {
     agent: String,
     /// The read-only development profile.
     dev: bool,
+    /// Where the session says how many files it has open.
+    open: Arc<AtomicUsize>,
+    keep: Keep,
 }
 
 /// The session's thread: the engine session lives here and answers one request at a time until
@@ -285,15 +372,29 @@ struct Env {
 fn run_session(inbox: &Receiver<Job>, env: &Env) {
     let roots = Roots::new(&[], &[]).map(|r| r.with_allowed_servers(vec![format!("ws://{}/", env.local)]));
     let Ok(roots) = roots else { return };
-    let tools = AccountTools::new(env.account.clone(), env.files.clone(), env.local, env.hello.clone());
+    let tools = AccountTools::new(env.account.clone(), env.files.clone(), env.local, env.hello.clone(), env.open.clone(), env.keep);
     let profile = if env.dev { Profile::DevRead } else { Profile::Full };
     // The files this session joins are joined by an AI agent: people in them see it as one.
     reissbrett_collab::message::set_agent_client(true);
     let mut server = Server::new(Box::new(Headless::new())).with_roots(Some(roots)).with_extension(Box::new(tools)).with_profile(profile);
     let name = json!({"command": "pref.userName", "params": {"name": env.agent.chars().take(64).collect::<String>()}});
     let _ = server.backend().call("engine.execute", name);
-    while let Ok(job) = inbox.recv_timeout(Duration::from_secs(IDLE)) {
-        let _ = job.answer.send(server.handle_line(&job.line));
+    let mut last = std::time::Instant::now();
+    loop {
+        match inbox.recv_timeout(HOUSEKEEPING) {
+            Ok(job) => {
+                let _ = job.answer.send(server.handle_line(&job.line));
+                last = std::time::Instant::now();
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                if last.elapsed() >= Duration::from_secs(IDLE) {
+                    break;
+                }
+                // Files the agent stopped using are closed, so the server frees their rooms.
+                server.housekeeping();
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+        }
     }
 }
 

@@ -22,16 +22,20 @@ FROM scratch AS craft-fonts
 
 # --- the web client ---------------------------------------------------------------------------
 FROM rust:1-bookworm AS web
-# Pin with --build-arg TRUNK_VERSION=x.y.z; trunk fetches wasm-bindgen and wasm-opt itself.
-ARG TRUNK_VERSION=
+COPY packaging/web/install-trunk.sh /tmp/install-trunk.sh
 RUN rustup target add wasm32-unknown-unknown \
- && cargo install trunk --locked ${TRUNK_VERSION:+--version "$TRUNK_VERSION"}
+ && sh /tmp/install-trunk.sh \
+ && rm /tmp/install-trunk.sh
 WORKDIR /src
 COPY . .
 COPY --from=craft-fonts / /craft-fonts
 ENV CRAFT_FONTS_DIR=/craft-fonts
 # Writes /src/dist/web (Trunk.toml: dist = "../../dist/web").
 RUN cd apps/reissbrett-web && trunk build --release
+
+# Export only the static browser build for Web preview.
+FROM scratch AS web-dist
+COPY --from=web /src/dist/web/ /
 
 # --- the server and the command line ----------------------------------------------------------
 FROM rust:1-bookworm AS build
@@ -48,7 +52,7 @@ COPY . .
 COPY --from=craft-fonts / /craft-fonts
 ENV CRAFT_FONTS_DIR=/craft-fonts
 RUN cargo build --release --locked -p reissbrett-server -p reissbrett-cli \
- && mkdir -p /out/data \
+ && mkdir -p /out/data /out/backups \
  && printf 'listen = "0.0.0.0:47900"\ndata = "/data"\nweb_dir = "/srv/reissbrett-web"\n' > /out/server.toml
 
 # --- the image --------------------------------------------------------------------------------
@@ -59,8 +63,14 @@ COPY --from=build /src/target/release/reissbrett-cli /usr/local/bin/reissbrett-c
 COPY --from=build /out/server.toml /etc/reissbrett-server/server.toml
 COPY --from=web /src/dist/web /srv/reissbrett-web
 COPY --from=build --chown=nonroot:nonroot /out/data /data
+COPY --from=build --chown=nonroot:nonroot /out/backups /backups
+# The server's allocator (mimalloc) hands freed memory back to the system at once; by default it
+# waits for a later allocation, which an idle server may not make for a long time (measured: a
+# 180 MB file's memory stayed resident for minutes after everyone left).
+ENV MIMALLOC_PURGE_DELAY=0
 USER nonroot
 VOLUME /data
+VOLUME /backups
 EXPOSE 47900
 STOPSIGNAL SIGTERM
 ENTRYPOINT ["/usr/local/bin/reissbrett-server", "--config", "/etc/reissbrett-server/server.toml"]
