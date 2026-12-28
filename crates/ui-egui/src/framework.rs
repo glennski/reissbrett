@@ -157,7 +157,11 @@ impl FigApp {
 pub(crate) fn host_canvas(ctx: &egui::Context, id: egui::Id, keeps_tab: bool) {
     let keys = KeyUse::CANVAS.with_edits(EditSet::ALL).with_claims(alt_digit_claims());
     let keys = if keeps_tab { keys.with_keep(KeepKeys::Tab) } else { keys };
-    craft_ui::runtime::focus::host_canvas(ctx, id, keys);
+    // Under a modal dialog the canvas is no stop: Tab would land on it, egui would drop the focus
+    // again, and never reach the dialog's controls.
+    if ctx.memory(|m| m.top_modal_layer().is_none()) {
+        craft_ui::runtime::focus::host_canvas(ctx, id, keys);
+    }
 }
 
 /// Puts the window's Escape (an Escape while none of Reißbrett's widgets and no framework component has the keyboard,

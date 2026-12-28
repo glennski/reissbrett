@@ -537,7 +537,9 @@ fn the_home_screen_joins_with_a_code_and_opens_the_file() {
     script.lock().unwrap().events.push(LiveEvent::Status(Status::Failed { reason: "That code has expired or its sharing was stopped".into() }));
     let shapes = h.frames(3);
     assert!(has_text(&shapes, "That code has expired or its sharing was stopped") && h.app.ui.home);
-    // Again, and it works: the shared file's tab comes to the front.
+    // Again, and it works: the shared file's tab comes to the front. The dialog is modal: it goes
+    // before the home screen takes a click.
+    key(&mut h, Key::Escape);
     h.app.ui.live.code = "K7M-2QX-9TD".into();
     let shapes = h.frames(1);
     click(&mut h, &shapes, "Join");

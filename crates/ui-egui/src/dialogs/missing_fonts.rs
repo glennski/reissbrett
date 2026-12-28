@@ -173,7 +173,7 @@ pub fn show(app: &mut FigApp, ctx: &egui::Context) {
     }
     top_window(tr("Missing fonts"), ctx, MISSING_FONTS_AT)
         .id(window_id())
-        .show_dialog(ctx, tr("Missing fonts"), &mut open, |ui| clicks = body(ui, &t, shown, focus));
+        .show_tool(ctx, tr("Missing fonts"), &mut open, |ui| clicks = body(ui, &t, shown, focus));
     let close = !open || clicks.close;
     if focus
         && clicks.focused

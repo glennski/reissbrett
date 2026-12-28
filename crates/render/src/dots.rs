@@ -1,5 +1,5 @@
-//! A grid on the page, under its layers (the board canvas): square dots or lines on the
-//! device-pixel grid, blended into the image right after the page colour so the layers cover them.
+//! A grid on the page, under its layers (the design and board canvas): square or round dots, or
+//! lines, on the device-pixel grid, blended into the image right after the page colour so the layers cover them.
 //! Each mark's pixels are computed from its page position alone, so bands and partial renders line
 //! up. Nothing is allocated per mark.
 
@@ -22,6 +22,17 @@ pub struct Dots {
     pub lines: bool,
     /// Every how many steps a mark is strong (2 or more; less reads as 2).
     pub major: u32,
+    /// Round dots with smooth edges instead of squares.
+    pub round: bool,
+}
+
+/// The device pixel at the middle of the dot `i`, `j` steps from the page origin in the render of
+/// `view`: the one [`draw`] centres it on (it may lie outside the image).
+pub fn dot_pixel(view: &View, d: &Dots, i: i64, j: i64) -> (i64, i64) {
+    let side = ((d.size * view.scale).round() as i64).clamp(1, 64);
+    let at =
+        |k: i64, o: f64| (nearest_px(k as f64 * d.step * view.scale, o * view.scale) as i64).saturating_sub(side / 2).saturating_add((side - 1) / 2);
+    (at(i, view.origin.0), at(j, view.origin.1))
 }
 
 /// The most dots one render draws: a step far too small for the view draws none.
@@ -62,6 +73,18 @@ pub(crate) fn draw(pix: &mut Pixmap, view: &View, d: &Dots) {
     };
     let row = w as usize * 4;
     let data = pix.data_mut();
+    // A round dot's share of each of its pixels (0 to 255), row by row: the same for every dot.
+    let disc: Vec<u32> = if d.round && !d.lines {
+        let r = side as f64 / 2.0;
+        (0..side * side)
+            .map(|k| {
+                let (x, y) = ((k % side) as f64 + 0.5 - r, (k / side) as f64 + 0.5 - r);
+                ((r - x.hypot(y) + 0.5).clamp(0.0, 1.0) * 255.0).round() as u32
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
     if d.lines {
         lines(
             data,
@@ -87,7 +110,22 @@ pub(crate) fn draw(pix: &mut Pixmap, view: &View, d: &Dots) {
                 continue;
             }
             let rgba = colors[usize::from(strong(i) && strong(j))];
-            blend_square(data, row, (xa, xb), (ya, yb), rgba);
+            if disc.is_empty() {
+                blend_square(data, row, (xa, xb), (ya, yb), rgba);
+                continue;
+            }
+            // The mark's unclipped corner: which part of the disc a pixel is.
+            let left = (nearest_px(i as f64 * d.step * s, ox) as i64).saturating_sub(lead);
+            let top = (nearest_px(j as f64 * d.step * s, oy) as i64).saturating_sub(lead);
+            for y in ya..yb {
+                for x in xa..xb {
+                    let cover = disc.get(((y - top) * side + (x - left)) as usize).copied().unwrap_or(0);
+                    let at = y as usize * row + x as usize * 4;
+                    if let Some(px) = data.get_mut(at..at + 4) {
+                        blend_px(px, rgba.map(|c| c * cover / 255));
+                    }
+                }
+            }
         }
     }
 }

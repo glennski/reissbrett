@@ -331,6 +331,9 @@ impl FigApp {
         let right_minimized = minimized && self.session.selection().is_empty();
         let mobile = self.ui.mobile_panel.filter(|_| narrow);
         self.ui.narrow = narrow;
+        if !hidden && !narrow && !minimized {
+            self.fold_crowded_panels(ui.available_width());
+        }
         // A narrow window shows the right panel when its button asks for it, a board's too.
         let right_open = (self.right_panel_shown(hidden) && !narrow && !right_minimized) || mobile == Some(MobilePanel::Right);
         // A field left for the canvas commits as the panels draw, before the canvas takes the press.
@@ -341,7 +344,8 @@ impl FigApp {
         let left_open = crate::shell::show(self, ui, crate::shell::Visible { hidden, narrow, minimized, right_open, mobile });
         // Kept once the drag is over (not on every pointer move).
         // Which panels are closed is kept too, for the main window at its full width.
-        let closed = (self.ui.left_collapsed, self.ui.right_collapsed);
+        let folded = self.ui.folded_panel;
+        let closed = (self.ui.left_collapsed && folded != Some(MobilePanel::Left), self.ui.right_collapsed && folded != Some(MobilePanel::Right));
         if self.windows.current == 0 && !narrow && closed != (self.session.prefs.left_collapsed, self.session.prefs.right_collapsed) {
             (self.session.prefs.left_collapsed, self.session.prefs.right_collapsed) = closed;
             self.panels_unsaved = true;

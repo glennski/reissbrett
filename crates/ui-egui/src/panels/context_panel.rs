@@ -32,6 +32,8 @@ const ROW_H: f32 = 44.0;
 const LIST_INSET: f32 = 8.0;
 /// The height the buttons for the selected entry take under the list, and the export button's.
 const ACTIONS_H: f32 = 84.0;
+/// The height of the button that hides or shows all context on the canvas, with the gap above it.
+const VISIBILITY_H: f32 = 36.0;
 const EXPORT_H: f32 = 52.0;
 /// Typing that has not been sent to the document for this long (seconds) is sent.
 const IDLE_SECS: f64 = 0.8;
@@ -113,6 +115,16 @@ pub struct CardResize {
     pub axes: egui::Vec2,
 }
 
+/// A connector being dragged on the canvas, from a card to the layer it will be linked to.
+#[derive(Clone, Copy, Debug)]
+pub struct LinkDrag {
+    pub id: u64,
+    /// The linked layer whose end is dragged to another; `None` for a new link.
+    pub replace: Option<NodeId>,
+    /// Where the connector starts (screen).
+    pub from: egui::Pos2,
+}
+
 /// What a copy of the file keeps of its context entries (the Save a copy dialog).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CopyKind {
@@ -150,6 +162,7 @@ pub struct ContextUi {
     row_focus: Option<u64>,
     pub drag: Option<CardDrag>,
     pub resize: Option<CardResize>,
+    pub link: Option<LinkDrag>,
     /// The Save a copy dialog: which kind of copy is picked while it is open.
     pub copy: Option<CopyKind>,
     /// A copy that leaves the entries out also writes each text as a `.md` file beside it.
@@ -225,7 +238,14 @@ pub fn state_text(doc: &Document, e: &ContextEntry) -> String {
         ContextSite::Rail => tr("Only in the rail: context for the whole document").to_string(),
         ContextSite::Canvas { page, .. } => trf("Free card on the page {page}", &[("page", &node_name(doc, page))]),
         ContextSite::Layer { target, page, .. } => {
-            trf("Linked to {layer} on the page {page}: the card follows it", &[("layer", &node_name(doc, target)), ("page", &node_name(doc, page))])
+            let (layer, page) = (node_name(doc, target), node_name(doc, page));
+            match doc.context_links(e).len().saturating_sub(1) {
+                0 => trf("Linked to {layer} on the page {page}: the card follows it", &[("layer", &layer), ("page", &page)]),
+                n => trf(
+                    "Linked to {layer} and {n} more, on the page {page}: the card follows {layer}",
+                    &[("layer", &layer), ("n", &n), ("page", &page)],
+                ),
+            }
         }
     }
 }
@@ -236,7 +256,10 @@ pub fn place_text(doc: &Document, e: &ContextEntry, page: Option<NodeId>) -> Str
         ContextSite::Rail => tr("Context document").to_string(),
         ContextSite::Canvas { page: p, .. } if Some(p) == page => tr("On this page").to_string(),
         ContextSite::Canvas { page: p, .. } => trf("On the page {page}", &[("page", &node_name(doc, p))]),
-        ContextSite::Layer { target, .. } => trf("Follows {layer}", &[("layer", &node_name(doc, target))]),
+        ContextSite::Layer { target, .. } => match doc.context_links(e).len().saturating_sub(1) {
+            0 => trf("Follows {layer}", &[("layer", &node_name(doc, target))]),
+            n => trf("Follows {layer} and {n} more", &[("layer", &node_name(doc, target)), ("n", &n)]),
+        },
     }
 }
 
@@ -257,6 +280,8 @@ struct Row {
     preview: String,
     site: ContextSite,
     state: String,
+    /// The linked layers that exist, with their names.
+    links: Vec<(NodeId, String)>,
 }
 
 fn rows(app: &FigApp, query: &str) -> Vec<Row> {
@@ -274,6 +299,7 @@ fn rows(app: &FigApp, query: &str) -> Vec<Row> {
             preview: preview_line(&e.markdown),
             site: doc.context_site(e),
             state: state_text(doc, e),
+            links: doc.context_links(e).into_iter().map(|(t, _)| (t, node_name(doc, t))).collect(),
         })
         .collect()
 }
@@ -385,6 +411,37 @@ pub fn open_editor(app: &mut FigApp, id: u64) {
     app.ui.context.scroll_to = Some(id);
 }
 
+/// Whether the cards are on the canvas (`view.contextOnCanvas`).
+pub fn cards_shown(app: &FigApp) -> bool {
+    app.session.ds().is_ok_and(|d| d.view.context_cards)
+}
+
+/// Bring the cards back before something that leads to one.
+fn show_cards(app: &mut FigApp) {
+    if !cards_shown(app) {
+        app.run("view.contextOnCanvas", json!({"on": true}));
+    }
+}
+
+/// A new document on the canvas: a free card at the page point `at`, large enough to be written in
+/// there, or (with `target`) an annotation beside the layer and linked to it.
+pub fn add_on_canvas(app: &mut FigApp, at: Option<(f64, f64)>, target: Option<NodeId>) {
+    flush(app);
+    let params = match (target, at) {
+        (Some(t), _) => json!({"target": t}),
+        (None, at) => {
+            let (x, y) = at.or_else(|| app.session.ds().ok().map(|d| (d.view.cx, d.view.cy))).unwrap_or_default();
+            json!({"x": x, "y": y, "width": INLINE_EDIT_MIN.x, "height": INLINE_EDIT_MIN.y})
+        }
+    };
+    let Some(r) = app.run("context.add", params) else { return };
+    let Some(id) = r["id"].as_u64() else { return };
+    show_cards(app);
+    edit(app, id, if target.is_some() { Host::Popup } else { Host::Card }, true);
+    let n = entry_name(app, id);
+    app.toast(trf("Added {name}", &[("name", &n)]));
+}
+
 /// Add an entry (in the rail, or bound to `target`) and open it in the editor.
 pub fn add(app: &mut FigApp, target: Option<NodeId>) {
     flush(app);
@@ -394,6 +451,9 @@ pub fn add(app: &mut FigApp, target: Option<NodeId>) {
     };
     let Some(r) = app.run("context.add", params) else { return };
     let Some(id) = r["id"].as_u64() else { return };
+    if target.is_some() {
+        show_cards(app);
+    }
     open_editor(app, id);
     let n = entry_name(app, id);
     app.toast(trf("Added {name}", &[("name", &n)]));
@@ -404,6 +464,7 @@ pub fn show_on_canvas(app: &mut FigApp, ctx: &egui::Context, id: u64) {
     flush(app);
     let n = entry_name(app, id);
     let Some(r) = app.run("context.show", json!({"id": id})) else { return };
+    show_cards(app);
     app.ui.context.flash = Some((id, ctx.input(|i| i.time)));
     app.ui.context.card_focus = Some(id);
     ctx.request_repaint();
@@ -508,7 +569,9 @@ pub fn show(app: &mut FigApp, ui: &mut Ui) {
         ctx.request_repaint();
     }
     // The list scrolls above what acts on the selection, which stays in reach however long it is.
-    let footer = if picked.is_some() { ACTIONS_H } else { 0.0 } + if export { EXPORT_H } else { 0.0 };
+    let shown = cards_shown(app);
+    let visibility = total > 0 || !shown;
+    let footer = if picked.is_some() { ACTIONS_H } else { 0.0 } + if export { EXPORT_H } else { 0.0 } + if visibility { VISIBILITY_H } else { 0.0 };
     let list_h = (ui.available_height() - footer).max(ROW_H);
     egui::ScrollArea::vertical().id_salt("context-list").auto_shrink([false, true]).max_height(list_h).show(ui, |ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
@@ -558,6 +621,14 @@ pub fn show(app: &mut FigApp, ui: &mut Ui) {
             }
         }
     }
+    if visibility {
+        ui.add_space(8.0);
+        let label = if shown { tr("Hide context") } else { tr("Show context") };
+        let toggle = wide_pill(ui, label, Color32::TRANSPARENT);
+        if toggle.on_hover_text(tr("Show or hide every context card, annotation and link on the canvas; the documents stay")).clicked() {
+            app.run("view.contextOnCanvas", json!({"on": !shown}));
+        }
+    }
     if export {
         ui.add_space(8.0);
         ui.horizontal(|ui| {
@@ -585,13 +656,15 @@ pub fn show(app: &mut FigApp, ui: &mut Ui) {
         show_on_canvas(app, &ctx, id);
     }
     if let Some(row) = place {
-        run_entry(app, "context.place", json!({"id": row.id}), trf("{name} is now a free card on the canvas", &[("name", &row.name)]));
+        if run_entry(app, "context.place", json!({"id": row.id}), trf("{name} is now a free card on the canvas", &[("name", &row.name)])) {
+            show_cards(app);
+        }
     }
     if let Some(id) = open {
         edit(app, id, Host::Popup, false);
     }
     if let Some((row, act)) = managed {
-        manage(app, row, act, layer, layer_name.as_deref().unwrap_or_default());
+        manage(app, &ctx, row, act, layer, layer_name.as_deref().unwrap_or_default());
     }
 }
 
@@ -679,7 +752,9 @@ fn lit(t: &Tokens) -> Color32 {
 #[derive(Clone, Copy)]
 enum Manage {
     Link,
-    Unlink,
+    /// Unlink one layer, or all of them.
+    Unlink(Option<NodeId>),
+    Goto(NodeId),
     ToRail,
     Export,
     Delete,
@@ -700,8 +775,16 @@ fn manage_menu(anchor: &egui::Response, row: &Row, layer: Option<&str>, download
         ui.add_enabled_ui(layer.is_some(), |ui| {
             item(ui, if bound { tr("Link to selection") } else { tr("Link to layer") }, Manage::Link);
         });
+        for (target, name) in &row.links {
+            item(ui, &trf("Go to {layer}", &[("layer", name)]), Manage::Goto(*target));
+        }
+        if row.links.len() > 1 {
+            for (target, name) in &row.links {
+                item(ui, &trf("Unlink {layer}", &[("layer", name)]), Manage::Unlink(Some(*target)));
+            }
+        }
         if bound {
-            item(ui, tr("Unlink"), Manage::Unlink);
+            item(ui, if row.links.len() > 1 { tr("Unlink all") } else { tr("Unlink") }, Manage::Unlink(None));
         }
         if !matches!(row.site, ContextSite::Rail) {
             item(ui, tr("Remove from canvas"), Manage::ToRail);
@@ -725,22 +808,36 @@ fn run_entry(app: &mut FigApp, cmd: &str, params: Value, done: String) -> bool {
     ran
 }
 
-fn manage(app: &mut FigApp, row: &Row, act: Manage, layer: Option<NodeId>, layer_name: &str) {
+fn manage(app: &mut FigApp, ctx: &egui::Context, row: &Row, act: Manage, layer: Option<NodeId>, layer_name: &str) {
     let id = row.id;
     let n: &str = &row.name;
     match act {
         Manage::Link => {
             if let Some(l) = layer {
-                run_entry(
+                // A further link; the first one places the card.
+                let linked = !row.links.is_empty();
+                if run_entry(
                     app,
                     "context.bind",
-                    json!({"id": id, "target": l}),
+                    json!({"id": id, "target": l, "add": linked}),
                     trf("{name} is now linked to {layer}", &[("name", &n), ("layer", &layer_name)]),
-                );
+                ) {
+                    show_cards(app);
+                }
             }
         }
-        Manage::Unlink => {
-            run_entry(app, "context.unbind", json!({"id": id}), trf("{name} is no longer linked and stays on the canvas", &[("name", &n)]));
+        Manage::Unlink(target) => {
+            let mut params = json!({"id": id});
+            if let Some(target) = target {
+                params["target"] = json!(target);
+            }
+            run_entry(app, "context.unbind", params, trf("{name} is no longer linked and stays on the canvas", &[("name", &n)]));
+        }
+        Manage::Goto(target) => {
+            // The card's page first, then the layer itself.
+            show_on_canvas(app, ctx, id);
+            app.run("select.set", json!({"ids": [target]}));
+            app.run("view.zoomSelection", json!({}));
         }
         Manage::ToRail => {
             run_entry(app, "context.toRail", json!({"id": id}), trf("{name} is no longer on the canvas", &[("name", &n)]));

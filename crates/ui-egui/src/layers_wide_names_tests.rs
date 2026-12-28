@@ -1,7 +1,7 @@
-//! Long and deeply nested names in the Layers panel (#1904), drawn headless: the list is as wide
-//! as its widest name needs and scrolls sideways, so a name reads in full without widening the
-//! sidebar, as the reference app's Layers panel does with its horizontal scrollbar; names that
-//! fit leave the list as wide as the panel; a name past the width cap (#1650) still elides.
+//! Long and deeply nested names in the Layers panel, drawn headless: a name past the panel's edge
+//! is laid out in full and fades out there; the list keeps the panel's width (RSB-72 replaced the
+//! sideways scrolling of #1904 with capped indentation and name-only scrolling on hover); a name
+//! past the width cap (#1650) still elides.
 
 use egui::{Event, MouseWheelUnit, Pos2, Shape, TouchPhase, Vec2, vec2};
 use reissbrett_doc::NodeId;
@@ -53,22 +53,18 @@ fn wheel_sideways(u: &mut Ui, at: Pos2, dx: f32) {
 const LONG: &str = "Size=small, Type=primary, State=default, Icon=leading, Width=full";
 
 #[test]
-fn a_long_name_is_painted_in_full_and_the_list_scrolls_sideways() {
+fn a_long_name_is_laid_out_in_full_and_the_list_does_not_scroll_sideways() {
     let mut s = Session::new();
     let long = named(&mut s, LONG, None);
     named(&mut s, "Short", None);
     let mut u = Ui::new(s);
     let (elided, p, size) = painted(&mut u, "Size=small");
-    assert!(!elided, "the whole name, not an elided one");
-    // The panel is 240 pt wide: the name runs past it, into the space a sideways scroll shows.
+    assert!(!elided, "no ellipsis: the name fades at the panel's edge");
     assert!(p.x + size.x > 320.0, "the name runs past the panel: {} + {}", p.x, size.x);
+    let (_, short, _) = painted(&mut u, "Short");
     let at = u.row_at(long);
     wheel_sideways(&mut u, at, 120.0);
-    let (_, scrolled, _) = painted(&mut u, "Size=small");
-    assert!(scrolled.x <= p.x - 100.0, "the list scrolled sideways: {} -> {}", p.x, scrolled.x);
-    // Short names move with it (one list), not on their own.
-    let (_, short, _) = painted(&mut u, "Short");
-    assert!(short.x < 100.0, "the short name moved with the list: {}", short.x);
+    assert_eq!(painted(&mut u, "Short").1.x, short.x, "the list stays put");
 }
 
 #[test]
@@ -296,7 +292,8 @@ fn the_disclosure_triangle_of_a_deeply_nested_row_is_not_under_the_padlock() {
     s.execute("select.set", &json!({"ids": [leaf]})).unwrap();
     let mut u = Ui::new(s);
     u.ctx.enable_accesskit();
-    let tri = *buttons(&mut u, "Collapse").last().expect("the deepest frame's triangle");
+    // The indents stop growing, so the triangles line up: the deepest frame's is the lowest.
+    let tri = buttons(&mut u, "Collapse").into_iter().max_by(|a, b| a.min.y.total_cmp(&b.min.y)).expect("the deepest frame's triangle");
     u.frame(vec![Event::PointerMoved(tri.center())]);
     u.frame(vec![Event::PointerMoved(tri.center())]);
     u.button(tri.center(), true);

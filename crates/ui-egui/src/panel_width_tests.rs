@@ -500,3 +500,68 @@ fn a_held_press_keeps_its_page_point_when_the_canvas_moves() {
     assert_eq!(frame_x(&u, ids[3]), 1410.0);
     assert_eq!(u.app.session.ds().unwrap().history.undo.len(), steps, "no history step");
 }
+
+/// Between the narrow layout and the width that holds both panels and a 480 pt canvas, one panel
+/// folds away, visibly restorable, and comes back with the room (RSB-52).
+#[test]
+fn a_small_window_folds_a_panel_to_keep_the_canvas_its_room() {
+    let (mut u, kept) = ui();
+    let open = |u: &Ui| (!u.app.ui.left_collapsed, !u.app.ui.right_collapsed);
+    let settle = |u: &mut Ui, width: f32| {
+        u.screen = vec2(width, 800.0);
+        for _ in 0..4 {
+            u.frame(vec![]);
+        }
+    };
+    assert_eq!(open(&u), (true, true));
+    settle(&mut u, 900.0);
+    assert_eq!(open(&u), (true, false), "the inspector folds");
+    assert!(u.app.canvas.rect.width() >= CANVAS_MIN, "the canvas is {} wide", u.app.canvas.rect.width());
+    // Asked for again, it shows, and the other one gives way.
+    u.app.run("view.rightSidebar", json!({}));
+    settle(&mut u, 900.0);
+    assert_eq!(open(&u), (false, true), "one at a time");
+    assert!(u.app.canvas.rect.width() >= CANVAS_MIN, "the canvas is {} wide", u.app.canvas.rect.width());
+    settle(&mut u, 1440.0);
+    assert_eq!(open(&u), (true, true), "both are back with the room");
+    // A panel closed by hand stays closed, and folding is not kept as closing.
+    u.app.run("view.rightSidebar", json!({}));
+    settle(&mut u, 900.0);
+    settle(&mut u, 1440.0);
+    assert_eq!(open(&u), (true, false), "closed by hand stays closed");
+    u.app.run("view.rightSidebar", json!({}));
+    settle(&mut u, 900.0);
+    assert!(!u.app.session.prefs.right_collapsed && !u.app.session.prefs.left_collapsed, "a folded panel isn't kept as closed");
+    drop(kept);
+}
+
+/// At the panels' least width the sizing modes and a fill's hex read in full, not from a tooltip:
+/// the two sizing fields stack where side by side would cut them (RSB-52).
+#[test]
+fn a_narrow_inspector_reads_sizing_modes_and_colours_in_full() {
+    let mut s = Session::new();
+    let frame = s.execute("frame.create", &json!({"x": 0, "y": 0, "width": 300, "height": 200})).unwrap()["id"].clone();
+    s.execute("node.set", &json!({"ids": [frame], "props": {"layout": {"mode": "vertical"}, "sizingH": "hug", "sizingV": "hug"}})).unwrap();
+    // The widest hex there is.
+    s.execute("node.set", &json!({"ids": [frame], "props": {"fills": [{"type": "solid", "color": "#DDDDDD"}]}})).unwrap();
+    s.execute("select.set", &json!({"ids": [frame]})).unwrap();
+    let mut u = Ui::new(s);
+    let shown = |u: &mut Ui, width: f32| {
+        u.app.run("view.panelWidths", json!({"right": width}));
+        for _ in 0..4 {
+            u.frame(vec![]);
+        }
+        let shapes = crate::live_tests::flat(&u.frame_output(vec![]).shapes);
+        let texts = shapes.iter().filter_map(|s| match s {
+            egui::Shape::Text(t) if t.pos.x > u.screen.x - width - 8.0 => Some((t.galley.text().to_string(), t.galley.elided)),
+            _ => None,
+        });
+        texts.collect::<Vec<_>>()
+    };
+    for (width, sizing) in [(240.0, vec!["Hug"]), (200.0, vec!["W \u{b7} Hug", "H \u{b7} Hug"])] {
+        let texts = shown(&mut u, width);
+        for want in sizing.iter().copied().chain(["DDDDDD", "100%"]) {
+            assert!(texts.iter().any(|(t, cut)| t == want && !cut), "{width}: {want} in {texts:?}");
+        }
+    }
+}

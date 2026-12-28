@@ -35,6 +35,7 @@ const TOGGLES: &[(&str, Slot, bool)] = &[
     ("view.comments", |v| &mut v.comments, true),
     ("view.multiplayerCursors", |v| &mut v.multiplayer_cursors, true),
     ("view.agentCursors", |v| &mut v.agent_cursors, true),
+    ("view.contextOnCanvas", |v| &mut v.context_cards, true),
     ("view.outlines", |v| &mut v.outlines, false),
     ("view.outlinesSelection", |v| &mut v.outlines_selection, false),
     ("view.outlinesHiddenLayers", |v| &mut v.outline_hidden, true),
@@ -362,6 +363,13 @@ pub fn specs() -> Vec<CommandSpec> {
             false,
             |s, p| toggle(s, p, "view.agentCursors")
         ),
+        spec!(
+            "view.contextOnCanvas",
+            "Context on canvas",
+            "{on?}  show or hide every context card, annotation and link on the canvas; on by default, kept between runs. A view setting only: the entries stay in the file, the Context tab and the context commands, and exports and presentations never hold them → {on}",
+            false,
+            |s, p| toggle(s, p, "view.contextOnCanvas")
+        ),
         spec!("view.pan", "Pan the view", "{dx, dy (arrow-key steps, e.g. 1 or -1), big? (five times as far, like Shift)}", false, pan),
         spec!("view.outlines", "Outlines", "{on?}", false, |s, p| toggle(s, p, "view.outlines")),
         spec!("view.outlinesSelection", "Outlines for selection", "{on?}  outline mode for the selected layers only", false, |s, p| {
@@ -497,6 +505,13 @@ pub fn specs() -> Vec<CommandSpec> {
             "{on?}  a faint grid of dots on the design canvas behind the page's layers (a layer that covers it hides the dots under it; they thin out when zoomed far out); on by default, kept between runs. A view setting only: it adds no layer to the file and is not in exports or file covers; the board grid (`board.grid`) is separate → {on}",
             false,
             |s, p| pref(s, p, |x| &mut x.canvas_dots)
+        ),
+        spec!(
+            "pref.dotHighlight",
+            "Light dots near the pointer",
+            "{on?}  while the pointer moves over the canvas, the grid dots near it stand out, and fade back when it rests; on by default, kept between runs; off with reduced motion. A view setting only → {on}",
+            false,
+            |s, p| pref(s, p, |x| &mut x.dot_highlight)
         ),
         spec!(
             "pref.agentPreview",

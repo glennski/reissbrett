@@ -711,6 +711,12 @@ pub fn popups(app: &mut FigApp, ctx: &egui::Context) {
                         (tr("Pixel grid"), "view.pixelGrid"),
                     ]
                 };
+                // Context on the canvas: a document where the pointer is, or an annotation linked
+                // to the one selected layer.
+                entries.extend([
+                    ("-", ""),
+                    if has_sel { (tr("Add annotation"), ADD_ANNOTATION) } else { (tr("Add context document here"), ADD_DOCUMENT) },
+                ]);
                 // One layer: its id for a link, a script or a bug report.
                 if has_sel && ids.len() == 1 {
                     entries.extend([("-", ""), (tr("Copy layer ID"), "edit.copyLayerId")]);
@@ -786,10 +792,17 @@ pub fn popups(app: &mut FigApp, ctx: &egui::Context) {
                         continue;
                     }
                     let sc = crate::shortcuts::shortcut(id).unwrap_or("");
-                    if item(ui, label, sc, available(id), false, &t) {
+                    let own = matches!(*id, ADD_DOCUMENT | ADD_ANNOTATION);
+                    if item(ui, label, sc, own || available(id), false, &t) {
                         if *id == "edit.paste" {
                             let p = app.to_page(pos);
                             paste(app, None, Some((p.x, p.y)));
+                        } else if *id == ADD_DOCUMENT {
+                            let p = app.to_page(pos);
+                            crate::context_panel::add_on_canvas(app, Some((p.x, p.y)), None);
+                        } else if *id == ADD_ANNOTATION {
+                            let layer = crate::context_panel::selected_layer(app);
+                            crate::context_panel::add_on_canvas(app, None, layer);
                         } else {
                             invoke(app, id);
                         }
@@ -815,6 +828,9 @@ pub fn popups(app: &mut FigApp, ctx: &egui::Context) {
 
 /// The context menu's Copy as submenu: its key in the tree, and the marker row in the entries.
 const COPY_AS: &str = "Copy as";
+/// The context menu's own context entries, placed where the menu was opened.
+const ADD_DOCUMENT: &str = "context.addDocumentHere";
+const ADD_ANNOTATION: &str = "context.addAnnotation";
 
 #[cfg(test)]
 mod agent_prompt_tests {

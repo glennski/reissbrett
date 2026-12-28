@@ -4,17 +4,35 @@
 
 ### Added
 - **Documentation by task.** [One index](docs/README.md) with a path for users, agents, plugin authors, developers and server operators; a new user guide in `docs/guide/`; a page on [working with agents](docs/agents.md); and a walk from [idea to installed plugin](docs/plugins.md#from-idea-to-installed-plugin). (RSB-45)
+- **Context documents on the canvas.** Drag the dot on a context card onto a layer to link it: a
+  connector joins the two, the card can be linked to several layers, a link's end can be dragged to
+  another layer, and the links of what you select stand out. "Add context document here" (and "Add
+  annotation") in the canvas menu start one where you are. `context.bind` takes `add` and `replace`,
+  `context.unbind` one `target`, `context.add` a size. RSB-54
+- **Dots that answer the pointer.** The canvas dots near a moving pointer light up and fade when it
+  rests. They stay still with reduced motion, and Preferences (or `pref.dotHighlight`) turns the
+  light off. RSB-53
+- **Hide context.** One switch (View ▸ Context on canvas, the Context tab, or
+  `view.contextOnCanvas`) hides every card, annotation and connector; the documents stay in the file
+  and the list, and exports and presentations never hold them. RSB-54
 - **Folders for your files.** A server account's files can be arranged in folders and folders inside
   folders. Each account has its own arrangement: it changes no file, no link and no one's access, and
   deleting a folder never deletes a file (what it holds moves to the folder above). Available as
   `account.folders.*` and `account.files.move`, `reissbrett-cli files folders` and `files move`, and
   the server's MCP tools `create_folder`, `update_folder`, `delete_folder` and `move_file`. Files on
   this computer have app folders of their own (`folders.*`) that move nothing on disk. (RSB-36)
+- **Folders on the home screen.** Your files and Recents show folders above the files, as cards with
+  pictures of what is in them or as rows: open one and go back up with the path above it, drag files
+  and folders onto a folder, or use the "…" menu to make, rename, move and delete them. Deleting a
+  folder says what is in it first and never deletes a file. The search finds folders too. (RSB-36)
 - **Who is in your files, live.** The server says in one answer which of your files people or their
   agents are in right now, to those with access only: several windows of one account count once,
   an agent is shown apart from a person, "editing" means a change in the last minute, and a session
   that does nothing for five minutes or loses its connection drops out. Available as
   `account.files.presence`, `reissbrett-cli files presence` and the MCP tool `list_files`. (RSB-55)
+- **See who is in a file from the home screen.** Cards and rows of your account's files show the
+  people and agents in them as small avatars, with names, "editing" and "AI agent" in the tooltip,
+  the popup and what a screen reader reads. (RSB-55)
 - **Plugins can read from your own servers (plugin API 8).** A plugin asks in its manifest; only
   you can allow a server, and give it an access token, in Plugins ▸ Manage plugins. Scripts and
   agents can look (`plugin.network.status`) and take access back (`plugin.network.revoke`), but
@@ -46,6 +64,9 @@
 - **Continue without signing in** is offered on every step, also while the sign-in is running, and is remembered. You can sign in later in Preferences. The command `account.setup` reads or answers the question, and `ui.inspect` shows it as `setup` (RSB-33).
 
 ### Changed
+- **Home has the same four places for everyone:** Your files, Recents, Online and Templates, also
+  when connected to a server account and when not signed in (then Your files is this computer's
+  files). On Templates the sidebar's field searches templates. (RSB-57)
 - The editor window has its own layout and surface system on top of egui: the rail, the side panels, the motion timeline and the canvas are placed from one calculation, and the panels, toolbar, dialogs and menus share one glass material, which is opaque where there is no blurred canvas behind it. See [UI architecture](docs/ui-architecture.md). (RSB-38)
 - The interface moves in one way: menus, popovers and pickers grow out of what opened them, dialogs and tooltips come and go softly, side panels slide in from the window's edge, and hover, press and selection share one set of short timings. Nothing takes longer than a quarter of a second or bounces, closing does not delay the next click, and reduced motion turns it all off. (RSB-56)
 - The general icons of the interface (tools, navigation, panels and actions) are Google's Material Symbols Rounded (Apache-2.0), drawn sharp at every size in the theme's colours. Layout, alignment and boolean marks, components and the logo are unchanged. (RSB-63)
@@ -66,6 +87,26 @@
 - **File ▸ Open recent** stays available while you are signed in to a server account, so files on this computer can still be opened without being uploaded (RSB-33).
 - **A settings window that stays put.** Preferences keeps one size whatever the category holds, inside any screen, with the categories down the left (a menu in a narrow window), each category scrolling on its own under a fixed header, and settings grouped into rows that switch on a click anywhere in them. (RSB-65)
 - **Round colour swatches.** Fills, strokes, effects, gradient stops, the colour picker and variable and style lists show the same round swatch, with checkers under transparency, a struck disc for no fill, a dash for mixed values, a mark on a colour bound to a variable or style, and a focus ring of its own. The picker and the other popovers are glass with rounded square and sliders, and closing the picker from the keyboard returns to the swatch that opened it. (RSB-64)
+- Context cards are calmer: title and text, with Edit, the menu and the resize grip showing on the
+  card under the pointer, with the keyboard or picked in the list. RSB-54
+- The canvas dot grid follows the zoom: the dots stay about as far apart on screen at any
+  magnification, change level softly, and are round and fainter than before. RSB-53
+- The layer list is built for deep and large files: 28 pt rows, 16 pt type icons (auto layout rows
+  and stacks, frames, text and main components each have their own), and indentation that stops after
+  three levels with a guide line beside deeper layers. A name that doesn't fit fades out; resting the
+  pointer on it scrolls that name once, or shows it in full with its path under reduced motion and on
+  keyboard focus. The list no longer scrolls sideways, and each open file keeps its own open layers.
+  (RSB-72)
+- Dialogs, Preferences included, are modal: the window behind them is dimmed and takes no clicks or keys, the keyboard stays
+  inside, and Escape closes them. Find and replace, the variables, fonts, missing fonts, keyboard
+  shortcuts, import report and plugin windows stay open beside the work. (RSB-38)
+- Document tabs are 220 pt wide when there is room, the title takes what the file mark, the live mark
+  and the close button leave, and a file only you can open in a live session shows a padlock. (RSB-52)
+- In a window too narrow for both side panels and the canvas, the right panel closes by itself and
+  comes back with the room; opening it again closes the other one instead. (RSB-52)
+- A narrow right panel reads in full: auto layout sizing modes move onto a row each when two columns
+  would cut their names, the gap mode shows its short name, and fill and stroke hex values keep their
+  room. (RSB-52)
 
 ### Fixed
 - The README and the maintainer notes said the app contacts no server on its own, that plugins run in the browser and that the fork's releases are not seen by its update check. The desktop app checks for updates at every start, the browser runs no plugins, and the check reads this fork's releases. (RSB-45)

@@ -1,7 +1,7 @@
 //! Home ▸ Your files in the window, for a page signed in to an account: the home screen starts on
 //! the files the server lists, a row opens its file as a session of the account, New file makes
 //! one on the server, the row menu deletes (after asking), and a server that can't be reached says
-//! so; a page that isn't signed in has no such section.
+//! so; a page that isn't signed in starts on Recents.
 
 use std::sync::{Arc, Mutex};
 
@@ -157,11 +157,12 @@ fn a_signed_in_page_starts_on_its_files_and_asks_the_server_once() {
 }
 
 #[test]
-fn a_page_that_is_not_signed_in_has_no_such_section() {
+fn a_page_that_is_not_signed_in_starts_on_recents_and_lists_no_account_files() {
     let (mut h, _) = Harness::new();
     h.app.ui.home = true;
     let shapes = h.frames(3);
-    assert!(has_text(&shapes, "Recents") && has_text(&shapes, "Online") && !has_text(&shapes, "Your files"), "{:?}", names(&shapes));
+    assert!(has_text(&shapes, "Recents") && has_text(&shapes, "Online") && has_text(&shapes, "Your files"), "{:?}", names(&shapes));
+    assert_eq!(h.app.ui.home_view.section, crate::home::Section::Recents);
     assert_eq!(h.app.inspect()["account"]["signedIn"], false);
 }
 
@@ -252,8 +253,10 @@ fn the_list_has_columns_that_stand_at_the_same_place_whatever_the_names_say() {
     // The header over the names starts where the names do; the one over the dates where the dates do.
     let (head, name) = (xs(&shapes, "Name"), xs(&shapes, "Icons"));
     assert!(!head.is_empty() && !name.is_empty() && (head[0] - name[0]).abs() < 0.5, "{head:?} {name:?}");
-    let (head, date) = (xs(&shapes, "Last modified"), xs(&shapes, "2026-10-12"));
-    assert!(!head.is_empty() && (head[0] - date[0]).abs() < 0.5, "{head:?} {date:?}");
+    // The sort button above the list reads the same as the header: the header is the lower one.
+    let head = texts(&shapes).into_iter().filter(|t| t.0 == "Last modified").max_by(|a, b| a.1.y.total_cmp(&b.1.y)).map(|t| t.1.x);
+    let date = xs(&shapes, "2026-10-12");
+    assert!(head.is_some_and(|x| (x - date[0]).abs() < 0.5), "{head:?} {date:?}");
     // The long name is cut with an ellipsis, and the dates stayed where they were.
     assert!(!has_text(&shapes, long));
     assert!(texts(&shapes).iter().any(|t| t.0.starts_with("A file with a name") && t.0.ends_with('…')), "{:?}", names(&shapes));

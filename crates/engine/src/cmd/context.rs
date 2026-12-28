@@ -1,6 +1,9 @@
 //! Context entries: Markdown notes that travel with the document. An entry sits only in the rail
-//! (document-wide), as a free card on a page, or bound to a layer so it follows it. Placing,
-//! binding, releasing and returning an entry to the rail keep its id, title and text.
+//! (document-wide), as a free card on a page, or bound to a layer so it follows it. A bound entry
+//! can be linked to further layers too (`context.bind {add: true}`): the card follows the first.
+//! Placing, binding, releasing and returning an entry to the rail keep its id, title and text.
+//! Links are references: a duplicated or pasted layer is not linked, a deleted one is listed as
+//! `missing` until the delete is undone.
 //!
 //! `x`/`y` in params and results are page coordinates (a bound card is stored as an offset in its
 //! layer's space and reported where it is drawn). A card whose page or layer was deleted reads as
@@ -18,8 +21,8 @@
 use std::sync::Arc;
 
 use reissbrett_doc::{
-    ContextEntry, ContextPlacement, ContextSite, Document, LibraryLink, MAX_CONTEXT_ENTRIES, MAX_CONTEXT_MARKDOWN, MAX_CONTEXT_TITLE, NodeId,
-    PublishedLibrary, context, geom,
+    ContextEntry, ContextPlacement, ContextSite, Document, LibraryLink, MAX_CONTEXT_ENTRIES, MAX_CONTEXT_LINKS, MAX_CONTEXT_MARKDOWN,
+    MAX_CONTEXT_TITLE, NodeId, PublishedLibrary, context, geom,
 };
 use serde_json::{Value, json};
 
@@ -173,6 +176,13 @@ pub fn entry_json(doc: &Document, e: &ContextEntry, full: bool) -> Value {
         v["width"] = json!(width);
         v["height"] = json!(height);
     }
+    if e.targets().next().is_some() {
+        let (live, missing): (Vec<NodeId>, Vec<NodeId>) = e.targets().partition(|t| doc.page_of(*t).is_some_and(|p| p != *t));
+        v["links"] = live.iter().map(|t| json!({"target": t, "targetName": name_of(doc, *t)})).collect();
+        if !missing.is_empty() {
+            v["missing"] = json!(missing);
+        }
+    }
     if v.get("target").is_none()
         && let ContextPlacement::Layer { target, .. } = &e.placement
     {
@@ -249,10 +259,30 @@ fn matches_query(e: &ContextEntry, name: &str, q: &str) -> bool {
     name.to_lowercase().contains(&q) || e.markdown.to_lowercase().contains(&q)
 }
 
+/// Put entry `n` there, without further links.
 fn put(s: &mut Session, cmd: &str, n: u64, placement: ContextPlacement) -> crate::Result<()> {
+    put_linked(s, cmd, n, placement, Vec::new())
+}
+
+fn put_linked(s: &mut Session, cmd: &str, n: u64, placement: ContextPlacement, links: Vec<NodeId>) -> crate::Result<()> {
     let e = s.doc_mut()?.context_entry_mut(n).ok_or_else(|| bad(cmd, "no context entry"))?;
-    e.placement = placement;
+    // What is already so is no edit (and no undo step).
+    if e.placement != placement || e.links != links {
+        (e.placement, e.links) = (placement, links);
+    }
     Ok(())
+}
+
+/// Link entry `n` to `targets`, its card at the page point `at`: it follows the first of them that
+/// exists, and keeps the others.
+fn put_targets(s: &mut Session, cmd: &str, n: u64, mut targets: Vec<NodeId>, at: (f64, f64)) -> crate::Result<()> {
+    let doc = s.doc()?;
+    if let Some(i) = targets.iter().position(|t| doc.page_of(*t).is_some_and(|p| p != *t)) {
+        targets[..=i].rotate_right(1);
+    }
+    let Some(&first) = targets.first() else { return Err(bad(cmd, "no layer to link to")) };
+    let (x, y) = to_local(doc, first, at);
+    put_linked(s, cmd, n, ContextPlacement::Layer { target: first, x, y }, targets.split_off(1))
 }
 
 fn reveal(s: &mut Session, n: u64) -> crate::Result<()> {
@@ -357,7 +387,7 @@ pub fn specs() -> Vec<CommandSpec> {
         spec!(
             "context.add",
             "Add context entry",
-            "{title? (optional; without one it shows as \"Context N\"), markdown? (the text), target? (a layer id: bind the entry to it), page?, x?, y? (a free card on the page; page defaults to the current one, the point to the view's centre); with neither target nor page/x/y the entry stays in the rail}  → {id, entry}",
+            "{title? (optional; without one it shows as \"Context N\"), markdown? (the text), target? (a layer id: bind the entry to it), page?, x?, y? (a free card on the page; page defaults to the current one, the point to the view's centre), width?, height? (the card's size, as `context.resize` keeps it); with neither target nor page/x/y the entry stays in the rail}  → {id, entry}",
             true,
             |s, p| {
                 let cmd = "context.add";
@@ -389,7 +419,11 @@ pub fn specs() -> Vec<CommandSpec> {
                 let uid = s.ds()?.uid;
                 let n = s.doc_mut()?.new_context_id();
                 let stamp = reissbrett_format::image_hash(format!("{now}|{uid}|{n}|{markdown}").as_bytes()).get(..16).map(str::to_string);
-                s.doc_mut()?.context.push(ContextEntry { id: n, title, markdown, placement, size: None, stamp });
+                let size = (num(p, "width").is_some() || num(p, "height").is_some()).then(|| {
+                    let [w, h] = context::CONTEXT_CARD_SIZE;
+                    context::clamp_card_size([num(p, "width").unwrap_or(w), num(p, "height").unwrap_or(h)])
+                });
+                s.doc_mut()?.context.push(ContextEntry { id: n, title, markdown, placement, links: Vec::new(), size, stamp });
                 let doc = s.doc()?;
                 let e = doc.context_entry(n).ok_or_else(|| bad(cmd, "entry vanished"))?;
                 Ok(json!({"id": n, "entry": entry_json(doc, e, true)}))
@@ -448,37 +482,87 @@ pub fn specs() -> Vec<CommandSpec> {
         spec!(
             "context.bind",
             "Link context entry to layer",
-            "{id, target (a layer: frame, component, auto layout…), x?, y? (page coordinates; default: where the card is on the target's page, else beside the layer)}",
+            "{id, target (a layer: frame, component, auto layout…), add? (keep the links it has and link this layer too; it must be on the card's page), replace? (a linked layer id: link `target` in its place), x?, y? (page coordinates; default: where the card is on the target's page, else beside the layer)}  → without add or replace the entry is linked to `target` alone",
             true,
             |s, p| {
                 let cmd = "context.bind";
                 let n = req_entry(cmd, s, p)?;
                 let doc = s.doc()?;
                 let target = req_layer(cmd, doc, id(p, "target").ok_or_else(|| bad(cmd, "`target` must be a layer id"))?)?;
+                let replace = opt_id(cmd, p, "replace")?;
+                let add = crate::params::boolean(p, "add").unwrap_or(false);
+                if add && replace.is_some() {
+                    return Err(bad(cmd, "give `add` or `replace`, not both"));
+                }
                 let e = doc.context_entry(n).ok_or_else(|| bad(cmd, "no entry"))?;
-                let fallback = match site_point(doc, e) {
-                    Some((page, x, y)) if doc.page_of(target) == Some(page) => (x, y),
+                let here = site_point(doc, e);
+                let mut targets: Vec<NodeId> = e.targets().collect();
+                if let Some(old) = replace {
+                    let Some(i) = targets.iter().position(|t| *t == old) else {
+                        return Err(bad(cmd, format!("context entry {n} is not linked to {old}")));
+                    };
+                    if targets.len() > 1 && here.is_some_and(|h| doc.page_of(target) != Some(h.0)) {
+                        return Err(bad(cmd, format!("layer {target} is on another page than the card")));
+                    }
+                    if old != target && targets.contains(&target) {
+                        targets.remove(i);
+                    } else {
+                        targets[i] = target;
+                    }
+                } else if add && !targets.is_empty() {
+                    if targets.contains(&target) {
+                        return ok();
+                    }
+                    if here.is_some_and(|h| doc.page_of(target) != Some(h.0)) {
+                        return Err(bad(cmd, format!("layer {target} is on another page than the card")));
+                    }
+                    if targets.len() >= MAX_CONTEXT_LINKS {
+                        return Err(bad(cmd, format!("an entry is linked to at most {MAX_CONTEXT_LINKS} layers")));
+                    }
+                    targets.push(target);
+                } else {
+                    targets = vec![target];
+                }
+                let fallback = match here {
+                    Some((page, x, y)) if doc.page_of(targets[0]) == Some(page) || doc.page_of(target) == Some(page) => (x, y),
                     _ => beside(doc, target),
                 };
-                let (lx, ly) = to_local(doc, target, point(p, fallback));
-                put(s, cmd, n, ContextPlacement::Layer { target, x: lx, y: ly })?;
+                put_targets(s, cmd, n, targets, point(p, fallback))?;
                 ok()
             }
         ),
-        spec!("context.unbind", "Unlink context entry from layer", "{id}  → the card stays where it is, free on the page", true, |s, p| {
-            let cmd = "context.unbind";
-            let n = req_entry(cmd, s, p)?;
-            let doc = s.doc()?;
-            let e = doc.context_entry(n).ok_or_else(|| bad(cmd, "no entry"))?;
-            if !matches!(e.placement, ContextPlacement::Layer { .. }) {
-                return Err(bad(cmd, format!("context entry {n} is not linked to a layer")));
+        spec!(
+            "context.unbind",
+            "Unlink context entry from layer",
+            "{id, target? (one linked layer to unlink; default all)}  → the card stays where it is: linked to the layers that remain, else free on the page",
+            true,
+            |s, p| {
+                let cmd = "context.unbind";
+                let n = req_entry(cmd, s, p)?;
+                let one = opt_id(cmd, p, "target")?;
+                let doc = s.doc()?;
+                let e = doc.context_entry(n).ok_or_else(|| bad(cmd, "no entry"))?;
+                if !matches!(e.placement, ContextPlacement::Layer { .. }) {
+                    return Err(bad(cmd, format!("context entry {n} is not linked to a layer")));
+                }
+                let mut rest: Vec<NodeId> = e.targets().collect();
+                if let Some(t) = one {
+                    let Some(i) = rest.iter().position(|x| *x == t) else {
+                        return Err(bad(cmd, format!("context entry {n} is not linked to {t}")));
+                    };
+                    rest.remove(i);
+                }
+                let Some((page, x, y)) = site_point(doc, e) else {
+                    return Err(bad(cmd, format!("context entry {n}'s layer is gone; use context.toRail")));
+                };
+                if one.is_none() || rest.is_empty() {
+                    put(s, cmd, n, ContextPlacement::Canvas { page, x, y })?;
+                } else {
+                    put_targets(s, cmd, n, rest, (x, y))?;
+                }
+                ok()
             }
-            let Some((page, x, y)) = site_point(doc, e) else {
-                return Err(bad(cmd, format!("context entry {n}'s layer is gone; use context.toRail")));
-            };
-            put(s, cmd, n, ContextPlacement::Canvas { page, x, y })?;
-            ok()
-        }),
+        ),
         spec!("context.toRail", "Move context entry to rail", "{id}  → document-wide again; title, text and id stay", true, |s, p| {
             let n = req_entry("context.toRail", s, p)?;
             put(s, "context.toRail", n, ContextPlacement::Rail)?;
@@ -496,15 +580,14 @@ pub fn specs() -> Vec<CommandSpec> {
                 let e = doc.context_entry(n).ok_or_else(|| bad(cmd, "no entry"))?;
                 let pt = (num(p, "x"), num(p, "y"));
                 let (Some(x), Some(y)) = pt else { return Err(bad(cmd, "`x` and `y` must be numbers")) };
-                let placement = match (&e.placement, doc.context_site(e)) {
-                    (ContextPlacement::Canvas { page, .. }, ContextSite::Canvas { .. }) => ContextPlacement::Canvas { page: *page, x, y },
-                    (ContextPlacement::Layer { target, .. }, ContextSite::Layer { .. }) => {
-                        let (lx, ly) = to_local(doc, *target, (x, y));
-                        ContextPlacement::Layer { target: *target, x: lx, y: ly }
+                match doc.context_site(e) {
+                    ContextSite::Canvas { page, .. } => put(s, cmd, n, ContextPlacement::Canvas { page, x, y })?,
+                    ContextSite::Layer { .. } => {
+                        let targets = e.targets().collect();
+                        put_targets(s, cmd, n, targets, (x, y))?;
                     }
-                    _ => return Err(bad(cmd, format!("context entry {n} is only in the rail; place it on the canvas first"))),
-                };
-                put(s, cmd, n, placement)?;
+                    ContextSite::Rail => return Err(bad(cmd, format!("context entry {n} is only in the rail; place it on the canvas first"))),
+                }
                 ok()
             }
         ),

@@ -38,6 +38,9 @@ pub struct ViewState {
     /// The cursors that glide to where an AI agent or another person is changing the file
     /// (Preferences ▸ Show agent cursors, `view.agentCursors`).
     pub agent_cursors: bool,
+    /// The context cards, their annotations and links on the canvas (`view.contextOnCanvas`). The
+    /// entries stay in the file and in the Context tab.
+    pub context_cards: bool,
     pub frame_outlines: bool,
     /// Soft-proof sRGB: the canvas marks the colours of a Display P3 file that sRGB can't show.
     pub proof_srgb: bool,
@@ -77,6 +80,7 @@ impl Default for ViewState {
             comments: true,
             multiplayer_cursors: true,
             agent_cursors: true,
+            context_cards: true,
             frame_outlines: false,
             proof_srgb: false,
             snap_geometry: true,

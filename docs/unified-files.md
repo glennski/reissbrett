@@ -3,8 +3,8 @@
 Connected to a server account ([`connect-account.md`](connect-account.md)), the desktop app has **one
 list of files**, the account's. Each file also exists on this computer as a **copy** that is kept as the
 file is edited, so it opens without the server, can be worked on while the server is away, and what was
-done meanwhile is sent when the server is back. There is no second list (no Local, no Online) and no
-"which one is this?": a file is in your account, and a copy of it is here. Not connected, the app is
+done meanwhile is sent when the server is back. Your files is that one list, with no "which one is
+this?": a file is in your account, and a copy of it is here. Not connected, the app is
 what it always was (local files, and the Online list for servers without accounts).
 
 This page was written first, from the code, and kept accurate as the feature was built. Where the
@@ -98,9 +98,10 @@ aside; for the overwritten case it can't know, so the documentation does.
 
 - **File ▸ Open recent** still lists the files on this computer that were opened before. They open
   from disk as local files and are not uploaded.
-- **Home** shows **Your files** only (plus Templates): no Recents, no Online. Each row: the name, its
-  size, when it changed, and how it stands, in words and with a mark (the mark is never the only sign):
-  **Synced**, **Syncing…**, **Offline**, **Changes waiting to be sent** (this computer has work the
+- **Home** has the same four places as without an account: **Your files** (the account's, in its
+  folders), Recents (what was opened on this computer), Online and Templates. It starts on Your files.
+  Each row there: the name, its size, when it changed, and how it stands, in words and with a mark (the
+  mark is never the only sign): **Synced**, **Syncing…**, **Offline**, **Changes waiting to be sent** (this computer has work the
   server doesn't, and the file isn't open), **Not uploaded yet** (made here without the server).
 - **New file** makes a file on the server and opens it; without the server it makes a file here, which
   is uploaded as a new file as soon as the server answers again (the tab becomes that file).

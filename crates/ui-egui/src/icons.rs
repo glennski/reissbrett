@@ -198,6 +198,13 @@ icons! {
     AbsolutePosition,
     /// A component slot: a dashed frame with a plus, a place that takes any content.
     Slot,
+    /// The layer tree's type icons: a frame, a text, a vertical and a horizontal auto layout, and a
+    /// main component (a filled diamond; an instance is [`Icon::Instance`], the outline of it).
+    LayerFrame,
+    LayerText,
+    LayerStack,
+    LayerRow,
+    MainComponent,
     /// Edit settings: two sliders.
     Adjust,
     /// Show as a list.

@@ -65,6 +65,35 @@ pub enum MobilePanel {
 /// shrink to their least width first.
 pub const CANVAS_MIN: f32 = 480.0;
 
+/// Which side panels are open in a window that has (`room`) or has not the room for both at their
+/// least and a canvas of [`CANVAS_MIN`], given the ones open and the one `folded` away before.
+/// Without room the inspector folds, unless it is the one just asked for again: then the other
+/// does. With room again the folded one comes back. Returns (open, folded).
+pub fn fold_panels(room: bool, (mut left, mut right): (bool, bool), mut folded: Option<MobilePanel>) -> ((bool, bool), Option<MobilePanel>) {
+    // Opened again by hand: that is the one wanted now.
+    let wanted = folded.filter(|side| match side {
+        MobilePanel::Left => left,
+        MobilePanel::Right => right,
+    });
+    if wanted.is_some() {
+        folded = None;
+    }
+    if !room && left && right {
+        let away = if wanted == Some(MobilePanel::Right) { MobilePanel::Left } else { MobilePanel::Right };
+        match away {
+            MobilePanel::Left => left = false,
+            MobilePanel::Right => right = false,
+        }
+        folded = Some(away);
+    } else if room && let Some(side) = folded.take() {
+        match side {
+            MobilePanel::Left => left = true,
+            MobilePanel::Right => right = true,
+        }
+    }
+    ((left, right), folded)
+}
+
 /// The widths the side panels are drawn at in `avail` points (the window less the icon rail), from
 /// the widths asked for (none while a panel is closed, which takes no room): each within its
 /// limits, and narrower in a small window so the canvas keeps [`CANVAS_MIN`] (the right panel

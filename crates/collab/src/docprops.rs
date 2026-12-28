@@ -6,8 +6,8 @@ use std::sync::Arc;
 
 use base64::Engine as _;
 use reissbrett_doc::{
-    Collection, Comment, ContextEntry, DevSnapshot, Document, ImageData, MAX_CONTEXT_ENTRIES, MAX_CONTEXT_MARKDOWN, MAX_CONTEXT_TITLE,
-    MAX_MOTION_CLIPS, MotionClip, Style, Variable,
+    Collection, Comment, ContextEntry, DevSnapshot, Document, ImageData, MAX_CONTEXT_ENTRIES, MAX_CONTEXT_LINKS, MAX_CONTEXT_MARKDOWN,
+    MAX_CONTEXT_TITLE, MAX_MOTION_CLIPS, MotionClip, Style, Variable,
 };
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -396,6 +396,9 @@ pub(crate) fn check_context(e: &ContextEntry) -> Result<(), Error> {
     }
     if e.title.as_ref().is_some_and(|t| t.chars().count() > MAX_CONTEXT_TITLE) {
         return Err(Error::Invalid(format!("context: a title passes the {MAX_CONTEXT_TITLE} characters an entry may have")));
+    }
+    if e.targets().count() > MAX_CONTEXT_LINKS || e.links.len() > MAX_CONTEXT_LINKS {
+        return Err(Error::Invalid(format!("context: an entry is linked to at most {MAX_CONTEXT_LINKS} layers")));
     }
     Ok(())
 }

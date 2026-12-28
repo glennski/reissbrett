@@ -2,13 +2,13 @@
 //! categories on the left (in a narrow window: in a menu in the header), and the category in front
 //! scrolling on its own. A short category leaves room free; the window never follows its content.
 //!
-//! It stays a window beside the work, not a modal: the button that opened it closes it again.
+//! It is modal like the other dialogs (RSB-38): the window behind it is dimmed and takes nothing.
 
 use egui::{Context, CornerRadius, Id, Key, Modifiers, Rect, RichText, Sense, Stroke, StrokeKind, Ui, UiBuilder, Vec2, pos2, vec2};
 use reissbrett_engine::Prefs;
 use serde_json::json;
 
-use super::{close_circle, window};
+use super::{backdrop, close_circle, keep_modal, window};
 use crate::FigApp;
 use crate::a11y;
 use crate::i18n::{self, tr, trf};
@@ -108,7 +108,9 @@ pub(super) fn show(app: &mut FigApp, ctx: &Context) {
     // The glass and its edge are painted by the content, over the blurred canvas.
     let frame = egui::Frame::window(&style).fill(egui::Color32::TRANSPARENT).stroke(Stroke::NONE).inner_margin(egui::Margin::ZERO);
     let mut open = true;
+    let popup = egui::Popup::is_any_open(ctx);
     let shown = window(title, ctx).title_bar(false).frame(frame).show(ctx, |ui| {
+        backdrop(ui);
         let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
         let surface = crate::surface::fill(ui.ctx(), rect, radius, Material::Dialog);
         ui.painter().add(surface);
@@ -129,6 +131,7 @@ pub(super) fn show(app: &mut FigApp, ctx: &Context) {
         page(app, ui, &t, body, narrow);
     });
     if let Some(shown) = shown {
+        keep_modal(ctx, shown.response.layer_id, popup, &mut open);
         crate::motion::dialog(&shown.response);
     }
     if !open {
@@ -552,7 +555,15 @@ fn appearance(app: &mut FigApp, ui: &mut Ui, t: &Tokens, prefs: &Prefs) {
         }
     });
     group(ui, t, tr("Canvas and board"), |ui| {
-        toggles(app, ui, t, &[(tr("Show dot grid"), tr("Make the background grid visible in the editor."), prefs.canvas_dots, "pref.canvasDots")]);
+        toggles(
+            app,
+            ui,
+            t,
+            &[
+                (tr("Show dot grid"), tr("Make the background grid visible in the editor."), prefs.canvas_dots, "pref.canvasDots"),
+                (tr("Light dots near the pointer"), "", prefs.dot_highlight, "pref.dotHighlight"),
+            ],
+        );
         padded(ui, |ui| crate::board_bar::grid_settings(app, ui));
     });
 }
