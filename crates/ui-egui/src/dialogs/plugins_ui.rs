@@ -53,6 +53,8 @@ pub struct PluginsWindow {
     pub server: Option<String>,
     pub query: String,
     pub confirm: Option<String>,
+    /// The server address typed for a plugin's network access, by plugin id.
+    pub origins: std::collections::BTreeMap<String, String>,
 }
 
 /// Width of the plugin windows' fields.
@@ -334,6 +336,8 @@ enum Manage {
     Confirm(String),
     /// Stop waiting for the directory's listing.
     StopBrowsing,
+    /// Run a `plugin.network.*` command with these parameters.
+    Network(&'static str, Value),
 }
 
 /// The directory requests the window sends without waiting (the server answers later).
@@ -355,16 +359,18 @@ fn manage_window(app: &mut FigApp, ctx: &Context) {
     let mut open = true;
     let mut asked = None;
     let mut tab = app.ui.plugins_manage.tab;
+    let mut origins = std::mem::take(&mut app.ui.plugins_manage.origins);
     window(tr("Plugins"), ctx).id(Id::unique("Plugins")).show_dialog(ctx, tr("Plugins"), &mut open, |ui| {
         ui.set_width(MANAGE_W);
         tab_strip(ui, &t, &PluginsTab::ALL, PluginsTab::label, &mut tab);
         ui.add_space(12.0);
         asked = match tab {
-            PluginsTab::Installed => installed_tab(app, ui, &t),
+            PluginsTab::Installed => installed_tab(app, ui, &t, &mut origins),
             PluginsTab::Browse => browse_tab(app, ui, &t),
         };
     });
     app.ui.plugins_manage.tab = tab;
+    app.ui.plugins_manage.origins = origins;
     app.ui.plugins_window = open;
     match asked {
         Some(Manage::Remove(id)) => {
@@ -378,6 +384,13 @@ fn manage_window(app: &mut FigApp, ctx: &Context) {
         }
         Some(Manage::Confirm(id)) => app.ui.plugins_manage.confirm = Some(id),
         Some(Manage::StopBrowsing) => app.cancel_background(LIST),
+        Some(Manage::Network(command, params)) => {
+            if app.run(command, params.clone()).is_some() && command == "plugin.network.allow" {
+                if let Some(id) = params.get("id").and_then(Value::as_str) {
+                    app.ui.plugins_manage.origins.remove(id);
+                }
+            }
+        }
         None => {}
     }
     if !open {
@@ -398,7 +411,56 @@ fn release_manage(app: &mut FigApp) {
     }
 }
 
-fn installed_tab(app: &FigApp, ui: &mut Ui, t: &Tokens) -> Option<Manage> {
+/// What a plugin that asks for the network may reach: the servers allowed, each with its access
+/// token (typed here, kept for this session, never shown again) and Revoke, and a field to allow
+/// another. Nothing is allowed until the user presses Allow.
+fn network_access(app: &FigApp, ui: &mut Ui, t: &Tokens, p: &InstalledPlugin, typed: &mut String) -> Option<Manage> {
+    let network = p.manifest.permissions.network.as_ref()?;
+    let id = p.manifest.id.as_str();
+    let mut asked = None;
+    ui.add_space(4.0);
+    let wants = trf("Network access: {methods}", &[("methods", &network.methods.join(", "))]);
+    widgets::label(ui, &wants, t.text_secondary);
+    if !network.reason.is_empty() {
+        widgets::label(ui, &network.reason, t.text_secondary);
+    }
+    for origin in app.session.prefs.plugin_origins.get(id).into_iter().flatten() {
+        ui.horizontal(|ui| {
+            widgets::label(ui, origin, t.text);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let revoke = widgets::button(ui, tr("Revoke"), false, true);
+                crate::a11y::button(&revoke, &trf("Revoke {origin}", &[("origin", origin)]));
+                if revoke.clicked() {
+                    asked = Some(Manage::Network("plugin.network.revoke", json!({"id": id, "origin": origin})));
+                }
+            });
+        });
+        ui.horizontal(|ui| {
+            let name = trf("Access token for {origin}", &[("origin", origin)]);
+            let field = Id::unique(("plugin_token", id, origin.as_str()));
+            if let Some(token) = widgets::secret_field_named(ui, field, "", FIELD_W, &name) {
+                asked = Some(Manage::Network("plugin.network.token", json!({"id": id, "origin": origin, "token": token})));
+            }
+            let set = app.session.plugin_has_token(id, origin);
+            widgets::label(ui, if set { tr("Token set until you quit") } else { tr("No token") }, t.text_secondary);
+        });
+    }
+    ui.horizontal(|ui| {
+        let mut enter = false;
+        let field = Id::unique(("plugin_origin", id));
+        if let Some(address) = widgets::text_field(ui, field, typed, FIELD_W, tr("Server address (https://host)")) {
+            enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
+            *typed = address;
+        }
+        let allow = widgets::button(ui, tr("Allow"), false, !typed.trim().is_empty());
+        if (allow.clicked() || enter) && !typed.trim().is_empty() {
+            asked = Some(Manage::Network("plugin.network.allow", json!({"id": id, "origin": typed.trim()})));
+        }
+    });
+    asked
+}
+
+fn installed_tab(app: &FigApp, ui: &mut Ui, t: &Tokens, origins: &mut std::collections::BTreeMap<String, String>) -> Option<Manage> {
     let mut asked = None;
     let plugins = &app.session.prefs.plugins;
     if plugins.is_empty() {
@@ -420,6 +482,10 @@ fn installed_tab(app: &FigApp, ui: &mut Ui, t: &Tokens) -> Option<Manage> {
                 }
             });
         });
+        if p.manifest.permissions.network.is_some() {
+            let typed = origins.entry(p.manifest.id.clone()).or_default();
+            asked = network_access(app, ui, t, p, typed).or(asked);
+        }
     }
     ui.add_space(12.0);
     if widgets::button(ui, tr("Import plugin from manifest…"), true, true).clicked() {
