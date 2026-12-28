@@ -4,8 +4,9 @@ Every asset bundled in this repository (images, icons, fonts, data files) is lis
 author, source and licence. `cargo xtask assets` fails if a file under `assets/`, `docs/reissbrett_brand/` or
 `docs/images/` is missing from this list.
 
-Reißbrett's user-interface icons are drawn in code (`crates/ui-egui/src/icons.rs`): original work,
-MIT OR Apache-2.0. No third-party icon sets are used or shipped. The Icons tab can download Phosphor Icons
+Reißbrett's general user-interface icons are Google's Material Symbols Rounded (Apache-2.0, listed
+below). Its layout and design marks, layer kinds, logo and window buttons are drawn in code
+(`crates/ui-egui/src/icons.rs`): original work, MIT OR Apache-2.0. The Icons tab can download Phosphor Icons
 (`@phosphor-icons/core` 2.1.1) and Bootstrap Icons (`bootstrap-icons` 1.13.2), both MIT, from the npm
 registry when the user asks; each library's licence file is unpacked beside its icons and nothing of
 them is in this repository or its builds.
@@ -15,6 +16,7 @@ them is in this repository or its builds.
 | Path | Author | Source | Licence | Notes |
 |---|---|---|---|---|
 | `assets/app-icon/` (all files: `reissbrett.svg`, `reissbrett-*.png`, `reissbrett.ico`, `reissbrett-nightly*`, `hicolor/`) | The project owner (pixel-art blackletter "R", drawn as vector art) | Original work, see [`assets/app-icon/README.md`](assets/app-icon/README.md); derived files rendered by `cargo xtask icon`, the Nightly variants by `packaging/nightly-icons.py` | MIT OR Apache-2.0, [`assets/app-icon/LICENSE.txt`](assets/app-icon/LICENSE.txt) | Reissbrett app icon (stable and Nightly) |
+| `assets/icons/material-symbols/` (all files: `rounded/*.svg`, `LICENSE`) | Google | [google/material-design-icons](https://github.com/google/material-design-icons/tree/10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7/symbols/web), commit `10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7`, `symbols/web/<name>/materialsymbolsrounded/<name>_24px.svg`, saved as `rounded/<name>.svg` | Apache-2.0, [`assets/icons/material-symbols/LICENSE`](assets/icons/material-symbols/LICENSE) | Material Symbols Rounded (weight 400, unfilled, 24 px), unmodified; rasterized at run time by `crates/ui-egui/src/icons/material.rs` |
 | `assets/cursor/` (all `*.svg`) | The project owner (mouse pointer set, drawn as vector art) | Original work | MIT OR Apache-2.0 | Mouse pointers of the desktop app (`crates/ui-egui/src/os_cursor.rs`) |
 | `docs/reissbrett_brand/` (all files: `logo_reissbrett-dark.svg`, `logo_reissbrett-bright.svg`, `logo_reissbrett-*_<height>h.png`) | The project owner (pixel-art blackletter wordmark, drawn as vector art) | Original work, see [`docs/reissbrett_brand/README.md`](docs/reissbrett_brand/README.md); the PNGs are renders of the SVGs | MIT OR Apache-2.0, [`docs/reissbrett_brand/LICENSE.txt`](docs/reissbrett_brand/LICENSE.txt) | Reissbrett wordmark for light and dark backgrounds |
 | `docs/images/` (all screenshots and exports: `shot-*.png`, `art-*.png`) | Reißbrett contributors | Screenshots of Reißbrett showing synthetic demo documents made in Reißbrett, and PNG exports of those documents by Reißbrett's renderer | MIT OR Apache-2.0 | No third-party artwork |

@@ -261,7 +261,11 @@ fn rects_of(s: &[Shape], c: egui::Color32) -> usize {
 /// Preview images in the main content area, excluding the branded sidebar icon.
 fn images(s: &[Shape]) -> usize {
     s.iter()
-        .filter(|s| matches!(s, Shape::Mesh(m) if m.texture_id != egui::TextureId::default() && m.vertices.iter().any(|v| v.pos.x > 240.0)))
+        .filter(|s| {
+            matches!(s, Shape::Mesh(m) if m.texture_id != egui::TextureId::default()
+            // The symbols are textured meshes too; the largest, a card's placeholder mark, is 28 pt.
+            && m.calc_bounds().width() > 32.0 && m.vertices.iter().any(|v| v.pos.x > 240.0))
+        })
         .count()
 }
 

@@ -305,6 +305,10 @@ pub fn chevron(ui: &Ui, id: Id, rect: Rect, pose: Pose, color: Color32) {
         icons::paint(ui.painter(), rect, pose.icon(), color);
         return;
     }
+    // The symbol turns; the drawn chevron below stands in should it not rasterize.
+    if icons::paint_turned(ui.painter(), rect, Icon::Chevron, color, angle) {
+        return;
+    }
     // The icons' own scale and line width (icons::paint): a 16-unit glyph, whole physical pixels.
     let ppp = ui.ctx().pixels_per_point();
     let k = rect.width().min(rect.height()) * ppp / 16.0;

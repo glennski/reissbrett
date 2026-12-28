@@ -358,7 +358,7 @@ fn actions_button(app: &mut FigApp, ui: &mut Ui, x: f32, cy: f32, t: &Tokens) ->
 
 /// The mode switcher from `x`: Draw · Design · Prototype · Inspect (code).
 fn mode_switcher(app: &mut FigApp, ui: &mut Ui, x: f32, cy: f32, t: &Tokens) {
-    let modes = [(Icon::Pencil, tr("Draw")), (Icon::Frame, tr("Design")), (Icon::Prototype, tr("Prototype")), (Icon::Code, tr("Inspect"))];
+    let modes = [(Icon::Pen, tr("Draw")), (Icon::Frame, tr("Design")), (Icon::Prototype, tr("Prototype")), (Icon::Code, tr("Inspect"))];
     let active = match app.ui.right_tab {
         crate::RightTab::Design if drawing(app) => 0,
         crate::RightTab::Design => 1,
@@ -838,18 +838,36 @@ mod tests {
         w
     }
 
-    /// The flyout carets and the marks beside them draw with one stroke width (#737), and the
-    /// mode switcher's marks are the tool marks' size (#738).
+    /// The side of the symbol `icon` paints in a `size` box, in points; `None` for a drawn mark.
+    fn symbol_side(ppp: f32, icon: Icon, size: f32) -> Option<f32> {
+        let ctx = egui::Context::default();
+        ctx.set_pixels_per_point(ppp);
+        ctx.run_ui(egui::RawInput::default(), |_| {}).textures_delta.clear();
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            icons::paint(ui.painter(), Rect::from_center_size(pos2(50.0, 50.0), vec2(size, size)), icon, Color32::WHITE);
+        });
+        out.textures_delta.clear();
+        match out.shapes.as_slice() {
+            [egui::epaint::ClippedShape { shape: Shape::Mesh(m), .. }] if m.texture_id != egui::TextureId::default() => Some(m.calc_bounds().width()),
+            _ => None,
+        }
+    }
+
+    /// The flyout carets and the marks beside them are one weight (#737), and the mode switcher's
+    /// marks are the tool marks' size (#738): all are symbols of one family, painted at their box
+    /// (RSB-63), and the drawn marks that remain in the flyouts share one stroke width.
     #[test]
     fn toolbar_marks_share_one_stroke_width() {
         for ppp in [1.0, 1.5, 2.0] {
-            let mark = widths(ppp, Icon::Rectangle, GLYPH);
-            assert_eq!(mark.len(), 1, "one width at {ppp}×: {mark:?}");
-            assert_eq!(widths(ppp, Icon::Chevron, CARET), mark, "caret at {ppp}×");
-            assert_eq!(widths(ppp, Icon::Code, GLYPH), mark, "mode mark at {ppp}×");
-            for icon in [Icon::Frame, Icon::Text] {
-                assert_eq!(widths(ppp, icon, GLYPH), mark, "{icon:?} at {ppp}×");
+            for icon in [Icon::Rectangle, Icon::Frame, Icon::Text, Icon::Pen, Icon::Prototype, Icon::Code] {
+                let side = symbol_side(ppp, icon, GLYPH).unwrap_or_else(|| panic!("{icon:?} is a symbol"));
+                assert!((side - GLYPH).abs() <= 0.5 / ppp + 1e-3, "{icon:?} at {ppp}×: {side}");
             }
+            let caret = symbol_side(ppp, Icon::Chevron, CARET).expect("the caret is a symbol");
+            assert!((caret - CARET).abs() <= 0.5 / ppp + 1e-3, "caret at {ppp}×: {caret}");
+            let drawn = widths(ppp, Icon::Section, GLYPH);
+            assert_eq!(drawn.len(), 1, "one width at {ppp}×: {drawn:?}");
+            assert_eq!(widths(ppp, Icon::Scale, GLYPH), drawn, "scale at {ppp}×");
         }
     }
 }
