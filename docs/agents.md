@@ -23,7 +23,8 @@ coding agent that builds from a design needs the read-only profile, not the edit
 
 1. **Read the design's own rules first.** `context.list` returns the Markdown notes of the file
    (principles, tone, notes on a frame) and those that libraries publish; `context.get` reads one
-   ([context entries](mcp.md#context-entries)).
+   ([context entries](mcp.md#context-entries)). A note can be linked to several layers
+   (`context.bind {id, target, add: true}`).
 2. **Look at what is there.** `inspect_document` with a small `depth` or `outline: true`, then
    `get_node` for details, or `design_context` when you want everything about a few layers in one
    answer ([design context](mcp.md#design-context)).

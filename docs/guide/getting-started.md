@@ -68,9 +68,13 @@ invite link, are not asked. Details: [connect to a server account](../connect-ac
 
 No server? Skip it. Everything below works locally.
 
+Signed in, Home opens on **Your files**, the account's. Signed out, it opens on **Recents**
+([Home](files.md#home-and-tabs)).
+
 ## Your first design
 
-1. On **Home**, choose **New design file**. (**Templates** has eight ready-made starting points.)
+1. On **Home**, choose **New design file** (signed in: **New file**). **Templates** has eight
+   ready-made starting points.
 2. Press **F** for the Frame tool and drag a rectangle on the canvas, or pick a device size from
    the list in the right panel. A frame is a screen or a container.
 3. Press **T**, click inside the frame and type a heading. Click elsewhere to finish.

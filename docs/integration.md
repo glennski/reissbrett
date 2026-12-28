@@ -596,6 +596,8 @@ No MCP tool was removed. New or different for integrations (details in the
 - Font downloads are allowed per file and source. `font.consents` lists the permissions and
   `font.revokeConsent` takes them back; no command gives one.
 - `account.setup` reads or answers the first-start sign-in question.
+- Context cards link to several layers: `context.bind` takes `add` and `replace`, `context.unbind`
+  a `target`, `context.add` a `width` and `height`; `view.contextOnCanvas` hides the cards.
 
 ## Changes since 0.21.1
 

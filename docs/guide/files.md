@@ -8,17 +8,17 @@ versions. There is no separate "project": the file is the unit you name, share a
 ## Home and tabs
 
 **Home** (the button left of the tabs) is where files are opened. Its sidebar has a search field and
-these areas:
+the same four areas whether you are signed in to a server account or not:
 
-| Area | Shows |
-|---|---|
-| **Your files** | the files of your server account, only while you are signed in |
-| **Recents** | files on this computer you opened before, and the cards for a new design file, a new board and **Open file** |
-| **Online** | files you shared without an account, and your team's list ([working together](collaboration.md)) |
-| **Templates** | eight starter files, with their own search |
+| Area | Signed out | Signed in to an account |
+|---|---|---|
+| **Your files** | the files on this computer you have opened or filed, in your folders; **New file** and **Open file…** | the account's files, in its folders; **New file** and, on the desktop, **Import a file from this computer…** |
+| **Recents** | the newest files opened on this computer, cards for a new design file, a new board and opening a file, and **Join with a code** | what was opened on this computer |
+| **Online** | files you shared without an account, and your team's list ([working together](collaboration.md)) | the same |
+| **Templates** | eight starter files; the search field searches templates here | the same |
 
-Signed in on the desktop there is one list: **Your files** and **Templates**, without Recents and
-Online. **Search files** looks through your own files, never through templates.
+Signed out, Home opens on **Recents**; signed in, on **Your files**. Outside Templates, **Search
+files** looks through your own files and finds folders too.
 
 Every open file has a tab. **Ctrl+Tab** and **Ctrl+Shift+Tab** move between tabs; **⌘W** (Ctrl+W)
 closes one.
@@ -124,15 +124,29 @@ on the clipboard. The same exports run without a window: [command line](../cli.m
 ## Folders
 
 Folders arrange a list of files. They never move, rename or delete anything on disk or change who can
-open a file. Folders can sit inside folders, up to 32 deep, and deleting one that holds something
-moves its content to the folder above; no file is deleted.
+open a file.
 
-| Where | Commands | Command line |
+**Your files** and **Recents** show folders above the files, as cards with pictures of what is in
+them or as rows.
+
+| Task | How |
+|---|---|
+| Make a folder | **New folder**, or **New folder inside…** in a folder's **…** menu |
+| Open one, and go back up | open its card or row; use the path above it |
+| Move a file or folder | drag it onto a folder or a step of the path, or **…** ▸ **Move to…** / **Move to folder…** |
+| Rename or delete | the folder's **…** menu, also on right-click |
+
+Folders can sit inside folders, up to 32 deep. Deleting one that holds something says what is in it
+first, moves that to the folder above and deletes no file.
+
+There are two trees: the **files on this computer** (kept in the app's preferences) and the files of
+a **server account** (the server keeps your own tree, which other people don't see; it needs a
+0.23.0 server).
+
+| Tree | Commands | Command line |
 |---|---|---|
-| Server account (the server keeps your own tree) | `account.folders.*`, `account.files.move` | `reissbrett-cli files folders …`, `files move` |
-| Files on this computer (kept in the app's preferences) | `folders.*` | |
+| This computer | `folders.*` | |
+| Server account | `account.folders.*`, `account.files.move` | `reissbrett-cli files folders …`, `files move` |
 
 The server's MCP endpoint has `create_folder`, `update_folder`, `delete_folder` and `move_file`.
 Parameters: [server, "Folders"](../server.md#folders).
-
-**Not yet:** Home doesn't show folders. They are available to commands, the command line and agents.

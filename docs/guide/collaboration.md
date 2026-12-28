@@ -19,7 +19,8 @@ Sign in on the [first start](getting-started.md#first-start) or in
 browser** or email and password. The details, what is stored on your computer and what is sent are
 in [connect to a server account](../connect-account.md).
 
-- Home shows **Your files**, the account's. Signing in uploads nothing by itself;
+- Home opens on **Your files**, the account's, in [your folders](files.md#folders). Signing in uploads
+  nothing by itself;
   **Import a file from this computer…** (or opening one from that view) adds a copy to the account.
 - Changes are saved to the account as you work. There is nothing else to publish.
 - **Sharing a file with people:** the Share button gives people a role; see
@@ -40,11 +41,15 @@ More: [one list of files](../unified-files.md).
 
 ### Who else is in a file
 
-The server knows who is connected to your account's files and tells only people with a role in them:
-people, and their agents shown separately, and whether they changed something in the last minute.
-Today you read it with `account.files.presence`, `reissbrett-cli files presence` or the MCP tool
+On Home, the cards and rows of your account's files show who is in each one right now, as small
+avatars: a person with their initials, an AI agent with a machine symbol. Pointing at them, or a
+screen reader, gives the names and says who is editing (changed something in the last minute) and who
+is an AI agent; a click or Enter opens the list. This needs a 0.23.0 server, and only people with a
+role in a file are told.
+
+The same is available as `account.files.presence`, `reissbrett-cli files presence` and the MCP tool
 `list_files` ([server, "Who is in a file"](../server.md#who-is-in-a-file)). Inside an open file you
-see the others as avatars and cursors. **Not yet:** Home doesn't show who is in each file.
+see the others as avatars and cursors.
 
 ## Sharing without an account
 
@@ -74,6 +79,7 @@ Preferences; an empty address turns online sharing off.
 
 - Everyone sees cursors, selections and avatars. Click an avatar to **follow** someone.
 - **Spotlight me** asks everyone to follow your view.
+- A tab with a padlock is a file in a live session that only you can open.
 - **/** opens cursor chat.
 - **Undo takes back only your own changes.**
 - A view link allows looking; a comment link also allows commenting.

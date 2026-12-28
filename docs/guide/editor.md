@@ -17,7 +17,12 @@ The canvas fills the window. Everything else floats over it:
 
 Panels are 240 points wide by default; drag their inner edge to size them from 200 to 420. Widths
 and which panels are closed are remembered. In a narrow window, less urgent top-bar actions move
-into a **More** menu.
+into a **More** menu, and when both side panels and the canvas don't fit, one panel (the right one,
+unless you just opened it) folds away and comes back when there is room.
+
+Dialogs, Preferences included, are modal: the window behind them is dimmed and takes no input, and
+**Esc** closes them. Windows you work beside stay open next to the canvas: find and replace,
+variables, fonts, missing fonts, keyboard shortcuts, the import report and plugin windows.
 
 | Task | Command | Key |
 |---|---|---|
@@ -56,7 +61,9 @@ with a comment link, commenting) is offered.
 | Next or previous page | Page Down, Page Up |
 
 **View** switches rulers (⇧R), layout grids (⇧G), the pixel grid, outlines and pixel preview.
-Guides are dragged out of the rulers. Layers snap to geometry, to other objects and to pixels
+The canvas's background dots stay about as far apart on screen at every zoom, and those near a
+moving pointer light up (**Preferences ▸ Appearance** switches the grid and the light; reduced motion
+keeps them still). Guides are dragged out of the rulers. Layers snap to geometry, to other objects and to pixels
 (**Preferences** in the main menu switches each); hold Ctrl (on macOS ⌃ or ⌘) while dragging to
 suspend snapping.
 
@@ -79,15 +86,30 @@ The **File** panel lists **Pages** above **Layers**.
 - Layers are a tree: front-most first. Drag to reorder or to move into a frame. **⌘R** or **F2**
   renames; **Object ▸ Batch rename…** renames many.
 - **⇧⌘H** hides, **⇧⌘L** locks, **⌥L** collapses the tree.
+- Indentation stops after three levels; a deeper row has a guide line, and its tooltip says its
+  depth. A name that doesn't fit fades out: resting the pointer on it scrolls it once, or, with
+  reduced motion or keyboard focus, shows it in full with its path.
 - Search finds layers by name; **⌘F** (**Edit ▸ Find and replace…**) finds text across the file.
 - ⌘G groups, ⇧⌘G ungroups, ⌥⌘G frames the selection.
 
 ## Context notes
 
 The **Context** panel holds Markdown notes that travel with the document: design principles, tone of
-voice, notes on a screen. A note applies to the whole document or is bound to layers, and can be
-placed on a page as a card. People read them; agents are told to read them before designing
-(`context.list`, `context.get`). Add one with **Edit ▸ Add context entry**.
+voice, notes on a screen. A note applies to the whole document, or sits on a page as a card, free or
+linked to layers. People read them; agents are told to read them before designing (`context.list`,
+`context.get`).
+
+| Task | How |
+|---|---|
+| Add a note | **Edit ▸ Add context entry** |
+| Add a card where you are | right-click the canvas: **Add context document here**, or **Add annotation** with a layer selected |
+| Link a card to a layer | drag the dot on the card's side onto the layer (again for more layers), or the card's menu ▸ **Link to selection** |
+| Move a link to another layer | drag the dot at the connector's end |
+| Unlink, take off the canvas, delete | the card's menu: **Unlink**, **Remove from canvas** (the note stays in the panel), **Delete** |
+| Hide all cards and links | **View ▸ Context on canvas**, or **Hide context** in the Context tab |
+
+A linked card follows its first layer, and a connector joins it to each layer it is linked to.
+Hiding is a view setting: the notes stay in the file, and exports and presentations never hold them.
 
 ## Every action is a command
 

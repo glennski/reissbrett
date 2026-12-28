@@ -4,7 +4,7 @@ The desktop app can connect to a `reissbrett-server` that has accounts
 ([`server-accounts.md`](server-accounts.md) is the design; [`server.md`](server.md) runs the
 server). Connected, the account's files are the app's files: **one list**, each with a copy on this
 computer that is kept in step ([`unified-files.md`](unified-files.md)). Connecting signs in, keeps the
-sign-in, and turns the home screen into that list.
+sign-in, and Home then opens on **Your files**, which is that list.
 
 ## In the app
 

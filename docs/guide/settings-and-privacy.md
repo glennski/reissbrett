@@ -11,7 +11,7 @@ a menu in a narrow window).
 |---|---|
 | **General** | automatic saving, starting on Home, your name, language |
 | **Editing** | tool behaviour, scroll and zoom direction, nudge amount |
-| **Appearance** | theme, reduced motion, dot grid, interface size |
+| **Appearance** | theme, reduced motion, dot grid and its light near the pointer, interface size |
 | **Sharing** | invite links, the server for online sharing, your server account |
 | **Privacy** | the places the app can reach, downloads and permissions |
 | **AI agents** | agent cursors, previewing agent changes |

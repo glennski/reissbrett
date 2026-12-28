@@ -109,6 +109,7 @@
   room. (RSB-52)
 
 ### Fixed
+- The rename dialogs for server and online files no longer say the document inside keeps its own name: a server rename sets the document's title too. (RSB-45)
 - The README and the maintainer notes said the app contacts no server on its own, that plugins run in the browser and that the fork's releases are not seen by its update check. The desktop app checks for updates at every start, the browser runs no plugins, and the check reads this fork's releases. (RSB-45)
 - The plugin guide named the wrong module to import host functions from (`figcraft` is right) and
   said plugins run in the browser version; they don't. (RSB-40)
