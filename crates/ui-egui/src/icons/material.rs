@@ -93,6 +93,10 @@ symbols! {
     Branch => "account_tree",
     Templates => "dashboard",
     Link => "link",
+    LayerFrame => "crop_free",
+    LayerText => "title",
+    LayerStack => "view_agenda",
+    LayerRow => "view_column",
 }
 
 /// The symbol's alpha mask, `side` pixels square, white premultiplied.

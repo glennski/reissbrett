@@ -191,9 +191,7 @@ pub fn show(app: &mut FigApp, ctx: &egui::Context) {
     let t = Tokens::get(ctx);
     let mut open = true;
     let mut action = None;
-    top_window(tr("Fonts"), ctx, FONTS_AT)
-        .id(window_id())
-        .show_dialog(ctx, tr("Fonts"), &mut open, |ui| action = body(ui, &t, &mut shown, &embedding));
+    top_window(tr("Fonts"), ctx, FONTS_AT).id(window_id()).show_tool(ctx, tr("Fonts"), &mut open, |ui| action = body(ui, &t, &mut shown, &embedding));
     let close = !open || matches!(action, Some(Action::Close));
     if !close {
         app.ui.fonts = Some(shown);

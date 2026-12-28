@@ -270,7 +270,7 @@ fn panel_windows(app: &mut FigApp, ctx: &Context) {
         // Side by side leftwards from the properties panel, three to a row.
         let at = egui::pos2(right - PANEL_STEP * (i % 3) as f32, 52.0 + 28.0 * (i / 3) as f32);
         let window_id = Id::unique(("plugin_panel", id));
-        floating(open.title(), ctx).id(window_id).pivot(Align2::RIGHT_TOP).default_pos(at).show_dialog(ctx, open.title(), &mut keep, |ui| {
+        floating(open.title(), ctx).id(window_id).pivot(Align2::RIGHT_TOP).default_pos(at).show_tool(ctx, open.title(), &mut keep, |ui| {
             ui.set_width(320.0);
             used = controls(ui, id, &open.panel.controls, &open.values, &t, FIELD_W);
         });
@@ -782,7 +782,7 @@ fn form_window(app: &mut FigApp, ctx: &Context) {
     let mut pick = None;
     let label = command.label.trim_end_matches(['…', '.']).trim();
     let title = if label.contains(name.as_str()) { label.to_string() } else { format!("{name}: {label}") };
-    window(&title, ctx).id(Id::unique("plugin_form")).show_dialog(ctx, &title, &mut open, |ui| {
+    window(&title, ctx).id(Id::unique("plugin_form")).show_tool(ctx, &title, &mut open, |ui| {
         ui.set_width(320.0);
         for used in controls(ui, &format!("{}/{}", form.id, form.command), &command.params, &form.values, &t, FIELD_W) {
             match used {

@@ -1486,13 +1486,15 @@ pub fn paint_field(
     let value = if a11y::active(&swatch.ctx) { paint_name(paint) } else { String::new() };
     a11y::color(&swatch, tr("Edit colour"), &value);
     swatch::focus(ui, &swatch, sw);
-    let text_r = Rect::from_min_max(pos2(sw.max.x + 6.0, r.min.y), pos2(r.max.x - 52.0, r.max.y));
+    // In a narrow panel the opacity field and the gaps give way, so any hex colour reads in full.
+    let (gap, op_w, end) = if width < 130.0 { (2.0, 40.0, 0.0) } else { (6.0, 48.0, 4.0) };
+    let text_r = Rect::from_min_max(pos2(sw.max.x + gap, r.min.y), pos2(r.max.x - op_w - end, r.max.y));
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(text_r));
     content(&mut child, text_r);
-    let op_r = Rect::from_min_max(pos2(r.max.x - 48.0, r.min.y), r.max);
+    let op_r = Rect::from_min_max(pos2(r.max.x - op_w, r.min.y), r.max);
     ui.painter().line_segment([pos2(op_r.min.x, r.min.y + 4.0), pos2(op_r.min.x, r.max.y - 4.0)], Stroke::new(1.0, t.panel));
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(op_r));
-    let opacity = number_field(&mut child, opacity_id, Lead::Named(tr("Opacity")), Some(f64::from(paint.opacity) * 100.0), "%", 48.0, 1.0);
+    let opacity = number_field(&mut child, opacity_id, Lead::Named(tr("Opacity")), Some(f64::from(paint.opacity) * 100.0), "%", op_w, 1.0);
     (swatch, opacity)
 }
 

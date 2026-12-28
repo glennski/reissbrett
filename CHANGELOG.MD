@@ -80,6 +80,22 @@
   card under the pointer, with the keyboard or picked in the list. RSB-54
 - The canvas dot grid follows the zoom: the dots stay about as far apart on screen at any
   magnification, change level softly, and are round and fainter than before. RSB-53
+- The layer list is built for deep and large files: 28 pt rows, 16 pt type icons (auto layout rows
+  and stacks, frames, text and main components each have their own), and indentation that stops after
+  three levels with a guide line beside deeper layers. A name that doesn't fit fades out; resting the
+  pointer on it scrolls that name once, or shows it in full with its path under reduced motion and on
+  keyboard focus. The list no longer scrolls sideways, and each open file keeps its own open layers.
+  (RSB-72)
+- Dialogs, Preferences included, are modal: the window behind them is dimmed and takes no clicks or keys, the keyboard stays
+  inside, and Escape closes them. Find and replace, the variables, fonts, missing fonts, keyboard
+  shortcuts, import report and plugin windows stay open beside the work. (RSB-38)
+- Document tabs are 220 pt wide when there is room, the title takes what the file mark, the live mark
+  and the close button leave, and a file only you can open in a live session shows a padlock. (RSB-52)
+- In a window too narrow for both side panels and the canvas, the right panel closes by itself and
+  comes back with the room; opening it again closes the other one instead. (RSB-52)
+- A narrow right panel reads in full: auto layout sizing modes move onto a row each when two columns
+  would cut their names, the gap mode shows its short name, and fill and stroke hex values keep their
+  room. (RSB-52)
 
 ### Fixed
 - The plugin guide named the wrong module to import host functions from (`figcraft` is right) and

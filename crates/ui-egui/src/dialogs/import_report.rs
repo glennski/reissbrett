@@ -135,7 +135,7 @@ pub fn show(app: &mut FigApp, ctx: &egui::Context) {
     let t = Tokens::get(ctx);
     let mut open = true;
     let mut close_clicked = false;
-    crate::dialogs::window(tr("Import report"), ctx).show_dialog(ctx, tr("Import report"), &mut open, |ui| {
+    crate::dialogs::window(tr("Import report"), ctx).show_tool(ctx, tr("Import report"), &mut open, |ui| {
         ui.set_width(420.0);
         ui.label(RichText::new(&report.name).strong());
         ui.label(if report.appended {

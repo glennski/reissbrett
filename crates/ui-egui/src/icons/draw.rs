@@ -316,7 +316,7 @@ fn draw(p: &P, icon: Icon) {
         Hand => {
             hand(p);
         }
-        Frame => {
+        Frame | LayerFrame => {
             // Inset a unit from the box: four long hinted strokes read heavier than the
             // anti-aliased outlines beside them at full size (#737).
             p.line(5.5, 3.0, 5.5, 13.0);
@@ -382,7 +382,7 @@ fn draw(p: &P, icon: Icon) {
             p.poly(&[(2.5, 13.5), (3.2, 10.3), (10.5, 3.0), (13.0, 5.5), (5.7, 12.8)], true);
             p.line(9.0, 4.5, 11.5, 7.0);
         }
-        Text => {
+        Text | LayerText => {
             // Inset like the Frame mark, so its long strokes don't outweigh the outlines (#737).
             p.line(3.0, 3.5, 12.0, 3.5);
             p.line(7.5, 3.0, 7.5, 12.5);
@@ -449,6 +449,11 @@ fn draw(p: &P, icon: Icon) {
         Component => draw_component(p),
         ComponentSet => draw_componentset(p),
         Instance => p.path(&[(8.0, 2.0), (14.0, 8.0), (8.0, 14.0), (2.0, 8.0)], true),
+        MainComponent => {
+            let diamond = [(8.0, 2.0), (14.0, 8.0), (8.0, 14.0), (2.0, 8.0)];
+            p.fill(&diamond);
+            p.path(&diamond, true);
+        }
         Group => draw_group(p),
         Vector => {
             p.path(&[(3.0, 12.5), (6.0, 4.0), (10.0, 12.0), (13.0, 3.5)], false);
@@ -598,11 +603,11 @@ fn draw(p: &P, icon: Icon) {
             p.line(2.0, 6.5, 4.0, 6.5);
             p.line(6.5, 2.0, 6.5, 4.0);
         }
-        LayoutH => {
+        LayoutH | LayerRow => {
             p.fill_rect(2.0, 3.0, 7.0, 13.0, 1.0);
             p.fill_rect(9.0, 3.0, 14.0, 13.0, 1.0);
         }
-        LayoutV => {
+        LayoutV | LayerStack => {
             p.fill_rect(3.0, 2.0, 13.0, 7.0, 1.0);
             p.fill_rect(3.0, 9.0, 13.0, 14.0, 1.0);
         }

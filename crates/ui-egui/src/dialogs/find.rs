@@ -180,7 +180,7 @@ pub(super) fn find_dialog(app: &mut FigApp, ctx: &Context) {
     let t = Tokens::get(ctx);
     let mut open = true;
     let (mut find, mut replace_all, mut replace, mut step, mut go) = (false, false, false, 0isize, None);
-    floating(tr("Find and replace"), ctx).id(egui::Id::unique("Find and replace")).anchor(Align2::LEFT_TOP, vec2(260.0, 120.0)).show_dialog(
+    floating(tr("Find and replace"), ctx).id(egui::Id::unique("Find and replace")).anchor(Align2::LEFT_TOP, vec2(260.0, 120.0)).show_tool(
         ctx,
         tr("Find and replace"),
         &mut open,

@@ -510,3 +510,20 @@ fn prototype_sources_follow_edits_and_undo() {
     let undone = s.ds().unwrap().doc.clone();
     assert!(crate::proto_canvas::sources(&ctx, &undone, page).is_empty());
 }
+
+#[test]
+fn the_assets_grid_lays_out_only_the_tiles_in_view() {
+    let (doc, ds, _) = design_system(2000, 20);
+    let mut b = Bench::with_document(doc);
+    b.app.ui.left_tab = crate::LeftTab::Assets;
+    b.ctx.enable_accesskit();
+    b.frame(vec![]);
+    b.frame(vec![]);
+    let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, vec2(1440.0, 900.0))), ..Default::default() };
+    let app = &mut b.app;
+    let out = b.ctx.run_ui(input, |ui| app.ui(ui));
+    let nodes = out.platform_output.accesskit_update.expect("an AccessKit update").nodes;
+    let buttons = nodes.iter().filter(|(_, n)| n.role() == egui::accesskit::Role::Button).count();
+    let assets = 2000 + ds.sets().len();
+    assert!(buttons < 120, "{buttons} buttons for {assets} assets");
+}

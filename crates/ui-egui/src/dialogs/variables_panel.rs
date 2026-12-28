@@ -1658,7 +1658,7 @@ fn details(app: &mut FigApp, ctx: &Context, vars: &Variables, st: &mut Editor) {
     let t = Tokens::get(ctx);
     let max_h = dialog_max_height(ctx);
     let mut open = true;
-    egui::Window::new(tr("Edit variable")).id(Id::unique("variable_details")).collapsible(false).resizable(false).default_width(280.0).show_dialog(
+    egui::Window::new(tr("Edit variable")).id(Id::unique("variable_details")).collapsible(false).resizable(false).default_width(280.0).show_tool(
         ctx,
         tr("Edit variable"),
         &mut open,
@@ -1764,7 +1764,7 @@ fn bulk_details(app: &mut FigApp, ctx: &Context, vars: &Variables, st: &mut Edit
         .collapsible(false)
         .resizable(false)
         .default_width(280.0)
-        .show_dialog(ctx, tr("Edit variables"), &mut open, |ui| {
+        .show_tool(ctx, tr("Edit variables"), &mut open, |ui| {
             egui::ScrollArea::vertical().max_height(max_h).auto_shrink([false, true]).show(ui, |ui| {
                 ui.set_width(260.0);
                 if let Some(i) = widgets::segmented_text(ui, &[tr("Details"), tr("Scope")], st.bulk_tab) {

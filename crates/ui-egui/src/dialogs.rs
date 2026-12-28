@@ -174,8 +174,10 @@ pub(crate) fn close_circle(ui: &mut egui::Ui, rect: egui::Rect, title: &str) -> 
 
 /// A window shown as a dialog: the shared header (see [`header`]) instead of egui's title bar,
 /// content inset 24 on the left, right and below. `open` goes false when the header's close
-/// button is pressed (Escape is handled by [`keys`], for the dialogs it lists).
+/// button is pressed.
 pub(crate) trait DialogExt<'a> {
+    /// A modal dialog: the window behind it is dimmed and takes no pointer or keys, the keyboard
+    /// stays inside, and Escape sets `open` false (unless something in it takes Escape first).
     fn show_dialog<R>(
         self,
         ctx: &Context,
@@ -183,6 +185,133 @@ pub(crate) trait DialogExt<'a> {
         open: &mut bool,
         add: impl FnOnce(&mut egui::Ui) -> R,
     ) -> Option<egui::InnerResponse<Option<R>>>;
+
+    /// A tool window beside the work: the canvas and the panels stay usable while it is open
+    /// (Escape is handled by [`keys`], for the windows it lists).
+    fn show_tool<R>(
+        self,
+        ctx: &Context,
+        title: &str,
+        open: &mut bool,
+        add: impl FnOnce(&mut egui::Ui) -> R,
+    ) -> Option<egui::InnerResponse<Option<R>>>;
+}
+
+/// Dim the window behind a modal dialog and take its pointer. Called before the dialog's content,
+/// which then lies over it. The dialog's own rect is left out, so it can still be moved.
+fn backdrop(ui: &mut egui::Ui) {
+    let (ctx, layer) = (ui.ctx().clone(), ui.layer_id());
+    let screen = ctx.content_rect();
+    ctx.layer_painter(layer).rect_filled(screen, 0.0, Tokens::get(&ctx).modal_backdrop);
+    let own = ctx.memory(|m| m.area_rect(layer.id));
+    // A title bar the app draws keeps its minimise, maximise and close buttons.
+    let buttons = ctx.data(|d| d.get_temp::<egui::Rect>(window_buttons_id()));
+    let mut around = vec![screen];
+    for hole in [own, buttons].into_iter().flatten() {
+        around = around.into_iter().flat_map(|r| without(r, hole)).collect();
+    }
+    let mut blocker = ui.new_child(egui::UiBuilder::new().max_rect(screen));
+    blocker.set_clip_rect(screen);
+    for (i, r) in around.into_iter().enumerate() {
+        if r.is_positive() {
+            // The bare flags: a backdrop is no stop for the keyboard.
+            blocker.interact(r, egui::Id::unique(("modal_backdrop", layer.id, i)), Sense::CLICK | Sense::DRAG);
+        }
+    }
+}
+
+/// `r` less `hole`: the parts above, below, left and right of it (empty ones included).
+fn without(r: egui::Rect, hole: egui::Rect) -> [egui::Rect; 4] {
+    let rect = |x0: f32, y0: f32, x1: f32, y1: f32| egui::Rect::from_min_max(egui::pos2(x0, y0), egui::pos2(x1, y1)).intersect(r);
+    [
+        rect(r.min.x, r.min.y, r.max.x, hole.min.y),
+        rect(r.min.x, hole.max.y, r.max.x, r.max.y),
+        rect(r.min.x, hole.min.y, hole.min.x, hole.max.y),
+        rect(hole.max.x, hole.min.y, r.max.x, hole.max.y),
+    ]
+}
+
+/// Where the app's own window buttons are (stored by the title bar).
+pub(crate) fn window_buttons_id() -> egui::Id {
+    egui::Id::unique("window_buttons_rect")
+}
+
+/// The dialog window of [`DialogExt`]: the shared header and glass, over a [`backdrop`] if `modal`.
+fn framed<R>(
+    window: egui::Window<'_>,
+    ctx: &Context,
+    title: &str,
+    open: &mut bool,
+    modal: bool,
+    add: impl FnOnce(&mut egui::Ui) -> R,
+) -> Option<egui::InnerResponse<Option<R>>> {
+    let t = Tokens::get(ctx);
+    let style = ctx.global_style();
+    // The glass is painted by the content (over the blurred canvas), so the frame has none.
+    let frame = egui::Frame::window(&style).fill(egui::Color32::TRANSPARENT).inner_margin(egui::Margin::ZERO);
+    let radius = style.visuals.window_corner_radius.nw;
+    let mut close = false;
+    let shown = window.title_bar(false).frame(frame).show(ctx, |ui| {
+        // Under everything the dialog paints, its glass included.
+        if modal {
+            backdrop(ui);
+        }
+        let glass = ui.painter().add(egui::Shape::Noop);
+        // The header is drawn once the content has said how wide the dialog is.
+        let top = ui.cursor().min;
+        let title_w = ui.painter().layout_no_wrap(title.to_string(), semibold(12.0), t.text).size().x;
+        ui.set_min_width(title_w + 2.0 * f32::from(DIALOG_PAD) + 64.0);
+        ui.add_space(HEADER_H);
+        let out =
+            egui::Frame::NONE.inner_margin(egui::Margin { left: DIALOG_PAD, right: DIALOG_PAD, top: 0, bottom: DIALOG_PAD }).show(ui, add).inner;
+        let row = egui::Rect::from_min_max(top, egui::pos2(ui.min_rect().max.x, top.y + HEADER_H));
+        let surface = ui.min_rect();
+        let painter = ui.painter().clone();
+        let mut shapes = vec![crate::surface::fill(ui.ctx(), surface, radius, crate::surface::Material::Dialog)];
+        // The frame's own outline lies under the glass, so it is drawn again over it.
+        shapes.push(egui::Shape::rect_stroke(surface, CornerRadius::same(radius), style.visuals.window_stroke, egui::StrokeKind::Inside));
+        painter.set(glass, egui::Shape::Vec(shapes));
+        close = header(ui, row, title);
+        out
+    });
+    if close {
+        *open = false;
+    }
+    if let Some(r) = &shown {
+        crate::motion::dialog(&r.response);
+    }
+    shown
+}
+
+/// Keep the dialog on `layer` modal for this frame: the keyboard stays inside and Escape sets
+/// `open` false. `popup` says whether a menu was open before the dialog drew. A window that draws
+/// itself calls [`backdrop`] first in its content, then this.
+fn keep_modal(ctx: &Context, layer: egui::LayerId, popup: bool, open: &mut bool) {
+    let top = ctx.memory_mut(|m| {
+        m.set_modal_layer(layer);
+        m.top_modal_layer() == Some(layer)
+    });
+    if top && !popup && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+        *open = false;
+    }
+    let (id, now) = (modal_id(ctx), ctx.cumulative_frame_nr());
+    if *open {
+        ctx.data_mut(|d| d.insert_temp(id, now));
+    } else {
+        ctx.data_mut(|d| d.remove::<u64>(id));
+    }
+}
+
+/// The last frame a modal dialog showed in this window.
+fn modal_id(ctx: &Context) -> egui::Id {
+    egui::Id::unique(("modal_dialog", ctx.viewport_id()))
+}
+
+/// Whether a modal dialog showed last frame: the keys are its own, not the editor's.
+pub(crate) fn modal_up(ctx: &Context) -> bool {
+    // The id and the frame number lock the context too: asked before the data is.
+    let (id, now) = (modal_id(ctx), ctx.cumulative_frame_nr());
+    ctx.data(|d| d.get_temp::<u64>(id)).is_some_and(|at| at + 1 >= now)
 }
 
 impl DialogExt<'_> for egui::Window<'_> {
@@ -193,38 +322,23 @@ impl DialogExt<'_> for egui::Window<'_> {
         open: &mut bool,
         add: impl FnOnce(&mut egui::Ui) -> R,
     ) -> Option<egui::InnerResponse<Option<R>>> {
-        let t = Tokens::get(ctx);
-        let style = ctx.global_style();
-        // The glass is painted by the content (over the blurred canvas), so the frame has none.
-        let frame = egui::Frame::window(&style).fill(egui::Color32::TRANSPARENT).inner_margin(egui::Margin::ZERO);
-        let radius = style.visuals.window_corner_radius.nw;
-        let mut close = false;
-        let shown = self.title_bar(false).frame(frame).show(ctx, |ui| {
-            let glass = ui.painter().add(egui::Shape::Noop);
-            // The header is drawn once the content has said how wide the dialog is.
-            let top = ui.cursor().min;
-            let title_w = ui.painter().layout_no_wrap(title.to_string(), semibold(12.0), t.text).size().x;
-            ui.set_min_width(title_w + 2.0 * f32::from(DIALOG_PAD) + 64.0);
-            ui.add_space(HEADER_H);
-            let out =
-                egui::Frame::NONE.inner_margin(egui::Margin { left: DIALOG_PAD, right: DIALOG_PAD, top: 0, bottom: DIALOG_PAD }).show(ui, add).inner;
-            let row = egui::Rect::from_min_max(top, egui::pos2(ui.min_rect().max.x, top.y + HEADER_H));
-            let surface = ui.min_rect();
-            let painter = ui.painter().clone();
-            let mut shapes = vec![crate::surface::fill(ui.ctx(), surface, radius, crate::surface::Material::Dialog)];
-            // The frame's own outline lies under the glass, so it is drawn again over it.
-            shapes.push(egui::Shape::rect_stroke(surface, CornerRadius::same(radius), style.visuals.window_stroke, egui::StrokeKind::Inside));
-            painter.set(glass, egui::Shape::Vec(shapes));
-            close = header(ui, row, title);
-            out
-        });
-        if close {
-            *open = false;
-        }
+        // Asked before the content runs: an open menu has the first Escape.
+        let popup = egui::Popup::is_any_open(ctx);
+        let shown = framed(self, ctx, title, open, true, add);
         if let Some(r) = &shown {
-            crate::motion::dialog(&r.response);
+            keep_modal(ctx, r.response.layer_id, popup, open);
         }
         shown
+    }
+
+    fn show_tool<R>(
+        self,
+        ctx: &Context,
+        title: &str,
+        open: &mut bool,
+        add: impl FnOnce(&mut egui::Ui) -> R,
+    ) -> Option<egui::InnerResponse<Option<R>>> {
+        framed(self, ctx, title, open, false, add)
     }
 }
 
@@ -332,7 +446,13 @@ fn about_body(ui: &mut egui::Ui, t: &Tokens) {
 pub fn keys(app: &mut FigApp, ctx: &Context) {
     crate::variables_panel::clipboard_keys(app, ctx);
     // The context editor and the font consent question are egui modals, which close on Escape themselves.
-    if !app.ui.fig_import_retries.is_empty() || app.ui.font_consent.is_some() || egui::Popup::is_any_open(ctx) || app.ui.context.popup_open() {
+    // A modal dialog takes its own Escape, so none closes a window behind it.
+    if modal_up(ctx)
+        || !app.ui.fig_import_retries.is_empty()
+        || app.ui.font_consent.is_some()
+        || egui::Popup::is_any_open(ctx)
+        || app.ui.context.popup_open()
+    {
         return;
     }
     // Check designs closes too, but isn't in [`open`]: it stays up while the design is edited, so the

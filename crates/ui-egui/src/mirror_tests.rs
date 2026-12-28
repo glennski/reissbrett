@@ -229,10 +229,9 @@ fn a_double_click_on_a_mirrored_layers_icon_zooms_to_it() {
     assert_ne!(view(&u), before, "the view moved to the layer");
 }
 
-/// A list as wide as a long name (#1904) mirrors across its whole width, so mirrored it starts
-/// scrolled to its right end, where the rows start: the names start at the panel's start edge,
-/// not past it. English, Arabic, then English again, as when the UI language is switched: each
-/// direction keeps its own scroll position.
+/// Mirrored, the list's rows start at the panel's right: a name that fits sits at that start edge,
+/// and a long one shows its own beginning inside the panel, the list not scrolling sideways
+/// (RSB-72). English, Arabic, then English again, as when the UI language is switched.
 #[test]
 fn a_wide_layers_list_starts_where_its_rows_start() {
     use crate::layers_wide_names_tests::{named, painted};
@@ -249,9 +248,10 @@ fn a_wide_layers_list_starts_where_its_rows_start() {
         } else {
             layers::RAIL_WIDTH..=(layers::RAIL_WIDTH + PANEL_DEFAULT)
         };
-        for name in ["Short", "Size=small"] {
+        for (name, at_start_edge) in [("Short", true), ("Size=small", false)] {
             let (_, p, size) = painted(&mut u, name);
-            let start = if mirrored { p.x + size.x } else { p.x };
+            // A cut name keeps its own reading direction: an English one begins at its left.
+            let start = if mirrored && at_start_edge { p.x + size.x } else { p.x };
             assert!(panel.contains(&start), "mirrored: {mirrored}, {name} starts at {start}, outside the panel {panel:?}");
         }
     }

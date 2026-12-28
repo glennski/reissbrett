@@ -24,7 +24,7 @@ tied to the egui panel that hosted them.
 | Top bar | `tabs.rs`, `topbar.rs` | Home, the tabs and the global actions, over a fade of the shell's colour. |
 | Panels | `shell/panel.rs` | `Panel` (accessibility region, name, body) is what is shown; `side` and `pane` are the containers; `column` is a clipped child `Ui`; `resize_edge` sizes a panel. |
 | Surfaces | `surface.rs` | The glass materials (`Panel`, `Toolbar`, `Dialog`): blurred canvas and tint, or the tint opaque without a blurred image. |
-| Overlays | `popover.rs`, `panels/right/menu.rs`, `dialogs.rs` | Anchored panels (`Popover`), menus (`menu_popup`, `context_popup`), dialogs (`DialogExt::show_dialog`); blocking questions use `egui::Modal`. How they come and go is `motion.rs`, below. |
+| Overlays | `popover.rs`, `panels/right/menu.rs`, `dialogs.rs` | Anchored panels (`Popover`), menus (`menu_popup`, `context_popup`), modal dialogs (`DialogExt::show_dialog`) and tool windows (`DialogExt::show_tool`); questions asked in the middle of another action use `egui::Modal`. How they come and go is `motion.rs`, below. |
 
 ## The floating workspace
 
@@ -38,6 +38,9 @@ is centred in that area, 20 pt above the window's bottom edge.
 - Panels are anchored. Their facing edge resizes them: 240 pt by default, 200 to 420, and narrower
   than asked where the canvas would get less than 480 pt (`fit_panels`). Widths and which panels
   are closed are kept in the preferences (main window, not while the window is narrow).
+- Without room for both panels at 200 pt and the canvas's 480, one folds away (the inspector,
+  unless it is the one just opened) and comes back with the room. A folded panel is not kept as
+  closed in the preferences (`fold_panels`).
 - The layers side closes from the rail or `view.leftSidebar`; the inspector from the top bar's
   Inspector toggle or `view.rightSidebar`. Asking for one of the inspector's tabs opens it. Minimize
   and Hide UI work as before.
@@ -53,8 +56,11 @@ is centred in that area, 20 pt above the window's bottom edge.
 Drawing order is also the order of the keyboard: top bar, rail, start-side panel, end-side panel,
 timeline, canvas, toolbar. All of these are on egui's background layer and do not overlap, so a press reaches
 exactly one. Above them, by `egui::Order`: dialogs are `Middle` (egui windows), menus and popovers
-`Foreground`, tooltips `Tooltip`. `egui::Modal` blocks everything under it; dialog windows do not
-block the canvas, as before (several of them are tools used beside it).
+`Foreground`, tooltips `Tooltip`. `egui::Modal` and `show_dialog` block everything under them: the
+pointer, the keyboard's focus and the editor's shortcuts (`dialogs::modal_up`), with Escape closing.
+`show_tool` blocks nothing, for windows used beside the canvas (find and replace, variables, fonts,
+keyboard shortcuts, the import report, plugin windows). Preferences draws itself and is modal the same way. Windows drawn without these helpers (Local
+variables, Check designs, the branch review, Compare changes) block nothing.
 
 A panel that is drawn before the canvas lays its glass over what the canvas published in the
 previous frame (`canvas::publish_frost`); a surface drawn after it gets the current one. The image
@@ -130,8 +136,8 @@ it into a rectangle (12, 16, 20 or 24 points) in the theme colour of the state s
 The general icons are Material Symbols Rounded (0.23.0, RSB-63): the upstream SVG files, pinned by
 commit, in `assets/icons/material-symbols/` with their Apache-2.0 licence (provenance in
 `ATTRIBUTION.md`). `icons/material.rs` maps names to files; a symbol is rasterized once per pixel
-size into a mask and tinted. SVG files were chosen over the variable font: the 58 in use are about
-30 KB of source in the binary, the font is several megabytes, and nothing is fetched at run time.
+size into a mask and tinted. SVG files were chosen over the variable font: the 62 in use are about
+31 KB of source in the binary, the font is several megabytes, and nothing is fetched at run time.
 The mapping follows the 0.23 design: shape, frame, text and image tools and layers use symbols too.
 Layout, alignment and boolean marks, sections, slices, components, the logo, window buttons and the
 single variable mark stay drawn in code, as their meaning is Reißbrett's own. A mark inside a
@@ -237,6 +243,6 @@ The panels' glass stays a blur of the canvas image on the CPU (`canvas::frost`),
 it costs 0.26 ms for a 3000 by 2000 image (`perf_frost_cost`), once per canvas render, while the
 render itself takes 10 to 17 ms on its own thread. A GPU pass would need its own paint callback and
 a second path for the web build, to save less than that. Where there is no canvas image (first
-frames, pixel preview) the materials are opaque. The layers list is already virtualized; the Assets
-grid is the next candidate if large libraries become slow.
+frames, pixel preview) the materials are opaque. The layers list and the Assets
+grid lay out only the rows in view.
 
