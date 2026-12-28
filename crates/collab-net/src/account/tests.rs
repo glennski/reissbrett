@@ -5,6 +5,7 @@
 use std::collections::HashSet;
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -203,6 +204,8 @@ struct Seen {
     refreshed_with: Vec<String>,
     /// Request bodies, to look for secrets in.
     bodies: Vec<String>,
+    /// The next password sign-in says it arrived, then waits for the go-ahead.
+    hold_login: Option<(Sender<()>, Receiver<()>)>,
 }
 
 struct Stub(Mutex<Seen>);
@@ -243,6 +246,11 @@ impl Stub {
 
 impl HttpService for Stub {
     fn handle(&self, req: HttpRequest) -> HttpResponse {
+        let hold = self.0.lock().unwrap().hold_login.take_if(|_| req.method == "POST" && req.path == "/api/v1/session");
+        if let Some((arrived, go)) = hold {
+            let _ = arrived.send(());
+            let _ = go.recv_timeout(Duration::from_secs(10));
+        }
         let mut s = self.0.lock().unwrap();
         s.requests.push(format!("{} {}", req.method, req.path));
         s.bodies.push(String::from_utf8_lossy(&req.body).into_owned());
@@ -403,6 +411,26 @@ fn a_password_sign_in_names_the_account_keeps_only_the_refresh_token_and_forgets
     let leftovers =
         std::fs::read_dir(path.parent().unwrap()).unwrap().filter(|e| e.as_ref().unwrap().file_name().to_string_lossy().ends_with(".tmp")).count();
     assert_eq!(leftovers, 0, "no temporary file is left");
+}
+
+#[test]
+fn a_password_sign_in_given_up_while_the_server_answers_keeps_nothing_and_ends_the_session() {
+    let server = Server::start();
+    let path = store_path("given-up");
+    let accounts = Arc::new(Accounts::new(Some(path.clone()), None));
+    let (arrived, has_arrived) = channel();
+    let (go, held) = channel();
+    server.seen(|s| s.hold_login = Some((arrived, held)));
+    let (signing_in, url) = (accounts.clone(), server.url());
+    let sign_in = std::thread::spawn(move || signing_in.handle(password(&url, PASSWORD)));
+    has_arrived.recv_timeout(Duration::from_secs(10)).expect("the sign-in reached the server");
+    accounts.handle(AccountReq::Disconnect).unwrap();
+    go.send(()).unwrap();
+    let err = sign_in.join().unwrap().unwrap_err();
+    assert!(err.contains("cancelled"), "{err}");
+    assert!(accounts.info().is_none());
+    assert!(!path.exists(), "nothing was kept");
+    assert_eq!(server.count("DELETE /api/v1/session"), 1, "the session the late answer opened was ended");
 }
 
 #[test]

@@ -20,6 +20,10 @@ use crate::live::{NetReply, NetRequest};
 use crate::params::{req_string, string};
 use crate::{EngineError, Result, Session, bad, spec};
 
+/// The words a refused email or password carries in the link's error, so the window can tell it
+/// from a server that couldn't be asked.
+pub const CHECK_CREDENTIALS: &str = "check the email and password";
+
 /// What a session without the network says about accounts.
 pub const NO_ACCOUNT: &str = "a server account needs the desktop app or the MCP server";
 
@@ -95,6 +99,14 @@ pub struct AccountView {
     pub problem: Option<String>,
 }
 
+impl Session {
+    /// The server a person's `typed` address names, as `scheme://host[:port]` (the desktop's first
+    /// start checks an address with this before it asks for the password).
+    pub fn server_address(&mut self, typed: &str) -> std::result::Result<String, String> {
+        self.live.link().ok_or_else(|| NO_ACCOUNT.to_string())?.server_address(typed)
+    }
+}
+
 fn info_json(s: &Session) -> Value {
     let v = &s.live.server_account;
     let info = v.info.as_ref();
@@ -115,6 +127,10 @@ fn info_json(s: &Session) -> Value {
 fn settle(s: &mut Session, reply: NetReply) -> Result<()> {
     match reply {
         NetReply::Account(Ok(info)) => {
+            // Signed in, however that was asked: the first-start question is answered.
+            if info.is_some() && std::mem::take(&mut s.prefs.server_setup_pending) {
+                s.prefs_unsaved = true;
+            }
             s.live.server_account = AccountView { info, problem: None };
             s.sync_signed_in();
             Ok(())
@@ -215,6 +231,18 @@ fn disconnect(s: &mut Session, p: &Value) -> Result<Value> {
     Ok(out)
 }
 
+fn setup(s: &mut Session, p: &Value) -> Result<Value> {
+    const CMD: &str = "account.setup";
+    if let Some(v) = p.get("pending") {
+        let pending = v.as_bool().ok_or_else(|| bad(CMD, "`pending` must be true or false"))?;
+        if s.prefs.server_setup_pending != pending {
+            s.prefs.server_setup_pending = pending;
+            s.prefs_unsaved = true;
+        }
+    }
+    Ok(json!({"pending": s.prefs.server_setup_pending, "connected": s.live.server_account.info.is_some()}))
+}
+
 fn status(s: &mut Session, p: &Value) -> Result<Value> {
     // The browser build is signed in by the page's own session: that account, nothing to ask.
     if let Some(page) = crate::live::page_status(s) {
@@ -249,6 +277,13 @@ pub fn specs() -> Vec<CommandSpec> {
             "{removeLocalCopies? (also remove the copies of the account's files kept on this computer), confirm? (required with removeLocalCopies: it can't be undone), discardUnsent? (removeLocalCopies is refused while files hold changes the server doesn't have, unless this is true)} → {connected: false, …, unsent (files that still hold changes the server doesn't have: they stay on this computer and are sent when you sign in to the same account again), copiesKept}: signs out (the server forgets this session), forgets the tokens kept on this computer and gives up a browser sign-in that is still waiting. The account's files stay on this computer as copies unless removeLocalCopies says otherwise; open files stay open as unsaved copies",
             false,
             disconnect
+        ),
+        spec!(
+            "account.setup",
+            "First-start server setup",
+            "{pending? (false: continue without signing in; true: offer the server again on the home screen)} → {pending, connected}: whether the desktop's first-start question (server address and sign-in, or continue without) is still open. Without `pending` it only reads. Signing in answers it too. Nothing is sent anywhere; a sign-in under way is given up with `account.disconnect`",
+            false,
+            setup
         ),
         spec!(
             "account.status",

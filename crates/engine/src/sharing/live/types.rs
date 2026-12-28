@@ -660,6 +660,11 @@ pub trait LiveLink: Send {
     fn share(&mut self, _server: &str, _file: &str, _owner: &str, _revoke: &[String], _create: bool) -> std::result::Result<Option<Shared>, String> {
         Err(NO_HOSTING.into())
     }
+    /// The server `typed` names, as `scheme://host[:port]`, read the way a sign-in reads it
+    /// (nothing is asked of it). Errors never repeat a name or password typed into the address.
+    fn server_address(&self, _typed: &str) -> std::result::Result<String, String> {
+        Err(crate::account::NO_ACCOUNT.into())
+    }
     /// One request about the server account; waits for the server (a browser sign-in for a person,
     /// minutes at most). Errors never echo a password or a token.
     fn account(&mut self, _req: AccountReq) -> std::result::Result<Option<AccountInfo>, String> {

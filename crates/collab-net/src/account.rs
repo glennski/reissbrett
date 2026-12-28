@@ -22,7 +22,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use reissbrett_engine::account::{AccountInfo, AccountReq};
+use reissbrett_engine::account::{AccountInfo, AccountReq, CHECK_CREDENTIALS};
 use reissbrett_engine::live::{AccountFile, FilesReply, FilesReq, cover_answer_from_json, cover_request_body, cover_version_from_json};
 use serde_json::{Value, json};
 
@@ -190,16 +190,16 @@ impl Accounts {
 
     fn sign_in_password(&self, server: &str, email: &str, password: &str) -> Result<Option<AccountInfo>, String> {
         let server = ServerUrl::parse(server)?;
-        self.shared.flow.fetch_add(1, Ordering::SeqCst);
+        let mine = self.shared.flow.fetch_add(1, Ordering::SeqCst) + 1;
         let body = json!({"email": email, "password": password, "client": "Reißbrett desktop"});
         let reply = self.shared.http.post_json(&server.url("/api/v1/session"), None, &body)?;
         if !reply.ok() {
             return Err(match reply.status {
-                401 | 403 => format!("{} (check the email and password)", reply.problem()),
+                401 | 403 => format!("{} ({CHECK_CREDENTIALS})", reply.problem()),
                 _ => reply.problem(),
             });
         }
-        self.finish_sign_in(server, Tokens::parse(&reply.body)?)
+        self.finish_sign_in(server, Tokens::parse(&reply.body)?, mine)
     }
 
     fn sign_in_browser(&self, server: &str) -> Result<Option<AccountInfo>, String> {
@@ -229,10 +229,7 @@ impl Accounts {
         if tokens.refresh.is_none() {
             return Err("the server gave this app no way to stay signed in (no refresh token)".into());
         }
-        if self.shared.flow.load(Ordering::SeqCst) != mine {
-            return Err("sign-in cancelled".into());
-        }
-        self.finish_sign_in(server, tokens)
+        self.finish_sign_in(server, tokens, mine)
     }
 
     /// Sign in with a device code (RFC 8628), for a program with no browser to come back to: the
@@ -280,7 +277,7 @@ impl Accounts {
                 if tokens.refresh.is_none() {
                     return Err("the server gave this app no way to stay signed in (no refresh token)".into());
                 }
-                return self.finish_sign_in(server, tokens);
+                return self.finish_sign_in(server, tokens, mine);
             }
             match reply.body.get("error").and_then(Value::as_str) {
                 Some("authorization_pending") => {}
@@ -293,9 +290,15 @@ impl Accounts {
         }
     }
 
+    /// Give up a sign-in that is still under way: whatever it brings back is turned away.
+    pub(crate) fn cancel_sign_in(&self) {
+        self.shared.flow.fetch_add(1, Ordering::SeqCst);
+    }
+
     /// Keep what a sign-in brought: it replaces an earlier one (which the server is told to end),
-    /// and what is needed to stay signed in is saved.
-    fn finish_sign_in(&self, server: ServerUrl, t: Tokens) -> Result<Option<AccountInfo>, String> {
+    /// and what is needed to stay signed in is saved. A sign-in given up meanwhile (`mine` is no
+    /// longer the current attempt) keeps nothing, and the server is told to end what it opened.
+    fn finish_sign_in(&self, server: ServerUrl, t: Tokens, mine: u64) -> Result<Option<AccountInfo>, String> {
         let refresh_token = t.refresh.clone().ok_or("the server gave this app no way to stay signed in (no refresh token)")?;
         let (id, name, email) = match t.account.clone().filter(|(_, _, e)| !e.is_empty()) {
             Some(a) => a,
@@ -309,8 +312,16 @@ impl Accounts {
             }
         };
         let conn = Conn { server, refresh_token, access: Some(t.access()), id, name, email, files: None };
+        // Checked and kept under one lock: a disconnect counts the attempt up before it takes it.
+        let mut slot = locked(&self.shared.conn);
+        if self.shared.flow.load(Ordering::SeqCst) != mine {
+            drop(slot);
+            self.revoke(conn);
+            return Err("sign-in cancelled".into());
+        }
         self.save(&conn);
-        let old = locked(&self.shared.conn).replace(conn);
+        let old = slot.replace(conn);
+        drop(slot);
         if let Some(old) = old {
             self.revoke(old);
         }
@@ -476,7 +487,7 @@ impl Accounts {
     /// be reached, the session ends there on its own in time). A browser sign-in still waiting is
     /// given up.
     pub fn disconnect(&self) -> Option<AccountInfo> {
-        self.shared.flow.fetch_add(1, Ordering::SeqCst);
+        self.cancel_sign_in();
         if let Some(old) = self.forget() {
             self.revoke(old);
         }

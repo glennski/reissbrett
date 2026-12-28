@@ -300,6 +300,10 @@ impl LiveLink for NetLink {
         crate::fetch::web(url)
     }
 
+    fn server_address(&self, typed: &str) -> Result<String, String> {
+        crate::account::ServerUrl::parse(typed).map(|url| url.origin().to_string())
+    }
+
     fn account(&mut self, req: AccountReq) -> Result<Option<AccountInfo>, String> {
         self.accounts.handle(req)
     }
@@ -309,6 +313,10 @@ impl LiveLink for NetLink {
     }
 
     fn background(&mut self, job: u64, req: NetRequest) -> bool {
+        // A disconnect ends a sign-in still under way at once, not when its thread gets to run.
+        if matches!(req, NetRequest::Account(AccountReq::Disconnect)) {
+            self.accounts.cancel_sign_in();
+        }
         let (inbox, limits, accounts) = (self.libraries.clone(), self.limits, self.accounts.clone());
         let (failed, failure) = (inbox.clone(), req.failure());
         let spawned = std::thread::Builder::new().name("server-request".into()).spawn(move || {
