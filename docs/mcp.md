@@ -2254,14 +2254,27 @@ place in the list) and its Markdown `markdown`. An entry is in one of three plac
 for the whole document), **canvas** (a free card on a page at `x`, `y`) or **layer** (a card bound to
 a layer, which follows it and sits outside any layout flow). `x` and `y` are always page coordinates.
 
-`context.add {title?, markdown?, target? | page?, x?, y?}` makes one (`target`: bound; `page`, `x` or
-`y`: free; neither: rail) and returns `{id, entry}`. `context.edit {id, title?, markdown?}` (an
+`context.add {title?, markdown?, target? | page?, x?, y?, width?, height?}` makes one (`target`: bound;
+`page`, `x` or `y`: free; neither: rail; `width`/`height`: the card's size) and returns `{id, entry}`. `context.edit {id, title?, markdown?}` (an
 empty or `null` title clears it), `context.remove {id}`, `context.place {id, page?, x?, y?}` (also
-frees a bound card), `context.bind {id, target, x?, y?}`, `context.unbind {id}` (the card stays where
-it is), `context.toRail {id}` and `context.move {id, x, y}` change them; placing, linking, releasing and
+frees a bound card), `context.bind {id, target, add?, replace?, x?, y?}`, `context.unbind {id,
+target?}` (the card stays where it is), `context.toRail {id}` and `context.move {id, x, y}` change them; placing, linking, releasing and
 returning keep `id`, title and text, and each is one undo step. When the page or the layer of a card is
 deleted the entry reads as `rail` with `detached: true` (and `boundTo`) and is kept; undoing the delete
 brings the card back. `context.show {id}` switches to the card's page and centres it.
+
+**Links.** An entry can be linked to up to 32 layers. `context.bind` without `add` or `replace` links it
+to `target` alone; `add: true` links one more layer (on the card's page), `replace: <layer id>` moves
+that link to `target`; `context.unbind {id, target}` removes one link, `{id}` all of them. The card
+follows its first link (`target` in the results) and `links: [{target, targetName}]` lists all of them;
+linked layers that were deleted are `missing: [ids]` until the delete is undone, and the card follows
+the next one meanwhile. A duplicated or pasted layer is not linked. In the app a link is made by
+dragging the dot on a card's side onto a layer.
+
+**Visibility.** `view.contextOnCanvas {on?}` shows or hides every card, annotation and link on the
+canvas (View ▸ Context on canvas, or Hide context in the Context tab). It is a view setting of the app,
+kept between runs: the file, the list and these commands are not affected, and exports and
+presentations never hold context.
 
 A card is 440×198 screen points until `context.resize {id, width?, height?}` gives it another size
 (kept within 240×160 and 1200×1000; one undo step; in the app the right and bottom edges and the

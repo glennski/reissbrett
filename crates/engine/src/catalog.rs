@@ -111,6 +111,8 @@ pub static MENU: &[MenuItem] = &[
     m!("View", "Multiplayer cursors", "view.multiplayerCursors"),
     // Reißbrett's own (in `OWN`): the cursors of the agent swarm.
     m!("View", "Agent cursors", "view.agentCursors"),
+    // Reißbrett's own (in `OWN`): the context cards and their links.
+    m!("View", "Context on canvas", "view.contextOnCanvas"),
     m!("View", SEP, ""),
     m!("View/Outlines", "Show outlines", "view.outlines"),
     m!("View/Outlines", "Show outlines for selection", "view.outlinesSelection"),
@@ -327,7 +329,7 @@ pub fn items() -> impl Iterator<Item = &'static MenuItem> {
 
 /// Items the parity count leaves out (as it does the `collab.` ones): Reißbrett's own, and the
 /// navigation bar's auto-hide, whose place in the reference menu isn't recorded here.
-const OWN: [&str; 16] = [
+const OWN: [&str; 17] = [
     "edit.duplicateAsInstances",
     "file.exportPrototypeHtml",
     "file.newFromTemplate",
@@ -339,6 +341,7 @@ const OWN: [&str; 16] = [
     "text.directionAuto",
     "view.autoHideNavBar",
     "view.agentCursors",
+    "view.contextOnCanvas",
     "view.motion",
     "view.context",
     "context.add",

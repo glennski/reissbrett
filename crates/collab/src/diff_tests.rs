@@ -100,6 +100,7 @@ fn context_entries_round_trip_reach_a_snapshot_and_stay_out_of_what_an_old_peer_
         title: Some(format!("Note {id}")),
         markdown: format!("# Text {id}"),
         placement,
+        links: Vec::new(),
         size: Some([300.0, 200.0]),
         stamp: None,
     };
@@ -133,6 +134,7 @@ fn a_peer_cannot_hand_over_an_oversized_context_entry() {
         title: None,
         markdown: "x".repeat(reissbrett_doc::MAX_CONTEXT_MARKDOWN + 1),
         placement: ContextPlacement::Rail,
+        links: Vec::new(),
         size: None,
         stamp: None,
     };

@@ -35,6 +35,7 @@ const TOGGLES: &[(&str, Slot, bool)] = &[
     ("view.comments", |v| &mut v.comments, true),
     ("view.multiplayerCursors", |v| &mut v.multiplayer_cursors, true),
     ("view.agentCursors", |v| &mut v.agent_cursors, true),
+    ("view.contextOnCanvas", |v| &mut v.context_cards, true),
     ("view.outlines", |v| &mut v.outlines, false),
     ("view.outlinesSelection", |v| &mut v.outlines_selection, false),
     ("view.outlinesHiddenLayers", |v| &mut v.outline_hidden, true),
@@ -361,6 +362,13 @@ pub fn specs() -> Vec<CommandSpec> {
             "{on?}  cursors that glide to where an AI agent or another person is changing the file (display only)",
             false,
             |s, p| toggle(s, p, "view.agentCursors")
+        ),
+        spec!(
+            "view.contextOnCanvas",
+            "Context on canvas",
+            "{on?}  show or hide every context card, annotation and link on the canvas; on by default, kept between runs. A view setting only: the entries stay in the file, the Context tab and the context commands, and exports and presentations never hold them → {on}",
+            false,
+            |s, p| toggle(s, p, "view.contextOnCanvas")
         ),
         spec!("view.pan", "Pan the view", "{dx, dy (arrow-key steps, e.g. 1 or -1), big? (five times as far, like Shift)}", false, pan),
         spec!("view.outlines", "Outlines", "{on?}", false, |s, p| toggle(s, p, "view.outlines")),

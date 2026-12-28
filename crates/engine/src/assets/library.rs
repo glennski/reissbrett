@@ -487,6 +487,7 @@ pub fn publish(doc: &Document, prev: Option<&PublishedLibrary>, sel: &Selection,
             title: Some(doc.context_name(e.id)),
             markdown: e.markdown.clone(),
             placement: ContextPlacement::Rail,
+            links: Vec::new(),
             size: None,
             stamp: e.stamp.clone(),
         })

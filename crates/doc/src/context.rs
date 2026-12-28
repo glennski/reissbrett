@@ -8,9 +8,13 @@ use serde_json::{Value, json};
 
 use crate::{Document, NodeId};
 
-/// The version of the `context` block in `document.json`: `{"version": 1, "entries": [...]}`.
-/// A reader reads the entries it understands of a newer block (see [`read_entries`]).
-pub const CONTEXT_VERSION: u32 = 1;
+/// The version of the `context` block in `document.json`: `{"version": 2, "entries": [...]}`.
+/// A reader reads the entries it understands of a newer block (see [`read_entries`]). Version 2
+/// added [`ContextEntry::links`]; a version 1 block is the same without it.
+pub const CONTEXT_VERSION: u32 = 2;
+
+/// Most layers one entry is linked to (its [`ContextPlacement::Layer`] target and its `links`).
+pub const MAX_CONTEXT_LINKS: usize = 32;
 
 /// Most entries one document keeps.
 pub const MAX_CONTEXT_ENTRIES: usize = 1000;
@@ -32,6 +36,11 @@ pub fn clamp_card_size([w, h]: [f64; 2]) -> [f64; 2] {
 /// A size that can't be read is no size (the entry is kept and its card has the default one).
 fn lenient_size<'de, D: Deserializer<'de>>(d: D) -> Result<Option<[f64; 2]>, D::Error> {
     Ok(serde_json::from_value(Value::deserialize(d)?).ok())
+}
+
+/// Links that can't be read are no links (the entry is kept, with its first one).
+fn lenient_links<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<NodeId>, D::Error> {
+    Ok(serde_json::from_value(Value::deserialize(d)?).unwrap_or_default())
 }
 
 /// Where an entry is kept.
@@ -69,6 +78,10 @@ pub struct ContextEntry {
     #[serde(default)]
     pub markdown: String,
     pub placement: ContextPlacement,
+    /// Further layers the card is linked to, beside the target of its [`ContextPlacement::Layer`]
+    /// (which it follows). Empty for any other placement.
+    #[serde(default, skip_serializing_if = "Vec::is_empty", deserialize_with = "lenient_links")]
+    pub links: Vec<NodeId>,
     /// The card's `[width, height]` once it was resized (see [`Self::card_size`]). It belongs to
     /// the entry, so placing, linking and returning to the rail keep it.
     #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "lenient_size")]
@@ -83,6 +96,15 @@ impl ContextEntry {
     /// The card's `[width, height]`: its own, else [`CONTEXT_CARD_SIZE`].
     pub fn card_size(&self) -> [f64; 2] {
         clamp_card_size(self.size.unwrap_or(CONTEXT_CARD_SIZE))
+    }
+
+    /// The layers the entry is linked to, the one the card follows first. Some may be deleted.
+    pub fn targets(&self) -> impl Iterator<Item = NodeId> + '_ {
+        let first = match self.placement {
+            ContextPlacement::Layer { target, .. } => Some(target),
+            _ => None,
+        };
+        first.into_iter().chain(self.links.iter().copied().filter(move |_| first.is_some()))
     }
 }
 
@@ -152,8 +174,14 @@ impl Document {
         }
     }
 
-    /// Where `entry` is now. A card on a page that is gone, or bound to a layer that is gone,
+    /// The layers of `entry`'s links that exist, each with its page, the one the card follows first.
+    pub fn context_links(&self, entry: &ContextEntry) -> Vec<(NodeId, NodeId)> {
+        entry.targets().filter_map(|t| self.page_of(t).filter(|page| *page != t).map(|page| (t, page))).collect()
+    }
+
+    /// Where `entry` is now. A card on a page that is gone, or bound to layers that are all gone,
     /// falls back to the rail (the entry itself is kept; undoing the delete brings the card back).
+    /// With the layer it follows gone, the card keeps its offset to the next linked one.
     pub fn context_site(&self, entry: &ContextEntry) -> ContextSite {
         match &entry.placement {
             ContextPlacement::Rail => ContextSite::Rail,
@@ -164,12 +192,12 @@ impl Document {
                     ContextSite::Rail
                 }
             }
-            ContextPlacement::Layer { target, x, y } => match self.page_of(*target) {
-                Some(page) if *target != page => {
-                    let p = self.world_transform(*target) * crate::geom::Point::new(*x, *y);
-                    ContextSite::Layer { target: *target, page, x: p.x, y: p.y }
+            ContextPlacement::Layer { x, y, .. } => match entry.targets().find_map(|t| Some((t, self.page_of(t).filter(|page| *page != t)?))) {
+                Some((target, page)) => {
+                    let p = self.world_transform(target) * crate::geom::Point::new(*x, *y);
+                    ContextSite::Layer { target, page, x: p.x, y: p.y }
                 }
-                _ => ContextSite::Rail,
+                None => ContextSite::Rail,
             },
         }
     }
@@ -203,10 +231,14 @@ impl Document {
                 out.push((e, ContextRelation::Document));
             }
         }
-        let bound = |t: NodeId| self.context.iter().filter(move |e| matches!(&e.placement, ContextPlacement::Layer { target, .. } if *target == t));
-        out.extend(bound(id).filter(|e| matches!(self.context_site(e), ContextSite::Layer { .. })).map(|e| (e, ContextRelation::Target)));
-        for a in chain {
-            out.extend(bound(a).filter(|e| matches!(self.context_site(e), ContextSite::Layer { .. })).map(|e| (e, ContextRelation::Ancestor)));
+        // An entry linked to several of these layers is listed once, with its nearest relation.
+        let mut listed = std::collections::BTreeSet::new();
+        for (t, relation) in std::iter::once((id, ContextRelation::Target)).chain(chain.into_iter().map(|a| (a, ContextRelation::Ancestor))) {
+            for e in &self.context {
+                if e.targets().any(|x| x == t) && matches!(self.context_site(e), ContextSite::Layer { .. }) && listed.insert(e.id) {
+                    out.push((e, relation));
+                }
+            }
         }
         out
     }
@@ -268,6 +300,10 @@ impl Document {
             if e.markdown.len() > MAX_CONTEXT_MARKDOWN {
                 issues.push(format!("context entry {} is longer than {MAX_CONTEXT_MARKDOWN} bytes", e.id));
             }
+            let linked: std::collections::BTreeSet<NodeId> = e.targets().collect();
+            if linked.len() != e.targets().count() || linked.len() > MAX_CONTEXT_LINKS || (linked.is_empty() && !e.links.is_empty()) {
+                issues.push(format!("context entry {} has repeated, stray or more than {MAX_CONTEXT_LINKS} links", e.id));
+            }
             if e.title.as_ref().is_some_and(|t| t.chars().count() > MAX_CONTEXT_TITLE) {
                 issues.push(format!("context entry {} has a title longer than {MAX_CONTEXT_TITLE} characters", e.id));
             }
@@ -285,6 +321,9 @@ impl Document {
         self.context.retain(|e| seen.insert(e.id));
         self.context.truncate(MAX_CONTEXT_ENTRIES);
         for e in &mut self.context {
+            let mut linked: std::collections::BTreeSet<NodeId> = e.targets().take(1).collect();
+            let keep = !linked.is_empty();
+            e.links.retain(|l| keep && linked.len() < MAX_CONTEXT_LINKS && linked.insert(*l));
             if e.markdown.len() > MAX_CONTEXT_MARKDOWN {
                 let mut cut = MAX_CONTEXT_MARKDOWN;
                 while !e.markdown.is_char_boundary(cut) {
