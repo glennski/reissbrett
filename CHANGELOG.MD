@@ -8,6 +8,9 @@
   another layer, and the links of what you select stand out. "Add context document here" (and "Add
   annotation") in the canvas menu start one where you are. `context.bind` takes `add` and `replace`,
   `context.unbind` one `target`, `context.add` a size. RSB-54
+- **Dots that answer the pointer.** The canvas dots near a moving pointer light up and fade when it
+  rests. They stay still with reduced motion, and Preferences (or `pref.dotHighlight`) turns the
+  light off. RSB-53
 - **Hide context.** One switch (View ▸ Context on canvas, the Context tab, or
   `view.contextOnCanvas`) hides every card, annotation and connector; the documents stay in the file
   and the list, and exports and presentations never hold them. RSB-54
@@ -70,6 +73,8 @@
 - **File ▸ Open recent** stays available while you are signed in to a server account, so files on this computer can still be opened without being uploaded (RSB-33).
 - Context cards are calmer: title and text, with Edit, the menu and the resize grip showing on the
   card under the pointer, with the keyboard or picked in the list. RSB-54
+- The canvas dot grid follows the zoom: the dots stay about as far apart on screen at any
+  magnification, change level softly, and are round and fainter than before. RSB-53
 
 ### Fixed
 - The plugin guide named the wrong module to import host functions from (`figcraft` is right) and

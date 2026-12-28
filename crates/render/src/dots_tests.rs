@@ -10,7 +10,15 @@ use reissbrett_doc::{Document, NodeKind};
 use crate::{Dots, Options, Retained, View, render_view, render_view_single};
 
 fn dots() -> Dots {
-    Dots { step: 24.0, size: 2.0, color: Color::new(0.0, 0.0, 0.0, 0.5), faded: Color::new(0.0, 0.0, 0.0, 0.25), lines: false, major: 2 }
+    Dots {
+        step: 24.0,
+        size: 2.0,
+        color: Color::new(0.0, 0.0, 0.0, 0.5),
+        faded: Color::new(0.0, 0.0, 0.0, 0.25),
+        lines: false,
+        major: 2,
+        round: false,
+    }
 }
 
 fn page_with_square() -> (Document, reissbrett_doc::NodeId) {
@@ -232,5 +240,27 @@ fn dots_out_past_any_page_draw_nothing() {
         let opts = Options { dots: Some(Dots { step, ..dots() }), ..Default::default() };
         let p = render_view_single(&d, page, &View { origin: (x, 0.0), scale: 1.0, width: 40, height: 40 }, &opts).unwrap();
         assert_eq!(p.data(), plain.data(), "a step of {step} at {x}");
+    }
+}
+
+#[test]
+fn round_dots_have_soft_corners_and_dot_pixel_names_their_middle() {
+    let (d, page) = page_with_square();
+    let dots = Dots { size: 6.0, round: true, ..dots() };
+    // Off the pixel grid and at a fractional scale, as a panned and zoomed canvas is.
+    for (origin, scale) in [((-30.0, -30.0), 1.0), ((-17.3, -41.9), 1.5)] {
+        let view = View { origin, scale, width: 200, height: 200 };
+        let pix = render_view_single(&d, page, &view, &Options { dots: Some(dots), ..Default::default() }).unwrap();
+        let plain = render_view_single(&d, page, &view, &Options::default()).unwrap();
+        let (x, y) = crate::dot_pixel(&view, &dots, 0, 0);
+        let (x, y) = (x as u32, y as u32);
+        let middle = rgba(&pix, x, y);
+        assert_ne!(middle, rgba(&plain, x, y), "a dot at its named middle");
+        // The colour covers the middle fully: half black over the page.
+        assert!(middle[0] < rgba(&plain, x, y)[0] / 2 + 3, "{middle:?}");
+        let side = (dots.size * scale).round() as u32;
+        let (left, top) = (x - (side - 1) / 2, y - (side - 1) / 2);
+        let corner = rgba(&pix, left, top);
+        assert!(corner[0] > middle[0] + 40, "the corner is mostly page: {corner:?} {middle:?}");
     }
 }

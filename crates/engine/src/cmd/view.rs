@@ -506,6 +506,13 @@ pub fn specs() -> Vec<CommandSpec> {
             |s, p| pref(s, p, |x| &mut x.canvas_dots)
         ),
         spec!(
+            "pref.dotHighlight",
+            "Light dots near the pointer",
+            "{on?}  while the pointer moves over the canvas, the grid dots near it stand out, and fade back when it rests; on by default, kept between runs; off with reduced motion. A view setting only → {on}",
+            false,
+            |s, p| pref(s, p, |x| &mut x.dot_highlight)
+        ),
+        spec!(
             "pref.agentPreview",
             "Preview agent changes",
             "{on?}  while an attached AI agent changes the file, the canvas first shows the earlier state, then the agent's cursor arrives, an area in its colour is drawn, and only then the change appears; on by default, kept between runs. Needs `view.agentCursors` on and is off with reduced motion (`pref.reduceMotion` or the system's): the change then shows at once. A view setting only: the agent's results, the file, saving, exports, undo and live sessions never wait for it → {on}",

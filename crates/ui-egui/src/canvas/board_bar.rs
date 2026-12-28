@@ -675,37 +675,62 @@ pub fn dots(app: &FigApp, bg: Color32, t: &Tokens) -> Option<reissbrett_render::
     // the size setting (1, the default, keeps the usual dots).
     let k = g.size;
     let size = if lines { k.max(0.5) / zoom } else { (1.5 * zoom.sqrt()).clamp(1.0, 3.0) * k / zoom };
-    Some(reissbrett_render::Dots { step, size, color: color(alpha), faded: color(faded), lines, major })
+    Some(reissbrett_render::Dots { step, size, color: color(alpha), faded: color(faded), lines, major, round: false })
 }
 
 /// Whether the page colour `bg` is dark, and the theme's ink that shows on it: dark marks on a
 /// light page, light ones on a dark page.
-fn mark_ink(bg: Color32, t: &Tokens) -> (bool, Color32) {
+pub(crate) fn mark_ink(bg: Color32, t: &Tokens) -> (bool, Color32) {
     let dark_page = 0.2126 * f32::from(bg.r()) + 0.7152 * f32::from(bg.g()) + 0.0722 * f32::from(bg.b()) < 128.0;
     (dark_page, if dark_page == t.dark { t.text } else { t.bg })
 }
 
-/// How far apart the design canvas's dots are on the page (page units), at 100 % and wherever the
-/// view is zoomed in; zoomed out they thin out by halves ([`grid_spacing`]).
+/// How far apart the design canvas's dots are on the page at 100 % (page units), and about how far
+/// apart they stay on screen at any zoom (points).
 const CANVAS_DOT_SPACING: f64 = 24.0;
+/// The dot's diameter (points) and strength, after the design's grid tile.
+const CANVAS_DOT_SIZE: f64 = 3.0;
+const CANVAS_DOT_ALPHA: f32 = 0.5;
+
+/// The design grid's level at `zoom`: its spacing is `24 · 2^level` page units, finer zoomed in and
+/// coarser zoomed out. The level `last` used is kept while its dots are 17 to 36 points apart, so
+/// a zoom around a boundary does not flip between two. With it, how strongly the dots the next
+/// coarser level drops still show: none at 18 points, all from 24 — which makes both sides of a
+/// level change draw the same.
+pub(crate) fn dot_level(zoom: f64, last: Option<i32>) -> Option<(i32, f64, f32)> {
+    if !(zoom.is_finite() && zoom > 0.0) {
+        return None;
+    }
+    let gap = |level: i32| CANVAS_DOT_SPACING * zoom * 2f64.powi(level);
+    let level = last.filter(|&l| (17.0..=36.0).contains(&gap(l))).unwrap_or_else(|| (18.0 / (CANVAS_DOT_SPACING * zoom)).log2().ceil() as i32);
+    let step = CANVAS_DOT_SPACING * 2f64.powi(level);
+    (step.is_finite() && step > 0.0).then(|| (level, step, ((gap(level) - 18.0) / 6.0).clamp(0.0, 1.0) as f32))
+}
 
 /// The faint dot grid under a design page (Preferences ▸ Show dot grid, `pref.canvasDots`): small
-/// round-looking marks in the theme's ink at a low strength, so an opaque layer the colour of the
-/// page still shows by the dots it hides. `None` with the preference off, and on a page whose
-/// colour isn't opaque (the transparency checkerboard shows there). Drawn by the canvas render
-/// under the layers, so exports and covers, which never get it, stay clean.
+/// round marks in the theme's gray at half strength, so an opaque layer the colour of the page
+/// still shows by the dots it hides. `None` with the preference off, and on a page whose colour
+/// isn't opaque (the transparency checkerboard shows there). Drawn by the canvas render under the
+/// layers, so exports and covers, which never get it, stay clean. The pointer lights the dots near
+/// it ([`crate::canvas::dot_glow`]).
 fn canvas_dots(app: &FigApp, bg: Color32, t: &Tokens) -> Option<reissbrett_render::Dots> {
     if !app.session.prefs.canvas_dots || bg.a() < 255 {
         return None;
     }
     let zoom = app.session.ds().ok()?.view.zoom;
-    let (step, fade) = grid_spacing(zoom, CANVAS_DOT_SPACING, 2, DOT_MIN_GAP)?;
-    let (dark_page, ink) = mark_ink(bg, t);
-    let alpha = if dark_page { 0.22 } else { 0.18 };
+    let (level, step, fade) = dot_level(zoom, app.canvas.dot_level.get())?;
+    app.canvas.dot_level.set(Some(level));
+    let ink = t.text_tertiary;
     let color = |a: f32| reissbrett_color::Color::from_rgba8(ink.r(), ink.g(), ink.b(), (a * 255.0).round() as u8);
-    // About a point and a half across on screen, growing a little zoomed in.
-    let size = (1.5 * zoom.sqrt()).clamp(1.0, 3.0) / zoom;
-    Some(reissbrett_render::Dots { step, size, color: color(alpha), faded: color(alpha * fade), lines: false, major: 2 })
+    Some(reissbrett_render::Dots {
+        step,
+        size: CANVAS_DOT_SIZE / zoom,
+        color: color(CANVAS_DOT_ALPHA),
+        faded: color(CANVAS_DOT_ALPHA * fade),
+        lines: false,
+        major: 2,
+        round: true,
+    })
 }
 
 /// The grid's spacing on the page at `zoom`, starting from `base` and multiplied by `major` until

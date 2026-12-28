@@ -333,7 +333,15 @@ fn appearance(app: &mut FigApp, ui: &mut Ui, t: &Tokens, prefs: &Prefs) {
     ui.add_space(8.0);
     interface_size(app, ui, prefs.ui_scale);
     ui.add_space(8.0);
-    toggles(app, ui, &[(tr("Show dot grid"), prefs.canvas_dots, "pref.canvasDots"), (tr("Reduce motion"), prefs.reduce_motion, "pref.reduceMotion")]);
+    toggles(
+        app,
+        ui,
+        &[
+            (tr("Show dot grid"), prefs.canvas_dots, "pref.canvasDots"),
+            (tr("Light dots near the pointer"), prefs.dot_highlight, "pref.dotHighlight"),
+            (tr("Reduce motion"), prefs.reduce_motion, "pref.reduceMotion"),
+        ],
+    );
     if app.services.reduce_motion() {
         crate::widgets::label(ui, tr("Your system asks for reduced motion: animations stay off."), t.text_secondary);
     }
