@@ -357,7 +357,7 @@ starts a new session.
   `account.disconnect` / `account.status` exist in the engine, so automation does the same.
 - **Command line**: `reissbrett-cli login SERVER` signs in with a device code (`POST
   /oauth/device_authorization`, the person confirms at `/oauth/device`, client `reissbrett-cli`), for
-  places with no browser, such as the server's own container; see [`cli.md`](cli.md#login-server-logout-whoami-files-listcreatemovefoldersrenderexportrun).
+  places with no browser, such as the server's own container; see [`cli.md`](cli.md#login-server-logout-whoami-files-listcreatemovefolderspresencerenderexportrun).
   Built: see [`connect-account.md`](connect-account.md). The client is tested against this server,
   not a stand-in (`desktop_client_tests.rs`: password sign-in, the browser flow with a person's
   browser played by the test, a restart that renews with a rotated refresh token, the file list,

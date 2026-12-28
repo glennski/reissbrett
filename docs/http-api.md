@@ -1,6 +1,6 @@
 # HTTP reference of reissbrett-server
 
-Every HTTP route the server answers, for 0.22.0. A test compares the route tables with the server's
+Every HTTP route the server answers, for 0.23.0. A test compares the route tables with the server's
 own (`apps/reissbrett-server/src/docs_tests.rs`). Which interface to use for what is in the
 [integration guide](integration.md); how accounts and sign-in are designed is in
 [server-accounts.md](server-accounts.md).

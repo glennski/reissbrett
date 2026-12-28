@@ -350,7 +350,7 @@ reissbrett-cli export dashboard.figcraft -o dashboard.png
 ### Confining a run: `--automation-read-root DIR` / `--automation-write-root DIR`
 
 `info`, `diff`, `export`, `convert`, `render` and `run` take these two flags, with the same meaning they
-have on [`mcp`](#mcp---attach-port---automation-read-root-dir---automation-write-root-dir): each is
+have on [`mcp`](#mcp---attach-port---automation-read-root-dir---automation-write-root-dir---automation-allow-server-url): each is
 repeatable, each folder must exist, and together they confine every file that subcommand touches.
 Reads are allowed inside a read or write root, writes only inside a write root, and everything else
 is refused — so a run given only a read root cannot write at all. Without either flag a subcommand

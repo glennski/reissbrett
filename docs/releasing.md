@@ -305,10 +305,12 @@ What the desktop app does when a newer release exists, read from `craft-update` 
 pinned in the root `Cargo.toml`; `crates/update`) and its wiring in `apps/reissbrett` and
 `crates/ui-egui/src/dialogs/updates_ui.rs`:
 
-- **It checks by itself** (at start, and Help ▸ Check for Updates): the signed catalog at
-  getartcraft.com first, then the GitHub releases of `UPDATE_APP.repo`. The repository is
-  `storytold/figcraft` (`craft_update::suite::REISSBRETT`); a catalog entry for another repository
-  is ignored.
+- **It checks by itself** (at start, and Help ▸ Check for updates…): the signed catalog at
+  getartcraft.com first, then the GitHub releases of `UPDATE_APP.repo`, which
+  `crates/ui-egui/src/lib.rs` sets to `glennski/reissbrett`. A catalog entry for another repository
+  is ignored, so a build of this fork is offered this fork's releases. Assets and names from before
+  the rename (`figcraft`) still count. A Nightly does not check, and the app has no setting to turn
+  the check off.
 - **On Windows it installs the MSI itself**, with one click: the prompt's "Update and Restart"
   downloads the MSI, checks its SHA-256 against GitHub's digest or `SHA256SUMS.txt`, and when
   the app closes a helper (a copy of the exe, `--finish-update`) runs `msiexec` in the installed
@@ -325,14 +327,8 @@ pinned in the root `Cargo.toml`; `crates/update`) and its wiring in `apps/reissb
 It is not fully silent: the user chooses "Update and Restart" and the app closes once, with its
 normal unsaved-work prompt. Nothing installs without that click.
 
-**Releases from a fork are not seen.** `UPDATE_APP.repo` is `storytold/figcraft`, so a build
-made from `glennski/reissbrett` offers storytold's releases (through the catalog or the GitHub API),
-never the fork's. Reißbrett can fix that in its own code without touching craft-libs: set
-`repo: "glennski/reissbrett"` in `UPDATE_APP` (`crates/ui-egui/src/lib.rs`), after which the catalog
-entry no longer matches and the check reads the fork's GitHub releases, and the downloads are
-checked against that repository. That is a product change, so it is not part of this packaging
-change; it needs to be a deliberate choice (a build then no longer follows upstream releases), and
-possibly a build-time override such as `REISSBRETT_UPDATE_REPO` that craft-libs does not offer today.
+A build from another repository still offers this fork's releases unless it changes
+`UPDATE_APP.repo`.
 
 **What craft-libs would have to change** for better behaviour (rule 9/10: not here): an
 `App`-level way to say "repository from the build" (a constructor or a runtime override, as the

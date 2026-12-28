@@ -580,7 +580,7 @@ Close the app (every window, without asking about unsaved changes).
 port=7979
 reissbrett --control $port &
 sleep 2
-token=$(cat "$HOME/.config/Reissbrett/control/$port.token")   # macOS: ~/Library/Application Support/Reißbrett
+token=$(cat "$HOME/.config/Reissbrett/control/$port.token")   # macOS: ~/Library/Application Support/Reissbrett
 exec 3<>/dev/tcp/127.0.0.1/$port
 echo '{"id":1,"method":"engine.execute","params":{"command":"frame.create","params":{"preset":"iPhone 16","x":0,"y":0}},"token":"'$token'"}' >&3
 read -r reply <&3; echo "$reply"
