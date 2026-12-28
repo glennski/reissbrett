@@ -220,7 +220,7 @@ reissbrett-cli export landing.figcraft -o out/ --format svg
 reissbrett-cli run build-card.json --out card.figcraft
 
 # Every command, with its parameters
-reissbrett-cli commands --filter autoLayout
+reissbrett-cli commands --filter layout
 
 # Let an agent drive it over MCP (headless, confined to two folders, or attached to the running app)
 reissbrett-cli mcp --headless --automation-read-root in --automation-write-root out

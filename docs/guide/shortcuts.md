@@ -6,6 +6,9 @@ The default keys of Reißbrett 0.23.0. In the app, the help menu ▸ **Keyboard 
 searches them and lets you change them. ⌘ on macOS is Ctrl on Windows and Linux. A browser keeps
 some combinations for itself.
 
+The last column is the id behind each action, for scripts and agents. A few actions, such as copying
+a PNG or a link to the clipboard, exist only in the window.
+
 ## Essential
 
 | Action | macOS | Windows and Linux | Command |
