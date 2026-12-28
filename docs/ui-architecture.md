@@ -243,6 +243,6 @@ The panels' glass stays a blur of the canvas image on the CPU (`canvas::frost`),
 it costs 0.26 ms for a 3000 by 2000 image (`perf_frost_cost`), once per canvas render, while the
 render itself takes 10 to 17 ms on its own thread. A GPU pass would need its own paint callback and
 a second path for the web build, to save less than that. Where there is no canvas image (first
-frames, pixel preview) the materials are opaque. The layers list is already virtualized; the Assets
-grid is the next candidate if large libraries become slow.
+frames, pixel preview) the materials are opaque. The layers list and the Assets
+grid lay out only the rows in view.
 
