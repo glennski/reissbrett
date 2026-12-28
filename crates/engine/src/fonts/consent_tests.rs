@@ -36,6 +36,8 @@ fn signed(email: &str) -> Signed {
         id: String::new(),
         listed: None,
         offline: false,
+        folders: None,
+        presence: None,
     }
 }
 

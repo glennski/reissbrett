@@ -22,7 +22,7 @@ pub const PRESENCE_REFRESH: Duration = Duration::from_secs(10);
 pub type FilePresence = BTreeMap<String, Vec<Present>>;
 
 /// What the server said last about who is in which file, and when.
-pub(super) type Heard = Option<(Instant, FilePresence)>;
+pub(crate) type Heard = Option<(Instant, FilePresence)>;
 
 /// The answer to `GET /presence`.
 pub fn answer_from_json(body: &str) -> std::result::Result<FilePresence, String> {

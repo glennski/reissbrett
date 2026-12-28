@@ -166,9 +166,7 @@ plugins: import them in the script.
 | `plugin.event` | `{id, control, value?}` | Uses a control of plugin `id`'s open panel, as a click would: a button (no `value`), or a field set to `value` (checked like a parameter: a number is clamped, a list or menu value must be one of its options, a colour must be hex). The plugin is called back; returns like `plugin.run`. |
 | `plugin.close` | `{id}` | Closes plugin `id`'s panel and ends its session. `{closed}` says whether one was open. |
 | `plugin.network.status` | `{id}` | What plugin `id` may reach: `{id, network: {methods, paths, reason}, origins: [{origin, hasToken}], pending}`. |
-| `plugin.network.allow` | `{id, origin}` | Lets the plugin send its requests to `origin` (`https://host[:port]`; `http` for this machine only). Kept with the preferences. Refused under automation roots. Returns like `status`. |
 | `plugin.network.revoke` | `{id, origin?}` | Takes an origin (default: every one) and its token away; a request still waiting is answered with the refusal. |
-| `plugin.network.token` | `{id, origin, token}` | The access token the host sends to an allowed origin (empty: forget it). Kept in memory until Reißbrett quits; never saved, journalled or returned. |
 | `plugin.network.deliver` | `{id}` | Sends the oldest request plugin `id`'s panel is waiting for and calls the plugin back with the answer: returns like `plugin.event`, with `delivered`, `status` (0: no answer) and `pending`. The app does this by itself; a script or agent calls it while `pending` isn't 0. |
 | `plugins.runLast` | `{}` | Runs the last plugin command again. |
 | `plugins.manage` | `{}` | Opens the Plugins window; returns the list like `plugin.list`. |
@@ -327,13 +325,22 @@ calls the plugin's panel back with the answer. Nothing waits in between: the can
    `PUT`, `PATCH`, `DELETE`; `paths` are prefixes that begin with `/` (none: any path), 16 at most.
    The permission is separate from `access`: a `read` plugin with `POST` can't change the document,
    but it can send data to an origin you allowed, so read the methods before allowing one.
-2. The user allows an origin: Plugins ▸ Manage plugins ▸ Installed, or `plugin.network.allow`.
-   `https` only; `http` only for `localhost`, `127.0.0.1` and `[::1]`. The plugin gets the allowed
-   ones as `origins` in its input and can't add to them.
-3. If the server needs one, the user enters an access token there (`plugin.network.token`). The host
-   sends it as `Authorization: Bearer <token>` to that origin only, replaces it in the answer if the
-   server echoes it, and keeps it in memory until Reißbrett quits. There is no platform secret store
-   yet, so it is entered again after a restart.
+2. The user allows an origin: Plugins ▸ Manage plugins ▸ Installed, the Allow button. **Only a
+   person can.** There is no command for it, and input injected through the control channel
+   neither types into these fields nor presses the button, so no script or agent can open a server
+   for a plugin and send it your document. They can look (`plugin.network.status`), take access
+   away (`plugin.network.revoke`) and run a plugin with what you allowed. `https` only; `http` only
+   for `localhost`, `127.0.0.1` and `[::1]`. The plugin gets the allowed ones as `origins` in its
+   input and can't add to them.
+3. If the server needs one, the user types an access token in the same place. That is a person's
+   job too: with a token of its own choosing an agent could point the plugin's requests at another
+   account on the server you allowed. The host sends it as `Authorization: Bearer <token>` to that
+   origin only, replaces it in the answer if the server echoes it, and keeps it in memory until
+   Reißbrett quits. There is no platform secret store yet, so it is entered again after a restart.
+
+A headless run (CLI, MCP without a window) has nobody to ask, so its plugins reach no server. There
+is deliberately no operator flag for it, unlike `--allow-font-downloads`: a font download fetches a
+fixed, checksum-pinned file, a plugin's server can be sent anything.
 4. The plugin calls `http_request` with `{"id", "method"?, "url", "body"?}` (`body` is sent as
    `application/json`, 256 KB at most). It returns `0` when queued, `1` with the reason when refused.
    The plugin can't set headers. Addresses with a user name, a fragment, `..`, a backslash, spaces or
@@ -351,9 +358,12 @@ dropped. Closing the panel drops what is waiting.
 `open_url` asks the app to open an address of an allowed origin in the browser, one per call;
 scripts and agents get no browser.
 
-Removing the plugin, installing it from another source, or a new version that asks for something else
-under `permissions.network` takes the allowed origins and tokens away. Under automation roots (the
-CLI's and MCP server's file sandbox) nothing can be allowed, so nothing is sent.
+What you allowed goes to the same plugin from the same place. Removing it, installing it from
+another source or folder, a version that asks for something else under `permissions.network`, or
+other code passed to `plugin.import` as `wasm` takes the allowed origins and tokens away. A plugin
+imported from a folder runs whatever module that folder holds now, so whoever can write there has
+what you allowed it. Under automation roots (the CLI's and MCP server's file sandbox) nothing is
+sent.
 
 A plugin with network access reads your document and can send what it reads to an origin you
 allowed (in a `POST` body, or in an address it asks for). Install plugins you trust.
@@ -657,7 +667,8 @@ against a mock server only (`crates/collab-net/src/plugin_e2e_tests.rs`).
 | | Desktop (macOS, Windows, Linux) | Browser | CLI and MCP |
 |---|---|---|---|
 | Run plugins, panels, widgets | yes | no: the build leaves the interpreter out to stay small; a widget's layers show, its parts do nothing | yes, without a window |
-| Network access | yes | no | through an open window, or `reissbrett-cli run`; not in a headless MCP session, which is always confined. Call `plugin.network.deliver` |
+| Allow a server, set a token | yes, a person | no | no |
+| Network access | yes | no | through an open window, with what the person allowed there; a headless run has none |
 | `open_url`, `save_file` | yes | no | dropped |
 
 ## Not yet
