@@ -86,6 +86,9 @@ pub struct Prefs {
     /// plugin.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub plugin_settings: BTreeMap<String, BTreeMap<String, Value>>,
+    /// The origins the user allowed each plugin to send requests to, by plugin id.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub plugin_origins: BTreeMap<String, std::collections::BTreeSet<String>>,
     /// The plugin directory browsed last (`ws://host:port/`, never with a key).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub plugin_directory: Option<String>,
@@ -205,6 +208,7 @@ impl Default for Prefs {
             invite_links: None,
             plugins: Vec::new(),
             plugin_settings: BTreeMap::new(),
+            plugin_origins: BTreeMap::new(),
             plugin_directory: None,
             publish_server: live::DEFAULT_SERVER.into(),
             recent_files: Vec::new(),

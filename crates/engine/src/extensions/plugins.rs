@@ -6,10 +6,10 @@
 //! layers on the canvas) are in [`crate::widgets`], installing from a server's plugin directory in
 //! [`crate::plugin_directory`]. See `docs/plugins.md`.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::Arc;
 
-use reissbrett_plugin::{Instance, Limits, PluginError, RunOutput, UiChange};
+use reissbrett_plugin::{HttpRequest, Instance, Limits, PluginError, RunOutput, UiChange};
 use serde::{Deserialize, Serialize, Serializer};
 use serde_json::{Map, Value, json};
 
@@ -61,6 +61,10 @@ pub struct Runtime {
     /// The installed plugins or their settings changed since the app last saved the preferences
     /// (it saves them at once, so a crash keeps them).
     pub unsaved: bool,
+    /// Requests the running call has asked for; its panel takes them over when it succeeds.
+    pub(crate) asked: Vec<HttpRequest>,
+    /// Credentials for allowed origins, by (plugin, origin): this session only, never saved.
+    pub(crate) tokens: BTreeMap<(String, String), crate::account::Secret>,
 }
 
 impl Runtime {
@@ -84,6 +88,8 @@ pub struct OpenPanel {
     instance: Instance,
     /// API 5: the widget whose callback opened the panel; its callbacks can redraw it.
     pub widget: Option<reissbrett_doc::NodeId>,
+    /// Requests waiting to be sent (`plugin.network.deliver`); they go with the panel.
+    pub requests: VecDeque<HttpRequest>,
 }
 
 /// Show `panel` as plugin `m`'s one open panel (replacing any it has), keeping `instance` loaded
@@ -99,7 +105,8 @@ pub(crate) fn open_panel(
     let (command, params, label) = opener;
     let values = panel.values(&Map::new());
     close_panel(s, &m.id);
-    s.plugins.panels.push(OpenPanel { manifest: m.clone(), command: command.into(), params, label, panel, values, instance, widget });
+    let requests = VecDeque::new();
+    s.plugins.panels.push(OpenPanel { manifest: m.clone(), command: command.into(), params, label, panel, values, instance, widget, requests });
 }
 
 impl OpenPanel {
@@ -350,6 +357,26 @@ impl reissbrett_plugin::Host for EngineHost<'_> {
         Ok(())
     }
 
+    fn http_request(&mut self, spec: &str) -> std::result::Result<(), String> {
+        let request = HttpRequest::parse(spec)?;
+        crate::plugin_network::permit(self.s, self.manifest, &request)?;
+        if self.s.plugins.asked.len() >= crate::plugin_network::MAX_PENDING {
+            return Err(format!("at most {} requests can wait at once", crate::plugin_network::MAX_PENDING));
+        }
+        self.s.plugins.asked.push(request);
+        Ok(())
+    }
+
+    fn open_url(&mut self, url: &str) -> std::result::Result<(), String> {
+        crate::plugin_network::permit_open(self.s, self.manifest, url)?;
+        if self.s.ui_requests.iter().any(|r| r.kind == "open.url") {
+            return Err("a plugin can open one address at a time".into());
+        }
+        // The app opens it; programmatic callers drop the request.
+        self.s.request_ui("open.url", json!({"url": url}));
+        Ok(())
+    }
+
     fn save_file(&mut self, name: &str, mime: &str, data: &[u8]) -> std::result::Result<(), String> {
         if !self.manifest.permissions.save_file {
             return Err(format!("{} didn't ask permission to save files (`permissions.saveFile`)", self.manifest.name));
@@ -506,6 +533,11 @@ pub(crate) fn register(s: &mut Session, entry: InstalledPlugin, wasm: Vec<u8>) -
     }
     close_panel(s, &id);
     s.plugins.unsaved = true;
+    // Another source, or other wishes: the user is asked again.
+    let changed = |old: &InstalledPlugin| old.source != entry.source || old.manifest.permissions.network != entry.manifest.permissions.network;
+    if s.prefs.plugins.iter().any(|x| x.manifest.id == id && changed(x)) {
+        crate::plugin_network::forget(s, &id);
+    }
     let list = &mut s.prefs.plugins;
     match list.iter_mut().find(|x| x.manifest.id == id) {
         Some(slot) => {
@@ -527,6 +559,7 @@ fn remove(s: &mut Session, p: &Value) -> Result<Value> {
     crate::plugin_directory::delete_installed(s, &p);
     s.prefs.plugins.retain(|x| x.manifest.id != id);
     s.prefs.plugin_settings.remove(&id);
+    crate::plugin_network::forget(s, &id);
     s.plugins.unsaved = true;
     s.plugins.modules.remove(&id);
     close_panel(s, &id);
@@ -548,17 +581,35 @@ pub fn run(s: &mut Session, id: &str, command: Option<&str>, params: &Value, fue
     let wasm = module_of(s, &p)?;
     let limits = limits(fuel);
     // The API the plugin was written for: a v1 plugin gets the input it always got.
-    let input = with_clock(m.api, json!({"api": m.api, "command": c.id, "params": params, "selection": s.selection()})).to_string();
+    let input = with_origins(s, m, json!({"api": m.api, "command": c.id, "params": params, "selection": s.selection()}));
+    let input = with_clock(m.api, input).to_string();
     s.plugins.last = Some((m.id.clone(), c.id.clone(), params.clone()));
     let label = if m.commands.len() > 1 { format!("{}: {}", m.name, c.label.trim_end_matches(['…', '.'])) } else { m.name.clone() };
     let mut instance = Instance::new(&wasm, &limits).map_err(|e| plugin_error(&m.name, e))?;
     let mut out = call_plugin(s, m, &label, &mut instance, &input).map_err(|(e, _)| e)?;
+    let asked = std::mem::take(&mut s.plugins.asked);
     match out.ui.take() {
-        Some(UiChange::Show(panel)) => open_panel(s, m, (&c.id, params, label), panel, instance, None),
+        Some(UiChange::Show(panel)) => {
+            open_panel(s, m, (&c.id, params, label), panel, instance, None);
+            if let Some(open) = s.plugins.panels.last_mut() {
+                open.requests.extend(asked);
+            }
+        }
         Some(UiChange::Close) => close_panel(s, &m.id),
+        None if !asked.is_empty() => log::warn!("plugin {}: a run that shows no panel can't be answered: its requests are dropped", m.id),
         None => {}
     }
     Ok(report(s, &m.id, &c.id, out))
+}
+
+/// A network plugin's input also lists the origins the user allowed it (`origins`).
+fn with_origins(s: &Session, m: &Manifest, mut input: Value) -> Value {
+    if m.permissions.network.is_some()
+        && let Some(o) = input.as_object_mut()
+    {
+        o.insert("origins".into(), json!(crate::plugin_network::granted(s, &m.id).collect::<Vec<_>>()));
+    }
+    input
 }
 
 /// From plugin API 7 the input carries the time of the call, which the sandbox has no clock to read:
@@ -586,6 +637,7 @@ pub(crate) fn call_plugin(
 ) -> std::result::Result<RunOutput, (EngineError, bool)> {
     let mut usable = false;
     let ui_before = s.ui_requests.len();
+    s.plugins.asked.clear();
     let r = s
         .grouped(label, |s| {
             let mut host = EngineHost { s, manifest: m, saves: 0 };
@@ -598,6 +650,7 @@ pub(crate) fn call_plugin(
     // A failed run opens no dialog (a file it offered to save is dropped with it).
     if r.is_err() {
         s.ui_requests.truncate(ui_before);
+        s.plugins.asked.clear();
     }
     r
 }
@@ -606,7 +659,8 @@ pub(crate) fn call_plugin(
 fn report(s: &Session, id: &str, command: &str, out: RunOutput) -> Value {
     let output = serde_json::from_str::<Value>(&out.output).unwrap_or(Value::String(out.output));
     let panel = s.plugins.panel(id).map(OpenPanel::describe);
-    json!({"plugin": id, "command": command, "output": output, "logs": out.logs, "calls": out.calls, "fuel": out.fuel, "panel": panel})
+    let pending = s.plugins.panel(id).map_or(0, |p| p.requests.len());
+    json!({"plugin": id, "command": command, "output": output, "logs": out.logs, "calls": out.calls, "fuel": out.fuel, "panel": panel, "pending": pending})
 }
 
 /// Close plugin `id`'s panel, if it has one open.
@@ -641,12 +695,28 @@ fn event(s: &mut Session, p: &Value) -> Result<Value> {
     if field {
         open.values.insert(control.clone(), value.clone());
     }
-    let command = open.command.clone();
-    let event = json!({"control": control, "value": value});
-    let input = with_clock(
-        open.manifest.api,
-        json!({"api": open.manifest.api, "command": open.command, "params": open.params, "selection": s.selection(), "event": event, "values": open.values}),
-    );
+    call_back(s, at, open, ("event", json!({"control": control, "value": value})))
+}
+
+/// Call the plugin of `id`'s open panel back with the answer to its oldest request (which leaves
+/// the queue), as one undo step.
+pub(crate) fn answer(s: &mut Session, id: &str, response: Value) -> Result<Value> {
+    let at = s.plugins.panels.iter().position(|o| o.manifest.id == id).ok_or_else(|| bad("plugin.network.deliver", "no panel is open"))?;
+    let mut open = s.plugins.panels.remove(at);
+    open.requests.pop_front();
+    call_back(s, at, open, ("response", response))
+}
+
+/// Call the plugin of panel `open` (taken out at `at`) with `what` under its key, and put the
+/// panel back as the call leaves it.
+fn call_back(s: &mut Session, at: usize, mut open: OpenPanel, what: (&str, Value)) -> Result<Value> {
+    let (id, command) = (open.manifest.id.clone(), open.command.clone());
+    let mut input =
+        json!({"api": open.manifest.api, "command": open.command, "params": open.params, "selection": s.selection(), "values": open.values});
+    if let Some(o) = input.as_object_mut() {
+        o.insert(what.0.into(), what.1);
+    }
+    let input = with_clock(open.manifest.api, with_origins(s, &open.manifest, input));
     let called = match open.widget {
         Some(w) => crate::widgets::panel_callback(s, &open.manifest, &open.label, &mut open.instance, input, w),
         None => call_plugin(s, &open.manifest, &open.label, &mut open.instance, &input.to_string()),
@@ -661,6 +731,8 @@ fn event(s: &mut Session, p: &Value) -> Result<Value> {
             return Err(e);
         }
     };
+    open.requests.extend(std::mem::take(&mut s.plugins.asked));
+    open.requests.truncate(crate::plugin_network::MAX_PENDING);
     match out.ui.take() {
         Some(UiChange::Show(panel)) => {
             open.values = panel.values(&open.values);
