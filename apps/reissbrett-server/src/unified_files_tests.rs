@@ -180,6 +180,38 @@ fn the_account_s_files_are_listed_made_opened_renamed_and_deleted_natively_and_t
     assert!(files(&mut b).is_empty() && laptop.copies().files(&scope(&b)).is_empty(), "the other computer's copy goes at its next look");
 }
 
+/// The desktop's first start (RSB-32, RSB-33) against the real server: what its two failures say,
+/// a file made before signing in stays on the computer, and the next start needs no password.
+#[test]
+fn signing_in_at_the_first_start_uploads_nothing_and_the_next_start_is_signed_in() {
+    let dir = TempDir::new("unified-first-start");
+    let (_server, addr, _) = serve(&dir, None);
+    let pc = Computer::new(&dir, "pc");
+    let mut s = pc.start();
+    ex(&mut s, "account.setup", json!({"pending": true}));
+    ex(&mut s, "file.new", json!({}));
+    rect(&mut s, "Kept here", 0.0);
+
+    // The first-start screen tells a refused login and a server that isn't there apart by these.
+    let url = format!("http://{addr}");
+    let refused = s.execute("account.connect", &json!({"url": url, "email": EMAIL, "password": "not-the-password"})).unwrap_err().to_string();
+    assert!(refused.contains(reissbrett_engine::account::CHECK_CREDENTIALS), "{refused}");
+    let gone = s.execute("account.connect", &json!({"url": "http://127.0.0.1:1", "email": EMAIL, "password": PASSWORD})).unwrap_err().to_string();
+    assert!(reissbrett_engine::live::is_offline(&gone) && !gone.contains(reissbrett_engine::account::CHECK_CREDENTIALS), "{gone}");
+    assert_eq!(ex(&mut s, "account.setup", json!({}))["pending"], true);
+
+    sign_in(&mut s, addr);
+    assert_eq!(ex(&mut s, "account.setup", json!({}))["pending"], false);
+    assert!(files(&mut s).is_empty(), "the file open at sign-in was not uploaded");
+    assert_eq!(names(&s), ["Kept here"], "and it is still open here");
+
+    // The app starts again: the sign-in is the one that was kept.
+    drop(s);
+    let mut again = pc.start();
+    assert!(again.unified(), "signed in without a password");
+    assert!(files(&mut again).is_empty());
+}
+
 #[test]
 fn work_done_while_the_server_is_away_is_kept_through_a_restart_and_sent_when_it_is_back() {
     let dir = TempDir::new("unified-offline");
