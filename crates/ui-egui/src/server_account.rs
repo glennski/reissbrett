@@ -150,7 +150,7 @@ pub fn section(app: &mut FigApp, ui: &mut Ui) {
     }
 }
 
-const PLAIN_HTTP: &str =
+pub(crate) const PLAIN_HTTP: &str =
     tr_noop("Warning: this address uses plain http. Your password and your files travel unencrypted; use https:// if the server has it.");
 
 /// Send the typed email and password; the password leaves the form with them.

@@ -304,6 +304,9 @@ mod naming_tests;
 mod nav_bar_tests;
 #[cfg(test)]
 mod notices_tests;
+pub mod onboarding;
+#[cfg(test)]
+mod onboarding_tests;
 #[cfg(test)]
 mod online_tests;
 #[cfg(test)]
@@ -876,6 +879,8 @@ pub struct UiState {
     pub online: online::OnlineUi,
     /// Preferences ▸ Server account: the address and email typed.
     pub account: server_account::AccountForm,
+    /// The first start's server and sign-in question on the home screen.
+    pub setup: onboarding::Setup,
     /// One list of files: when the list was last asked for, and whether the server answered.
     pub unified: unified::UnifiedUi,
     /// The window was asked to close with unsaved changes: the question shows.
@@ -1036,6 +1041,7 @@ impl Default for UiState {
             live: live::LiveUi::default(),
             online: online::OnlineUi::default(),
             account: server_account::AccountForm::default(),
+            setup: onboarding::Setup::default(),
             unified: unified::UnifiedUi::default(),
             confirm_close: false,
             close_tab: None,
