@@ -534,3 +534,32 @@ fn a_small_window_folds_a_panel_to_keep_the_canvas_its_room() {
     assert!(!u.app.session.prefs.right_collapsed && !u.app.session.prefs.left_collapsed, "a folded panel isn't kept as closed");
     drop(kept);
 }
+
+/// At the panels' least width the sizing modes and a fill's hex read in full, not from a tooltip:
+/// the two sizing fields stack where side by side would cut them (RSB-52).
+#[test]
+fn a_narrow_inspector_reads_sizing_modes_and_colours_in_full() {
+    let mut s = Session::new();
+    let frame = s.execute("frame.create", &json!({"x": 0, "y": 0, "width": 300, "height": 200})).unwrap()["id"].clone();
+    s.execute("node.set", &json!({"ids": [frame], "props": {"layout": {"mode": "vertical"}, "sizingH": "hug", "sizingV": "hug"}})).unwrap();
+    s.execute("select.set", &json!({"ids": [frame]})).unwrap();
+    let mut u = Ui::new(s);
+    let shown = |u: &mut Ui, width: f32| {
+        u.app.run("view.panelWidths", json!({"right": width}));
+        for _ in 0..4 {
+            u.frame(vec![]);
+        }
+        let shapes = crate::live_tests::flat(&u.frame_output(vec![]).shapes);
+        let texts = shapes.iter().filter_map(|s| match s {
+            egui::Shape::Text(t) if t.pos.x > u.screen.x - width - 8.0 => Some((t.galley.text().to_string(), t.galley.elided)),
+            _ => None,
+        });
+        texts.collect::<Vec<_>>()
+    };
+    for (width, sizing) in [(240.0, vec!["Hug"]), (200.0, vec!["W \u{b7} Hug", "H \u{b7} Hug"])] {
+        let texts = shown(&mut u, width);
+        for want in sizing.iter().copied().chain(["FFFFFF"]) {
+            assert!(texts.iter().any(|(t, cut)| t == want && !cut), "{width}: {want} in {texts:?}");
+        }
+    }
+}

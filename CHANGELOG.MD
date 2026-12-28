@@ -76,6 +76,9 @@
   and the close button leave, and a file only you can open in a live session shows a padlock. (RSB-52)
 - In a window too narrow for both side panels and the canvas, the right panel closes by itself and
   comes back with the room; opening it again closes the other one instead. (RSB-52)
+- A narrow right panel reads in full: auto layout sizing modes move onto a row each when two columns
+  would cut their names, the gap mode shows its short name, and fill and stroke hex values keep their
+  room. (RSB-52)
 
 ### Fixed
 - The plugin guide named the wrong module to import host functions from (`figcraft` is right) and

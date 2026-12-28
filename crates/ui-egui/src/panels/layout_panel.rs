@@ -21,6 +21,10 @@ use crate::widgets::{self, FIELD_H, FieldEdit, Lead};
 /// Most tracks listed in the panel (the rest are still laid out; edit them through commands).
 const MAX_TRACK_ROWS: usize = 24;
 
+/// What a dropdown keeps of its width for the inset and chevron, and with a leading icon.
+const DROPDOWN_ROOM: f32 = 32.0;
+const SIZING_ROOM: f32 = DROPDOWN_ROOM + 18.0;
+
 fn parent_of(doc: &Document, id: NodeId) -> Option<&Node> {
     doc.node(id).and_then(|n| n.parent).and_then(|p| doc.node(p))
 }
@@ -193,65 +197,78 @@ fn dimensions(app: &mut FigApp, ui: &mut Ui, doc: &Document, sel: &[NodeId], has
     let can_fill = parent_al && crate::selection_cache::every(doc, sel, |n| !n.child_layout.absolute);
     let can_limit = has_al || can_fill;
     let first = sel.first().and_then(|i| doc.node(*i));
-    row(ui, 32.0, |ui| {
-        for (ax, axis) in AXES.iter().enumerate() {
-            let horizontal = ax == 0;
-            let cur = common(doc, sel, |n| if horizontal { n.child_layout.sizing_h } else { n.child_layout.sizing_v });
-            let any_limit =
-                sel.iter().filter_map(|i| doc.node(*i)).any(|n| limit(n, horizontal, true).is_some() || limit(n, horizontal, false).is_some());
-            let label = cur.map(sizing_name).unwrap_or(tr("Mixed"));
-            let icon = match cur {
-                Some(Sizing::Hug) => Icon::Hug,
-                Some(Sizing::Fill) => Icon::FillContainer,
-                _ => Icon::Fixed,
-            };
-            let resp = widgets::dropdown(ui, label, col, Some(icon));
-            if any_limit {
-                // Limits set: tick marks on the sizing icon's ends.
-                let c = pos2(resp.rect.min.x + 14.0, resp.rect.center().y);
-                let tint = Tokens::get(ui.ctx()).icon_secondary;
-                for dx in [-8.5, 8.5] {
-                    ui.painter().line_segment([c + vec2(dx, -4.0), c + vec2(dx, 4.0)], Stroke::new(1.0, tint));
-                }
-            }
-            let current = first.map(|n| if horizontal { n.width } else { n.height }).unwrap_or(0.0);
-            let ids2 = ids.clone();
-            menu_popup(&resp).width(200.0).show(|ui| {
-                let mut opts = vec![(tr("Fixed"), "fixed")];
-                if has_al || is_text {
-                    opts.push((tr("Hug contents"), "hug"));
-                }
-                // Across a wrapping row that hugs this axis Fill is not offered, as Hug is not
-                // offered on a layer that can't hug.
-                let wrapped = sel.iter().any(|i| parent_of(doc, *i).is_some_and(|p| reissbrett_layout::wrapping_row_hugs_across(p, horizontal)));
-                if can_fill && !wrapped {
-                    opts.push((tr("Fill container"), "fill"));
-                }
-                for (l, v) in opts {
-                    if menu_item(ui, l, "") {
-                        app.set_props(&ids2, json!({axis.sizing: v}));
-                        ui.close();
-                    }
-                }
-                if can_limit {
-                    ui.separator();
-                    let (min, max) = (first.and_then(|n| limit(n, horizontal, true)), first.and_then(|n| limit(n, horizontal, false)));
-                    if min.is_none() && menu_item(ui, tr(axis.add_min), "") {
-                        app.set_props(&ids2, json!({axis.min: current}));
-                        ui.close();
-                    }
-                    if max.is_none() && menu_item(ui, tr(axis.add_max), "") {
-                        app.set_props(&ids2, json!({axis.max: current}));
-                        ui.close();
-                    }
-                    if any_limit && menu_item(ui, tr("Remove min and max"), "") {
-                        app.set_props(&ids2, json!({axis.min: null, axis.max: null}));
-                        ui.close();
-                    }
-                }
-            });
-        }
+    // A mode's name is read in the panel, not from a tooltip: where two columns beside their icons
+    // would cut one, the two fields stack across both.
+    let mode = |horizontal: bool| common(doc, sel, |n| if horizontal { n.child_layout.sizing_h } else { n.child_layout.sizing_v });
+    let stacked = [true, false].into_iter().any(|h| {
+        let name = mode(h).map(sizing_name).unwrap_or(tr("Mixed"));
+        widgets::elide(ui, name, col - SIZING_ROOM) != name
     });
+    let rows: &[&[usize]] = if stacked { &[&[0], &[1]] } else { &[&[0, 1]] };
+    let field_w = if stacked { col * 2.0 + widgets::GUTTER } else { col };
+    for in_row in rows {
+        row(ui, 32.0, |ui| {
+            for (ax, axis) in AXES.iter().enumerate().filter(|(ax, _)| in_row.contains(ax)) {
+                let horizontal = ax == 0;
+                let cur = mode(horizontal);
+                let any_limit =
+                    sel.iter().filter_map(|i| doc.node(*i)).any(|n| limit(n, horizontal, true).is_some() || limit(n, horizontal, false).is_some());
+                let label = cur.map(sizing_name).unwrap_or(tr("Mixed"));
+                let icon = match cur {
+                    Some(Sizing::Hug) => Icon::Hug,
+                    Some(Sizing::Fill) => Icon::FillContainer,
+                    _ => Icon::Fixed,
+                };
+                // Stacked, the letter says which side is which, as on the number fields above.
+                let label = if stacked { format!("{} \u{b7} {label}", if horizontal { "W" } else { "H" }) } else { label.to_string() };
+                let resp = widgets::dropdown(ui, &label, field_w, Some(icon));
+                if any_limit {
+                    // Limits set: tick marks on the sizing icon's ends.
+                    let c = pos2(resp.rect.min.x + 14.0, resp.rect.center().y);
+                    let tint = Tokens::get(ui.ctx()).icon_secondary;
+                    for dx in [-8.5, 8.5] {
+                        ui.painter().line_segment([c + vec2(dx, -4.0), c + vec2(dx, 4.0)], Stroke::new(1.0, tint));
+                    }
+                }
+                let current = first.map(|n| if horizontal { n.width } else { n.height }).unwrap_or(0.0);
+                let ids2 = ids.clone();
+                menu_popup(&resp).width(200.0).show(|ui| {
+                    let mut opts = vec![(tr("Fixed"), "fixed")];
+                    if has_al || is_text {
+                        opts.push((tr("Hug contents"), "hug"));
+                    }
+                    // Across a wrapping row that hugs this axis Fill is not offered, as Hug is not
+                    // offered on a layer that can't hug.
+                    let wrapped = sel.iter().any(|i| parent_of(doc, *i).is_some_and(|p| reissbrett_layout::wrapping_row_hugs_across(p, horizontal)));
+                    if can_fill && !wrapped {
+                        opts.push((tr("Fill container"), "fill"));
+                    }
+                    for (l, v) in opts {
+                        if menu_item(ui, l, "") {
+                            app.set_props(&ids2, json!({axis.sizing: v}));
+                            ui.close();
+                        }
+                    }
+                    if can_limit {
+                        ui.separator();
+                        let (min, max) = (first.and_then(|n| limit(n, horizontal, true)), first.and_then(|n| limit(n, horizontal, false)));
+                        if min.is_none() && menu_item(ui, tr(axis.add_min), "") {
+                            app.set_props(&ids2, json!({axis.min: current}));
+                            ui.close();
+                        }
+                        if max.is_none() && menu_item(ui, tr(axis.add_max), "") {
+                            app.set_props(&ids2, json!({axis.max: current}));
+                            ui.close();
+                        }
+                        if any_limit && menu_item(ui, tr("Remove min and max"), "") {
+                            app.set_props(&ids2, json!({axis.min: null, axis.max: null}));
+                            ui.close();
+                        }
+                    }
+                });
+            }
+        });
+    }
     if can_limit {
         for (ax, axis) in AXES.iter().enumerate() {
             limit_row(app, ui, doc, sel, ax == 0, axis, col);
@@ -284,6 +301,18 @@ fn limit_row(app: &mut FigApp, ui: &mut Ui, doc: &Document, sel: &[NodeId], hori
             app.set_props(&ids, json!({axis.min: null, axis.max: null}));
         }
     });
+}
+
+/// What a gap mode dropdown `width` wide shows: the mode's name, or where that would be cut, its
+/// short one (the full name stays the accessible one).
+fn gap_mode_shown<'a>(ui: &Ui, label: &'a str, spread: bool, width: f32) -> &'a str {
+    if widgets::elide(ui, label, width - DROPDOWN_ROOM) == label {
+        label
+    } else if spread {
+        tr("Auto")
+    } else {
+        tr("Fixed")
+    }
 }
 
 /// A quiet placeholder button the size of a field ("+ Max W") with the tooltip `tip`.
@@ -400,7 +429,8 @@ fn alignment(app: &mut FigApp, ui: &mut Ui, ids: &[NodeId], l: &AutoLayout) {
                 MainAlign::SpaceEvenly => tr("Space evenly"),
                 _ => tr("Fixed gap"),
             };
-            let resp = widgets::dropdown(ui, label, w, None);
+            let shown = gap_mode_shown(ui, label, label != tr("Fixed gap"), w);
+            let resp = widgets::dropdown(ui, shown, w, None);
             crate::a11y::combo(&resp, tr("Auto gap"), label, crate::a11y::menu_open(&resp));
             menu_popup(&resp).show(|ui| {
                 let modes = [
@@ -661,7 +691,8 @@ fn spacing(app: &mut FigApp, ui: &mut Ui, ids: &[NodeId], l: &AutoLayout) {
             // A typed gap is a fixed gap.
             app.field_run(e, "node.set", |v| json!({"ids": ids, "props": {"crossGap": v.max(0.0), "contentAlign": "auto"}}));
             let label = if spread { tr("Space between") } else { tr("Fixed gap") };
-            let resp = widgets::dropdown(ui, label, col, None);
+            let shown = gap_mode_shown(ui, label, spread, col);
+            let resp = widgets::dropdown(ui, shown, col, None);
             crate::a11y::combo(&resp, name, label, crate::a11y::menu_open(&resp));
             menu_popup(&resp).show(|ui| {
                 for (l, v) in [(tr("Fixed"), "auto"), (tr("Auto (space between)"), "spaceBetween")] {
