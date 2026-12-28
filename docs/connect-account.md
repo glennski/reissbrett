@@ -8,7 +8,17 @@ sign-in, and turns the home screen into that list.
 
 ## In the app
 
-**Preferences ▸ Server account**:
+**On its first start** the desktop app asks on the home screen: first the server's address, then
+email and password (the password sign-in below; the browser sign-in is in Preferences). A refused
+login goes back to the form with the address and email kept; a server that can't be reached says so
+and offers to try again or change the address. **Continue without signing in** is on every step, also
+while the sign-in runs, which it then gives up. A sign-in or that choice is remembered
+(`serverSetupPending` in the preferences; quitting before either asks again). A profile that already
+has settings is not asked, and neither is a start from an invite link. Signing in uploads nothing:
+files open or saved on this computer stay where they are (**File ▸ Open recent**), and an account file
+comes in only when you make or import one.
+
+Later, **Preferences ▸ Server account**:
 
 1. Type the server's address (`reissbrett.example.com`, `reissbrett.example.com:8443` or
    `https://reissbrett.example.com`). A bare name is `https`, except this computer (`localhost`,
@@ -53,6 +63,9 @@ journal of commands or `Debug` output.
 
 Automation does what the panel does (`docs/control-protocol.md`, `docs/mcp.md`):
 
+- `account.setup {pending?}`: `{pending, connected}`: whether the first-start question is open.
+  `pending: false` is **Continue without signing in**, `true` offers it again on the home screen;
+  without `pending` it only reads.
 - `account.connect {url, email?, password?}`: with `email` and `password`, signs in with them and
   answers with who it is. Without them it is the browser flow, which waits for a person at the
   browser: only the **Connect with browser** button starts that. Any other caller gets

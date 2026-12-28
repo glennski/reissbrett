@@ -2708,6 +2708,10 @@ session (`reissbrett-cli mcp`).
   unless `removeLocalCopies: true` (needs `confirm: true`; refused while files hold changes the
   server doesn't have, naming them, unless `discardUnsent: true`).
 
+- `account.setup {pending?}` → `{pending, connected}`: whether the desktop's first-start question
+  (server address and sign-in, or continue without) is open. `pending: false` continues without
+  signing in, `true` offers it again. It sends nothing anywhere.
+
 The browser build, served by a `reissbrett-server` with accounts, is signed in by its page's session
 instead (no `account.connect`): there `account.status` answers `{signedIn: true, connected: true,
 server (its WebSocket address), host, name, email, files (how many), problem}` and the
