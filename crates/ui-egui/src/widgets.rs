@@ -1699,7 +1699,9 @@ pub fn checkbox_tri(ui: &mut Ui, state: Option<bool>, label: &str) -> bool {
     let on = anim::fade(ui.ctx(), resp.id.with("anim-on"), state != Some(false), anim::TOGGLE_MS);
     if on > 0.0 {
         ui.painter().rect_filled(b, CornerRadius::same(3), t.check_fill.gamma_multiply(on));
-        icons::paint(ui.painter(), b.shrink(1.5), if state.is_some() { Icon::Check } else { Icon::Minus }, t.check_mark.gamma_multiply(on));
+        // The mark inside a control is drawn: a flat dash and a tick that stay crisp this small.
+        let mark = if state.is_some() { Icon::Check } else { Icon::Minus };
+        icons::paint_drawn(ui.painter(), b.shrink(1.5), mark, t.check_mark.gamma_multiply(on));
     }
     if on < 1.0 {
         ui.painter().rect_stroke(b, CornerRadius::same(3), Stroke::new(1.0, t.border_strong.gamma_multiply(1.0 - on)), StrokeKind::Inside);

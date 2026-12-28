@@ -10,9 +10,10 @@ project owner, under the same MIT OR Apache-2.0 terms.
 
 Third-party material
 
-This product bundles no third-party fonts, icons or images in the repository: every icon is
-drawn in code and original to Reissbrett. The per-file list (author, source, license) of any bundled
-asset is in ATTRIBUTION.md.
+This product bundles no third-party fonts or images in the repository. Its general interface icons
+are Material Symbols Rounded (assets/icons/material-symbols/, copyright Google LLC, Apache License
+2.0, the text of which is beside them); the other icons are drawn in code and original to Reissbrett.
+The per-file list (author, source, license) of any bundled asset is in ATTRIBUTION.md.
 
 Release builds made with the optional craft-fonts build input (CRAFT_FONTS_DIR) embed the fonts
 listed in ATTRIBUTION.md (Inter and others, SIL Open Font License 1.1); each package carries their

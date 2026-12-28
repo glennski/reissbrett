@@ -38,6 +38,9 @@ base64 = { workspace = true }
 image = { workspace = true }
 egui_extras = { workspace = true }
 web-time = "1.1.0"
+# The Material Symbols are SVG paths: parsed and filled into icon masks (`src/icons/material.rs`).
+kurbo = { workspace = true }
+tiny-skia = { workspace = true }
 
 [build-dependencies]
 serde_json = { workspace = true }

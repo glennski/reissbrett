@@ -147,7 +147,7 @@ pub fn rail(app: &mut FigApp, ui: &mut Ui) -> bool {
         (Icon::Page, tr("File"), Some(LeftTab::File)),
         (Icon::Assets, tr("Assets"), Some(LeftTab::Assets)),
         (Icon::ContextNote, tr("Context"), Some(LeftTab::Context)),
-        (Icon::Styles, tr("Variables"), None),
+        (Icon::Variables, tr("Variables"), None),
     ];
     // The Agent sits with the file tabs on the desktop: it takes the whole panel while it is open.
     #[cfg(not(target_arch = "wasm32"))]
