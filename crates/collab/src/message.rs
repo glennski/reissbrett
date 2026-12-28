@@ -594,7 +594,7 @@ pub enum Admin {
     Revoke { file: String, link: String },
     /// Remove a file and its links (whoever is in it is disconnected).
     Remove { file: String },
-    /// Rename a file on the server (its listing; the document inside keeps its own name).
+    /// Rename a file on the server: its listing, and the document takes the name as its title.
     Rename { file: String, name: String },
     /// The files kept, with what the operator moderates by ([`AdminReply::Listing`]).
     Listing,
