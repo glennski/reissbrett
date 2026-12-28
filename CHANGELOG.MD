@@ -73,6 +73,8 @@
 - `file.rename` refuses a blank title and returns the title. RSB-37
 
 - **File ▸ Open recent** stays available while you are signed in to a server account, so files on this computer can still be opened without being uploaded (RSB-33).
+- **A settings window that stays put.** Preferences keeps one size whatever the category holds, inside any screen, with the categories down the left (a menu in a narrow window), each category scrolling on its own under a fixed header, and settings grouped into rows that switch on a click anywhere in them. (RSB-65)
+- **Round colour swatches.** Fills, strokes, effects, gradient stops, the colour picker and variable and style lists show the same round swatch, with checkers under transparency, a struck disc for no fill, a dash for mixed values, a mark on a colour bound to a variable or style, and a focus ring of its own. The picker and the other popovers are glass with rounded square and sliders, and closing the picker from the keyboard returns to the swatch that opened it. (RSB-64)
 
 ### Fixed
 - The plugin guide named the wrong module to import host functions from (`figcraft` is right) and

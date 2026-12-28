@@ -77,8 +77,6 @@ pub fn section(app: &mut FigApp, ui: &mut Ui) {
     let t = Tokens::get(&ctx);
     let view = app.session.live.server_account.clone();
     let connecting = app.session.waiting_for(CONNECT);
-    ui.label(tr("Server account"));
-
     let line = match (&view.info, connecting, &view.problem) {
         (Some(i), ..) => trf("Signed in as {who} on {server}", &[("who", &who(&i.name, &i.email)), ("server", &i.server)]),
         (None, true, _) if app.ui.account.browser => tr("Waiting for you to confirm in the browser…").to_string(),
