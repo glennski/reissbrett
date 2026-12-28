@@ -127,6 +127,18 @@ fn saving_to_another_file_names_the_document_after_it() {
 }
 
 #[test]
+fn saving_under_the_file_name_made_from_the_title_keeps_the_title() {
+    let mut files = SaveFiles::new();
+    let path = files.path("ueber-uns.figcraft");
+    let mut s = Session::new();
+    s.execute("file.rename", &json!({"name": "Über uns"})).unwrap();
+    s.execute("file.saveAs", &json!({"path": path.to_string_lossy()})).unwrap();
+    assert_eq!(s.ds().unwrap().doc.name, "Über uns");
+    assert_eq!(reissbrett_format::load_bytes(&std::fs::read(&path).unwrap()).unwrap().0.name, "Über uns");
+    assert!(s.execute("file.rename", &json!({"name": "  "})).is_err());
+}
+
+#[test]
 fn opening_an_older_file_uses_its_filename_only_for_the_default_title() {
     let mut files = SaveFiles::new();
     let old_path = files.path("Redis.figcraft");

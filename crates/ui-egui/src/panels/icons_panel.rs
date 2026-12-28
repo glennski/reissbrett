@@ -12,7 +12,7 @@
 
 use std::collections::HashMap;
 
-use egui::{Color32, CornerRadius, EventFilter, Id, Key, Pos2, Rect, Sense, Stroke, Ui, Vec2, pos2, vec2};
+use egui::{Color32, CornerRadius, EventFilter, Id, Key, Rect, Sense, Ui, Vec2, pos2, vec2};
 use reissbrett_color::{Color, Paint};
 use reissbrett_engine::fonts::Download;
 use reissbrett_engine::icons::{self, LIBRARIES, Library};
@@ -41,6 +41,8 @@ const GRID_KEYS: EventFilter = EventFilter { horizontal_arrows: true, vertical_a
 /// What the controls above the tiles are set to.
 #[derive(Clone)]
 struct Choice {
+    /// The design's and libraries' icon sets show instead of the catalogues.
+    design: bool,
     library: &'static str,
     variant: String,
     query: String,
@@ -61,6 +63,7 @@ struct Choice {
 impl Default for Choice {
     fn default() -> Self {
         Self {
+            design: false,
             library: "",
             variant: String::new(),
             query: String::new(),
@@ -110,12 +113,19 @@ fn drag_id() -> Id {
 
 pub fn show(app: &mut FigApp, ui: &mut Ui) {
     let t = Tokens::get(ui.ctx());
-    let installed: Vec<&'static Library> = LIBRARIES.iter().filter(|l| icons::installed(l)).collect();
-    offer_downloads(app, ui, &installed);
     let choice_id = Id::unique("icons_choice");
     let mut c: Choice = ui.data(|d| d.get_temp(choice_id)).unwrap_or_default();
+    source_row(ui, &mut c);
+    if c.design {
+        ui.data_mut(|d| d.insert_temp(choice_id, c));
+        crate::icon_sets_panel::show(app, ui);
+        return;
+    }
+    let installed: Vec<&'static Library> = LIBRARIES.iter().filter(|l| icons::installed(l)).collect();
+    offer_downloads(app, ui, &installed);
     let Some(lib) = installed.iter().find(|l| l.id == c.library).or(installed.first()).copied() else {
         widgets::note(ui, tr("Download an icon library to search its icons and place them in your design."), t.text_secondary);
+        ui.data_mut(|d| d.insert_temp(choice_id, c));
         return;
     };
     c.library = lib.id;
@@ -133,6 +143,26 @@ pub fn show(app: &mut FigApp, ui: &mut Ui) {
     }
     drag_feedback(app, ui, &c);
     ui.data_mut(|d| d.insert_temp(choice_id, c));
+}
+
+/// Which icons the tab shows: the downloaded catalogues, or the design's and its libraries' sets.
+fn source_row(ui: &mut Ui, c: &mut Choice) {
+    let names = [tr("Catalogues"), tr("This design and libraries")];
+    let current = names[usize::from(c.design)];
+    ui.add_space(8.0);
+    ui.horizontal(|ui| {
+        ui.add_space(PAD);
+        let r = widgets::dropdown(ui, current, (ui.available_width() - PAD).max(40.0), None);
+        a11y::combo(&r, tr("Source"), current, a11y::menu_open(&r));
+        crate::right::menu_popup(&r).show(|ui| {
+            for (design, name) in [false, true].into_iter().zip(names) {
+                if crate::right::menu_item(ui, name, "") {
+                    c.design = design;
+                    ui.close();
+                }
+            }
+        });
+    });
 }
 
 /// Place icon `name` with `icons.insert`, at page point `at` or in the middle of the view.
@@ -340,6 +370,12 @@ fn variant_label(v: &str) -> &'static str {
         "bold" => tr("Bold"),
         "fill" => tr("Fill"),
         "duotone" => tr("Duotone"),
+        "outlined" => tr("Outlined"),
+        "outlined-fill" => tr("Outlined filled"),
+        "rounded" => tr("Rounded"),
+        "rounded-fill" => tr("Rounded filled"),
+        "sharp" => tr("Sharp"),
+        "sharp-fill" => tr("Sharp filled"),
         _ => tr("Regular"),
     }
 }
@@ -348,7 +384,7 @@ fn variant_label(v: &str) -> &'static str {
 fn controls(ui: &mut Ui, installed: &[&'static Library], lib: &Library, c: &mut Choice) {
     let w = ui.available_width();
     // The variant names are short; the library's name takes the rest.
-    let variant_w = 84.0;
+    let variant_w = if lib.variants.iter().any(|v| v.contains("fill-") || v.ends_with("-fill")) { 120.0 } else { 84.0 };
     let library_w = (w - PAD * 2.0 - 8.0 - variant_w).max(40.0);
     ui.add_space(8.0);
     ui.horizontal(|ui| {
@@ -546,45 +582,14 @@ fn tiles(ui: &mut Ui, lib: &'static Library, c: &Choice) -> Option<Act> {
     act
 }
 
-/// While an icon is dragged: a ghost at the pointer and, over the canvas, the frame or auto layout
-/// slot it would drop into. Releasing over the canvas places it there; Escape cancels.
+/// Place the dragged icon where it is released over the canvas; Escape cancels.
 fn drag_feedback(app: &mut FigApp, ui: &mut Ui, c: &Choice) {
     let Some(drag) = ui.data(|d| d.get_temp::<IconDrag>(drag_id())) else { return };
-    let (pointer, released, escaped) = ui.input(|i| (i.pointer.hover_pos(), i.pointer.any_released(), i.key_pressed(Key::Escape)));
-    let at = pointer.filter(|p| app.canvas.rect.contains(*p)).map(|p| app.to_page(p));
-    let page = app.session.ds().map(|d| d.page).ok();
-    let slot = match (at, page, app.session.doc().ok()) {
-        (Some(pt), Some(page), Some(doc)) => Some(reissbrett_engine::drop::slot(doc, page, pt)),
-        _ => None,
-    };
-    let ov = &mut app.session.tool.overlay;
-    ov.drop_target = slot.as_ref().and_then(|s| (Some(s.parent) != page).then_some(s.parent));
-    ov.insert_line = slot.as_ref().and_then(|s| s.line);
-    if let Some(p) = pointer {
-        ghost(ui, p, drag.tex.as_ref());
-    }
-    if released || escaped {
+    if let Some(end) = crate::icon_sets_panel::follow_drag(app, ui, drag.tex.as_ref()) {
         ui.data_mut(|d| d.remove::<IconDrag>(drag_id()));
-        let ov = &mut app.session.tool.overlay;
-        ov.drop_target = None;
-        ov.insert_line = None;
-        if let (true, false, Some(pt)) = (released, escaped, at) {
-            place(app, drag.library, &drag.variant, &drag.name, c, Some((pt.x, pt.y)));
+        if let Some((x, y)) = end {
+            place(app, drag.library, &drag.variant, &drag.name, c, Some((x, y)));
         }
-    }
-    ui.ctx().request_repaint();
-}
-
-/// The dragged icon on the tooltip layer, at the pointer.
-fn ghost(ui: &Ui, p: Pos2, tex: Option<&egui::TextureHandle>) {
-    let t = Tokens::get(ui.ctx());
-    let painter = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Tooltip, Id::unique("icon_ghost")));
-    let r = Rect::from_center_size(p, vec2(TILE, TILE));
-    painter.rect_filled(r, CornerRadius::same(6), t.panel.gamma_multiply(0.9));
-    painter.rect_stroke(r, CornerRadius::same(6), Stroke::new(1.0, t.accent), egui::StrokeKind::Inside);
-    if let Some(tex) = tex {
-        let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
-        painter.image(tex.id(), Rect::from_center_size(r.center(), Vec2::splat(GLYPH)), uv, Color32::WHITE.gamma_multiply(0.85));
     }
 }
 

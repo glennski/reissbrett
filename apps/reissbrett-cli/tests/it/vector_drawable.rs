@@ -31,7 +31,7 @@ fn xml_export_writes_a_drawable_and_prints_its_notes() {
     let dir = d.join("out");
     let out = bin().arg("export").arg(&file).arg("-o").arg(&dir).args(["--format", "xml", "--vd-compat", "ignore"]).output().unwrap();
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
-    assert!(dir.join("Dot.xml").exists());
+    assert!(dir.join("dot.xml").exists());
     assert!(!String::from_utf8_lossy(&out.stderr).contains("note:"));
 
     let out = bin().arg("export").arg(&file).arg("-o").arg(&xml).args(["--vd-compat", "sloppy"]).output().unwrap();

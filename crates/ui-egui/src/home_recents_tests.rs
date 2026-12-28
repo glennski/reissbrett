@@ -151,7 +151,8 @@ fn files(name: &str) -> (PathBuf, Vec<String>) {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let doc = |rgb: f32| {
-        let mut d = reissbrett_doc::Document::new("File");
+        // Never titled: the cards go by the file names.
+        let mut d = reissbrett_doc::Document::new("Untitled");
         let p = d.first_page().unwrap();
         if let Some(reissbrett_doc::NodeKind::Page { background, .. }) = d.node_mut(p).map(|n| &mut n.kind) {
             *background = reissbrett_color::Color { r: rgb, g: rgb, b: rgb, a: 1.0 };
@@ -571,4 +572,19 @@ fn files_deleted_while_in_view_show_as_gone() {
     h.frame(vec![egui::Event::WindowFocused(true)]);
     // Well under the regular interval, so only the focus can have caused it.
     assert!(wait_n(&mut h, "art", false, 30), "read again on getting the focus back");
+}
+
+#[test]
+fn a_card_goes_by_the_file_s_title_not_the_name_made_from_it() {
+    let (dir, _) = files("titled");
+    let path = dir.join("uebung-groesse-1.figcraft");
+    let doc = reissbrett_doc::Document::new("Übung & Größe 1");
+    std::fs::write(&path, reissbrett_format::save_bytes(&doc, None).unwrap()).unwrap();
+    let mut s = Session::empty();
+    s.prefs.recent_files = vec![path.to_string_lossy().into_owned()];
+    s.prefs.getting_started_dismissed = true;
+    let mut u = Ui::new(s);
+    u.app.ui.home = true;
+    settle(&mut u);
+    assert_eq!(recents(&u)["files"][0]["name"], "Übung & Größe 1");
 }

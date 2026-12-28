@@ -271,7 +271,7 @@ fn strict_refuses_to_write_what_would_leave_content_out() {
     let drawables = path("clean-drawables");
     let got = invoke(["export", clean.as_str(), "-o", drawables.as_str(), "--format", "xml", "--strict"]);
     assert_eq!(got.code, 0, "{}", got.err);
-    assert!(std::path::Path::new(&drawables).join("F.xml").exists(), "{}", got.out);
+    assert!(std::path::Path::new(&drawables).join("f.xml").exists(), "{}", got.out);
     std::fs::write(
         &script,
         r##"[{"command": "shape.rectangle", "params": {"x": 0, "y": 0, "width": 24, "height": 24, "name": "Dot", "props": {"fill": "#ff0000", "effects": [{"type": "dropShadow"}]}}}]"##,

@@ -158,9 +158,10 @@ fn the_account_s_files_are_listed_made_opened_renamed_and_deleted_natively_and_t
     let meta = copies.get(&sc, &id, Part::Meta).expect("its description");
     assert!(!String::from_utf8_lossy(&data).contains("fct_") && !String::from_utf8_lossy(&meta).contains("fcr_"));
     assert_eq!(copies.files(&sc), std::slice::from_ref(&id));
-    // Renamed in the list; the document inside keeps its own name.
+    // Renamed in the list: the open document takes the name as its title (a file has one name).
     ex(&mut s, "account.files.rename", json!({"id": id, "name": "Brand 2"}));
     assert_eq!(files(&mut s)[0]["name"], "Brand 2");
+    until(&mut s, "the open document retitled", |s| s.doc().unwrap().name == "Brand 2");
     // Another computer of the same account sees the file and what is in it.
     let laptop = Computer::new(&dir, "laptop");
     let mut b = laptop.start();
@@ -171,6 +172,11 @@ fn the_account_s_files_are_listed_made_opened_renamed_and_deleted_natively_and_t
     ex(&mut b, "account.files.open", json!({"id": id}));
     until(&mut b, "the file at the laptop", settled);
     assert_eq!(names(&b), ["Logo"]);
+    assert_eq!(b.doc().unwrap().name, "Brand 2");
+    // Renamed in the document: the list follows, with the title as typed.
+    ex(&mut b, "file.rename", json!({"name": "Übung & Größe 1"}));
+    pump(&mut [&mut s, &mut b], "the title at the other computer", |all| all[0].doc().unwrap().name == "Übung & Größe 1");
+    assert_eq!(files(&mut s)[0]["name"], "Übung & Größe 1");
     // Deleting it on one computer takes it from the other's list, and the copy with it.
     ex(&mut s, "account.files.delete", json!({"id": id}));
     assert!(files(&mut s).is_empty());

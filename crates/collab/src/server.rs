@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use reissbrett_doc::{Document, ImageData, NodeId};
 use serde::{Deserialize, Serialize};
 
-use crate::change::{Change, Entry, Family, Prop, Target};
+use crate::change::{Change, DocProp, Entry, Family, Json, Prop, Target};
 use crate::message::{
     Accepted, Access, BranchEvent, BranchReq, BranchStatus, CatchUp, ClientMsg, Hello, ImageBytes, ImageRef, MAX_IMAGES_PER_REQUEST,
     MAX_SHARED_BRANCHES, PROTOCOL, Peer, Presence, Processed, Resume, ServerMsg, SharedBranch, Signal, chunk_limit, is_agent_client, reads_branches,
@@ -333,7 +333,10 @@ impl Server {
                     self.resync = true;
                 }
                 self.accept(acc.author, self.seq, &acc.changes)?;
-                self.issued.entry(acc.author).or_default().note(acc.batch_id, false);
+                // Author 0 is the server itself ([`Self::retitle`]): no client to resume.
+                if acc.author != 0 {
+                    self.issued.entry(acc.author).or_default().note(acc.batch_id, false);
+                }
                 self.next_client = self.next_client.max(acc.author.saturating_add(1));
                 self.remember(acc);
                 Ok(())
@@ -616,6 +619,24 @@ impl Server {
             Some(_) => vec![Outgoing::Others(id, ServerMsg::PeerLeft { client_id: id })],
             None => Vec::new(),
         }
+    }
+
+    /// Give the document the title `name`, as the server itself (author 0, which is no client's
+    /// id): the file was renamed outside the document. Connected peers get it like any accepted
+    /// batch; nothing changes when it has that title already.
+    pub fn retitle(&mut self, name: &str) -> Vec<Outgoing> {
+        if self.state.document().name == name {
+            return Vec::new();
+        }
+        let Ok(value) = Json::of(name) else { return Vec::new() };
+        let changes = vec![Change::SetDoc { prop: DocProp::Name, value }];
+        if self.accept(0, self.seq, &changes).is_err() {
+            return Vec::new();
+        }
+        let acc = Accepted { seq: self.seq, author: 0, batch_id: 0, changes };
+        self.remember(acc.clone());
+        self.note(Journal::Accepted(acc.clone()));
+        self.relay_changes(acc)
     }
 
     /// A message from client `from` (which has joined).

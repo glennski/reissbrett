@@ -50,8 +50,12 @@ pub struct Library {
 
 const PHOSPHOR_WEIGHTS: [&str; 6] = ["regular", "thin", "light", "bold", "fill", "duotone"];
 
+/// Material Symbols: the style and FILL axes as variants; the package has weight 400, grade 0 and
+/// optical size 48 only.
+const MATERIAL_VARIANTS: [&str; 6] = ["outlined", "outlined-fill", "rounded", "rounded-fill", "sharp", "sharp-fill"];
+
 /// The libraries the Icons tab offers.
-pub const LIBRARIES: [Library; 2] = [
+pub const LIBRARIES: [Library; 3] = [
     Library {
         id: "phosphor",
         name: "Phosphor Icons",
@@ -78,6 +82,19 @@ pub const LIBRARIES: [Library; 2] = [
         sha256: "7b5960145e1ab14a49a117f96a9e5a54a94fdf07f21e302d9e4f88d73dd19f9c",
         place: place_bootstrap,
     },
+    Library {
+        id: "material",
+        name: "Material Symbols",
+        licence: "Apache-2.0",
+        credit: "Google",
+        homepage: "https://fonts.google.com/icons",
+        version: "0.51.0",
+        variants: &MATERIAL_VARIANTS,
+        url: "https://registry.npmjs.org/@material-symbols/svg-400/-/svg-400-0.51.0.tgz",
+        size: 1_941_546,
+        sha256: "1309760a7a0593dc74b054aefa33e016839a6f6b07849741d269734631db93d7",
+        place: place_material,
+    },
 ];
 
 impl Library {
@@ -100,6 +117,16 @@ fn place_bootstrap(path: &str) -> Option<String> {
     let stem = path.strip_prefix("package/icons/")?.strip_suffix(".svg")?;
     let (variant, name) = stem.strip_suffix("-fill").map_or(("regular", stem), |base| ("fill", base));
     is_name(name).then(|| format!("{variant}/{name}.svg"))
+}
+
+/// `package/<style>/<name>.svg`; `<name>-fill.svg` is the style's filled variant. Its names have
+/// `_` where the others have `-`.
+fn place_material(path: &str) -> Option<String> {
+    let (style, file) = path.strip_prefix("package/")?.split_once('/')?;
+    let stem = file.strip_suffix(".svg")?;
+    let (variant, name) = stem.strip_suffix("-fill").map_or_else(|| (style.to_string(), stem), |base| (format!("{style}-fill"), base));
+    let name = name.replace('_', "-");
+    (MATERIAL_VARIANTS.contains(&variant.as_str()) && is_name(&name)).then(|| format!("{variant}/{name}.svg"))
 }
 
 /// An icon name as the libraries spell them; nothing else reaches a path.
@@ -293,7 +320,13 @@ pub fn svg(lib: &Library, variant: &str, name: &str, color: Color) -> std::resul
     let path = dir().ok_or("this system has no folder for app data")?.join(lib.id).join(variant).join(format!("{name}.svg"));
     let bytes = fa::app_owned(|| fa::read_capped(&path, MAX_SVG)).map_err(|_| format!("{} has no icon `{name}` in {variant}", lib.name))?;
     let text = String::from_utf8(bytes).map_err(|_| format!("{}'s icon `{name}` isn't text", lib.name))?;
-    Ok(text.replace("currentColor", &color.to_css_hex()))
+    let hex = color.to_css_hex();
+    Ok(if text.contains("currentColor") {
+        text.replace("currentColor", &hex)
+    } else {
+        // Material Symbols name no colour: the root's fill is inherited by every path.
+        text.replacen("<svg ", &format!("<svg fill=\"{hex}\" "), 1)
+    })
 }
 
 /// Icon `name` drawn in `color`, alone in a document of its own (the Icons tab's tiles).
@@ -602,7 +635,7 @@ pub fn specs() -> Vec<CommandSpec> {
         spec!(
             "icons.libraries",
             "Icon libraries",
-            "{}  the icon libraries (Phosphor Icons, Bootstrap Icons) with their licence and credit, whether each is downloaded, which version, whether it is the one this build pins, and whether downloading is turned on → {allowed, libraries: [{id, name, licence, credit, homepage, variants, version, bytes, installed, installedVersion?, upToDate?, state?: downloading|failed, done?, total?, error?}]}",
+            "{}  the icon libraries (Phosphor Icons, Bootstrap Icons, Material Symbols) with their licence and credit, whether each is downloaded, which version, whether it is the one this build pins, and whether downloading is turned on → {allowed, libraries: [{id, name, licence, credit, homepage, variants, version, bytes, installed, installedVersion?, upToDate?, state?: downloading|failed, done?, total?, error?}]}",
             false,
             |_, _| Ok(json!({"allowed": downloads_allowed(), "libraries": LIBRARIES.iter().map(state_json).collect::<Vec<_>>()}))
         ),
@@ -637,7 +670,7 @@ pub fn specs() -> Vec<CommandSpec> {
         spec!(
             "icons.insert",
             "Insert icon",
-            "{library, name, variant? (Phosphor: regular|thin|light|bold|fill|duotone; Bootstrap: regular|fill), size? (px, 1–4096, default 24), color? (hex or CSS name, default black), x?, y? (its centre; default: the middle of the view)}  places a downloaded icon as a frame of vector layers on the current page, in the frame or auto layout slot under the point, and selects it → {id, parent}",
+            "{library, name, variant? (Phosphor: regular|thin|light|bold|fill|duotone; Bootstrap: regular|fill; Material: outlined|rounded|sharp, each also -fill), size? (px, 1–4096, default 24), color? (hex or CSS name, default black), x?, y? (its centre; default: the middle of the view)}  places a downloaded icon as a frame of vector layers on the current page, in the frame or auto layout slot under the point, and selects it → {id, parent}",
             true,
             insert
         ),

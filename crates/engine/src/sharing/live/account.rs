@@ -421,7 +421,7 @@ fn files_specs() -> Vec<CommandSpec> {
         spec!(
             "account.files.rename",
             "Rename file in your account",
-            "{id, name} → {id, name}: renames the file in the account's list (the document inside keeps its own name)",
+            "{id, name} → {id, name}: renames the file: the account's list and the document's title are one name (an open document takes it within a few seconds)",
             false,
             rename
         ),

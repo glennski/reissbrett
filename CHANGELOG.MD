@@ -21,12 +21,34 @@
 - **A Periscope example plugin** that lists a server's projects and tickets in a docked panel, and a
   quickstart for your own plugins in the plugin guide. It has been run against a test server only
   and expects the small read API described there. (RSB-40)
+- **Look in the libraries first.** `component.search` finds the components and variant sets of the
+  enabled libraries and of this file by name, description or variant values, says which to place,
+  and names the page a new one belongs on. `component.create` warns when another component has the
+  name. RSB-69
+- Components, variant sets, variants and instances say where they come from (`provenance`: local or
+  library, key, version, update or offline status) in `get_node`, `inspect_document`,
+  `component.list`, `design_context`, `dev_component` and after placing or importing one. RSB-69
+- `rename_file` in the MCP server sets a file's title. RSB-37
+- **Your own icon sets.** `icons.import` turns SVG files into linked vector components (safe:
+  nothing they reference is loaded or run), a library publishes them, and the Icons tab's new "This
+  design and libraries" source searches, previews and places them by click or drag; `icons.sets`
+  lists them for agents. RSB-67
+- **Material Symbols** (Apache-2.0) in the icon catalogues: outlined, rounded and sharp, each also
+  filled, downloaded on request like the others. RSB-67
 
 ### Changed
 - The editor window has its own layout and surface system on top of egui: the rail, the side panels, the motion timeline and the canvas are placed from one calculation, and the panels, toolbar, dialogs and menus share one glass material, which is opaque where there is no blurred canvas behind it. See [UI architecture](docs/ui-architecture.md). (RSB-38)
 - The interface moves in one way: menus, popovers and pickers grow out of what opened them, dialogs and tooltips come and go softly, side panels slide in from the window's edge, and hover, press and selection share one set of short timings. Nothing takes longer than a quarter of a second or bounces, closing does not delay the next click, and reduced motion turns it all off. (RSB-56)
 
 - Downloading a font now asks first, once per file and source: the dialog names the source and the servers it connects to, and Cancel fetches nothing. It replaces the one switch that allowed downloads everywhere. Preferences ▸ Privacy lists the permissions and revokes them; downloaded fonts stay. Agents can list and revoke permissions (`font.consents`, `font.revokeConsent`) but not give one (RSB-66).
+- **One name per file.** On a server, renaming a file in the list retitles its document, and
+  renaming the document renames the file in the list, for everyone who can edit it. Files whose two
+  names differ already keep both until the next rename. RSB-37
+- Exported, downloaded and suggested file names are lowercase, with `ae oe ue ss` for umlauts and
+  `ß` and `-` for spaces and punctuation; a taken name gets `-2`. The command line's exports name
+  files the same way, so scripts that expect `Home.png` now get `home.png`. RSB-37
+- Saving under such a name keeps the title as typed, and the home screen shows it. RSB-37
+- `file.rename` refuses a blank title and returns the title. RSB-37
 
 ### Fixed
 - The plugin guide named the wrong module to import host functions from (`figcraft` is right) and

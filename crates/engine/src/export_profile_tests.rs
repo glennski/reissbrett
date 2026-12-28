@@ -155,7 +155,7 @@ fn same_as_file_follows_the_document_and_a_choice_stays() {
         v["files"].as_array().unwrap().iter().map(|f| (f["name"].as_str().unwrap().to_string(), has_chunk(&bytes(f), b"iCCP", None))).collect()
     };
     let names = |icc: [bool; 3]| -> Vec<(String, bool)> {
-        ["Red.png", "Red-srgb.png", "Red-p3.png"].into_iter().zip(icc).map(|(n, i)| (n.to_string(), i)).collect()
+        ["red.png", "red-srgb.png", "red-p3.png"].into_iter().zip(icc).map(|(n, i)| (n.to_string(), i)).collect()
     };
     assert_eq!(files(&mut s), names([false, false, true]));
     s.execute("file.colorProfile", &json!({"profile": "displayP3"})).unwrap();

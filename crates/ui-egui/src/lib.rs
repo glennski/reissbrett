@@ -516,6 +516,7 @@ pub use panels::dev_compare;
 pub use panels::dev_mode;
 pub use panels::export_panel;
 pub use panels::frame_presets;
+pub use panels::icon_sets_panel;
 #[cfg(not(target_arch = "wasm32"))]
 pub use panels::icons_panel;
 pub use panels::layers;

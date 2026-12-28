@@ -44,8 +44,8 @@ fn pdf_export_one_page_per_frame() {
     // `--format pdf` into a directory: a file per frame; `--node`: that layer alone.
     let dir = d.join("out");
     assert!(bin().arg("export").arg(&file).arg("-o").arg(&dir).args(["--format", "pdf"]).status().unwrap().success());
-    assert_eq!(pages(&std::fs::read(dir.join("A.pdf")).unwrap()), 1);
-    assert!(dir.join("B.pdf").exists());
+    assert_eq!(pages(&std::fs::read(dir.join("a.pdf")).unwrap()), 1);
+    assert!(dir.join("b.pdf").exists());
     let one = d.join("b.pdf");
     assert!(bin().arg("export").arg(&file).arg("-o").arg(&one).args(["--node", "B"]).status().unwrap().success());
     assert!(String::from_utf8_lossy(&std::fs::read(&one).unwrap()).contains("/MediaBox[0 0 30 40]"));

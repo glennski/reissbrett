@@ -59,7 +59,7 @@ pub fn specs() -> Vec<CommandSpec> {
         spec!(
             "component.create",
             "Create component",
-            "{ids?}  (one frame/group becomes a component; several layers are wrapped in one)",
+            "{ids?}  (one frame/group becomes a component; several layers are wrapped in one) → {id, similar? [{origin, library?, key? | id?, name, match}], warnings?}: similar names a library or local component already offered — look first (component.search)",
             true,
             create
         ),
@@ -108,7 +108,7 @@ pub fn specs() -> Vec<CommandSpec> {
             let i = create_instance(doc, c, parent, x, y)?;
             crate::library::count_inserted(doc, &[i]);
             s.set_selection(vec![i]);
-            Ok(json!({"id": i}))
+            Ok(json!({"id": i, "provenance": provenance(s, i)}))
         }),
         spec!(
             "instance.place",
@@ -287,11 +287,19 @@ pub fn specs() -> Vec<CommandSpec> {
             Ok(describe_props(s.doc()?, i))
         }),
         spec!(
+            "component.search",
+            "Search components",
+            "{query? (words of the name, description, folder, property names and values: a role such as \"primary button\"), properties? {name: value or null}, library? (an enabled library's id or name, or \"local\"), limit? (1–100, default 20 each)}  look here before building anything: → {activePage, libraries [{id, name, status: ready|offline|unavailable|notChecked|waiting}], library [published components of the enabled libraries: {library, key, name, kind, version, properties?, variants? [{key, variant}], imported? {component, status}}], local [this file's own: {id, origin, published, page, properties?, variants?}], next}",
+            false,
+            |s, p| crate::provenance::search(s, p)
+        ),
+        spec!(
             "component.list",
             "List components",
-            "{} → [{id, name, type, page, instances, folder (the Assets panel's folders: page, frames, slash names), label, library?}]",
+            "{} → [{id, name, type, page, instances, folder (the Assets panel's folders: page, frames, slash names), label, library?, provenance {origin: local|library|unknown, kind: component|componentSet|variant, set?, variant?, published? (local: offered by this file's library), library?, key?, version?, latestVersion?, status?: current|updateAvailable|removedFromLibrary|notEnabled|unavailable|notChecked|waiting, readOnly?, description?}}]",
             false,
             |s, _| {
+                let sources = crate::provenance::sources(s);
                 let doc = s.doc()?;
                 Ok(Value::Array(
                 doc.nodes()
@@ -299,6 +307,7 @@ pub fn specs() -> Vec<CommandSpec> {
                     .map(|n| {
                         let (folder, label) = crate::library::asset_folder(doc, n.id);
                         let mut v = json!({"id": n.id, "name": n.name, "type": n.kind.type_name(), "page": doc.page_of(n.id), "instances": instances_of(doc, n.id).len(), "folder": folder, "label": label});
+                        v["provenance"] = crate::provenance::of(doc, Some(&sources), n.id);
                         if let Some(lib) = crate::library::library_of(doc, n.id) {
                             v["library"] = json!(lib);
                             v["page"] = Value::Null;
@@ -368,7 +377,13 @@ pub(crate) fn place(s: &mut Session, p: &Value) -> Result<Value> {
     let i = crate::components::create_instance_at(doc, c, slot.parent, local.x, local.y, slot.index)?;
     crate::library::count_inserted(doc, &[i]);
     s.set_selection(vec![i]);
-    Ok(json!({"id": i, "parent": slot.parent}))
+    Ok(json!({"id": i, "parent": slot.parent, "provenance": provenance(s, i)}))
+}
+
+/// Where `id` comes from, with its library's update status.
+pub(crate) fn provenance(s: &mut Session, id: NodeId) -> Value {
+    let sources = crate::provenance::sources(s);
+    s.doc().map_or(Value::Null, |doc| crate::provenance::of(doc, Some(&sources), id))
 }
 
 /// A component to instantiate: the component itself, or a set's default (top-left) variant.
@@ -419,7 +434,9 @@ fn create(s: &mut Session, p: &Value) -> Result<Value> {
         n.blend = reissbrett_color::BlendMode::PassThrough;
     }
     s.set_selection(vec![target]);
-    Ok(json!({"id": target}))
+    let mut out = json!({"id": target});
+    crate::provenance::warn_similar(s, target, &mut out);
+    Ok(out)
 }
 
 /// The name a new component set takes from its first variant: the path before the last '/'

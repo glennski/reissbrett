@@ -35,11 +35,14 @@ fn tgz(files: &[(&str, &str)]) -> Vec<u8> {
 
 #[test]
 fn archive_paths_map_to_variants_and_names_and_nothing_else_gets_out() {
-    let [phosphor, bootstrap] = &LIBRARIES;
+    let [phosphor, bootstrap, material] = &LIBRARIES;
     assert_eq!((phosphor.place)("package/assets/regular/star.svg").as_deref(), Some("regular/star.svg"));
     assert_eq!((phosphor.place)("package/assets/bold/star-four-bold.svg").as_deref(), Some("bold/star-four.svg"));
     assert_eq!((bootstrap.place)("package/icons/heart.svg").as_deref(), Some("regular/heart.svg"));
     assert_eq!((bootstrap.place)("package/icons/heart-fill.svg").as_deref(), Some("fill/heart.svg"));
+    assert_eq!((material.place)("package/rounded/arrow_back-fill.svg").as_deref(), Some("rounded-fill/arrow-back.svg"));
+    assert_eq!((material.place)("package/outlined/home.svg").as_deref(), Some("outlined/home.svg"));
+    assert_eq!((material.place)("package/twotone/home.svg").or((material.place)("package/package.json")), None);
     for outside in [
         "package/assets/bold/../../evil-bold.svg",
         "package/assets/heavy/star-heavy.svg",

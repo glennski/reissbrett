@@ -401,11 +401,12 @@ pub(crate) fn styles_json(doc: &Document, ids: &BTreeSet<String>, missing: &mut 
 }
 
 /// The components and sets the tree uses: their properties, variants and code.
-pub(crate) fn components_json(doc: &Document, ids: &BTreeSet<NodeId>) -> Value {
+pub(crate) fn components_json(doc: &Document, sources: &crate::provenance::Sources, ids: &BTreeSet<NodeId>) -> Value {
     let mut out = Map::new();
     for id in ids {
         let Some(n) = doc.node(*id) else { continue };
         let mut v = json!({"name": n.name, "type": n.kind.type_name(), "properties": describe_props(doc, *id)["properties"]});
+        v["provenance"] = crate::provenance::of(doc, Some(sources), *id);
         if let NodeKind::Component { description, .. } = &n.kind
             && !description.is_empty()
         {
@@ -510,6 +511,7 @@ fn design_context(s: &mut Session, p: &Value) -> Result<Value> {
     let depth = limit_param(p, "depth", DEFAULT_DEPTH, MAX_DEPTH)?;
     let cap = limit_param(p, "maxNodes", DEFAULT_NODES, MAX_NODES)?.max(1);
     let (want, modes, aliases) = want(p)?;
+    let sources = crate::provenance::sources(s);
     let doc = s.doc()?;
     let mut used = Used::default();
     let mut nodes = Vec::new();
@@ -555,7 +557,7 @@ fn design_context(s: &mut Session, p: &Value) -> Result<Value> {
         variables_json(doc, &joined, &mut missing)
     };
     let styles = styles_json(doc, &used.styles, &mut missing);
-    let components = components_json(doc, &used.components);
+    let components = components_json(doc, &sources, &used.components);
     let fonts = fonts(&used.fonts);
     // The page the layers are on (the first of them), not the page the workspace shows.
     let page_id = ids.first().and_then(|i| doc.page_of(*i)).map_or_else(|| s.page(), Ok)?;

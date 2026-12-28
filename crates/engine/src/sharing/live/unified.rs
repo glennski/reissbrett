@@ -517,7 +517,7 @@ impl Session {
             jobs.push((snap.id, meta, Data { who: snap.who, base: Some(snap.base), local: snap.local }));
         }
         // Drafts that are open.
-        for d in self.live.unified.drafts.clone() {
+        for mut d in self.live.unified.drafts.clone() {
             let Some(ds) = d.uid.and_then(|u| self.docs.iter().find(|x| x.uid == u)) else { continue };
             let key = u64::MAX - d.uid.unwrap_or(0);
             let stamp = (ds.revision, 0, 0, true);
@@ -530,6 +530,13 @@ impl Session {
                 continue;
             }
             self.live.unified.written.insert(key, Written { stamp, at: if force { 0.0 } else { at } });
+            // The draft's name is its document's title (`file.rename` changes it).
+            if !ds.doc.name.is_empty() && ds.doc.name != d.name {
+                d.name = ds.doc.name.clone();
+                if let Some(x) = self.live.unified.drafts.iter_mut().find(|x| x.id == d.id) {
+                    x.name = d.name.clone();
+                }
+            }
             let old = self.live.unified.metas.get(&d.id).cloned().unwrap_or_default();
             let meta = Meta { version: replica::VERSION, name: d.name.clone(), draft: true, opened: now(), unsent: true, ..old };
             self.live.unified.metas.insert(d.id.clone(), meta.clone());
@@ -741,7 +748,12 @@ impl Session {
     pub(super) fn unified_rename_draft(&mut self, id: &str, name: &str) {
         let Some(d) = self.live.unified.drafts.iter_mut().find(|d| d.id == id) else { return };
         d.name = name.to_string();
-        let key = d.uid.map(|u| u64::MAX - u);
+        let uid = d.uid;
+        let key = uid.map(|u| u64::MAX - u);
+        // A file has one name: the open tab's title follows.
+        if let Some(ds) = self.docs.iter_mut().find(|x| Some(x.uid) == uid) {
+            ds.doc_mut().name = name.to_string();
+        }
         if let Some(m) = self.live.unified.metas.get_mut(id) {
             m.name = name.to_string();
         }

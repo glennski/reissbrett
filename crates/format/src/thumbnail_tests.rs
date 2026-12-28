@@ -201,7 +201,15 @@ fn previews_carry_the_first_pages_colour() {
     assert!(p.picture.is_some());
     // A file with nothing on it: its colour, no picture.
     let bytes = crate::save_bytes(&doc_on([0.9, 0.9, 0.9]), None).unwrap();
-    assert_eq!(archive_preview(Cursor::new(&bytes), 640), Preview { page: Some([0.9, 0.9, 0.9, 1.0]), picture: None, kind: Default::default() });
+    assert_eq!(
+        archive_preview(Cursor::new(&bytes), 640),
+        Preview { page: Some([0.9, 0.9, 0.9, 1.0]), title: Some("File".into()), ..Preview::default() }
+    );
+    // The home screen calls a file by its document's title.
+    let mut named = doc_on([0.9, 0.9, 0.9]);
+    named.name = "Über uns".into();
+    let bytes = crate::save_bytes(&named, None).unwrap();
+    assert_eq!(archive_preview(Cursor::new(&bytes), 640).title.as_deref(), Some("Über uns"));
     // A board says so (the home screen marks it).
     let mut board = doc_on([0.9, 0.9, 0.9]);
     board.kind = reissbrett_doc::FileKind::Board;

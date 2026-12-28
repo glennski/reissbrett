@@ -318,7 +318,7 @@ sessions are a **preview**. Before you share anything that matters, know what sh
   local storage. Clearing the site's data removes both.
 
 - **Icon libraries are downloaded only when you ask.** The Icons tab (desktop only) lists Phosphor
-  Icons and Bootstrap Icons, both MIT. Download (or Update) is the one thing that contacts the npm
+  Icons and Bootstrap Icons, both MIT, and Material Symbols, Apache-2.0. Download (or Update) is the one thing that contacts the npm
   registry, once per library, after your click; the archive is a pinned version checked against its
   size and sha256 before anything is unpacked, and it stays on your computer, so searching and placing
   icons work offline afterwards. Remove deletes a library again. No command, script or AI agent can

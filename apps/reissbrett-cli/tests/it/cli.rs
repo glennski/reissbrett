@@ -177,9 +177,9 @@ fn run_export_info_convert() {
 
     let dir = d.join("png");
     assert!(bin().arg("export").arg(&file).arg("-o").arg(&dir).args(["--scale", "2"]).status().unwrap().success());
-    let a = std::fs::read(dir.join("A.png")).unwrap();
+    let a = std::fs::read(dir.join("a.png")).unwrap();
     assert_eq!(&a[16..24], &[0, 0, 0, 200, 0, 0, 0, 100]);
-    assert!(dir.join("B.png").exists());
+    assert!(dir.join("b.png").exists());
 
     let svg = d.join("b.svg");
     assert!(bin().arg("export").arg(&file).arg("-o").arg(&svg).args(["--node", "B"]).status().unwrap().success());
@@ -200,8 +200,8 @@ fn run_export_info_convert() {
     std::fs::remove_dir_all(&d).ok();
 }
 
-/// `export` into a folder names the files as the app's export does (#1154): brackets, `+`, `&`,
-/// `%`, `#` and commas stay, what file systems refuse becomes `_`.
+/// `export` into a folder names the files as the app's export does (#1154): by the one rule for the
+/// technical name of a layer name (RSB-37).
 #[test]
 fn export_file_names_keep_what_the_app_keeps() {
     let d = tmp("names");
@@ -218,7 +218,7 @@ fn export_file_names_keep_what_the_app_keeps() {
     let dir = d.join("out");
     let out = bin().arg("export").arg(&file).arg("-o").arg(&dir).output().unwrap();
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
-    for want in ["Homepage - desktop (live + verbeteringen).png", "Q&A, 50% #1 [v2].png", "a_b_c_d_e.png"] {
+    for want in ["homepage-desktop-live-verbeteringen.png", "q-a-50-1-v2.png", "a-b-c-d-e.png"] {
         assert!(dir.join(want).is_file(), "{want} in {:?}", std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.file_name()).collect::<Vec<_>>());
     }
     std::fs::remove_dir_all(&d).ok();

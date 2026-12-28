@@ -27,12 +27,12 @@ fn save_downloads_the_reissbrett_file() {
     app.save();
     let got = got.lock().unwrap();
     let [(name, bytes)] = got.as_slice() else { panic!("one download, got {}", got.len()) };
-    assert_eq!(name, "Untitled.figcraft");
+    assert_eq!(name, "untitled.figcraft");
     let mut reopened = Session::new();
     let data = base64::engine::general_purpose::STANDARD.encode(bytes);
     reopened.execute("file.open", &json!({"data": data, "name": name})).unwrap();
     assert!(!app.session.ds().unwrap().is_dirty());
-    assert_eq!(toast(&app), "Saved Untitled.figcraft");
+    assert_eq!(toast(&app), "Saved untitled.figcraft");
 }
 
 #[test]
@@ -51,7 +51,7 @@ fn a_refused_download_says_so() {
     let (mut app, got, _) = browser(false);
     app.save_as_dialog();
     assert_eq!(got.lock().unwrap().len(), 1);
-    assert_eq!(toast(&app), "Couldn't download Untitled.figcraft");
+    assert_eq!(toast(&app), "Couldn't download untitled.figcraft");
     assert!(app.session.ds().unwrap().is_dirty(), "no file arrived: closing must still warn about the edits");
 }
 
@@ -65,8 +65,8 @@ fn several_layers_download_as_one_zip() {
     crate::export_panel::export_layers(&mut app, &[a, b], false);
     let got = got.lock().unwrap();
     let [(name, bytes)] = got.as_slice() else { panic!("one download, got {}", got.len()) };
-    assert_eq!(name, "Untitled.zip");
+    assert_eq!(name, "untitled.zip");
     assert!(bytes.starts_with(b"PK\x03\x04"));
-    assert!(bytes.windows(15).any(|w| w == b"Rectangle 2.png"), "both layers are in the zip");
+    assert!(bytes.windows(15).any(|w| w == b"rectangle-2.png"), "both layers are in the zip");
     assert_eq!(toast(&app), "Exported 2 files");
 }

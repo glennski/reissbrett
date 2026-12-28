@@ -64,7 +64,7 @@ fn save_copy_pick(app: &mut FigApp, kind: CopyKind) {
     let Ok(name) = app.session.doc().map(|d| d.name.clone()) else { return };
     let ext = if kind == CopyKind::Fig { "fig" } else { "figcraft" };
     let markdown = kind != CopyKind::Native && app.ui.context.markdown_copy;
-    app.pick_save(tr("Save a copy"), &format!("{name}.{ext}"), &[ext], move |app, p| {
+    app.pick_save(tr("Save a copy"), &format!("{}.{ext}", reissbrett_engine::cmd::file::slug_file_name(&name)), &[ext], move |app, p| {
         let mut params = json!({"path": p.to_string_lossy()});
         if kind == CopyKind::Compat {
             params["compat"] = json!(true);

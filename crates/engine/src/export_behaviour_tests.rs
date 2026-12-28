@@ -123,10 +123,10 @@ fn export_file_names_take_the_suffix_and_slashes_make_folders() {
     let r = ex(&mut s, "file.exportLayers", json!({"ids": [icon, close, sneaky]}));
     // (file, derivation)
     let rows: [(&str, &str); 6] = [
-        ("Icon.png", "a 1x setting without a suffix is the layer name"),
-        ("Icon@2x.png", "a new setting steps the scale up and fills in a matching @2x suffix"),
-        ("Icon-dark.svg", "the suffix goes after the layer name (docs silent on a prefix: there is none, names start with the layer name)"),
-        ("Icon 2.png", "docs silent: a name used twice gets a number"),
+        ("icon.png", "a 1x setting without a suffix is the layer name"),
+        ("icon@2x.png", "a new setting steps the scale up and fills in a matching @2x suffix"),
+        ("icon-dark.svg", "the suffix goes after the layer name (docs silent on a prefix: there is none, names start with the layer name)"),
+        ("icon-2.png", "docs silent: a name used twice gets a number"),
         ("icons/close.png", "a slash in a layer name exports into a folder of that name"),
         ("up/x.png", "docs silent: `.` and `..` segments are dropped, so a name never leaves the export folder"),
     ];
@@ -329,7 +329,7 @@ fn several_layers_and_frames_to_pdf() {
     ex(&mut s, "export.add", json!({"ids": [a, b]}));
     ex(&mut s, "export.add", json!({"ids": [b], "setting": {"size": "1x", "format": "svg"}}));
     let r = ex(&mut s, "file.exportLayers", json!({"ids": [a, b]}));
-    assert_eq!(file_names(&r), ["A.png", "B.png", "B.svg"], "several selected layers export one file per layer and setting");
+    assert_eq!(file_names(&r), ["a.png", "b.png", "b.svg"], "several selected layers export one file per layer and setting");
     // docs silent: one-off `file.export` of a selection draws the layers into one file covering them all.
     assert_eq!(png_size(&export(&mut s, json!({"ids": [a, b]}))), (120, 40), "docs silent: a one-off export of several layers is one image");
     // Export frames to PDF: one page per visible top-level frame, in reading order.

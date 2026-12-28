@@ -632,6 +632,7 @@ fn a_file_stamp_from_the_moment_it_was_read_does_not_prove_it_unchanged() {
         stamp: Some(Stamp { len: 10, modified: Some(modified), identity: None }),
         read_at: Some(read_at),
         result: Err("unused".into()),
+        stale: None,
     };
     // Written in the same coarse tick as the read: a same-length rewrite would keep this stamp.
     let fresh = entry(read_at);

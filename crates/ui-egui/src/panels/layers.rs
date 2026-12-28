@@ -288,6 +288,7 @@ pub fn left_panel(app: &mut FigApp, ui: &mut Ui) {
             let t = Tokens::get(ui.ctx());
             let note = tr("Icon libraries aren't available in the browser. They are downloaded to a folder on your computer; use the desktop app.");
             crate::widgets::note(ui, note, t.text_secondary);
+            crate::icon_sets_panel::show(app, ui);
         }
         LeftTab::Assets => crate::assets_panel::show(app, ui),
         LeftTab::Context => crate::context_panel::show(app, ui),

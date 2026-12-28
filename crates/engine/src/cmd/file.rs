@@ -32,7 +32,7 @@ pub(super) use export::export_setting;
 pub(super) use export::quality_param;
 pub use export::{
     ExportJob, backdrop_layers, copy_png, drawn_layers, export_area, export_bytes, export_bytes_with, export_jobs, export_scale, exportable_layers,
-    fig_bytes, frames_pdf, jobs_for, penpot_bytes, safe_file_name,
+    fig_bytes, frames_pdf, jobs_for, penpot_bytes, safe_file_name, slug_file_name,
 };
 use export::{export, export_frames_pdf, export_layers, pdf_bytes};
 use export_html::export_prototype_html;
@@ -217,11 +217,21 @@ pub fn specs() -> Vec<CommandSpec> {
                 Ok(json!({"index": s.active}))
             }
         ),
-        spec!("file.rename", "Rename file", "{name}", true, |s, p| {
-            let name = req_string("file.rename", p, "name")?;
-            s.doc_mut()?.name = name;
-            ok()
-        }),
+        spec!(
+            "file.rename",
+            "Rename file",
+            "{name} → {title}: the file's one title, kept as typed (exports and downloads derive their file names from it); a blank title is refused. No file on disk is renamed, no id changes",
+            true,
+            |s, p| {
+                let cmd = "file.rename";
+                let name = req_string(cmd, p, "name")?;
+                if name.trim().is_empty() || name.chars().any(char::is_control) {
+                    return Err(bad(cmd, "the title can't be blank or hold control characters"));
+                }
+                s.doc_mut()?.name = name.clone();
+                Ok(json!({"ok": true, "title": name}))
+            }
+        ),
         spec!(
             "file.colorProfile",
             "Color profile",

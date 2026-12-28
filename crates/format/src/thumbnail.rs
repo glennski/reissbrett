@@ -204,6 +204,8 @@ pub struct Preview {
     pub picture: Option<Thumbnail>,
     /// A design file or a board (`.fig` and `.sketch` files and images: design).
     pub kind: reissbrett_doc::FileKind,
+    /// The document's title, in a `.figcraft` file that has one.
+    pub title: Option<String>,
 }
 
 /// The [`Preview`] of the file at `path`, its picture at most `fit` pixels on its longer side.
@@ -232,7 +234,19 @@ pub fn archive_preview<R: Read + Seek>(archive: R, fit: u32) -> Preview {
         let meta = z.read("meta.json", MAX_META_BYTES).ok().flatten();
         (meta.as_deref().and_then(fig_page), reissbrett_doc::FileKind::Design)
     };
-    Preview { page, picture, kind }
+    let title = native.has_document.then(|| title(&mut z)).flatten();
+    Preview { page, picture, kind, title }
+}
+
+/// `name` of `document.json`, without control characters.
+fn title(z: &mut craft_figcraft_format::SeekArchive<impl Read + Seek>) -> Option<String> {
+    #[derive(serde::Deserialize)]
+    struct Head {
+        name: String,
+    }
+    let bytes = z.read("document.json", craft_figcraft_format::MAX_PREVIEW_DOCUMENT_BYTES).ok().flatten()?;
+    let name: String = serde_json::from_slice::<Head>(&bytes).ok()?.name.chars().filter(|c| !c.is_control()).take(256).collect();
+    Some(name.trim().to_string()).filter(|n| !n.is_empty())
 }
 
 /// The first page's background in a `.figcraft` `document.json`, and the file's kind.

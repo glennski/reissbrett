@@ -538,7 +538,11 @@ fn header(app: &mut FigApp, ui: &mut Ui, open: &mut bool) {
 pub(crate) fn export_dialog(app: &mut FigApp, format: &str) {
     // Design tokens files are named `.tokens.json`, as the DTCG format suggests.
     let (kind, ext) = if format == "dtcg" { ("tokens", "json") } else { ("variables", format) };
-    let name = app.session.doc().map(|d| format!("{}.{kind}.{ext}", d.name)).unwrap_or_else(|_| format!("{kind}.{ext}"));
+    let name = app
+        .session
+        .doc()
+        .map(|d| format!("{}.{kind}.{ext}", reissbrett_engine::cmd::file::slug_file_name(&d.name)))
+        .unwrap_or_else(|_| format!("{kind}.{ext}"));
     if app.services.downloads() {
         let Some(r) = app.run("variable.export", json!({"format": format})) else { return };
         let text = r["text"].as_str().unwrap_or_default();

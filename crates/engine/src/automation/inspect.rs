@@ -89,6 +89,7 @@ pub const NODE_KEYS: &[&str] = &[
     "pluginData",
     "pointCount",
     "propertyReferences",
+    "provenance",
     "rotation",
     "sectionContentsHidden",
     "segments",
@@ -572,17 +573,22 @@ fn kind_props(doc: &Document, n: &Node, o: &mut serde_json::Map<String, Value>, 
         NodeKind::Instance { component, props } => {
             insert_prop(o, options, "mainComponent", || json!(component));
             insert_prop(o, options, "mainComponentName", || json!(doc.node(*component).map(|c| c.name.clone())));
+            insert_prop(o, options, "provenance", || crate::provenance::brief(doc, n.id));
             if !props.is_empty() {
                 insert_prop(o, options, "componentProperties", || json!(props));
             }
         }
         NodeKind::Component { description, props, .. } => {
+            insert_prop(o, options, "provenance", || crate::provenance::brief(doc, n.id));
             if !description.is_empty() {
                 insert_prop(o, options, "description", || json!(description));
             }
             if !props.is_empty() {
                 insert_prop(o, options, "componentPropertyDefinitions", || serde_json::to_value(props).unwrap_or(Value::Null));
             }
+        }
+        NodeKind::ComponentSet { .. } => {
+            insert_prop(o, options, "provenance", || crate::provenance::brief(doc, n.id));
         }
         NodeKind::Vector { network } => {
             insert_prop(o, options, "vertices", || json!(network.vertices.len()));

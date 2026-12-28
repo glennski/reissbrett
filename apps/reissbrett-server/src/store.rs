@@ -224,6 +224,9 @@ struct Meta {
     /// Invitations by email address that no account has accepted yet (`access.rs`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     invites: Vec<access::Invitation>,
+    /// Renamed in the list: the document takes `name` as its title when it is next open.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    retitle: bool,
 }
 
 impl Meta {
@@ -299,6 +302,11 @@ fn is_branch_journal(j: &reissbrett_collab::Journal) -> bool {
             | reissbrett_collab::Journal::BranchUpdateFromMain { .. }
             | reissbrett_collab::Journal::BranchState { .. }
     )
+}
+
+fn is_title_journal(j: &reissbrett_collab::Journal) -> bool {
+    use reissbrett_collab::{Change, DocProp};
+    matches!(j, reissbrett_collab::Journal::Accepted(a) if a.changes.iter().any(|c| matches!(c, Change::SetDoc { prop: DocProp::Name, .. })))
 }
 
 struct Entry {

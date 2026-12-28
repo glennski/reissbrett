@@ -307,7 +307,7 @@ pub struct ExportJob {
 }
 
 /// The files exporting `ids` with their export settings makes, with unique names (repeats get
-/// " 2", " 3"…). Layers without settings make none.
+/// "-2", "-3"…). Layers without settings make none.
 pub fn export_jobs(doc: &Document, ids: &[NodeId]) -> Vec<ExportJob> {
     jobs_for(ids.iter().filter_map(|i| Some((*i, doc.node(*i)?.exports.clone()))), doc)
 }
@@ -323,10 +323,10 @@ pub fn jobs_for(items: impl IntoIterator<Item = (NodeId, Vec<ExportSetting>)>, d
             if out.len() >= MAX_EXPORT_FILES {
                 return out;
             }
-            let stem = crate::file_access::escape_device_names(&format!("{base}{}", safe_file_name(&e.file_suffix())));
+            let stem = crate::file_access::escape_device_names(&format!("{base}{}", safe_file_name(&e.file_suffix()).to_lowercase()));
             let ext = e.format.ext();
             let file =
-                (1..).map(|k| if k == 1 { format!("{stem}.{ext}") } else { format!("{stem} {k}.{ext}") }).find(|f| used.insert(f.to_lowercase()));
+                (1..).map(|k| if k == 1 { format!("{stem}.{ext}") } else { format!("{stem}-{k}.{ext}") }).find(|f| used.insert(f.to_lowercase()));
             if let Some(file) = file {
                 out.push(ExportJob { id, setting: e, file });
             }
@@ -335,12 +335,56 @@ pub fn jobs_for(items: impl IntoIterator<Item = (NodeId, Vec<ExportSetting>)>, d
     out
 }
 
-/// The file path a layer name exports to, without extension: each `/` makes a folder; `.` and
-/// `..` segments are dropped, so it stays inside the export folder.
+/// The file path a layer name exports to, without extension: each `/` makes a folder, and every
+/// part is named as [`slug_file_name`] names a file. `.` and `..` parts name nothing and are
+/// dropped, so it stays inside the export folder.
 fn export_path(name: &str) -> String {
-    let parts: Vec<String> =
-        name.split('/').map(|seg| safe_file_name(seg).trim().trim_end_matches('.').to_string()).filter(|seg| !seg.is_empty()).take(32).collect();
-    if parts.is_empty() { "Untitled".into() } else { parts.join("/") }
+    let parts: Vec<String> = name.split('/').map(slug).filter(|seg| !seg.is_empty()).take(32).collect();
+    if parts.is_empty() { UNTITLED_FILE.into() } else { parts.join("/") }
+}
+
+/// What a title or layer name that leaves no character for a file name exports as.
+const UNTITLED_FILE: &str = "untitled";
+
+/// The technical file name of a file title or layer name, without extension. Titles are stored as
+/// typed; only exports and downloads are named this way: lowercase, `ä ö ü ß` written `ae oe ue
+/// ss`, every run of characters other than letters, digits, `_` and `.` one `-`, none of `-` and
+/// `.` at the ends, at most 100 characters and 200 bytes. Never empty (`untitled`) and never a
+/// Windows device name (`_con`).
+pub fn slug_file_name(title: &str) -> String {
+    let name = slug(title);
+    if name.is_empty() { UNTITLED_FILE.into() } else { crate::file_access::escape_device_names(&name) }
+}
+
+/// [`slug_file_name`] without its stand-ins: empty when nothing of `text` can name a file.
+fn slug(text: &str) -> String {
+    let mut out = String::new();
+    for c in text.chars().take(400).flat_map(char::to_lowercase) {
+        match c {
+            'ä' => out.push_str("ae"),
+            'ö' => out.push_str("oe"),
+            'ü' => out.push_str("ue"),
+            'ß' => out.push_str("ss"),
+            // A decomposed umlaut, as some file systems hand names back.
+            '\u{308}' if out.ends_with(['a', 'o', 'u']) => out.push('e'),
+            // Other accents on their own are dropped, not turned into a hyphen.
+            '\u{300}'..='\u{36f}' => {}
+            c if c.is_alphanumeric() || c == '_' || c == '.' => out.push(c),
+            _ if !out.is_empty() && !out.ends_with('-') => out.push('-'),
+            _ => {}
+        }
+    }
+    let ends = ['-', '.'];
+    let capped: String = out.trim_matches(ends).char_indices().take(100).take_while(|(i, c)| i + c.len_utf8() <= 200).map(|(_, c)| c).collect();
+    capped.trim_end_matches(ends).to_string()
+}
+
+/// Whether file name `stem` is the technical name of `title` (as typed, as exports name it, or
+/// numbered to stay unique): saving under it keeps the title.
+pub(crate) fn names_title(stem: &str, title: &str) -> bool {
+    let slug = slug_file_name(title);
+    let numbered = stem.strip_prefix(&slug).and_then(|n| n.strip_prefix('-')).is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()));
+    stem == slug || stem == safe_file_name(title) || numbered
 }
 
 /// Characters no file name may contain (path separators and ones file systems reject).
@@ -508,16 +552,39 @@ mod filename_tests {
     use super::*;
 
     #[test]
+    fn titles_become_lowercase_ascii_umlaut_file_names() {
+        for (title, file) in [
+            ("Mein Projekt", "mein-projekt"),
+            ("Übung & Größe 1", "uebung-groesse-1"),
+            ("Startseite / Desktop", "startseite-desktop"),
+            ("Größe & Übersicht", "groesse-uebersicht"),
+            ("  --Über__uns!  ", "ueber__uns"),
+            ("U\u{308}bung", "uebung"),
+            ("Version 1.2", "version-1.2"),
+            ("..", "untitled"),
+            ("🙂 / ?", "untitled"),
+            ("CON", "_con"),
+            ("Ünicode Ärger ß", "uenicode-aerger-ss"),
+        ] {
+            assert_eq!(slug_file_name(title), file, "{title:?}");
+        }
+        assert_eq!(slug_file_name(&"ä".repeat(500)).len(), 100);
+        assert_eq!(export_path("Icons/Größe M/../Ok"), "icons/groesse-m/ok");
+        assert!(names_title("mein-projekt", "Mein Projekt") && names_title("mein-projekt-2", "Mein Projekt"));
+        assert!(!names_title("mein-projekt-neu", "Mein Projekt") && !names_title("Anderes", "Mein Projekt"));
+    }
+
+    #[test]
     fn export_jobs_escape_device_names_after_suffixes_and_before_numbering() {
         let mut doc = Document::new("Export names");
         let page = doc.first_page().unwrap();
         let cases = [
-            ("C", "ON", "_CON.png"),
-            ("_con", "", "_con 2.png"),
-            ("CON/icon", "", "_CON/icon.png"),
-            ("Home", "CON", "HomeCON.png"),
-            ("COM", "1", "_COM1.png"),
-            ("COM1", "@2x", "COM1@2x.png"),
+            ("C", "ON", "_con.png"),
+            ("_con", "", "_con-2.png"),
+            ("CON/icon", "", "_con/icon.png"),
+            ("Home", "CON", "homecon.png"),
+            ("COM", "1", "_com1.png"),
+            ("COM1", "@2x", "com1@2x.png"),
         ];
         let items: Vec<_> = cases
             .iter()
