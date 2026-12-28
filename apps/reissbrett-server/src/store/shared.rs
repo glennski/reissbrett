@@ -51,6 +51,18 @@ impl Backend for SharedStore {
         self.with(|s| s.changed(file, server));
     }
 
+    fn joined(&mut self, file: &str, client: u32, link: Option<&str>, name: &str, color: &str, agent: bool) {
+        self.with(|s| s.joined(file, client, link, name, color, agent));
+    }
+
+    fn active(&mut self, file: &str, client: u32, edit: bool) {
+        self.with(|s| s.active(file, client, edit));
+    }
+
+    fn left(&mut self, file: &str, client: u32) {
+        self.with(|s| s.left(file, client));
+    }
+
     fn flush(&mut self) -> Vec<String> {
         self.with(|s| s.flush())
     }
