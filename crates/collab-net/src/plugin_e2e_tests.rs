@@ -65,11 +65,11 @@ fn periscope_reads_a_mock_server_through_the_host() {
     ]);
     let mut s = Session::new();
     s.live.install(Box::new(NetLink::new(Arc::new(|| {}))));
-    let mut run = |command: &str, params: Value| s.execute(command, &params).unwrap();
-    run("plugin.import", json!({"path": dir}));
-    run("plugin.network.allow", json!({"id": ID, "origin": origin}));
-    run("plugin.network.token", json!({"id": ID, "origin": origin, "token": TOKEN}));
-    assert_eq!(run("plugin.run", json!({"id": ID}))["pending"], 1);
+    s.execute("plugin.import", &json!({"path": dir})).unwrap();
+    // What the person does in Manage plugins: no command grants.
+    s.grant_plugin_origin(ID, &origin).unwrap();
+    s.set_plugin_token(ID, &origin, TOKEN).unwrap();
+    assert_eq!(s.execute("plugin.run", &json!({"id": ID})).unwrap()["pending"], 1);
     assert_eq!(deliver(&mut s)["status"], 200);
     assert_eq!(s.execute("plugin.event", &json!({"id": ID, "control": "load"})).unwrap()["pending"], 1);
     assert_eq!(deliver(&mut s)["status"], 200);

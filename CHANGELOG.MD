@@ -14,10 +14,11 @@
   an agent is shown apart from a person, "editing" means a change in the last minute, and a session
   that does nothing for five minutes or loses its connection drops out. Available as
   `account.files.presence`, `reissbrett-cli files presence` and the MCP tool `list_files`. (RSB-55)
-- **Plugins can read from your own servers (plugin API 8).** A plugin asks in its manifest, you
-  allow a server in Plugins ▸ Manage plugins (or `plugin.network.*`) and can give it an access
-  token. Reißbrett sends the requests itself: HTTPS only (HTTP for this computer), no redirects, and
-  the plugin never sees the token, which is kept until you quit. Desktop only. (RSB-40)
+- **Plugins can read from your own servers (plugin API 8).** A plugin asks in its manifest; only
+  you can allow a server, and give it an access token, in Plugins ▸ Manage plugins. Scripts and
+  agents can look (`plugin.network.status`) and take access back (`plugin.network.revoke`), but
+  never grant it. Reißbrett sends the requests itself: HTTPS only (HTTP for this computer), no
+  redirects, and the plugin never sees the token, which is kept until you quit. Desktop only. (RSB-40)
 - **A Periscope example plugin** that lists a server's projects and tickets in a docked panel, and a
   quickstart for your own plugins in the plugin guide. It has been run against a test server only
   and expects the small read API described there. (RSB-40)
