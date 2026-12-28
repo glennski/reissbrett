@@ -3,6 +3,7 @@
 ## [0.23.0] - unreleased
 
 ### Added
+- **Documentation by task.** [One index](docs/README.md) with a path for users, agents, plugin authors, developers and server operators; a new user guide in `docs/guide/`; a page on [working with agents](docs/agents.md); and a walk from [idea to installed plugin](docs/plugins.md#from-idea-to-installed-plugin). (RSB-45)
 - **Folders for your files.** A server account's files can be arranged in folders and folders inside
   folders. Each account has its own arrangement: it changes no file, no link and no one's access, and
   deleting a folder never deletes a file (what it holds moves to the folder above). Available as
@@ -67,6 +68,7 @@
 - **Round colour swatches.** Fills, strokes, effects, gradient stops, the colour picker and variable and style lists show the same round swatch, with checkers under transparency, a struck disc for no fill, a dash for mixed values, a mark on a colour bound to a variable or style, and a focus ring of its own. The picker and the other popovers are glass with rounded square and sliders, and closing the picker from the keyboard returns to the swatch that opened it. (RSB-64)
 
 ### Fixed
+- The README and the maintainer notes said the app contacts no server on its own, that plugins run in the browser and that the fork's releases are not seen by its update check. The desktop app checks for updates at every start, the browser runs no plugins, and the check reads this fork's releases. (RSB-45)
 - The plugin guide named the wrong module to import host functions from (`figcraft` is right) and
   said plugins run in the browser version; they don't. (RSB-40)
 
