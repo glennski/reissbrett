@@ -19,7 +19,7 @@ use super::listing::{FileInfo, Found, Info, Installed, Origin, found_json, info_
 use super::web::{Kind, MAX_UPLOAD_BYTES, Record, Requested, global, index};
 use crate::cmd::CommandSpec;
 use crate::params::{req_string, string};
-use crate::{Result, Session, bad, spec};
+use crate::{EngineError, Result, Session, bad, spec};
 
 /// The name of the source `family` can be downloaded from (`Google Fonts`, `Noto`), if any.
 pub fn source(family: &str) -> Option<String> {
@@ -165,6 +165,15 @@ fn state_json(family: &str, state: &Download) -> Value {
 /// the one under way; a family that is there fits the open document's text to it instead.
 fn download(s: &mut Session, p: &Value) -> Result<Value> {
     let family = req_string("font.download", p, "family")?.trim().to_string();
+    // Only a request that would fetch needs consent: a family that is here, or on its way, doesn't.
+    let here = reissbrett_text::has_family(&family)
+        || downloads().iter().any(|(f, st)| f.eq_ignore_ascii_case(&family) && !matches!(st, Download::Failed(_)));
+    if !here && index().family(&family).is_some_and(|f| !s.font_consented(&f.source)) {
+        return Err(EngineError::Disabled(
+            "font.download".into(),
+            "downloading fonts is turned off for this document until the user allows it in the app (Text ▸ Missing fonts or Text ▸ Fonts)".into(),
+        ));
+    }
     match global().request_download(index(), &family)? {
         Requested::Installed => {
             let refitted = crate::fonts::refit_open(s, None, Some(std::slice::from_ref(&family)));
@@ -178,9 +187,9 @@ fn download(s: &mut Session, p: &Value) -> Result<Value> {
     }
 }
 
-fn downloads_cmd(_: &mut Session, _: &Value) -> Result<Value> {
+fn downloads_cmd(s: &mut Session, _: &Value) -> Result<Value> {
     let list: Vec<Value> = downloads().iter().map(|(f, st)| state_json(f, st)).collect();
-    Ok(json!({"allowed": downloads_allowed(), "downloads": list, "notes": global().notes()}))
+    Ok(json!({"allowed": s.font_downloads_allowed_here(), "downloads": list, "notes": global().notes()}))
 }
 
 fn installed_cmd(_: &mut Session, p: &Value) -> Result<Value> {
@@ -193,12 +202,12 @@ fn installed_cmd(_: &mut Session, p: &Value) -> Result<Value> {
     Ok(json!({"count": families.len(), "indexing": false, "families": families}))
 }
 
-fn search_cmd(_: &mut Session, p: &Value) -> Result<Value> {
+fn search_cmd(s: &mut Session, p: &Value) -> Result<Value> {
     let query = string(p, "query").unwrap_or_default();
     let limit = crate::params::num(p, "limit").map_or(50, |n| n.clamp(1.0, 500.0) as usize);
     let (total, found) = search(&query, limit);
     let families: Vec<Value> = found.iter().map(found_json).collect();
-    Ok(json!({"total": total, "families": families, "downloadsAllowed": downloads_allowed()}))
+    Ok(json!({"total": total, "families": families, "downloadsAllowed": s.font_downloads_allowed_here()}))
 }
 
 fn info_cmd(_: &mut Session, p: &Value) -> Result<Value> {
@@ -248,7 +257,7 @@ pub fn specs() -> Vec<CommandSpec> {
         spec!(
             "font.download",
             "Download font",
-            "{family}  downloads a missing font family from the font store (Google Fonts, Noto: files fetched through jsDelivr or GitHub, each checked against the font index's size and sha256) and keeps it in this browser's storage for the next visit; refused while the user has downloading turned off (only the user turns it on, in Text ▸ Fonts or Text ▸ Missing fonts; the choice is kept in this browser). The browser fetches in the background: call again, or font.downloads, for the progress; once it is installed, the call fits the open document's text to it (text.refit) → {family, state: downloading|installed, done?, total?, refitted?}",
+            "{family}  downloads a missing font family from the font store (Google Fonts, Noto: files fetched through jsDelivr or GitHub, each checked against the font index's size and sha256) and keeps it in this browser's storage for the next visit; refused unless the user allowed downloads from that source for this file, which only they can, in the dialog the page shows before the first download (font.consents lists the permissions, kept in this browser). The browser fetches in the background: call again, or font.downloads, for the progress; once it is installed, the call fits the open document's text to it (text.refit) → {family, state: downloading|installed, done?, total?, refitted?}",
             true,
             download
         ),

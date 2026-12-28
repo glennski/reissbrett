@@ -1,6 +1,6 @@
 //! Preferences ▸ Privacy (RSB-131): that the section lists every place the app can reach out to with
-//! its hosts and its state, that the font switch turns downloading on and off in the engine the
-//! Fonts windows read (and no command can turn it on), and what a screen reader gets.
+//! its hosts and its state, that font permissions are listed and can be revoked (and no command can
+//! give one), and what a screen reader gets.
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
@@ -127,19 +127,21 @@ fn the_details_say_when_each_is_contacted_and_what_is_sent_only_once_opened() {
 }
 
 #[test]
-fn the_font_switch_turns_downloading_on_and_off_for_the_windows_that_read_it() {
+fn the_font_permissions_are_listed_and_revoked_one_by_one() {
     let _store = font_store();
     let mut u = preferences();
-    assert!(!fonts::downloads_allowed(), "off until the user turns it on");
+    assert!(!fonts::downloads_allowed(), "off until the user allows it");
     assert!(shown(&mut u).contains("Off: nothing is downloaded from"));
+    assert!(!shown(&mut u).contains("Manage permissions"), "nothing to manage yet");
 
-    click(&mut u, Role::CheckBox, "Allow font downloads");
-    assert!(fonts::downloads_allowed(), "the click allowed it");
-    let text = shown(&mut u);
-    assert!(text.contains("On: it asks") && !text.contains("Off: nothing is downloaded from cdn"), "{text}");
-
-    click(&mut u, Role::CheckBox, "Allow font downloads");
-    assert!(!fonts::downloads_allowed(), "the second click took it back");
+    // What the question before a download does on Load.
+    u.app.session.grant_font_consent("google/fonts").unwrap();
+    u.frame(vec![]);
+    assert!(shown(&mut u).contains("On for the files you allowed: 1"));
+    click(&mut u, Role::Button, "Manage permissions");
+    click(&mut u, Role::Button, "Revoke: Untitled · Google Fonts");
+    assert_eq!(u.app.session.font_consents().count(), 0, "the click took it back");
+    assert!(!fonts::downloads_allowed(), "the last one turns the store's switch off");
     assert!(shown(&mut u).contains("Off: nothing is downloaded from"));
 }
 
@@ -162,10 +164,9 @@ fn the_switches_and_state_lines_are_named_for_a_screen_reader() {
     let mut u = preferences();
     let nodes = nodes(&mut u);
     let named = |role: Role, label: &str| nodes.iter().find(|n| n.role() == role && n.label() == Some(label));
-    let fonts_switch = named(Role::CheckBox, "Allow font downloads").expect("the font switch is a checkbox with its label");
-    assert_eq!(fonts_switch.toggled(), Some(egui::accesskit::Toggled::False), "its state is off");
     if !cfg!(target_arch = "wasm32") {
-        named(Role::CheckBox, "Allow icon library downloads").expect("the icon switch is a checkbox with its label");
+        let icons = named(Role::CheckBox, "Allow icon library downloads").expect("the icon switch is a checkbox with its label");
+        assert_eq!(icons.toggled(), Some(egui::accesskit::Toggled::False), "its state is off");
     }
     let fold = named(Role::Button, "When it is contacted and what is sent").expect("the fold is a button");
     assert_eq!(fold.is_expanded(), Some(false));

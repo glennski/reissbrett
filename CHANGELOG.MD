@@ -6,6 +6,8 @@
 
 ### Changed
 
+- Downloading a font now asks first, once per file and source: the dialog names the source and the servers it connects to, and Cancel fetches nothing. It replaces the one switch that allowed downloads everywhere. Preferences ▸ Privacy lists the permissions and revokes them; downloaded fonts stay. Agents can list and revoke permissions (`font.consents`, `font.revokeConsent`) but not give one (RSB-66).
+
 ### Fixed
 
 - The search on Home lists your own files, the account's files included, instead of templates; templates are searched in their own area (RSB-46).

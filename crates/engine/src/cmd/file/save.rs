@@ -320,10 +320,14 @@ fn save_to(s: &mut Session, path: Option<String>, overwrite: bool) -> Result<Val
         bytes.len()
     };
     ds.doc = snapshot.doc;
+    let first_save = ds.path.is_none().then_some(ds.uid);
     ds.path = Some(path.clone());
     ds.note_on_disk();
     let embedded = crate::fonts::embed::saved_note(&ds.doc.embedded_fonts);
     drop(lock);
+    if let Some(uid) = first_save {
+        s.keep_font_consents(uid, &path);
+    }
     mark_saved(s, &json!({}))?;
     remember(s, &path);
     let mut out = json!({"path": path, "bytes": bytes_len});

@@ -303,11 +303,13 @@ fn the_fonts_window_asks_for_consent_with_the_internet_address_note_before_any_d
     let mut u = Ui::new(Session::new());
     u.app.run_user("font.manager", json!({"tab": "store"}));
     u.frame(vec![]);
-    u.app.ui.fonts.as_mut().unwrap().consent = Some("Reissbrett Consent".into());
-    u.frame(vec![]);
+    crate::dialogs::font_consent::download(&mut u.app, "Lato");
+    for _ in 0..3 {
+        u.frame(vec![]);
+    }
     let texts = crate::import_report_tests::shown_texts(u.frame_output(vec![]).shapes);
-    assert!(texts.iter().any(|t| t == "Allow downloading fonts?"), "{texts:?}");
-    assert!(texts.iter().any(|t| t.contains("internet address") && t.contains("jsDelivr")), "{texts:?}");
+    assert!(texts.iter().any(|t| t == "Load from Google Fonts?"), "{texts:?}");
+    assert!(texts.iter().any(|t| t.contains("internet address") && t.contains("cdn.jsdelivr.net")), "{texts:?}");
     assert!(reissbrett_engine::fonts::downloads().is_empty(), "nothing downloads before the user allows it");
 }
 

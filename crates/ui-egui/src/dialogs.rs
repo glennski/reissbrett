@@ -44,6 +44,7 @@ pub mod branch_ui;
 pub mod check_designs;
 pub mod credits;
 pub mod file_conflict;
+pub mod font_consent;
 pub mod fonts;
 pub mod import_report;
 pub mod missing_fonts;
@@ -325,8 +326,8 @@ fn about_body(ui: &mut egui::Ui, t: &Tokens) {
 /// open over the dialog (Preferences ▸ Interface size) takes the first Escape and closes alone.
 pub fn keys(app: &mut FigApp, ctx: &Context) {
     crate::variables_panel::clipboard_keys(app, ctx);
-    // The context editor is an egui modal, which closes on Escape itself.
-    if !app.ui.fig_import_retries.is_empty() || egui::Popup::is_any_open(ctx) || app.ui.context.popup_open() {
+    // The context editor and the font consent question are egui modals, which close on Escape themselves.
+    if !app.ui.fig_import_retries.is_empty() || app.ui.font_consent.is_some() || egui::Popup::is_any_open(ctx) || app.ui.context.popup_open() {
         return;
     }
     // Check designs closes too, but isn't in [`open`]: it stays up while the design is edited, so the
@@ -396,6 +397,7 @@ pub(crate) fn open(u: &crate::UiState) -> bool {
         || u.import_report.is_some()
         || !u.fig_import_retries.is_empty()
         || u.missing_fonts.is_some()
+        || u.font_consent.is_some()
         || u.context.copy.is_some()
         || u.context.popup_open()
         || u.file_conflict.is_some()
@@ -423,6 +425,7 @@ pub fn show(app: &mut FigApp, ctx: &Context) {
     crate::missing_fonts::show(app, ctx);
     crate::dialogs::fonts::show(app, ctx);
     raise_window_with_keyboard(ctx, &[crate::missing_fonts::window_id(), crate::dialogs::fonts::window_id()]);
+    font_consent::show(app, ctx);
     crate::sampled_color::show(app, ctx);
     let t = Tokens::get(ctx);
     if app.ui.about {

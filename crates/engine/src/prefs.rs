@@ -112,6 +112,9 @@ pub struct Prefs {
     /// [`online`]), most recently opened first, at most [`online::MAX_ONLINE_FILES`].
     #[serde(skip_serializing_if = "Vec::is_empty", deserialize_with = "online::read")]
     pub online_files: Vec<online::OnlineFile>,
+    /// The documents you allowed downloading fonts for ([`crate::fonts::consent`]).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub font_consents: Vec<crate::fonts::consent::FontConsent>,
     /// The Getting started tips on the home screen were closed (Help ▸ Getting started shows them
     /// again).
     pub getting_started_dismissed: bool,
@@ -208,6 +211,7 @@ impl Default for Prefs {
             front_file: None,
             file_views: Vec::new(),
             online_files: Vec::new(),
+            font_consents: Vec::new(),
             getting_started_dismissed: false,
             link_notice_skipped: false,
             home_views: BTreeMap::new(),

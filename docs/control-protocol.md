@@ -317,6 +317,10 @@ area around the view). `importReport` holds the Import report window's content (
 Emulated user input counts as the user's action: `ui.input` and `ui.key` (for example a Cmd+V paste or a click
 on a menu item) can open it. Commands sent through this channel with `engine.execute`, MCP, `window.new {path}`
 and files named on the command line never open it.
+`fontConsent` holds the question asked before the first download from a font source in a file
+(`{family, source, hosts}`, `null` while none is open; the Missing fonts and Fonts windows name the
+waiting family as `consent`). Only the person at the app can answer *Load*: `ui.input`, `ui.pointer`
+and `ui.key` can't press it.
 `file.open` and `file.import` return the counts as `summary`. While a prototype plays, `presenter`
 (full window) and `preview` (the preview pane) hold the player's state: the `current` frame and its
 `name`, `start`, `history`, open `overlays`, how many delayed mouse triggers are `waiting`, the screen's `scroll` offset and `scrollRange`, the

@@ -192,10 +192,10 @@ fn a_family_the_font_store_has_offers_download_and_asks_before_any_download() {
     click_button(&mut u, "Download");
     assert_eq!(listed(&u)["consent"], store, "downloading is off: the user is asked first");
     let shown = crate::import_report_tests::shown_texts(u.frame_output(vec![]).shapes);
-    assert!(shown.iter().any(|t| t == "Allow downloading fonts?"), "{shown:?}");
+    assert!(shown.iter().any(|t| t == "Load from Google Fonts?"), "{shown:?}");
     assert!(reissbrett_engine::fonts::downloads().is_empty(), "nothing downloads before the user allows it");
 
-    click_button(&mut u, "Not now");
+    click_button(&mut u, "Cancel");
     assert_eq!(listed(&u)["consent"], Value::Null);
     assert!(!reissbrett_engine::fonts::downloads_allowed() && reissbrett_engine::fonts::downloads().is_empty());
 }
@@ -394,16 +394,19 @@ fn the_missing_fonts_window_takes_the_keyboard_and_keeps_its_top_edge_when_it_gr
 
     let rect = |u: &Ui| u.ctx.memory(|m| m.area_rect(crate::dialogs::missing_fonts::window_id())).expect("the window is open");
     let before = rect(&u);
-    u.app.ui.missing_fonts.as_mut().unwrap().consent = Some("Reissbrett Missing Keyboard".into());
+    crate::dialogs::font_consent::download(&mut u.app, "Lato");
     for _ in 0..3 {
         u.frame(vec![]);
     }
     let after = rect(&u);
-    assert!(after.height() > before.height() + 1.0, "the consent prompt makes it taller");
-    assert!((after.min.y - before.min.y).abs() < 0.5, "the controls stay where they were: {before:?} then {after:?}");
+    assert!((after.min - before.min).length() < 0.5, "the controls stay where they were: {before:?} then {after:?}");
     // The download consent says who sees the user's internet address (as the browser's text does).
     let texts = crate::import_report_tests::shown_texts(u.frame_output(vec![]).shapes);
-    assert!(texts.iter().any(|t| t.contains("internet address") && t.contains("jsDelivr")), "{texts:?}");
+    assert!(texts.iter().any(|t| t.contains("internet address") && t.contains("cdn.jsdelivr.net")), "{texts:?}");
+    // Escape answers the question in front, not the window behind it.
+    u.frame(vec![egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE }]);
+    u.frame(vec![]);
+    assert!(u.app.ui.font_consent.is_none() && u.app.ui.missing_fonts.is_some());
 }
 
 #[test]

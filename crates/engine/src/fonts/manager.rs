@@ -21,7 +21,7 @@ use craft_font_store::{Caller, Error as StoreError};
 use reissbrett_text::fontfile::{EmbeddingRights, embedding_rights, read_faces};
 use serde_json::{Value, json};
 
-use super::download::{downloads_allowed, index, store, store_dir};
+use super::download::{index, store, store_dir};
 pub use super::listing::{FileInfo, Found, Info, Installed, Origin, embedding_note};
 use super::listing::{found_json, info_json, installed_json, rights_json};
 use crate::cmd::CommandSpec;
@@ -419,12 +419,12 @@ fn installed_cmd(_: &mut Session, p: &Value) -> Result<Value> {
     Ok(json!({"count": families.len(), "indexing": !reissbrett_text::installed_fonts_known(), "families": families}))
 }
 
-fn search_cmd(_: &mut Session, p: &Value) -> Result<Value> {
+fn search_cmd(s: &mut Session, p: &Value) -> Result<Value> {
     let query = string(p, "query").unwrap_or_default();
     let limit = num(p, "limit").map_or(50, |n| n.clamp(1.0, 500.0) as usize);
     let (total, found) = search(&query, limit);
     let families: Vec<Value> = found.iter().map(found_json).collect();
-    Ok(json!({"total": total, "families": families, "downloadsAllowed": downloads_allowed()}))
+    Ok(json!({"total": total, "families": families, "downloadsAllowed": s.font_downloads_allowed_here()}))
 }
 
 fn info_cmd(_: &mut Session, p: &Value) -> Result<Value> {

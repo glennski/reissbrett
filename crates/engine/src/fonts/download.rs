@@ -109,7 +109,7 @@ fn download_store(operator_allows: bool) -> Option<FontStore> {
     if operator_allows { store(Caller::User).map(|s| s.with_default_network(Network::On)) } else { store(Caller::Agent) }
 }
 
-fn operator_allows() -> bool {
+pub(super) fn operator_allows() -> bool {
     PROCESS_OPT_IN.load(Ordering::Relaxed) || env_allows(std::env::var(ALLOW_DOWNLOADS_ENV).ok().as_deref())
 }
 
@@ -176,7 +176,14 @@ fn download(s: &mut Session, p: &Value) -> Result<Value> {
     }
     let index = index();
     let found = index.family(&family).ok_or_else(|| bad(CMD, format!("{family} is not in the font store's index")))?;
-    let store = download_store(operator_allows()).ok_or_else(|| EngineError::Other("this system has no font store folder".into()))?;
+    let operator = operator_allows();
+    if !operator && !s.font_consented(&found.source) {
+        return Err(EngineError::Disabled(
+            CMD.into(),
+            "downloading fonts is turned off for this document until the user allows it in the app (Text ▸ Missing fonts or Text ▸ Fonts); whoever starts a headless run may allow it with `reissbrett-cli --allow-font-downloads` or REISSBRETT_ALLOW_FONT_DOWNLOADS=1".into(),
+        ));
+    }
+    let store = download_store(operator).ok_or_else(|| EngineError::Other("this system has no font store folder".into()))?;
     if store.network() != Network::On {
         return Err(EngineError::Disabled(
             CMD.into(),
@@ -212,18 +219,18 @@ pub fn specs() -> Vec<CommandSpec> {
         spec!(
             "font.download",
             "Download font",
-            "{family}  downloads a missing font family from the font store (Google Fonts, Noto: pinned, checksum-verified files installed into Reißbrett's font cache, a folder in the system's cache folder) on a thread of its own; refused while downloading is turned off (only the user turns it on, in Text ▸ Missing fonts; a headless run is started with `--allow-font-downloads` or REISSBRETT_ALLOW_FONT_DOWNLOADS=1 by whoever runs it, never by a command). Call again to see its progress; once it is installed, the call fits the open document's text to it (text.refit) → {family, state: downloading|installed, done?, total?, refitted?}",
+            "{family}  downloads a missing font family from the font store (Google Fonts, Noto: pinned, checksum-verified files installed into Reißbrett's font folder in the user's data folder, where they stay) on a thread of its own; refused unless the user allowed downloads from that source for this file, which only they can, in the dialog the app shows before the first download (font.consents lists the permissions); a headless run is started with `--allow-font-downloads` or REISSBRETT_ALLOW_FONT_DOWNLOADS=1 by whoever runs it, never by a command. Call again to see its progress; once it is installed, the call fits the open document's text to it (text.refit) → {family, state: downloading|installed, done?, total?, refitted?}",
             true,
             download
         ),
         spec!(
             "font.downloads",
             "Font downloads",
-            "{}  this session's font downloads and whether downloading fonts is turned on → {allowed, downloads: [{family, state: downloading|installed|failed, done?, total?, error?}]}",
+            "{}  this session's font downloads and whether the open file may download (font.consents) → {allowed, downloads: [{family, state: downloading|installed|failed, done?, total?, error?}]}",
             false,
-            |_, _| {
+            |s, _| {
                 let list: Vec<Value> = downloads().iter().map(|(f, st)| state_json(f, st)).collect();
-                Ok(json!({"allowed": downloads_allowed(), "downloads": list}))
+                Ok(json!({"allowed": s.font_downloads_allowed_here(), "downloads": list}))
             }
         ),
     ]

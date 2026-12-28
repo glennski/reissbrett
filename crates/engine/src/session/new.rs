@@ -18,6 +18,7 @@ impl Session {
             default_props: Default::default(),
             prefs: Prefs::default(),
             prefs_unsaved: false,
+            run_font_consents: Vec::new(),
             tool: tools::ToolState { scale_anchor: (1, 1), ..tools::ToolState::default() },
             ui_requests: Vec::new(),
             ui_dark: None,

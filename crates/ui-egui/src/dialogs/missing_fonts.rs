@@ -2,9 +2,9 @@
 //! drawn in a fallback font. It opens by itself after the user opens a file that has any (once
 //! the installed fonts are indexed and any import report is closed), and from Text ▸ Missing fonts.
 //!
-//! A family the font store has (Google Fonts, Noto) gets a Download button (#754): the first
-//! one asks the user to turn downloading on, then `font.download` installs it on a thread of its
-//! own, and once it's installed the file's text fits the real font and the family leaves the list.
+//! A family the font store has (Google Fonts, Noto) gets a Download button (#754): the first one
+//! for a source in a file asks the user ([`crate::dialogs::font_consent`]), then `font.download`
+//! installs it on a thread of its own, and once it's installed the file's text fits the real font and the family leaves the list.
 //! Picking such a family from a font menu ([`fetch`]) opens the window on its download.
 //!
 //! Each missing family also has a dropdown of the installed families and a Replace button (RSB-113),
@@ -21,7 +21,7 @@ use std::collections::BTreeMap;
 
 use egui::RichText;
 use reissbrett_doc::NodeId;
-use reissbrett_engine::fonts::{Download, Missing, allow_downloads, downloads, downloads_allowed, embed, missing, source};
+use reissbrett_engine::fonts::{Download, Missing, downloads, embed, missing, source};
 use serde_json::{Value, json};
 
 use crate::FigApp;
@@ -38,8 +38,6 @@ pub struct Shown {
     pub in_document: Vec<String>,
     /// Asked for before the installed fonts were indexed: the list comes once they are.
     pub indexing: bool,
-    /// The family whose Download asks the user to turn downloading fonts on.
-    pub consent: Option<String>,
     /// What this window replaced: the families it still lists as missing, though no text names
     /// them now.
     pub replaced: Vec<Replacement>,
@@ -75,7 +73,6 @@ impl Shown {
             families,
             in_document: Vec::new(),
             indexing,
-            consent: None,
             replaced: Vec::new(),
             choice: BTreeMap::new(),
             revision: 0,
@@ -84,11 +81,12 @@ impl Shown {
         }
     }
 
-    pub fn inspect(&self) -> Value {
+    /// `consent`: the family whose download waits for the user's answer.
+    pub fn inspect(&self, consent: Option<&str>) -> Value {
         let mut v = json!({
             "families": self.families.iter().map(|m| json!({"family": m.family, "layers": m.layers, "source": m.source})).collect::<Vec<_>>(),
             "indexing": self.indexing,
-            "consent": self.consent,
+            "consent": consent,
         });
         if !self.replaced.is_empty() {
             v["replaced"] =
@@ -124,7 +122,7 @@ fn list(app: &mut FigApp, uid: u64) -> Option<Vec<Missing>> {
     let revision = ds.revision;
     let before = app.ui.missing_fonts.take().filter(|m| m.uid == uid);
     let focus = before.as_ref().is_none_or(|m| m.focus);
-    let (consent, replaced, choice, mut order) = before.map(|m| (m.consent, m.replaced, m.choice, m.order)).unwrap_or_default();
+    let (replaced, choice, mut order) = before.map(|m| (m.replaced, m.choice, m.order)).unwrap_or_default();
     // A family this window replaced is missing still, though no text names it now.
     for r in &replaced {
         if !families.iter().any(|m| m.family.eq_ignore_ascii_case(&r.family)) {
@@ -138,7 +136,7 @@ fn list(app: &mut FigApp, uid: u64) -> Option<Vec<Missing>> {
         }
     }
     families.sort_by_key(|m| order.iter().position(|f| *f == m.family.to_lowercase()));
-    app.ui.missing_fonts = Some(Shown { consent, replaced, choice, in_document, revision, order, focus, ..Shown::new(uid, families.clone(), false) });
+    app.ui.missing_fonts = Some(Shown { replaced, choice, in_document, revision, order, focus, ..Shown::new(uid, families.clone(), false) });
     Some(families)
 }
 
@@ -231,8 +229,6 @@ struct Clicks {
     replace: Option<String>,
     /// The family whose Use it again was clicked.
     restore: Option<String>,
-    /// The answer to the consent prompt.
-    consent: Option<bool>,
     close: bool,
     /// The keyboard was moved to the window's first control this frame.
     focused: bool,
@@ -282,9 +278,6 @@ fn body(ui: &mut egui::Ui, t: &Tokens, shown: &Shown, mut focus: bool) -> Clicks
         });
     }
     in_document_list(ui, t, &shown.in_document);
-    if shown.consent.is_some() {
-        clicks.consent = consent_prompt(ui, t);
-    }
     ui.add_space(12.0);
     let close = crate::widgets::button(ui, tr("Close"), true, true);
     if std::mem::take(&mut focus) {
@@ -325,24 +318,13 @@ fn in_document_list(ui: &mut egui::Ui, t: &Tokens, families: &[String]) {
 pub fn fetch(app: &mut FigApp, family: &str) {
     if !reissbrett_text::has_family(family) && source(family).is_some() {
         request(app);
-        download(app, family.to_string());
+        crate::dialogs::font_consent::download(app, family);
     }
 }
 
-/// Download starts at once while downloading is on, else asks the user first.
-fn download(app: &mut FigApp, family: String) {
-    if downloads_allowed() {
-        start(app, &family);
-    } else if let Some(shown) = app.ui.missing_fonts.as_mut() {
-        shown.consent = Some(family);
-    }
-}
-
-/// Download (see [`download`]); the user's Allow turns downloading on (the only place that does)
-/// and starts it.
 fn act(app: &mut FigApp, clicks: Clicks) {
     if let Some(family) = clicks.download {
-        download(app, family);
+        crate::dialogs::font_consent::download(app, &family);
     }
     if let (Some((family, with)), Some(shown)) = (clicks.choose, app.ui.missing_fonts.as_mut()) {
         shown.choice.insert(family.to_lowercase(), with);
@@ -352,14 +334,6 @@ fn act(app: &mut FigApp, clicks: Clicks) {
     }
     if let Some(family) = clicks.restore {
         restore(app, &family);
-    }
-    let Some(allow) = clicks.consent else { return };
-    let Some(family) = app.ui.missing_fonts.as_mut().and_then(|m| m.consent.take()) else { return };
-    if allow {
-        match allow_downloads() {
-            Ok(()) => start(app, &family),
-            Err(e) => app.show_error(e),
-        }
     }
 }
 
@@ -461,48 +435,6 @@ fn take_focus(focus: &mut bool, resp: &egui::Response) {
     if std::mem::take(focus) {
         resp.request_focus();
     }
-}
-
-/// Asks the user to turn downloading fonts on (the setting every Craft app shares): `Some(true)`
-/// when they allow it, `Some(false)` for Not now.
-pub(crate) fn consent_prompt(ui: &mut egui::Ui, t: &Tokens) -> Option<bool> {
-    ui.add_space(8.0);
-    crate::dialogs::inset_box(ui, t, |ui| {
-        let head = ui.label(RichText::new(tr("Allow downloading fonts?")).font(crate::theme::semibold(12.0)).color(t.text));
-        crate::a11y::heading(&head, tr("Allow downloading fonts?"), 2);
-        let what = if cfg!(target_arch = "wasm32") {
-            tr(
-                "Free fonts come from Google Fonts and Noto. Your browser fetches a font from cdn.jsdelivr.net (or raw.githubusercontent.com, GitHub) only when you download it; those sites see your internet address. Each file is checked against the font index and kept in this browser. Nothing is downloaded until you allow it.",
-            )
-        } else {
-            tr(
-                "Free fonts come from Google Fonts and Noto, through jsDelivr and GitHub. Each file is checked against the font index before it is installed into Reißbrett's font cache folder. Nothing is downloaded until you allow it.",
-            )
-        };
-        ui.add(egui::Label::new(RichText::new(what).color(t.text_secondary).font(regular(11.0))).wrap());
-        if !cfg!(target_arch = "wasm32") {
-            // The privacy note the browser's text says in its own words: whoever serves a file sees who asks.
-            ui.add(
-                egui::Label::new(
-                    RichText::new(tr("jsDelivr and GitHub see your internet address when you download a font."))
-                        .color(t.text_secondary)
-                        .font(regular(11.0)),
-                )
-                .wrap(),
-            );
-        }
-        ui.add_space(8.0);
-        ui.horizontal(|ui| {
-            if crate::widgets::button(ui, tr("Allow and download"), true, true).clicked() {
-                Some(true)
-            } else if crate::widgets::button(ui, tr("Not now"), false, true).clicked() {
-                Some(false)
-            } else {
-                None
-            }
-        })
-        .inner
-    })
 }
 
 /// Replace (RSB-113): `font.replace` with the replacement chosen for `family`; the window keeps the
