@@ -9,7 +9,7 @@
 
 ### Fixed
 
-## [0.22.0] - 2026-12-27
+## [0.22.0] - 2026-12-28
 
 Version 0.22.0 makes a coding agent build a design the way it was drawn. Until now an agent that was
 given a Reißbrett design read a layer tree too big for its client, got CSS that turned grids into
