@@ -346,7 +346,34 @@ pub enum NetRequest {
     Account(AccountReq),
     /// Something about the files of the account the page is signed in to ([`LiveLink::account_files`]).
     AccountFiles(FilesReq),
+    /// A request a plugin asked for, checked by the engine ([`LiveLink::plugin_http`]).
+    PluginHttp(PluginCall),
 }
+
+/// One HTTP request for a plugin. `token` goes out as `Authorization: Bearer` and nowhere else.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PluginCall {
+    pub method: String,
+    /// `https://`, or `http://` to this machine.
+    pub url: String,
+    /// Sent as `application/json`.
+    pub body: Option<String>,
+    pub token: Option<crate::account::Secret>,
+}
+
+/// What the server answered a [`PluginCall`]: any status, redirects included (none is followed).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PluginResponse {
+    pub status: u16,
+    pub content_type: String,
+    /// At most [`MAX_PLUGIN_BODY`] bytes of text.
+    pub body: String,
+}
+
+/// The largest answer a plugin is handed.
+pub const MAX_PLUGIN_BODY: usize = 1 << 20;
+/// What a session without the network says to a plugin's request.
+pub const NO_PLUGIN_NETWORK: &str = "plugins reach the network in the desktop app and the CLI only";
 
 /// A file of the account the page is signed in to, as the server lists it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -396,6 +423,30 @@ pub enum FilesReq {
     },
     /// Who has access to a file, and changing it ([`AccessReq`]).
     Access(AccessReq),
+    /// The account's folders and which file is in which ([`FilesReq::folder_http`]).
+    Folders,
+    /// Who is in the files right now.
+    Presence,
+    FolderCreate {
+        name: String,
+        parent: Option<String>,
+    },
+    /// Rename a folder, move it (`Some(None)`: to the top level), or both.
+    FolderUpdate {
+        id: String,
+        name: Option<String>,
+        parent: Option<Option<String>>,
+    },
+    /// Remove a folder; one that holds something only with `move_contents`.
+    FolderRemove {
+        id: String,
+        move_contents: bool,
+    },
+    /// Put a file into a folder (`None`: the top level).
+    Move {
+        file: String,
+        folder: Option<String>,
+    },
 }
 
 /// What the server says of a file's cover ([`FilesReq::Cover`]).
@@ -434,6 +485,15 @@ pub enum AccessReq {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FilesReply {
     Files(Vec<AccountFile>),
+    /// The answer to [`FilesReq::List`] from a server that keeps folders: the files, and the
+    /// folders they are in.
+    Listing(Vec<AccountFile>, reissbrett_collab::folders::Folders),
+    /// The answer to [`FilesReq::Presence`] (`None`: the server doesn't say).
+    Presence(Option<super::presence::FilePresence>),
+    /// The answer to [`FilesReq::Folders`] (`None`: the server keeps none).
+    Folders(Option<reissbrett_collab::folders::Folders>),
+    /// The folder that was made or changed.
+    Folder(reissbrett_collab::folders::Folder),
     /// The file that was made or renamed.
     File(AccountFile),
     /// A file was removed.
@@ -463,6 +523,7 @@ impl NetRequest {
             NetRequest::Web { .. } => NO_WEB,
             NetRequest::Account(_) => crate::account::NO_ACCOUNT,
             NetRequest::AccountFiles(_) => NO_ACCOUNT_FILES,
+            NetRequest::PluginHttp(_) => NO_PLUGIN_NETWORK,
         }
     }
 
@@ -477,6 +538,7 @@ impl NetRequest {
             NetRequest::Web { .. } => |why| NetReply::Web(Err(why)),
             NetRequest::Account(_) => |why| NetReply::Account(Err(why)),
             NetRequest::AccountFiles(_) => |why| NetReply::AccountFiles(Err(why)),
+            NetRequest::PluginHttp(_) => |why| NetReply::PluginHttp(Err(why)),
         }
     }
 
@@ -497,6 +559,7 @@ impl NetRequest {
             (NetRequest::Web { url: a }, NetRequest::Web { url: b }) => a == b,
             (NetRequest::Account(a), NetRequest::Account(b)) => std::mem::discriminant(a) == std::mem::discriminant(b) && a.server() == b.server(),
             (NetRequest::AccountFiles(a), NetRequest::AccountFiles(b)) => a == b,
+            (NetRequest::PluginHttp(a), NetRequest::PluginHttp(b)) => a == b,
             _ => false,
         }
     }
@@ -517,6 +580,7 @@ pub enum NetReply {
     Account(std::result::Result<Option<AccountInfo>, String>),
     /// The files of the account the page is signed in to, or why they couldn't be asked.
     AccountFiles(std::result::Result<FilesReply, String>),
+    PluginHttp(std::result::Result<PluginResponse, String>),
 }
 
 /// What a session without the network says about servers' hosting.
@@ -644,6 +708,11 @@ pub trait LiveLink: Send {
     fn web(&mut self, _url: &str) -> std::result::Result<WebPage, String> {
         Err(NO_WEB.into())
     }
+    /// Send a plugin's request and wait for the answer (seconds at most). No redirect is
+    /// followed and no cookie or other credential goes with it. Errors never echo the token.
+    fn plugin_http(&mut self, _call: &PluginCall) -> std::result::Result<PluginResponse, String> {
+        Err(NO_PLUGIN_NETWORK.into())
+    }
     /// What the server at `server` says about its hosting, and with a file's owner token
     /// (`file` and `owner`) its answer to `req` about that file; waits for the server. Errors
     /// never echo the token.
@@ -681,6 +750,7 @@ pub trait LiveLink: Send {
             NetRequest::Web { url } => NetReply::Web(self.web(&url)),
             NetRequest::Account(req) => NetReply::Account(self.account(req)),
             NetRequest::AccountFiles(req) => NetReply::AccountFiles(self.account_files(req)),
+            NetRequest::PluginHttp(call) => NetReply::PluginHttp(self.plugin_http(&call)),
         }
     }
     /// Send `req` on a thread of its own and return at once: the answer arrives as [`Event::Net`]

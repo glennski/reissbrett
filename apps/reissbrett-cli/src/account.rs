@@ -10,9 +10,10 @@ use reissbrett_collab_net::account::{Accounts, DeviceCode};
 use reissbrett_collab_net::remote::Remote;
 use reissbrett_engine::account::{AccountInfo, AccountReq};
 use reissbrett_engine::live::{FilesReply, FilesReq};
+use reissbrett_engine::reissbrett_collab::folders::{Folders, MAX_DEPTH};
 use serde_json::{Value, json};
 
-use crate::args::{FilesCommand, FilesCreateArgs, FilesListArgs, FilesRunArgs, LoginArgs, WhoamiArgs};
+use crate::args::{FilesCommand, FilesCreateArgs, FilesListArgs, FilesMoveArgs, FilesRunArgs, FoldersCommand, IntoArgs, LoginArgs, WhoamiArgs};
 use crate::{CliError, CliResult, Io, confined, files as docs, live};
 
 /// The file the sign-in is kept in: `REISSBRETT_CLI_ACCOUNT_FILE`, else `cli-account.json` in the
@@ -92,6 +93,9 @@ pub(crate) fn files(command: &FilesCommand, io: &mut Io) -> CliResult<i32> {
     match command {
         FilesCommand::List(a) => list(a, io),
         FilesCommand::Create(a) => create(a, io),
+        FilesCommand::Presence(a) => presence(a, io),
+        FilesCommand::Move(a) => move_file(a, io),
+        FilesCommand::Folders { command } => folders(command, io),
         FilesCommand::Export(a) => confined(&a.roots, || {
             let target = docs::Target {
                 print: a.print(),
@@ -139,13 +143,36 @@ fn run(a: &FilesRunArgs, io: &mut Io) -> CliResult<i32> {
 fn list(a: &FilesListArgs, io: &mut Io) -> CliResult<i32> {
     let (accounts, _) = signed_in()?;
     let files = accounts.files().map_err(CliError::Failed)?;
+    // A server from before folders has none.
+    let tree = accounts.folders().map_err(CliError::Failed)?.unwrap_or_default();
     if a.json {
-        let list: Vec<Value> =
-            files.iter().map(|f| json!({"id": f.id, "name": f.name, "bytes": f.bytes, "updated": f.updated, "shared": f.shared})).collect();
+        let list: Vec<Value> = files
+            .iter()
+            .map(|f| json!({"id": f.id, "name": f.name, "bytes": f.bytes, "updated": f.updated, "shared": f.shared, "folder": tree.folder_of(&f.id)}))
+            .collect();
         outln!(io, "{}", json!({"files": list}));
     } else {
         for f in &files {
-            outln!(io, "{}\t{}\t{} bytes", f.id, f.name, f.bytes);
+            match tree.folder_of(&f.id) {
+                Some(folder) => outln!(io, "{}\t{}\t{} bytes\t{}", f.id, f.name, f.bytes, path_of(&tree, folder)),
+                None => outln!(io, "{}\t{}\t{} bytes", f.id, f.name, f.bytes),
+            }
+        }
+    }
+    Ok(0)
+}
+
+fn presence(a: &FilesListArgs, io: &mut Io) -> CliResult<i32> {
+    let (accounts, _) = signed_in()?;
+    let Some(files) = accounts.presence().map_err(CliError::Failed)? else {
+        return Err(CliError::Failed("this server doesn't say who is in its files".into()));
+    };
+    if a.json {
+        outln!(io, "{}", json!({"files": files}));
+    } else {
+        for (file, people) in &files {
+            let who: Vec<String> = people.iter().map(|p| if p.editing { format!("{} (editing)", p.name) } else { p.name.clone() }).collect();
+            outln!(io, "{file}\t{}", who.join(", "));
         }
     }
     Ok(0)
@@ -153,15 +180,117 @@ fn list(a: &FilesListArgs, io: &mut Io) -> CliResult<i32> {
 
 fn create(a: &FilesCreateArgs, io: &mut Io) -> CliResult<i32> {
     let (accounts, _) = signed_in()?;
+    // Looked for first: a file must not be made and then be somewhere else.
+    if let Some(folder) = &a.folder
+        && accounts.folders().map_err(CliError::Failed)?.is_none_or(|t| t.get(folder).is_none())
+    {
+        return Err(CliError::Failed("there is no such folder (see `files folders list`)".into()));
+    }
     let FilesReply::File(f) = accounts.files_request(FilesReq::Create { name: a.name.clone() }).map_err(CliError::Failed)? else {
         return Err(CliError::Failed("the server's answer isn't a file".into()));
     };
+    if let Some(folder) = &a.folder {
+        accounts.files_request(FilesReq::Move { file: f.id.clone(), folder: Some(folder.clone()) }).map_err(CliError::Failed)?;
+    }
     if a.json {
-        outln!(io, "{}", json!({"id": f.id, "name": f.name, "bytes": f.bytes}));
+        outln!(io, "{}", json!({"id": f.id, "name": f.name, "bytes": f.bytes, "folder": a.folder}));
     } else {
         outln!(io, "{}\t{}", f.id, f.name);
     }
     Ok(0)
+}
+
+/// A folder's names from the top, `Apps/Mobile`.
+fn path_of(tree: &Folders, id: &str) -> String {
+    let mut names = Vec::new();
+    let mut at = tree.get(id);
+    while let Some(f) = at.filter(|_| names.len() < MAX_DEPTH) {
+        names.push(f.name.as_str());
+        at = f.parent.as_deref().and_then(|p| tree.get(p));
+    }
+    names.reverse();
+    names.join("/")
+}
+
+/// An id that is safe in a request's path.
+fn checked(id: &str) -> CliResult<&str> {
+    let fine = (1..=64).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+    fine.then_some(id).ok_or_else(|| CliError::Failed(format!("`{id}` isn't an id")))
+}
+
+fn target(to: &IntoArgs) -> CliResult<Option<String>> {
+    to.folder.as_deref().map(|f| checked(f).map(str::to_string)).transpose()
+}
+
+fn move_file(a: &FilesMoveArgs, io: &mut Io) -> CliResult<i32> {
+    let (accounts, _) = signed_in()?;
+    let files = accounts.files().map_err(CliError::Failed)?;
+    let named: Vec<_> = match files.iter().find(|f| f.id == a.file) {
+        Some(f) => vec![f],
+        None => files.iter().filter(|f| f.name == a.file).collect(),
+    };
+    let [file] = named.as_slice() else {
+        return Err(CliError::Failed(format!("`{}` names {} files of this account: give one's id", a.file, named.len())));
+    };
+    let folder = target(&a.to)?;
+    accounts.files_request(FilesReq::Move { file: file.id.clone(), folder: folder.clone() }).map_err(CliError::Failed)?;
+    if a.json {
+        outln!(io, "{}", json!({"id": file.id, "folder": folder}));
+    } else {
+        outln!(io, "moved {}", file.name);
+    }
+    Ok(0)
+}
+
+fn folders(command: &FoldersCommand, io: &mut Io) -> CliResult<i32> {
+    let (accounts, _) = signed_in()?;
+    let ask = |req: FilesReq| accounts.files_request(req).map_err(CliError::Failed);
+    let folder = |req: FilesReq, json_out: bool, io: &mut Io| -> CliResult<i32> {
+        let FilesReply::Folder(f) = ask(req)? else { return Err(CliError::Failed("the server's answer isn't a folder".into())) };
+        if json_out {
+            outln!(io, "{}", json!({"id": f.id, "name": f.name, "parent": f.parent}));
+        } else {
+            outln!(io, "{}\t{}", f.id, f.name);
+        }
+        Ok(0)
+    };
+    match command {
+        FoldersCommand::List(a) => {
+            let tree = accounts.folders().map_err(CliError::Failed)?.ok_or_else(|| CliError::Failed("this server keeps no folders".into()))?;
+            if a.json {
+                let list: Vec<Value> = tree
+                    .folders
+                    .iter()
+                    .map(|f| json!({"id": f.id, "name": f.name, "parent": f.parent, "files": tree.items(&f.id).count()}))
+                    .collect();
+                outln!(io, "{}", json!({"folders": list}));
+            } else {
+                for f in &tree.folders {
+                    outln!(io, "{}\t{}\t{} files", f.id, path_of(&tree, &f.id), tree.items(&f.id).count());
+                }
+            }
+            Ok(0)
+        }
+        FoldersCommand::Create(a) => {
+            let parent = a.parent.as_deref().map(|p| checked(p).map(str::to_string)).transpose()?;
+            folder(FilesReq::FolderCreate { name: a.name.clone(), parent }, a.json, io)
+        }
+        FoldersCommand::Rename(a) => {
+            folder(FilesReq::FolderUpdate { id: checked(&a.id)?.to_string(), name: Some(a.name.clone()), parent: None }, a.json, io)
+        }
+        FoldersCommand::Move(a) => {
+            folder(FilesReq::FolderUpdate { id: checked(&a.id)?.to_string(), name: None, parent: Some(target(&a.to)?) }, a.json, io)
+        }
+        FoldersCommand::Delete(a) => {
+            ask(FilesReq::FolderRemove { id: checked(&a.id)?.to_string(), move_contents: a.move_contents })?;
+            if a.json {
+                outln!(io, "{}", json!({"id": a.id, "removed": true}));
+            } else {
+                outln!(io, "deleted {}", a.id);
+            }
+            Ok(0)
+        }
+    }
 }
 
 /// `mcp --server`: stdio MCP (one JSON message per line) carried to the server's `/mcp` as the

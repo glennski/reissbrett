@@ -15,6 +15,7 @@
 //!                                archive; `library.bin` from servers before versioned names)
 //! <data>/files/<id>/usage.json   how other files use that library, as their apps report it
 //! <data>/files/<id>/actions.json its components' insertions and detachments week by week
+//! <data>/folders/<account>.json  an account's folders and which file is in which (see `folders`)
 //! <data>/plugins/                the plugin directory (see `directory`)
 //! <data>/blocked.json            addresses the operator blocked
 //! <data>/reports.json            reports people sent about files
@@ -57,10 +58,12 @@ use crate::disk::{self, ACTIONS, ASSET_ACTIONS, LIBRARY, LINKS, LOG, LOG_HEADER,
 mod access;
 mod backend;
 mod files;
+mod folders;
 mod journal;
 mod library;
 mod links;
 mod owned;
+mod presence;
 mod shared;
 pub(crate) mod team;
 
@@ -77,6 +80,7 @@ pub const KEY: &str = "server.key";
 pub const FILES: &str = "files";
 pub const BLOCKED: &str = "blocked.json";
 pub const REPORTS: &str = "reports.json";
+pub const FOLDERS: &str = "folders";
 
 /// Most addresses blocked, and most reports kept (the oldest go first).
 const MAX_BLOCKED: usize = 100_000;
@@ -407,6 +411,8 @@ pub struct Store {
     /// Open files closed by a compaction cut short (their snapshot replaced, their log not):
     /// reported at the next flush, so nothing appended after it is confirmed.
     cut_short: Vec<String>,
+    /// Who is in the open files right now.
+    seats: presence::Seats,
     /// The free space last seen on the data directory's disk, and when.
     free: Option<(Instant, Option<u64>)>,
     /// The server's accounts, when it has them: what admits `acct.` hellos.
@@ -546,6 +552,7 @@ impl Store {
             next_sweep: 0,
             compactions: 0,
             cut_short: Vec::new(),
+            seats: Default::default(),
             free: None,
             accounts: None,
             recheck: RECHECK,

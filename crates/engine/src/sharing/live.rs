@@ -65,9 +65,11 @@ mod account;
 mod branches;
 mod cover;
 mod events;
+mod folders;
 mod host;
 mod join;
 mod link;
+mod presence;
 mod sync;
 mod types;
 mod unified;
@@ -80,16 +82,18 @@ pub use cover::{
     COVER_PX, CoverRender, MAX_COVER_BYTES, MAX_COVER_SIDE, answer_from_json as cover_answer_from_json, cover_area, png_size as cover_png_size,
     render as render_cover, request_body as cover_request_body, version_from_json as cover_version_from_json,
 };
+pub use folders::folder_tree;
 use host::unavailable;
 pub use host::{MAX_REPORT, hosting_json, with_key};
 pub(crate) use host::{clean_shared, share_answer};
 pub(crate) use join::start_join;
 pub use join::{can_remove_people, specs};
+pub use presence::{FilePresence, PRESENCE_REFRESH, TTL as PRESENCE_TTL, answer_from_json as presence_answer};
 pub use types::{
     AccessReq, AccountFile, Bind, CoverAnswer, DEFAULT_SERVER, Event, FilesReply, FilesReq, HostOptions, LiveLink, MAX_NAME, MAX_PEERS,
-    MAX_SELECTION, MAX_WEB_BYTES, NO_ACCOUNT_FILES, NO_HOSTING, NO_SESSION, NO_WEB, NetReply, NetRequest, ONLINE_OFF, PEOPLE, PageInfo,
-    PublishOptions, Published, Role, SessionId, SessionInfo, Share, Shared, SharedLink, Status, TOO_LARGE_TO_JOIN, Via, WayIn, WebPage, join_target,
-    parse_color,
+    MAX_PLUGIN_BODY, MAX_SELECTION, MAX_WEB_BYTES, NO_ACCOUNT_FILES, NO_HOSTING, NO_PLUGIN_NETWORK, NO_SESSION, NO_WEB, NetReply, NetRequest,
+    ONLINE_OFF, PEOPLE, PageInfo, PluginCall, PluginResponse, PublishOptions, Published, Role, SessionId, SessionInfo, Share, Shared, SharedLink,
+    Status, TOO_LARGE_TO_JOIN, Via, WayIn, WebPage, join_target, parse_color,
 };
 pub(crate) use unified::Unified;
 pub use unified::{Draft, Row, SyncState, is_offline};

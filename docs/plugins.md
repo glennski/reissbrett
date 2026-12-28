@@ -6,9 +6,10 @@ server run (`reissbrett-cli commands` lists them), so a plugin can do what a scr
 permissions its manifest asks for, and nothing more.
 
 - **Sandboxed.** Plugins run in [wasmi](https://github.com/wasmi-labs/wasmi), a pure-Rust
-  WebAssembly interpreter (no JIT), in the desktop app and in the browser build alike. There is no
-  WASI: no file system, network, clock or randomness (since API 7 the host hands each call its
-  time instead, see below). A run has an instruction budget (fuel) and a
+  WebAssembly interpreter (no JIT). The browser build runs no plugins (see
+  [Platforms](#platforms)). There is no WASI: no file system, network, clock or randomness (since
+  API 7 the host hands each call its time instead, see below; since API 8 a plugin can ask the host
+  to make a request for it, see [Network access](#network-access-api-8)). A run has an instruction budget (fuel) and a
   memory cap, so an endless loop or a runaway allocation fails that run, not the app.
 - **One undo step.** Everything a run does is one step in the undo history, named after the plugin;
   so is everything one callback from its panel does. When a run or a callback fails (the plugin
@@ -164,6 +165,11 @@ plugins: import them in the script.
 | `plugin.ui` | `{id?}` | Plugin `id`'s open panel: `{plugin, command, title, placement, controls, values}` (`values`: every field's current value by name), or null. Without `id`, the panel opened last. |
 | `plugin.event` | `{id, control, value?}` | Uses a control of plugin `id`'s open panel, as a click would: a button (no `value`), or a field set to `value` (checked like a parameter: a number is clamped, a list or menu value must be one of its options, a colour must be hex). The plugin is called back; returns like `plugin.run`. |
 | `plugin.close` | `{id}` | Closes plugin `id`'s panel and ends its session. `{closed}` says whether one was open. |
+| `plugin.network.status` | `{id}` | What plugin `id` may reach: `{id, network: {methods, paths, reason}, origins: [{origin, hasToken}], pending}`. |
+| `plugin.network.allow` | `{id, origin}` | Lets the plugin send its requests to `origin` (`https://host[:port]`; `http` for this machine only). Kept with the preferences. Refused under automation roots. Returns like `status`. |
+| `plugin.network.revoke` | `{id, origin?}` | Takes an origin (default: every one) and its token away; a request still waiting is answered with the refusal. |
+| `plugin.network.token` | `{id, origin, token}` | The access token the host sends to an allowed origin (empty: forget it). Kept in memory until Reißbrett quits; never saved, journalled or returned. |
+| `plugin.network.deliver` | `{id}` | Sends the oldest request plugin `id`'s panel is waiting for and calls the plugin back with the answer: returns like `plugin.event`, with `delivered`, `status` (0: no answer) and `pending`. The app does this by itself; a script or agent calls it while `pending` isn't 0. |
 | `plugins.runLast` | `{}` | Runs the last plugin command again. |
 | `plugins.manage` | `{}` | Opens the Plugins window; returns the list like `plugin.list`. |
 | `widget.insert` | `{plugin, x?, y?, fuel?}` | Puts widget plugin `plugin`'s widget on the current page, its top-left at `x`, `y` (default: centred in the view), and selects it; the plugin draws it. One undo step. Returns `{id, plugin, state, targets, fields, menu, output, logs, calls, fuel}`: `targets` are the names of its clickable parts, `fields` of its editable fields, `menu` its property menu items. |
@@ -222,8 +228,8 @@ whole bundle before keeping it, refuses a version that isn't newer than the one 
 the new version at once. `plugin.directory.unpublish` (or the operator's `reissbrett-server plugins
 remove`) takes a version, or the whole plugin, down; installed copies keep working.
 
-**In the browser** Manage plugins browses a directory and installs from it as the desktop app
-does, but there is no folder to keep a plugin in, so it lasts as long as the page. Scripts through
+**In the browser** Manage plugins can browse a directory, but the browser build runs no plugins
+(see [Platforms](#platforms)), and there is no folder to keep one in. Scripts through
 `window.reissbrett` can't reach a directory (commands there don't wait for the server, and
 `plugin.directory.*` says so): import plugins with `plugin.import {manifest, wasm}` there.
 
@@ -262,7 +268,8 @@ does, but there is no folder to keep a plugin in, so it lasts as long as the pag
 | `version`, `description` | Optional text. A plugin published to a [directory](#plugin-directories) needs a `version` of one to four numbers (`1.2.0`), each version newer than the last. |
 | `author` | Optional: who made it, as you type it (64 characters at most); plugin directories show it. |
 | `main` | Required. The module, a `.wasm` path relative to the manifest, inside its folder. |
-| `api` | The plugin API version the plugin was written for: `1` (the default), `2` (panels and settings), `3` (widgets), `4` (saving files, widget fields and property menus) or `5` (panels from widgets). A manifest asking for a newer one than Reißbrett runs is refused, so a plugin that needs panels, widgets or `saveFile` fails clearly on an older Reißbrett. |
+| `api` | The plugin API version the plugin was written for: `1` (the default), `2` (panels and settings), `3` (widgets), `4` (saving files, widget fields and property menus), `5` (panels from widgets), `6` (lines and SVG in widgets), `7` (the time of a call) or `8` (the network). A manifest asking for a newer one than Reißbrett runs is refused, so a plugin that needs a newer feature fails clearly on an older Reißbrett. |
+| `permissions.network` | API 8: `{methods?, paths?, reason?}` lets the plugin ask the host for requests (see [Network access](#network-access-api-8)). A plugin directory's entries don't carry it, so read it in Manage plugins after installing; nothing is reachable until you allow an origin. |
 | `permissions.saveFile` | API 4: `true` lets the plugin offer a file to save (an exporter's output). Reißbrett asks the user where it goes with its own Save dialog (a download in the browser); the plugin never gets a path. Manage plugins lists it ("can save files"). A plugin directory's entries don't carry it (their wire format stays as it is), so installing any API 4 plugin from one says it may offer files to save. |
 | `widget` | API 3: `true` when the plugin draws a widget (it's listed in Plugins ▸ Widgets). |
 | `permissions.access` | `read` (the default): commands that leave the document as it is; such plugins also run from Developer Mode's Inspect tab. `write`: edits too. |
@@ -310,11 +317,52 @@ allocation or copy. This also applies when the configured per-call overhead is z
 read is charged for the bytes actually returned, not the requested buffer size. `calls` counts
 every ABI import, including calls which only query the reply length.
 
-## ABI (version 6)
+## Network access (API 8)
+
+A plugin never opens a connection. It hands the host a request; the host checks it, sends it and
+calls the plugin's panel back with the answer. Nothing waits in between: the canvas stays usable.
+
+1. The manifest asks: `"permissions": {"network": {"methods": ["GET"], "paths": ["/api/"],
+   "reason": "Read the tickets of your server"}}`. `methods` are `GET` (the default), `POST`,
+   `PUT`, `PATCH`, `DELETE`; `paths` are prefixes that begin with `/` (none: any path), 16 at most.
+   The permission is separate from `access`: a `read` plugin with `POST` can't change the document,
+   but it can send data to an origin you allowed, so read the methods before allowing one.
+2. The user allows an origin: Plugins ▸ Manage plugins ▸ Installed, or `plugin.network.allow`.
+   `https` only; `http` only for `localhost`, `127.0.0.1` and `[::1]`. The plugin gets the allowed
+   ones as `origins` in its input and can't add to them.
+3. If the server needs one, the user enters an access token there (`plugin.network.token`). The host
+   sends it as `Authorization: Bearer <token>` to that origin only, replaces it in the answer if the
+   server echoes it, and keeps it in memory until Reißbrett quits. There is no platform secret store
+   yet, so it is entered again after a restart.
+4. The plugin calls `http_request` with `{"id", "method"?, "url", "body"?}` (`body` is sent as
+   `application/json`, 256 KB at most). It returns `0` when queued, `1` with the reason when refused.
+   The plugin can't set headers. Addresses with a user name, a fragment, `..`, a backslash, spaces or
+   an encoded dot or slash are refused.
+5. The answer arrives as `response` in the input of the panel's next callback:
+   `{"id", "status", "ok", "contentType", "body"}`, or `{"id", "status": 0, "ok": false, "error"}`
+   when there is none. `values` holds the panel's fields, as with an event. Every status is an
+   answer, redirects included: none is followed.
+
+Limits: 8 requests waiting per panel, 1 MB per answer, 5 s to connect and 20 s in all; one request
+goes out at a time. Requests belong to a panel: a run (or panel callback) that asks must show one, or
+have one open. Requests of a run that shows no panel, and of a widget's canvas callbacks, are
+dropped. Closing the panel drops what is waiting.
+
+`open_url` asks the app to open an address of an allowed origin in the browser, one per call;
+scripts and agents get no browser.
+
+Removing the plugin, installing it from another source, or a new version that asks for something else
+under `permissions.network` takes the allowed origins and tokens away. Under automation roots (the
+CLI's and MCP server's file sandbox) nothing can be allowed, so nothing is sent.
+
+A plugin with network access reads your document and can send what it reads to an origin you
+allowed (in a `POST` body, or in an address it asks for). Install plugins you trust.
+
+## ABI (version 8)
 
 Version 2 adds panels and settings to version 1, version 3 adds widgets, version 4 adds
 `save_file` and widget fields and property menus (new keys in the widget description and new
-widget events), version 5 lets a widget open its plugin's panel (no new imports), and version 6 adds lines and SVG to the widget description; a module written for an older version runs unchanged and gets the input it always
+widget events), version 5 lets a widget open its plugin's panel (no new imports), and version 6 adds lines and SVG to the widget description, version 7 adds the call's time to the input and version 8 adds `http_request` and `open_url`; a module written for an older version runs unchanged and gets the input it always
 got. A widget description with a field or a menu from a plugin whose manifest says `3` is refused, as
 is one with a line or an SVG from a manifest that says less than `6`,
 and a Reißbrett that runs an older API refuses a manifest that asks for `4` when it's imported. Strings are UTF-8 `(ptr, len)` pairs in the plugin's linear memory; all values
@@ -372,7 +420,7 @@ the same state and click.
 It returns `0` for success; anything else fails the run (and rolls it back), with the text passed
 to `set_output` as the error message.
 
-The module may **import** these functions from the module `reissbrett` (anything else, WASI
+The module may **import** these functions from the module `figcraft` (anything else, WASI
 included, is refused when the plugin is imported):
 
 | Import | Signature | Does |
@@ -390,6 +438,8 @@ included, is refused when the plugin is imported):
 | `setting_set` | `(key_ptr, key_len, value_ptr, value_len) -> status` | API 2. Stores JSON under the key, for this plugin only, kept with the preferences. `1`: refused (not JSON, a bad key, over 64 KB), the reply says why. |
 | `setting_delete` | `(key_ptr, key_len)` | API 2. Forgets a setting. |
 | `save_file` | `(name_ptr, name_len, mime_ptr, mime_len, data_ptr, data_len) -> status` | API 4, needs `permissions.saveFile`. Offers a file to save; Reißbrett asks the user where it goes once the run succeeds. `1`: refused (no permission, a bad file name, over 16 MB, a second file in one run), the reply says why. |
+| `http_request` | `(ptr, len) -> status` | API 8, needs `permissions.network`. Queues a request (see [Network access](#network-access-api-8)). `1`: refused, the reply says why. |
+| `open_url` | `(ptr, len) -> status` | API 8, needs `permissions.network`. Opens an address of an allowed origin in the browser. `1`: refused, the reply says why. |
 | `widget_render` | `(ptr, len) -> status` | API 3. Draws the widget being inserted or clicked, or (API 5) the widget whose panel called back (the widget description below, as JSON). `1`: the description is invalid, the reply says why. A widget call that doesn't draw keeps the widget as it was (inserting one must draw it). |
 
 A pointer or length outside the plugin's memory traps, which fails the run. Host functions can only
@@ -476,7 +526,7 @@ colours, and optionally `value`, one of them: the current one). Every redraw rep
 
 `plugins/` in the repository is a workspace of its own: `plugins/sdk` (the crate
 `figcraft-plugin-sdk`, `no_std` with `alloc`) wraps the ABI with serde_json, and
-`plugins/examples` has four plugins:
+`plugins/examples` has five plugins:
 
 - **Tidy names** (`tidy-names`): cleans up the selected layers' names (extra spaces, the "copy" left
   by duplicating) and optionally their letter case, inside the selection too. Two commands: one
@@ -494,6 +544,23 @@ colours, and optionally `value`, one of them: the current one). Every redraw rep
 - **Export names** (`export-names`, API 4): saves the names of the selected layers (optionally the
   layers inside them too) as `layer-names.txt`. It reads the document and offers the file with
   `save_file`; Reißbrett asks where it goes.
+- **Periscope tickets** (`periscope`, API 8): the reference plugin for the network. A docked panel
+  lists a server's projects and tickets, filters them by text and status, shows one and opens it in
+  the browser. It only reads. See [The Periscope example](#the-periscope-example).
+
+### Quickstart
+
+1. Write the two files below (the template) and a `figcraft-plugin.json` with an `id`, a `name`,
+   `"main": "my_plugin.wasm"` and `"api": 1` or higher.
+2. Build: `cargo build --release --target wasm32-unknown-unknown` (once:
+   `rustup target add wasm32-unknown-unknown`).
+3. Put the `.wasm` next to the `figcraft-plugin.json` whose `main` names it, then Plugins ▸
+   Development ▸ Import plugin from manifest… (or `plugin.import {path}`).
+4. Iterate: rebuild, copy the module over, run again. The module is read on every run, so nothing is
+   imported again; after a change to the manifest, import it once more. Close an open panel first:
+   it keeps the module it started with.
+
+No step needs a change to Reißbrett.
 
 `cargo xtask plugins` (part of `cargo xtask wasm` and `cargo xtask ci`; it needs the
 `wasm32-unknown-unknown` target: `rustup target add wasm32-unknown-unknown`) checks, tests and
@@ -557,18 +624,51 @@ inserted or clicked, and `render_widget(&json!({"state": ..., "root": ...}))` to
 `"api": 4`, `input.widget` also has `field` or `menu` and the `value` that came with it, and the
 description may have fields and a `menu`; with `"permissions": {"saveFile": true}` too,
 `save_file(name, mime, &bytes)` offers a file; Reißbrett asks the user where it goes and the plugin
-never learns a path. With `"api": 7`, `input.now_ms` and `input.utc_offset_min`. Outside
+never learns a path. With `"api": 7`, `input.now_ms` and `input.utc_offset_min`. With `"api": 8`
+and `permissions.network`: `http_request(&json!({...}))`, `open_url(url)`, `input.origins`, and
+`input.response` when an answer arrives (`id`, `status`, `ok`, `content_type`, `body`, `error`,
+`values`, and `response.json()` for a successful JSON body). Outside
 WebAssembly every host call fails, so the plugin's own logic can be unit-tested with `cargo test`.
 
 Any language that compiles to WebAssembly works the same way: export `memory` and `figcraft_run`,
-import what you need from `reissbrett`.
+import what you need from `figcraft`.
+
+## The Periscope example
+
+`plugins/examples/periscope` shows the parts of a connected plugin: the permission, the allowed
+origin, a docked panel with standard controls, loading, empty and error states with Retry, and
+opening a result in the browser. To try it: `cargo xtask plugins`, import
+`target/plugins/dist/periscope`, allow your server's origin and enter its token in Manage plugins,
+then run Plugins ▸ Periscope tickets ▸ Show tickets.
+
+It expects a small read API, which is this example's own assumption and not a published Periscope
+interface; a server that answers differently needs a small adapter or a changed plugin:
+
+| Request | Answer |
+|---|---|
+| `GET /api/projects` | `[{"id", "key"?, "name"}]` or `{"projects": [...]}` |
+| `GET /api/projects/{id}/issues` | `[{"id", "key"?, "title", "status"?, "description"?, "url"?}]` or `{"issues": [...]}` |
+
+`id`s are letters, digits, `-` and `_`. The token goes in `Authorization: Bearer`. It has been run
+against a mock server only (`crates/collab-net/src/plugin_e2e_tests.rs`).
+
+## Platforms
+
+| | Desktop (macOS, Windows, Linux) | Browser | CLI and MCP |
+|---|---|---|---|
+| Run plugins, panels, widgets | yes | no: the build leaves the interpreter out to stay small; a widget's layers show, its parts do nothing | yes, without a window |
+| Network access | yes | no | through an open window, or `reissbrett-cli run`; not in a headless MCP session, which is always confined. Call `plugin.network.deliver` |
+| `open_url`, `save_file` | yes | no | dropped |
 
 ## Not yet
 
 - Distribution: directories live on your own `reissbrett-server`; there is no public catalogue,
   no publisher accounts or signatures (the server's key is the publisher), no ratings, reviews or
   install counts, and updates are found when you browse, not in the background. The browser build
-  keeps what it installs only as long as the page.
+  runs no plugins.
+- Network: no WebSockets, streaming, binary bodies, own headers or other sign-in than a bearer token;
+  tokens aren't kept in a platform secret store; a plugin directory's entries don't list the network
+  permission before installing.
 - Plugins written for other apps (JavaScript plugins) don't run.
 - Widgets: clicks, field edits and menu items are their only events (no hover or timers), a field
   is plain text (no placeholder, length or single-line setting), and their layers are frames, text, rectangles, ellipses and images only (no

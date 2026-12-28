@@ -120,6 +120,20 @@ Bodies are JSON objects with `Content-Type: application/json` (else `415`). Erro
 A cover is the small picture of a file's first page on the home screen's cards. The server never
 draws one: the app that has the file open makes it and sends it.
 
+### Folders and presence
+
+| Request | Body | Answer |
+|---|---|---|
+| `GET /api/v1/folders` | none | `200` `{folders: [{id, name, parent, created, updated}], files: {file id: folder id}}`: the account's own folders and which file is in which |
+| `POST /api/v1/folders` | `{name, parent?}` | `201`, the folder |
+| `PATCH /api/v1/folders/{id}` | `{name?, parent?}` (`parent: null`: the top level) | `200`, the folder. `400` for a move into itself or a folder inside it |
+| `DELETE /api/v1/folders/{id}` | none | `200` `{id, removed, movedFolders, movedFiles}`; `409 not_empty` for one that holds something, unless `?contents=move` |
+| `GET /api/v1/presence` | none | `200` `{files: {file id: [{name, color, agent, you, editing}]}}`: who is in the account's files right now |
+
+`PATCH /api/v1/files/{id}` with `{folder}` moves a file in the asker's folders, whatever their role;
+`POST /api/v1/files` takes `folder`. Folders change no file and no one's access
+([details](server.md#folders)).
+
 ### Sharing
 
 | Request | Body | Answer |

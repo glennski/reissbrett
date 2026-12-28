@@ -1,0 +1,13 @@
+{
+  "id": "org.figcraft.examples.periscope",
+  "name": "Periscope tickets",
+  "version": "1.0.0",
+  "description": "Read the projects and tickets of your own Periscope server beside the canvas: choose a project, filter, read a ticket and open it in the browser. Read-only.",
+  "main": "periscope.wasm",
+  "api": 8,
+  "commands": [{ "id": "open", "label": "Show tickets" }],
+  "permissions": {
+    "access": "read",
+    "network": { "methods": ["GET"], "paths": ["/api/"], "reason": "Read the projects and tickets of your Periscope server" }
+  }
+}

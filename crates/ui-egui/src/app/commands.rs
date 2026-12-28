@@ -157,6 +157,17 @@ impl FigApp {
         self.waiting.retain(|(c, _)| c != id);
     }
 
+    /// Send what an open plugin panel is waiting for, one request at a time
+    /// (`plugin.network.deliver`, which calls the plugin back with the answer).
+    pub(super) fn send_plugin_requests(&mut self, ctx: &egui::Context) {
+        const DELIVER: &str = "plugin.network.deliver";
+        if self.session.waiting_for(DELIVER) {
+            return;
+        }
+        let Some(id) = self.session.plugins.panels.iter().find(|p| !p.requests.is_empty()).map(|p| p.manifest.id.clone()) else { return };
+        self.run_background(ctx, DELIVER, json!({"id": id}), Box::new(|_, ctx, _| ctx.request_repaint()));
+    }
+
     /// Hand the results of background commands that finished to what's waiting for them.
     fn background_done(&mut self, ctx: &egui::Context) {
         while let Some((id, r)) = self.session.take_background_done() {
@@ -404,6 +415,7 @@ impl FigApp {
             }
             self.background_done(ctx);
         }
+        self.send_plugin_requests(ctx);
         // Files that arrived without a command (joined, recovered) take the kept View toggles too.
         self.session.apply_view_prefs();
         let now = self.clock.now();

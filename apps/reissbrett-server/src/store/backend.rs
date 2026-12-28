@@ -100,6 +100,18 @@ impl Backend for Store {
         }
     }
 
+    fn joined(&mut self, file: &str, client: u32, link: Option<&str>, name: &str, color: &str, agent: bool) {
+        self.seat(file, client, link, name, color, agent);
+    }
+
+    fn active(&mut self, file: &str, client: u32, edit: bool) {
+        self.stir(file, client, edit);
+    }
+
+    fn left(&mut self, file: &str, client: u32) {
+        self.unseat(file, client);
+    }
+
     fn flush(&mut self) -> Vec<String> {
         self.flush_all()
     }

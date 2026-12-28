@@ -86,6 +86,9 @@ pub struct Prefs {
     /// plugin.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub plugin_settings: BTreeMap<String, BTreeMap<String, Value>>,
+    /// The origins the user allowed each plugin to send requests to, by plugin id.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub plugin_origins: BTreeMap<String, std::collections::BTreeSet<String>>,
     /// The plugin directory browsed last (`ws://host:port/`, never with a key).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub plugin_directory: Option<String>,
@@ -96,6 +99,10 @@ pub struct Prefs {
     /// Recently opened or saved files, newest first (File ▸ Open recent; at most
     /// [`cmd::file::MAX_RECENT`]).
     pub recent_files: Vec<String>,
+    /// The app's folders for files on this computer (`folders.*`): which path is in which. Nothing
+    /// on disk is moved.
+    #[serde(skip_serializing_if = "reissbrett_collab::folders::Folders::is_unused", deserialize_with = "crate::folders::read")]
+    pub local_folders: reissbrett_collab::folders::Folders,
     /// The files open when the desktop app last quit, in tab order: the next start opens them again
     /// ([`Session::reopen_files`](crate::Session::reopen_files)).
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -204,9 +211,11 @@ impl Default for Prefs {
             invite_links: None,
             plugins: Vec::new(),
             plugin_settings: BTreeMap::new(),
+            plugin_origins: BTreeMap::new(),
             plugin_directory: None,
             publish_server: live::DEFAULT_SERVER.into(),
             recent_files: Vec::new(),
+            local_folders: Default::default(),
             open_files: Vec::new(),
             front_file: None,
             file_views: Vec::new(),

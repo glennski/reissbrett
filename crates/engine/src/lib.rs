@@ -90,6 +90,7 @@ pub(crate) use dev::shared_components;
 pub use dev::tailwind;
 pub use dev::visual_compare;
 pub use extensions::plugin_directory;
+pub(crate) use extensions::plugin_network;
 pub use extensions::plugins;
 pub use extensions::widgets;
 pub use selection::rename;
@@ -127,6 +128,7 @@ mod derived;
 mod doc_state;
 mod error;
 mod file_views;
+mod folders;
 mod prefs;
 mod reopen;
 mod session;
@@ -648,6 +650,8 @@ mod plugin_clock_tests;
 mod plugin_data_tests;
 #[cfg(test)]
 mod plugin_directory_tests;
+#[cfg(test)]
+mod plugin_network_tests;
 #[cfg(test)]
 mod plugin_panels_tests;
 #[cfg(test)]

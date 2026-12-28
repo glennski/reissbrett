@@ -34,6 +34,11 @@
 //! widget's callback can [`show_ui`]: the panel's callbacks then come with both [`Input::event`] and
 //! [`Input::widget`] (its state; no target, field or menu), and [`render_widget`] redraws it.
 //!
+//! With API 8 a plugin can talk to a server the user allowed it (`permissions.network`):
+//! [`http_request`] only queues the request. The host sends it and calls the plugin's open panel
+//! back with [`Input::response`], so show a panel first. [`Input::origins`] are the servers allowed;
+//! an access token is the host's business and never reaches the plugin.
+//!
 //! The SDK is `no_std` (it needs `alloc`); outside WebAssembly every host call fails, so a plugin's
 //! own logic can still be unit-tested on the host. See `docs/plugins.md` for the ABI underneath.
 #![cfg_attr(not(test), no_std)]
@@ -67,6 +72,39 @@ pub struct Input {
     pub now_ms: Option<i64>,
     /// API 7: the user's offset from UTC in minutes east (`-180` for UTC-3) at that time.
     pub utc_offset_min: Option<i32>,
+    /// API 8: the origins (`https://host`) the user allowed this plugin.
+    pub origins: Vec<String>,
+    /// API 8: the answer to a request of [`http_request`].
+    pub response: Option<Response>,
+}
+
+/// The answer to a request, or why there is none.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Response {
+    /// The request's own `id`.
+    pub id: String,
+    /// The HTTP status; 0 when no answer came (`error` says why).
+    pub status: u16,
+    /// A 2xx status.
+    pub ok: bool,
+    pub content_type: String,
+    pub body: String,
+    pub error: Option<String>,
+    /// The panel's field values, by name.
+    pub values: Value,
+}
+
+impl Response {
+    /// The body of a successful answer as JSON; else what went wrong, in words.
+    pub fn json(&self) -> Result<Value> {
+        if let Some(e) = &self.error {
+            return Err(e.clone());
+        }
+        if !self.ok {
+            return Err(format!("the server answered {}", self.status));
+        }
+        serde_json::from_str(&self.body).map_err(|_| "the server's answer isn't JSON".to_string())
+    }
 }
 
 /// A widget being inserted (no `target`, `field` or `menu`), clicked, edited or given a menu item.
@@ -125,6 +163,19 @@ impl Input {
             }),
             now_ms: v.get("nowMs").and_then(Value::as_i64),
             utc_offset_min: v.get("utcOffsetMin").and_then(Value::as_i64).and_then(|m| i32::try_from(m).ok()),
+            origins: v.get("origins").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(ToString::to_string).collect(),
+            response: v.get("response").map(|r| {
+                let text = |key: &str| r.get(key).and_then(Value::as_str).unwrap_or_default().to_string();
+                Response {
+                    id: text("id"),
+                    status: r.get("status").and_then(Value::as_u64).and_then(|s| u16::try_from(s).ok()).unwrap_or_default(),
+                    ok: r.get("ok").and_then(Value::as_bool).unwrap_or(false),
+                    content_type: text("contentType"),
+                    body: text("body"),
+                    error: r.get("error").and_then(Value::as_str).map(ToString::to_string),
+                    values: v.get("values").cloned().unwrap_or(Value::Null),
+                }
+            }),
         })
     }
 
@@ -172,6 +223,19 @@ pub fn log(line: &str) {
 /// A short message shown to the user.
 pub fn notify(message: &str) {
     host::notify(message.as_bytes());
+}
+
+/// API 8: ask the host to send `request` (`{"id", "method"?, "url", "body"?}`). `Ok` means it is
+/// queued: the panel's next call has [`Input::response`]. Refused when the origin isn't allowed, the
+/// method or path wasn't asked for in the manifest, or too many requests wait.
+pub fn http_request(request: &Value) -> Result<()> {
+    let spec = serde_json::to_string(request).map_err(|e| e.to_string())?;
+    if host::http_request(spec.as_bytes()) == 0 { Ok(()) } else { Err(String::from_utf8_lossy(&host::reply()).into_owned()) }
+}
+
+/// API 8: ask the host to open `url`, an address of an allowed origin, in the user's browser.
+pub fn open_url(url: &str) -> Result<()> {
+    if host::open_url(url.as_bytes()) == 0 { Ok(()) } else { Err(String::from_utf8_lossy(&host::reply()).into_owned()) }
 }
 
 /// Show the plugin's panel, or replace the one showing: `{"title", "controls": [...]}` (see
@@ -273,6 +337,8 @@ mod host {
             pub fn setting_delete(key: *const u8, key_len: usize);
             pub fn widget_render(ptr: *const u8, len: usize) -> i32;
             pub fn save_file(name: *const u8, name_len: usize, mime: *const u8, mime_len: usize, data: *const u8, data_len: usize) -> i32;
+            pub fn http_request(ptr: *const u8, len: usize) -> i32;
+            pub fn open_url(ptr: *const u8, len: usize) -> i32;
         }
     }
 
@@ -321,6 +387,12 @@ mod host {
     pub fn save_file(name: &[u8], mime: &[u8], data: &[u8]) -> i32 {
         unsafe { sys::save_file(name.as_ptr(), name.len(), mime.as_ptr(), mime.len(), data.as_ptr(), data.len()) }
     }
+    pub fn http_request(s: &[u8]) -> i32 {
+        unsafe { sys::http_request(s.as_ptr(), s.len()) }
+    }
+    pub fn open_url(s: &[u8]) -> i32 {
+        unsafe { sys::open_url(s.as_ptr(), s.len()) }
+    }
 }
 
 /// Outside WebAssembly (a plugin's own unit tests) every host call fails.
@@ -357,6 +429,12 @@ mod host {
     pub fn save_file(_name: &[u8], _mime: &[u8], _data: &[u8]) -> i32 {
         1
     }
+    pub fn http_request(_s: &[u8]) -> i32 {
+        1
+    }
+    pub fn open_url(_s: &[u8]) -> i32 {
+        1
+    }
 }
 
 #[cfg(test)]
@@ -381,6 +459,11 @@ mod tests {
         assert!(show_ui(&json!({})).is_err() && setting("k").is_none() && set_setting("k", &json!(1)).is_err());
         assert!(render_widget(&json!({})).is_err() && i.widget.is_none());
         assert!(save_file("a.txt", "text/plain", b"x").is_err());
+        assert!(http_request(&json!({"url": "https://a.test/"})).is_err() && open_url("https://a.test/").is_err());
+        let r = Input::parse(r#"{"origins":["https://a.test"],"values":{"q":"x"},"response":{"id":"p","status":200,"ok":true,"body":"[1]"}}"#)
+            .unwrap_or_default();
+        let answer = r.response.unwrap_or_default();
+        assert_eq!((r.origins, answer.json(), &answer.values), (alloc::vec!["https://a.test".to_string()], Ok(json!([1])), &json!({"q": "x"})));
         let w = Input::parse(r#"{"command":"widget","widget":{"id":9,"state":{"n":1},"event":{"target":"inc"}}}"#)
             .unwrap_or_default()
             .widget

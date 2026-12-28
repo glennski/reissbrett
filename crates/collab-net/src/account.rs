@@ -23,7 +23,11 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use reissbrett_engine::account::{AccountInfo, AccountReq};
-use reissbrett_engine::live::{AccountFile, FilesReply, FilesReq, cover_answer_from_json, cover_request_body, cover_version_from_json};
+use reissbrett_engine::live::{
+    AccountFile, FilePresence, FilesReply, FilesReq, cover_answer_from_json, cover_request_body, cover_version_from_json, folder_tree,
+    presence_answer,
+};
+use reissbrett_engine::reissbrett_collab::folders::Folders;
 use serde_json::{Value, json};
 
 pub use address::ServerUrl;
@@ -399,9 +403,24 @@ impl Accounts {
         };
         match req {
             FilesReq::List => {
-                let files = self.files()?;
+                let files: Vec<AccountFile> = self.files()?.into_iter().map(account_file).collect();
                 self.learn_id();
-                Ok(FilesReply::Files(files.into_iter().map(account_file).collect()))
+                // A server from before folders has none to tell of, and one that can't answer
+                // this just now doesn't cost the list.
+                Ok(match self.folders() {
+                    Ok(Some(tree)) => FilesReply::Listing(files, tree),
+                    _ => FilesReply::Files(files),
+                })
+            }
+            FilesReq::Folders => Ok(FilesReply::Folders(self.folders()?)),
+            FilesReq::Presence => Ok(FilesReply::Presence(self.presence()?)),
+            folder @ (FilesReq::FolderCreate { .. } | FilesReq::FolderUpdate { .. } | FilesReq::FolderRemove { .. } | FilesReq::Move { .. }) => {
+                let (method, path, body) = folder.folder_http().ok_or("that isn't a request about folders")?;
+                let reply = self.api(method, &path, body.as_ref())?;
+                if !reply.ok() {
+                    return Err(files_problem(&reply));
+                }
+                folder.folder_reply(&reply.body.to_string())
             }
             FilesReq::Create { name } => {
                 one(self.authed(|http, server, token| http.post_json(&server.url(FILES), Some(token), &json!({"name": name})))?)
@@ -417,16 +436,7 @@ impl Accounts {
             }
             FilesReq::Access(access) => {
                 let (method, path, body) = access.http();
-                let path = format!("/api/v1{path}");
-                let reply = self.authed(|http, server, token| {
-                    let url = server.url(&path);
-                    match (method, &body) {
-                        ("GET", _) => http.get(&url, Some(token)),
-                        ("DELETE", _) => http.delete(&url, Some(token)),
-                        ("PATCH", Some(b)) => http.patch_json(&url, Some(token), b),
-                        (_, b) => http.post_json(&url, Some(token), b.as_ref().unwrap_or(&Value::Null)),
-                    }
-                })?;
+                let reply = self.api(method, &path, body.as_ref())?;
                 if reply.ok() { Ok(FilesReply::Access(reply.body)) } else { Err(files_problem(&reply)) }
             }
             FilesReq::Import { name, bytes } => {
@@ -456,6 +466,40 @@ impl Accounts {
                 cover_version_from_json(&reply.body).map(|version| FilesReply::CoverSet { version })
             }
         }
+    }
+
+    /// The account's folders and which file is in which (`None`: the server keeps none).
+    pub fn folders(&self) -> Result<Option<Folders>, String> {
+        let reply = self.api("GET", "/folders", None)?;
+        match reply.status {
+            404 => Ok(None),
+            _ if reply.ok() => folder_tree(&reply.body.to_string()).map(Some),
+            _ => Err(files_problem(&reply)),
+        }
+    }
+
+    /// Who is in the account's files (`None`: the server is from before it could say).
+    pub fn presence(&self) -> Result<Option<FilePresence>, String> {
+        let reply = self.api("GET", "/presence", None)?;
+        match reply.status {
+            404 => Ok(None),
+            _ if reply.ok() => presence_answer(&reply.body.to_string()).map(Some),
+            _ => Err(files_problem(&reply)),
+        }
+    }
+
+    /// One request of the JSON API (`path` after `/api/v1`), signed in.
+    fn api(&self, method: &str, path: &str, body: Option<&Value>) -> Result<Reply, String> {
+        let path = format!("/api/v1{path}");
+        self.authed(|http, server, token| {
+            let url = server.url(&path);
+            match (method, body) {
+                ("GET", _) => http.get(&url, Some(token)),
+                ("DELETE", _) => http.delete(&url, Some(token)),
+                ("PATCH", Some(b)) => http.patch_json(&url, Some(token), b),
+                (_, b) => http.post_json(&url, Some(token), b.unwrap_or(&Value::Null)),
+            }
+        })
     }
 
     /// The account's id, when a sign-in kept from an older version didn't have it: asked once.

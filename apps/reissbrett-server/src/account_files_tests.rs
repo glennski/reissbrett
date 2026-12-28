@@ -135,7 +135,7 @@ impl Fixture {
         r.json()["id"].as_str().unwrap().to_string()
     }
 
-    fn ticket(&self, auth: &Auth) -> String {
+    pub(crate) fn ticket(&self, auth: &Auth) -> String {
         let r = api(self.addr(), "GET", "/ws-ticket", auth, None);
         assert_eq!(r.status, 200);
         r.json()["ticket"].as_str().unwrap().to_string()
@@ -143,7 +143,7 @@ impl Fixture {
 }
 
 /// What a hello with `token` for `file` is answered with.
-fn hello(addr: SocketAddr, file: &str, token: &str) -> (Raw, ServerMsg) {
+pub(crate) fn hello(addr: SocketAddr, file: &str, token: &str) -> (Raw, ServerMsg) {
     let mut raw = Raw::connect(addr);
     raw.send(&Client::hello(file, token, "Test", ""));
     let first = raw.next();

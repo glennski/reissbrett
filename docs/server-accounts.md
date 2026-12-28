@@ -219,6 +219,28 @@ open its id over the WebSocket like any live session (snapshot + log, resume, me
 signed in by the cookie that isn't a `GET` needs the `X-CSRF` header, and a cookie-signed request a
 browser says another site started is refused; a bearer token needs the scope `files`.
 
+### Folders
+
+Each account has its own tree over its list of files ([commands](server.md#folders)). Every request
+is signed in like those about files; another account's folder is answered like one that isn't there.
+
+| Request | Body → answer |
+|---|---|
+| `GET /folders` | → `{folders: [{id, name, parent, created, updated}], files: {file id: folder id}}`: the folders, and which of the account's files is in which (a file not named is at the top level) |
+| `POST /folders` | `{name, parent?}` → `201` the folder |
+| `PATCH /folders/{id}` | `{name?, parent?}` (`parent: null`: the top level) → the folder. A folder can't go into itself or a folder inside it (`400 refused`) |
+| `DELETE /folders/{id}` | → `{id, removed, movedFolders, movedFiles}`. One that holds something is `409 not_empty` (`{folders, files}`) unless `?contents=move` |
+| `PATCH /files/{id}` | `{folder: id or null}` moves the file in the asker's folders (any role); `{name}` renames it (the owner). One at a time |
+| `POST /files` | `folder?` in the body (or `?folder=` with a snapshot) puts the new file there |
+
+`GET /files` is as it was. A server from before folders answers `GET /folders` with `404`, and clients
+then show the list flat.
+
+### Presence
+
+`GET /presence` → `{files: {file id: [{name, color, agent, you, editing}]}}`, the files the account
+has a role in that someone is in ([who is in a file](server.md#who-is-in-a-file)).
+
 ### Covers
 
 A cover is the small picture of a file's first page that the home screen's cards show. The server
@@ -335,7 +357,7 @@ starts a new session.
   `account.disconnect` / `account.status` exist in the engine, so automation does the same.
 - **Command line**: `reissbrett-cli login SERVER` signs in with a device code (`POST
   /oauth/device_authorization`, the person confirms at `/oauth/device`, client `reissbrett-cli`), for
-  places with no browser, such as the server's own container; see [`cli.md`](cli.md#login-server-logout-whoami-files-listcreaterenderexportrun).
+  places with no browser, such as the server's own container; see [`cli.md`](cli.md#login-server-logout-whoami-files-listcreatemovefoldersrenderexportrun).
   Built: see [`connect-account.md`](connect-account.md). The client is tested against this server,
   not a stand-in (`desktop_client_tests.rs`: password sign-in, the browser flow with a person's
   browser played by the test, a restart that renews with a rotated refresh token, the file list,

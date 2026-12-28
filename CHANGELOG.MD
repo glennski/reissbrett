@@ -3,6 +3,24 @@
 ## [0.23.0] - unreleased
 
 ### Added
+- **Folders for your files.** A server account's files can be arranged in folders and folders inside
+  folders. Each account has its own arrangement: it changes no file, no link and no one's access, and
+  deleting a folder never deletes a file (what it holds moves to the folder above). Available as
+  `account.folders.*` and `account.files.move`, `reissbrett-cli files folders` and `files move`, and
+  the server's MCP tools `create_folder`, `update_folder`, `delete_folder` and `move_file`. Files on
+  this computer have app folders of their own (`folders.*`) that move nothing on disk. (RSB-36)
+- **Who is in your files, live.** The server says in one answer which of your files people or their
+  agents are in right now, to those with access only: several windows of one account count once,
+  an agent is shown apart from a person, "editing" means a change in the last minute, and a session
+  that does nothing for five minutes or loses its connection drops out. Available as
+  `account.files.presence`, `reissbrett-cli files presence` and the MCP tool `list_files`. (RSB-55)
+- **Plugins can read from your own servers (plugin API 8).** A plugin asks in its manifest, you
+  allow a server in Plugins ▸ Manage plugins (or `plugin.network.*`) and can give it an access
+  token. Reißbrett sends the requests itself: HTTPS only (HTTP for this computer), no redirects, and
+  the plugin never sees the token, which is kept until you quit. Desktop only. (RSB-40)
+- **A Periscope example plugin** that lists a server's projects and tickets in a docked panel, and a
+  quickstart for your own plugins in the plugin guide. It has been run against a test server only
+  and expects the small read API described there. (RSB-40)
 
 ### Changed
 - The editor window has its own layout and surface system on top of egui: the rail, the side panels, the motion timeline and the canvas are placed from one calculation, and the panels, toolbar, dialogs and menus share one glass material, which is opaque where there is no blurred canvas behind it. See [UI architecture](docs/ui-architecture.md). (RSB-38)
@@ -11,6 +29,8 @@
 - Downloading a font now asks first, once per file and source: the dialog names the source and the servers it connects to, and Cancel fetches nothing. It replaces the one switch that allowed downloads everywhere. Preferences ▸ Privacy lists the permissions and revokes them; downloaded fonts stay. Agents can list and revoke permissions (`font.consents`, `font.revokeConsent`) but not give one (RSB-66).
 
 ### Fixed
+- The plugin guide named the wrong module to import host functions from (`figcraft` is right) and
+  said plugins run in the browser version; they don't. (RSB-40)
 
 - The search on Home lists your own files, the account's files included, instead of templates; templates are searched in their own area (RSB-46).
 - Downloaded fonts stay: they are kept in the user's data folder instead of the system's cache folder, which the system and cleaning tools may empty, and the fonts already downloaded move there. A damaged font file is fetched again on the next download. In the browser, Reißbrett asks to keep its storage for good and says so when the browser won't promise it (RSB-68).

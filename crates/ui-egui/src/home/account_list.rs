@@ -475,6 +475,7 @@ mod tests {
             local: false,
             draft,
             synced: 0,
+            folder: None,
             session: None,
             document: None,
         }

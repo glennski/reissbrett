@@ -7,6 +7,7 @@
 //! (`Content-Type: application/json`) and so are answers, errors included:
 //! `{"error": "<code>", "message": "<text>"}`.
 
+use reissbrett_collab::folders::FolderError;
 use reissbrett_collab::{Change, same_secret};
 use reissbrett_collab_net::hub::HttpResponse;
 use serde_json::{Value, json};
@@ -15,7 +16,7 @@ use super::login::{ACCOUNT_FAILURES, ADDRESS_FAILURES};
 use super::util::set_cookie;
 use super::{Ctx, Req};
 use crate::accounts::{Account, Kind, csrf_of, normal_email};
-use crate::store::{AccountError, AccountFile, now};
+use crate::store::{AccountError, AccountFile, Store, now};
 
 const PREFIX: &str = "/api/v1";
 
@@ -73,7 +74,10 @@ fn route(cx: &Ctx, req: &Req, path: &str) -> HttpResponse {
             | ["session"]
             | ["ws-ticket"]
             | ["files"]
+            | ["presence"]
             | ["files", _]
+            | ["folders"]
+            | ["folders", _]
             | ["files", _, "cover"]
             | ["session", "refresh"]
             | ["files", _, "access"]
@@ -96,6 +100,7 @@ fn route(cx: &Ctx, req: &Req, path: &str) -> HttpResponse {
         ("DELETE", ["session"]) => sign_out(cx, &who),
         ("GET", ["ws-ticket"]) => ticket(cx, &who),
         ("GET", ["files"]) => list(cx, &who),
+        ("GET", ["presence"]) => presence(cx, &who),
         ("GET", ["files", id, "access"]) => access(cx, &who, id),
         ("POST", ["files", id, "invitations"]) => invite(cx, req, &who, id),
         ("PATCH", ["files", id, "invitations", invitation]) => invitation_role(cx, req, &who, id, invitation),
@@ -104,7 +109,11 @@ fn route(cx: &Ctx, req: &Req, path: &str) -> HttpResponse {
         ("PATCH", ["files", id, "members", member]) => member_role(cx, req, &who, id, member),
         ("DELETE", ["files", id, "members", member]) => remove_member(cx, &who, id, member),
         ("POST", ["files"]) => create(cx, req, &who),
-        ("PATCH", ["files", id]) => rename(cx, req, &who, id),
+        ("PATCH", ["files", id]) => change(cx, req, &who, id),
+        ("GET", ["folders"]) => folders(cx, &who),
+        ("POST", ["folders"]) => create_folder(cx, req, &who),
+        ("PATCH", ["folders", id]) => update_folder(cx, req, &who, id),
+        ("DELETE", ["folders", id]) => remove_folder(cx, req, &who, id),
         ("DELETE", ["files", id]) => remove(cx, &who, id),
         ("GET", ["files", id, "cover"]) => super::covers::get(cx, req, &who, id),
         ("POST", ["files", id, "cover"]) => super::covers::set(cx, req, &who, id),
@@ -265,6 +274,10 @@ fn refused(e: AccountError) -> HttpResponse {
         AccountError::Refused(m) => fail(400, "refused", &m),
         AccountError::Forbidden(m) => fail(403, "forbidden", &m),
         AccountError::Duplicate(m) => fail(409, "duplicate", &m),
+        AccountError::NotEmpty { folders, files } => answer(
+            409,
+            &json!({"error": "not_empty", "message": FolderError::NotEmpty { folders, files }.to_string(), "folders": folders, "files": files}),
+        ),
     }
 }
 
@@ -278,6 +291,12 @@ fn list(cx: &Ctx, who: &Asker) -> HttpResponse {
             s.account_files(&who.account.id)
         })),
     )
+}
+
+/// `GET /presence`: who is in the account's files right now, all of them in one answer.
+fn presence(cx: &Ctx, who: &Asker) -> HttpResponse {
+    let files = cx.store.with(|s| s.account_presence(&who.account.id, std::time::Instant::now()));
+    answer(200, &json!({"files": files}))
 }
 
 fn access(cx: &Ctx, who: &Asker, id: &str) -> HttpResponse {
@@ -358,7 +377,20 @@ fn create(cx: &Ctx, req: &Req, who: &Asker) -> HttpResponse {
         Ok(v) => v,
         Err(r) => return r,
     };
-    match cx.store.with(|s| s.create_account_file(&who.account.id, text(&v, "name"))) {
+    let folder = match folder_field(&v, "folder") {
+        Ok(f) => f.flatten(),
+        Err(r) => return r,
+    };
+    let made = cx.store.with(|s| {
+        // Looked for first: a file must not be made and then be somewhere else.
+        check_folder(s, &who.account.id, folder)?;
+        let f = s.create_account_file(&who.account.id, text(&v, "name"))?;
+        if folder.is_some() {
+            s.place_file(&who.account.id, &f.id, folder)?;
+        }
+        Ok(f)
+    });
+    match made {
         Ok(f) => answer(201, &file(&f)),
         Err(e) => refused(e),
     }
@@ -373,18 +405,41 @@ fn import(cx: &Ctx, req: &Req, who: &Asker) -> HttpResponse {
         Ok(s) => s,
         Err(_) => return fail(400, "bad_request", "The body isn't a document snapshot this server can read."),
     };
-    let name = super::util::Pairs::parse(&req.http.query).get("name").to_string();
-    match cx.store.with(|s| s.create_account_file_from(&who.account.id, &name, Some(&snapshot))) {
+    let query = super::util::Pairs::parse(&req.http.query);
+    let name = query.get("name").to_string();
+    let folder = Some(query.get("folder")).filter(|f| !f.is_empty()).map(str::to_string);
+    let made = cx.store.with(|s| {
+        check_folder(s, &who.account.id, folder.as_deref())?;
+        let f = s.create_account_file_from(&who.account.id, &name, Some(&snapshot))?;
+        if folder.is_some() {
+            s.place_file(&who.account.id, &f.id, folder.as_deref())?;
+        }
+        Ok(f)
+    });
+    match made {
         Ok(f) => answer(201, &file(&f)),
         Err(e) => refused(e),
     }
 }
 
-fn rename(cx: &Ctx, req: &Req, who: &Asker, id: &str) -> HttpResponse {
+/// `PATCH /files/{id}`: `{name}` renames the file (its owner), `{folder}` (an id, or `null` for
+/// the top level) moves it in the asker's own folders.
+fn change(cx: &Ctx, req: &Req, who: &Asker, id: &str) -> HttpResponse {
     let v = match body(req) {
         Ok(v) => v,
         Err(r) => return r,
     };
+    match folder_field(&v, "folder") {
+        Err(r) => return r,
+        Ok(Some(_)) if v.get("name").is_some() => return fail(400, "bad_request", "Rename or move a file, one at a time."),
+        Ok(Some(folder)) => {
+            return match cx.store.with(|s| s.place_file(&who.account.id, id, folder)) {
+                Ok(()) => answer(200, &json!({"id": id, "folder": folder})),
+                Err(e) => refused(e),
+            };
+        }
+        Ok(None) => {}
+    }
     match cx.store.with(|s| s.rename_account_file(&who.account.id, id, text(&v, "name"))) {
         Ok(f) => answer(200, &file(&f)),
         Err(e) => refused(e),
@@ -398,5 +453,90 @@ fn remove(cx: &Ctx, who: &Asker, id: &str) -> HttpResponse {
             no_content()
         }
         Err(e) => refused(e),
+    }
+}
+
+/// The folder a request names under `key`: `None` when it names none, `Some(None)` for `null` (the
+/// top level).
+fn folder_field<'a>(v: &'a Value, key: &str) -> Result<Option<Option<&'a str>>, HttpResponse> {
+    match v.get(key) {
+        None => Ok(None),
+        Some(Value::Null) => Ok(Some(None)),
+        Some(Value::String(s)) if !s.is_empty() => Ok(Some(Some(s))),
+        Some(_) => Err(fail(400, "bad_request", "A folder is its id, or null for the top level.")),
+    }
+}
+
+fn check_folder(s: &mut Store, account: &str, folder: Option<&str>) -> Result<(), AccountError> {
+    match folder {
+        Some(f) if s.account_folders(account).map_err(AccountError::Refused)?.get(f).is_none() => {
+            Err(AccountError::Refused("there is no such folder".into()))
+        }
+        _ => Ok(()),
+    }
+}
+
+/// `GET /folders`: the account's folders and which of its files is in which.
+fn folders(cx: &Ctx, who: &Asker) -> HttpResponse {
+    let tree = cx.store.with(|s| {
+        s.claim_invitations(&who.account);
+        s.account_folders(&who.account.id)
+    });
+    match tree {
+        Ok(tree) => answer(200, &json!(tree)),
+        Err(why) => fail(500, "server_error", &why),
+    }
+}
+
+fn create_folder(cx: &Ctx, req: &Req, who: &Asker) -> HttpResponse {
+    let v = match body(req) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let parent = match folder_field(&v, "parent") {
+        Ok(p) => p.flatten(),
+        Err(r) => return r,
+    };
+    match cx.store.with(|s| s.create_folder(&who.account.id, text(&v, "name"), parent)) {
+        Ok(f) => answer(201, &json!(f)),
+        Err(e) => refused_folder(e),
+    }
+}
+
+fn update_folder(cx: &Ctx, req: &Req, who: &Asker, id: &str) -> HttpResponse {
+    let v = match body(req) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let parent = match folder_field(&v, "parent") {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let name = v.get("name").map(|n| n.as_str().unwrap_or_default());
+    match cx.store.with(|s| s.update_folder(&who.account.id, id, name, parent)) {
+        Ok(f) => answer(200, &json!(f)),
+        Err(e) => refused_folder(e),
+    }
+}
+
+/// `DELETE /folders/{id}`: an empty folder goes; one that holds something only with
+/// `?contents=move` (its folders and files go to the folder above). No file is ever deleted.
+fn remove_folder(cx: &Ctx, req: &Req, who: &Asker, id: &str) -> HttpResponse {
+    let move_contents = match super::util::Pairs::parse(&req.http.query).get("contents") {
+        "" => false,
+        "move" => true,
+        _ => return fail(400, "bad_request", "contents can only be move."),
+    };
+    match cx.store.with(|s| s.remove_folder(&who.account.id, id, move_contents)) {
+        Ok((folders, files)) => answer(200, &json!({"id": id, "removed": true, "movedFolders": folders, "movedFiles": files})),
+        Err(e) => refused_folder(e),
+    }
+}
+
+/// [`refused`] where what is missing is a folder.
+fn refused_folder(e: AccountError) -> HttpResponse {
+    match e {
+        AccountError::Missing => fail(404, "not_found", "There is no such folder."),
+        e => refused(e),
     }
 }
