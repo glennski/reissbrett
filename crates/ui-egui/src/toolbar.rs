@@ -664,22 +664,24 @@ fn options_flyout(app: &mut FigApp, ui: &mut Ui, g: &Group, bottom_left: egui::P
     let rows = items.len().div_ceil(cols);
     let size = vec2(cols as f32 * (cell + 4.0) - 4.0 + 2.0 * pad, rows as f32 * (cell + 4.0) - 4.0 + 2.0 * pad);
     let mut chosen = None;
-    egui::Area::new(flyout_id(g.key)).fixed_pos(flyout_pos(ui.ctx(), bottom_left, size)).order(egui::Order::Foreground).show(ui.ctx(), |ui| {
-        let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
-        flyout_surface(ui, &t, rect);
-        for (i, c) in items.iter().enumerate() {
-            let at = vec2((i % cols) as f32, (i / cols) as f32) * (cell + 4.0);
-            let r = Rect::from_min_size(rect.min + vec2(pad, pad) + at, vec2(cell, cell));
-            let resp = ui.interact(r, ui.scope_id().with(("opt", g.key, i)), Sense::click()).on_hover_text(tr(c.label));
-            a11y::menu_item(&resp, tr(c.label), "", Some(c.on));
-            a11y::own_focus(&resp);
-            crate::anim::wash_on(ui, &resp, c.on || resp.has_focus(), r, crate::theme::menu_row_radius(), t.menu_hover);
-            crate::board_bar::paint_choice(ui.painter(), r.shrink(5.0), &c.mark, t.menu_text);
-            if resp.clicked() {
-                chosen = Some((c.tool.unwrap_or(tool), c.params.clone()));
+    let shown =
+        egui::Area::new(flyout_id(g.key)).fixed_pos(flyout_pos(ui.ctx(), bottom_left, size)).order(egui::Order::Foreground).show(ui.ctx(), |ui| {
+            let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+            flyout_surface(ui, &t, rect);
+            for (i, c) in items.iter().enumerate() {
+                let at = vec2((i % cols) as f32, (i / cols) as f32) * (cell + 4.0);
+                let r = Rect::from_min_size(rect.min + vec2(pad, pad) + at, vec2(cell, cell));
+                let resp = ui.interact(r, ui.scope_id().with(("opt", g.key, i)), Sense::click()).on_hover_text(tr(c.label));
+                a11y::menu_item(&resp, tr(c.label), "", Some(c.on));
+                a11y::own_focus(&resp);
+                crate::anim::wash_on(ui, &resp, c.on || resp.has_focus(), r, crate::theme::menu_row_radius(), t.menu_hover);
+                crate::board_bar::paint_choice(ui.painter(), r.shrink(5.0), &c.mark, t.menu_text);
+                if resp.clicked() {
+                    chosen = Some((c.tool.unwrap_or(tool), c.params.clone()));
+                }
             }
-        }
-    });
+        });
+    crate::motion::menu(&shown.response);
     if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
         app.ui.tool_flyout = None;
     }
@@ -696,42 +698,49 @@ fn flyout(app: &mut FigApp, ui: &mut Ui, g: &Group, bottom_left: egui::Pos2) {
     let pad = crate::theme::MENU_INSET;
     let size = vec2(FLYOUT_ROW_W + 2.0 * pad, FLYOUT_ROW_H * g.tools.len() as f32 + 2.0 * pad);
     let mut chosen = None;
-    egui::Area::new(flyout_id(g.key)).fixed_pos(flyout_pos(ui.ctx(), bottom_left, size)).order(egui::Order::Foreground).show(ui.ctx(), |ui| {
-        let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
-        flyout_surface(ui, &t, rect);
-        let mut y = rect.min.y + pad;
-        for (tid, icon) in g.tools {
-            let r = Rect::from_min_size(pos2(rect.min.x + pad, y), vec2(FLYOUT_ROW_W, FLYOUT_ROW_H));
-            let resp = ui.interact(r, ui.scope_id().with(("fly", tid.id())), Sense::click());
-            a11y::menu_item(&resp, tr(tid.label()), tid.shortcut(), Some(*tid == app.session.tool.tool));
-            // The keyboard's item is highlighted like the hovered one.
-            a11y::own_focus(&resp);
-            crate::anim::wash_on(ui, &resp, resp.has_focus(), r, crate::theme::menu_row_radius(), t.menu_hover);
-            // The tool in use carries a check in its own column, so no label moves.
-            if *tid == app.session.tool.tool {
-                icons::paint(ui.painter(), Rect::from_center_size(pos2(r.min.x + 14.0, r.center().y), vec2(12.0, 12.0)), Icon::Check, t.menu_text);
+    let shown =
+        egui::Area::new(flyout_id(g.key)).fixed_pos(flyout_pos(ui.ctx(), bottom_left, size)).order(egui::Order::Foreground).show(ui.ctx(), |ui| {
+            let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+            flyout_surface(ui, &t, rect);
+            let mut y = rect.min.y + pad;
+            for (tid, icon) in g.tools {
+                let r = Rect::from_min_size(pos2(rect.min.x + pad, y), vec2(FLYOUT_ROW_W, FLYOUT_ROW_H));
+                let resp = ui.interact(r, ui.scope_id().with(("fly", tid.id())), Sense::click());
+                a11y::menu_item(&resp, tr(tid.label()), tid.shortcut(), Some(*tid == app.session.tool.tool));
+                // The keyboard's item is highlighted like the hovered one.
+                a11y::own_focus(&resp);
+                crate::anim::wash_on(ui, &resp, resp.has_focus(), r, crate::theme::menu_row_radius(), t.menu_hover);
+                // The tool in use carries a check in its own column, so no label moves.
+                if *tid == app.session.tool.tool {
+                    icons::paint(
+                        ui.painter(),
+                        Rect::from_center_size(pos2(r.min.x + 14.0, r.center().y), vec2(12.0, 12.0)),
+                        Icon::Check,
+                        t.menu_text,
+                    );
+                }
+                icons::paint(ui.painter(), Rect::from_center_size(pos2(r.min.x + 36.0, r.center().y), vec2(16.0, 16.0)), *icon, t.menu_text);
+                ui.painter().text(
+                    pos2(r.min.x + 52.0, r.center().y),
+                    Align2::LEFT_CENTER,
+                    tr(tid.label()),
+                    regular(crate::widgets::CONTROL_FONT),
+                    t.menu_text,
+                );
+                ui.painter().text(
+                    pos2(r.max.x - 12.0, r.center().y),
+                    Align2::RIGHT_CENTER,
+                    pretty_shortcut(tid.shortcut()),
+                    regular(crate::widgets::CONTROL_FONT),
+                    t.menu_dim,
+                );
+                if resp.clicked() {
+                    chosen = Some(*tid);
+                }
+                y += FLYOUT_ROW_H;
             }
-            icons::paint(ui.painter(), Rect::from_center_size(pos2(r.min.x + 36.0, r.center().y), vec2(16.0, 16.0)), *icon, t.menu_text);
-            ui.painter().text(
-                pos2(r.min.x + 52.0, r.center().y),
-                Align2::LEFT_CENTER,
-                tr(tid.label()),
-                regular(crate::widgets::CONTROL_FONT),
-                t.menu_text,
-            );
-            ui.painter().text(
-                pos2(r.max.x - 12.0, r.center().y),
-                Align2::RIGHT_CENTER,
-                pretty_shortcut(tid.shortcut()),
-                regular(crate::widgets::CONTROL_FONT),
-                t.menu_dim,
-            );
-            if resp.clicked() {
-                chosen = Some(*tid);
-            }
-            y += FLYOUT_ROW_H;
-        }
-    });
+        });
+    crate::motion::menu(&shown.response);
     if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
         app.ui.tool_flyout = None;
     }

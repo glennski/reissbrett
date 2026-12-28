@@ -114,7 +114,8 @@ impl Menu {
         let bar_clicked = ctx.data(|d| d.get_temp::<Id>(bar_key)).is_some_and(|bar| ctx.interaction_snapshot(|i| i.clicked == Some(bar)));
         let popup = if bar_clicked { self.0.close_behavior(egui::PopupCloseBehavior::IgnoreClicks) } else { self.0 };
         let rows_ui = egui::UiBuilder::new().scope_id(rows);
-        popup.show(|ui| {
+        let anchor = popup.get_anchor_rect();
+        let shown = popup.show(|ui| {
             let glass = ui.painter().add(egui::Shape::Noop);
             let window = ui.ctx().content_rect().height();
             let max_height = (window - ui.style().spacing.menu_margin.sum().y - 2.0 * MENU_WINDOW_GAP).max(0.0);
@@ -143,7 +144,13 @@ impl Menu {
             let radius = ui.style().visuals.menu_corner_radius;
             ui.painter().set(glass, crate::surface::fill(ui.ctx(), frame, radius.nw, crate::surface::Material::Dialog));
             inner
-        })
+        });
+        // It grows out of the button or the point it was opened at.
+        if let Some(r) = &shown {
+            let at = anchor.map_or(r.response.rect.min, |a| a.center());
+            crate::motion::overlay(&ctx, r.response.layer_id, r.response.rect, crate::motion::Kind::Menu, crate::motion::Pivot::Anchor(at));
+        }
+        shown
     }
 }
 

@@ -217,6 +217,9 @@ impl DialogExt<'_> for egui::Window<'_> {
         if close {
             *open = false;
         }
+        if let Some(r) = &shown {
+            crate::motion::dialog(&r.response);
+        }
         shown
     }
 }

@@ -1068,6 +1068,7 @@ pub fn popup(app: &mut FigApp, ctx: &egui::Context) {
             to_canvas = pill(ui, tr("Open on canvas"), t.field).on_hover_text(tr("Show the entry's card, placing it first if it has none")).clicked();
         });
     });
+    crate::motion::modal(&modal.response);
     app.ui.context.buf = Some(buf);
     if to_canvas {
         let in_rail = app.session.doc().is_ok_and(|d| d.context_entry(id).is_some_and(|e| matches!(d.context_site(e), ContextSite::Rail)));

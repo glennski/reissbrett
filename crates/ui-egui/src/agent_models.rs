@@ -549,6 +549,7 @@ fn draw(ctx: &egui::Context, t: &Tokens, p: &mut Picker, i: &Inputs) -> Outcome 
         }
         out
     });
+    crate::motion::modal(&modal.response);
     let close = modal.should_close();
     match modal.inner {
         Outcome::None if close => Outcome::Close,

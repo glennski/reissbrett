@@ -181,7 +181,7 @@ impl Popover {
             }
         };
         let mut close = false;
-        egui::Area::new(self.id).order(egui::Order::Foreground).fixed_pos(pos).show(ctx, |ui| {
+        let shown = egui::Area::new(self.id).order(egui::Order::Foreground).fixed_pos(pos).show(ctx, |ui| {
             if first {
                 ui.set_invisible();
                 ctx.request_repaint();
@@ -249,6 +249,13 @@ impl Popover {
             self.close = close_rect;
             self.size = panel.size();
         });
+        // It grows out of what it opened against; the first frame only measures it.
+        if !first {
+            let at = match open {
+                Open::At(p) | Open::Anchor(p) | Open::AnchorMirrored(p) => p,
+            };
+            crate::motion::overlay(ctx, shown.response.layer_id, shown.response.rect, crate::motion::Kind::Menu, crate::motion::Pivot::Anchor(at));
+        }
         // Closing is the widget's: the X above, Escape and a press outside (a child popup or a
         // held-out rect keeps it open, so the button that opened it can click it shut).
         let popup_open = egui::Popup::is_any_open(ctx);

@@ -6,6 +6,7 @@
 
 ### Changed
 - The editor window has its own layout and surface system on top of egui: the rail, the side panels, the motion timeline and the canvas are placed from one calculation, and the panels, toolbar, dialogs and menus share one glass material, which is opaque where there is no blurred canvas behind it. See [UI architecture](docs/ui-architecture.md). (RSB-38)
+- The interface moves in one way: menus, popovers and pickers grow out of what opened them, dialogs and tooltips come and go softly, side panels slide in from the window's edge, and hover, press and selection share one set of short timings. Nothing takes longer than a quarter of a second or bounces, closing does not delay the next click, and reduced motion turns it all off. (RSB-56)
 
 ### Fixed
 

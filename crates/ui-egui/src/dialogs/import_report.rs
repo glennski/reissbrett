@@ -254,6 +254,7 @@ pub(crate) fn show_retry(app: &mut FigApp, ctx: &egui::Context) {
         })
         .inner
     });
+    crate::motion::modal(&response.response);
     let (cancel, proceed) = response.inner;
     if (cancel || proceed || response.should_close())
         && let Some(retry) = app.ui.fig_import_retries.pop_front()

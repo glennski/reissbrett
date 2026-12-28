@@ -587,6 +587,7 @@ pub fn picker(app: &mut FigApp, ctx: &egui::Context) {
             }
         });
     });
+    crate::motion::menu(&area.response);
     let rect = area.response.rect;
     ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, Id::unique("variable_picker_border"))).rect_stroke(
         rect,

@@ -42,6 +42,7 @@ pub mod icons;
 pub mod live;
 pub mod loading;
 pub mod menus;
+pub mod motion;
 mod motion_export;
 pub mod notice_card;
 pub mod notices;

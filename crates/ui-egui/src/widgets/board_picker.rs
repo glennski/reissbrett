@@ -79,7 +79,7 @@ fn picker(app: &mut FigApp, ui: &mut Ui, anchor: Rect, bottom: f32, t: &Tokens) 
     let canvas = app.canvas.rect;
     let x = (anchor.max.x - size.x).min(canvas.max.x - size.x - 8.0).max(canvas.min.x + 8.0);
     let mut chosen = None;
-    egui::Area::new(area_id()).fixed_pos(pos2(x, bottom - size.y)).order(egui::Order::Foreground).show(&ctx, |ui| {
+    let shown = egui::Area::new(area_id()).fixed_pos(pos2(x, bottom - size.y)).order(egui::Order::Foreground).show(&ctx, |ui| {
         let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
         a11y::container_bounds(ui, rect);
         let p = ui.painter();
@@ -124,6 +124,7 @@ fn picker(app: &mut FigApp, ui: &mut Ui, anchor: Rect, bottom: f32, t: &Tokens) 
             }
         }
     });
+    crate::motion::menu(&shown.response);
     ctx.data_mut(|d| d.insert_temp(area_id(), pictures));
     if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
         app.ui.tool_flyout = None;

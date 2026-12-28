@@ -5,8 +5,9 @@
 pub(crate) mod layout;
 pub(crate) mod panel;
 
-use egui::{CornerRadius, Rect, Stroke, StrokeKind, Ui, accesskit::Role, pos2};
+use egui::{CornerRadius, Id, Rect, Stroke, StrokeKind, Ui, accesskit::Role, pos2};
 
+use crate::motion::{self, Timing};
 use crate::state::{MOBILE_STRIP, MobilePanel};
 use crate::theme::{self, Tokens};
 use crate::{FigApp, RightTab, a11y, canvas, i18n, layers, motion_panel, toolbar};
@@ -101,22 +102,30 @@ pub(crate) fn show(app: &mut FigApp, ui: &mut Ui, v: Visible) -> bool {
     // For the surfaces drawn before the canvas: what it showed last.
     canvas::publish_frost(app, &ctx);
     let under = panel::Under { page, image: canvas::backdrop(app, ctx.pixels_per_point()) };
+    // How far each pane is in coming, asked every frame so that opening one moves it.
+    let moves = motion::spatial(&ctx);
+    let presence = |id: &'static str, open: bool| {
+        let shown = motion::presence(&ctx, Id::unique(("pane-presence", id)), open, Timing::PANEL);
+        if moves { shown } else { f32::from(u8::from(open)) }
+    };
+    let (left_there, right_there, dock_there) =
+        (presence("left", at.left.is_some()), presence("right", at.right.is_some()), presence("dock", at.dock.is_some()));
 
     let mut panes: Vec<panel::Floating> = Vec::new();
     if let Some(rect) = at.left {
         let content = panel::Panel::left(app);
-        panes.push(panel::side(app, ui, "left_panel", rect, !mirrored, content, under));
+        panes.push(panel::side(app, ui, "left_panel", rect, !mirrored, content, under, left_there));
     }
     app.ui.right_panel_rect = None;
     // Set again only by a Design panel that draws the button, so another tab or mode dismisses.
     app.ui.layout_settings_button = None;
     if let Some(rect) = at.right {
         let content = panel::Panel::right(app);
-        panes.push(panel::side(app, ui, "right_panel", rect, mirrored, content, under));
+        panes.push(panel::side(app, ui, "right_panel", rect, mirrored, content, under, right_there));
     }
     // The motion timeline at the bottom, under the canvas; ends playback and the preview when it
     // can't show. Before the canvas draws, so the canvas gets this frame's playhead.
-    motion_panel::show(app, ui, at.dock, under);
+    motion_panel::show(app, ui, at.dock, under, dock_there);
     canvas_area(app, ui, at.canvas, !hidden && mobile.is_none());
 
     // The workspace is one rounded area: what the rectangle holds is clipped to R28 by

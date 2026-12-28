@@ -5,6 +5,7 @@
 use egui::{Align, Layout, Margin, Rect, Ui, UiBuilder, accesskit::Role};
 
 use crate::a11y::{self, Region};
+use crate::motion::{self, Kind, Pivot};
 use crate::state::{PANEL_DEFAULT, RIGHT_DEFAULT};
 use crate::surface::{self, Material};
 use crate::theme::{self, Tokens};
@@ -61,9 +62,19 @@ pub(crate) struct Under {
     pub image: Option<(egui::TextureId, Rect)>,
 }
 
+/// Where a pane is in coming or going: `presence` 0 to 1 (see [`motion::presence`]), from and
+/// to the side of the window `edge` names.
+#[derive(Clone, Copy)]
+pub(crate) struct Coming {
+    pub presence: f32,
+    pub edge: Pivot,
+}
+
 /// A pane: `add` on the panel surface that `margin` leaves of `rect`. The surface's shadow is
-/// painted first and its corners are cut after the contents, which egui can only clip square.
-/// Returns the surface.
+/// painted first and its corners are cut after the contents, which egui can only clip square. It
+/// slides and fades in as `coming` says, and is shown leaving once it isn't drawn. Returns the
+/// surface.
+#[expect(clippy::too_many_arguments, reason = "a pane is its place, its surroundings and its contents")]
 pub(crate) fn pane(
     app: &mut FigApp,
     ui: &mut Ui,
@@ -71,11 +82,17 @@ pub(crate) fn pane(
     rect: Rect,
     margin: Margin,
     under: Under,
+    coming: Coming,
     add: impl FnOnce(&mut FigApp, &mut Ui),
 ) -> Rect {
     let t = Tokens::get(ui.ctx());
+    let (opacity, travel) = Kind::Panel.tracks().sample(coming.presence, rect, coming.edge);
+    let rect = travel.mul_rect(rect);
+    let layer = ui.layer_id();
+    let first = motion::mark(ui.ctx(), layer);
     let mut col = column(ui, id, rect);
-    egui::Frame::NONE
+    col.multiply_opacity(opacity);
+    let surface = egui::Frame::NONE
         .inner_margin(margin)
         .show(&mut col, |ui| {
             let surface = ui.max_rect();
@@ -86,20 +103,34 @@ pub(crate) fn pane(
             theme::round_corners_over(ui.painter(), surface, f32::from(theme::RADIUS_PANEL), under.page, under.image, Some(&t));
             surface
         })
-        .inner
+        .inner;
+    motion::keep(ui.ctx(), egui::Id::unique(("pane", id)), layer, first, rect, Kind::Panel, coming.edge);
+    surface
 }
 
 /// A side panel in its column: inset from the window's edges and the top, not on the side facing
-/// the canvas, which starts at the surface's edge.
-pub(crate) fn side(app: &mut FigApp, ui: &mut Ui, id: &str, rect: Rect, canvas_on_right: bool, panel: Panel, under: Under) -> Floating {
+/// the canvas, which starts at the surface's edge. `presence`: how far it is in coming.
+#[expect(clippy::too_many_arguments, reason = "a panel is its place, its surroundings and its contents")]
+pub(crate) fn side(
+    app: &mut FigApp,
+    ui: &mut Ui,
+    id: &str,
+    rect: Rect,
+    canvas_on_right: bool,
+    panel: Panel,
+    under: Under,
+    presence: f32,
+) -> Floating {
     let inset = theme::WORKSPACE_INSET as i8;
     let (left, right) = if canvas_on_right { (inset, 0) } else { (0, inset) };
     let margin = Margin { left, right, top: inset, bottom: inset };
-    let surface = pane(app, ui, id, rect, margin, under, |app, ui| {
+    // It comes from, and leaves to, the window's edge: the side away from the canvas.
+    let coming = Coming { presence, edge: Pivot::Norm(if canvas_on_right { 0.0 } else { 1.0 }, 0.5) };
+    let surface = pane(app, ui, id, rect, margin, under, coming, |app, ui| {
         a11y::region(&mut app.ui.nav, ui, panel.region, Role::Pane, panel.label);
         (panel.body)(app, ui);
     });
-    Floating { surface, canvas_on_right }
+    Floating { surface, canvas_on_right, presence }
 }
 
 /// A side panel drawn this frame, to be lifted over the canvas.
@@ -107,6 +138,7 @@ pub(crate) fn side(app: &mut FigApp, ui: &mut Ui, id: &str, rect: Rect, canvas_o
 pub(crate) struct Floating {
     surface: Rect,
     canvas_on_right: bool,
+    presence: f32,
 }
 
 /// The floating panes' shadow over the canvas, and their outline, once the canvas has drawn. The
@@ -114,13 +146,15 @@ pub(crate) struct Floating {
 /// side: it is painted again, over the canvas, in the strip it spreads into.
 pub(crate) fn lift(ui: &Ui, panes: &[Floating], workspace: Rect, t: &Tokens) {
     const REACH: f32 = 40.0;
-    for &Floating { surface, canvas_on_right } in panes {
+    for &Floating { surface, canvas_on_right, presence } in panes {
+        let mut painter = ui.painter().clone();
+        painter.multiply_opacity(presence);
         let (x0, x1) = if canvas_on_right { (surface.max.x, surface.max.x + REACH) } else { (surface.min.x - REACH, surface.min.x) };
         // Down past the surface too, so the shadow follows the rounded corner instead of being cut
         // off flat at the surface's bottom edge.
         let strip = Rect::from_min_max(egui::pos2(x0, surface.min.y), egui::pos2(x1, surface.max.y + REACH)).intersect(workspace);
-        theme::float_shadow(&ui.painter().with_clip_rect(strip), surface, theme::RADIUS_PANEL, t);
-        theme::float_outline(ui.painter(), surface, theme::RADIUS_PANEL, t);
+        theme::float_shadow(&painter.with_clip_rect(strip), surface, theme::RADIUS_PANEL, t);
+        theme::float_outline(&painter, surface, theme::RADIUS_PANEL, t);
     }
 }
 

@@ -1070,7 +1070,7 @@ pub fn categories_section(app: &mut FigApp, ui: &mut Ui) {
                 StrokeKind::Inside,
             );
         }
-        egui::Popup::menu(&sw_resp).style(crate::right::menu_style).show(|ui| {
+        let shown = egui::Popup::menu(&sw_resp).style(crate::right::menu_style).show(|ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
                 for col in AnnotationCategory::COLORS {
@@ -1091,6 +1091,9 @@ pub fn categories_section(app: &mut FigApp, ui: &mut Ui) {
                 }
             });
         });
+        if let Some(r) = &shown {
+            crate::motion::menu(&r.response);
+        }
         let name_r = Rect::from_min_max(pos2(sw.max.x + 8.0, r.min.y + 3.0), pos2(r.max.x - PAD - 28.0, r.max.y - 3.0));
         if let Some(name) = widgets::text_field_inline(ui, Id::unique(("cat_name", &c.id)), &c.name, name_r, regular(11.0))
             && name.trim() != c.name
