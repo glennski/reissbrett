@@ -3,6 +3,7 @@
 ## [0.23.0] - unreleased
 
 ### Added
+- **Documentation by task.** [One index](docs/README.md) with a path for users, agents, plugin authors, developers and server operators; a new user guide in `docs/guide/`; a page on [working with agents](docs/agents.md); and a walk from [idea to installed plugin](docs/plugins.md#from-idea-to-installed-plugin). (RSB-45)
 - **Context documents on the canvas.** Drag the dot on a context card onto a layer to link it: a
   connector joins the two, the card can be linked to several layers, a link's end can be dragged to
   another layer, and the links of what you select stand out. "Add context document here" (and "Add
@@ -112,6 +113,8 @@
 - Saving a copy of a shared file under another name no longer renames the shared file (RSB-37).
 - The built-in AI agent asks before it imports SVG icons from files (RSB-67).
 - A plugin's waiting requests are delivered into the document they were asked in, and a plugin can't open an address outside what it asked for (RSB-40).
+- The rename dialogs for server and online files no longer say the document inside keeps its own name: a server rename sets the document's title too. (RSB-45)
+- The README and the maintainer notes said the app contacts no server on its own, that plugins run in the browser and that the fork's releases are not seen by its update check. The desktop app checks for updates at every start, the browser runs no plugins, and the check reads this fork's releases. (RSB-45)
 - The plugin guide named the wrong module to import host functions from (`figcraft` is right) and
   said plugins run in the browser version; they don't. (RSB-40)
 

@@ -504,7 +504,7 @@ pub fn dialogs(app: &mut FigApp, ctx: &egui::Context) {
             |ui| {
                 ui.set_width(380.0);
                 ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
-                widgets::label(ui, tr("The name in your list of files. The document inside keeps its own name."), t.text_secondary);
+                widgets::label(ui, tr("The name in your list of files. It is also the document's title."), t.text_secondary);
                 let resp = widgets::text_input(ui, egui::Id::unique("account_rename"), &mut name, 380.0, tr("File name"));
                 a11y::text(&resp, tr("File name"), &name);
                 if focus {

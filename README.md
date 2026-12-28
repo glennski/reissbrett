@@ -40,8 +40,9 @@
 <br>
 
 <p align="center">
+  <b><a href="docs/README.md">Documentation</a></b> ·
   <a href="#a-look-around">A look around</a> ·
-  <a href="#made-in-reissbrett">Made in Reißbrett</a> ·
+  <a href="#made-in-reißbrett">Made in Reißbrett</a> ·
   <a href="#features">Features</a> ·
   <a href="#built-for-agents">Agents</a> ·
   <a href="#under-the-hood">Under the hood</a> ·
@@ -64,7 +65,7 @@
     </td>
     <td width="25%" valign="top">
       <h3>🔌 Offline and private</h3>
-      Your files are plain <code>.figcraft</code> archives on your own disk. No account, no telemetry, and nothing leaves your computer unless you share a file (<a href="#privacy-and-online-sharing">what sharing sends where</a>). SVG, PNG, JPG, WebP and PDF in and out; <code>.fig</code> files open (best effort), and so do designs exported as the public REST API file JSON, with their prototypes and variables.
+      Your files are plain <code>.figcraft</code> archives on your own disk. No account needed and no telemetry; <a href="#privacy-and-online-sharing">what goes over the network, and when</a>. SVG, PNG, JPG, WebP and PDF in and out; <code>.fig</code> files open (best effort), and so do designs exported as the public REST API file JSON, with their prototypes and variables.
     </td>
     <td width="25%" valign="top">
       <h3>🤖 Agent-ready</h3>
@@ -76,6 +77,10 @@
 <br>
 
 ## A look around
+
+The screenshots and artwork on this page were made with an earlier version. The window around the
+canvas looks different since 0.23.0 (floating panels, a new top bar and new icons); the
+[editor guide](docs/guide/editor.md) describes the current one.
 
 <table>
 <tr>
@@ -215,7 +220,7 @@ reissbrett-cli export landing.figcraft -o out/ --format svg
 reissbrett-cli run build-card.json --out card.figcraft
 
 # Every command, with its parameters
-reissbrett-cli commands --filter autoLayout
+reissbrett-cli commands --filter layout
 
 # Let an agent drive it over MCP (headless, confined to two folders, or attached to the running app)
 reissbrett-cli mcp --headless --automation-read-root in --automation-write-root out
@@ -223,6 +228,8 @@ reissbrett-cli mcp --attach 47800
 ```
 
 The desktop app also offers a loopback-only control channel (`reissbrett --control <port>`) for inspecting UI state, driving tools with pointer and key events, and taking screenshots.
+
+Agents start at [Working with agents](docs/agents.md): which interface to take, the order of work and what only a person can allow.
 
 **Integrating?** The [integration guide](docs/integration.md) says which interface to use, has local and remote quickstarts and leads to the [MCP](docs/mcp-tools.md) and [HTTP](docs/http-api.md) references. Details: [`docs/mcp.md`](docs/mcp.md), [`docs/control-protocol.md`](docs/control-protocol.md), [`docs/cli.md`](docs/cli.md).
 
@@ -234,9 +241,9 @@ The desktop app also offers a loopback-only control channel (`reissbrett --contr
 - **Runs in the browser:** the whole engine and UI compile to WebAssembly.
 - **Accessible:** screen readers get names, roles, values and states for the tools, layer rows, fields, dropdowns, tabs and menus (AccessKit on desktop), F6 moves the keyboard between the toolbar, layers, canvas and properties (Tab within them, Escape back to the canvas), the system's reduce-motion setting is honoured, and panel text meets WCAG AA contrast in both themes.
 - **Languages:** English, Russian and Turkish (reviewed by native speakers), and Spanish, French, German, Brazilian Portuguese, Japanese, Korean, Simplified Chinese, Czech, Indonesian, Georgian, Vietnamese and Bosnian drafts, picked in Preferences or taken from the system or browser and switched live; adding a language is one catalog file ([`docs/translating.md`](docs/translating.md)).
-- **Plugins:** sandboxed WebAssembly plugins (a metered, pure-Rust interpreter with a memory cap and no file or network access, in the browser too) that act through the same commands, each run one undo step, within the permissions their manifest asks for. A Rust SDK and four example plugins are in [`plugins/`](plugins); see [`docs/plugins.md`](docs/plugins.md).
+- **Plugins:** sandboxed WebAssembly plugins (a metered, pure-Rust interpreter with a memory cap and no file system) that act through the same commands, each run one undo step, within the permissions their manifest asks for. A plugin reaches a server only at an origin you allowed. They run in the desktop app, the CLI and the MCP server, not in the browser. A Rust SDK and five example plugins are in [`plugins/`](plugins); [from idea to installed plugin](docs/plugins.md#from-idea-to-installed-plugin).
 - **Live sessions (preview):** share the open file from the app (Share ▸ Start sharing: online through a server, or on your local network), give the others the short join code it shows (or the invite link), and edit it together: everyone's changes sync live, with cursors, selections, avatars and follow, and undo takes back only your own changes. Others join from the desktop app (invite links open it) or from the browser build. See [`docs/collab-protocol.md`](docs/collab-protocol.md).
-- **A server of your own (preview):** `reissbrett-server` keeps a team's files, publishes them from the app (File ▸ Publish to server…, or Share ▸ Online with your server in Preferences) and hands out share links and join codes that let people edit or only view; files survive restarts and apps reconnect where they were. With accounts switched on, people sign in, share files with roles and connect AI agents ([`docs/server-accounts.md`](docs/server-accounts.md)); without them, links are the access. Releases ship it for Linux, and the desktop app joins over `wss://`; [hosting it on a rented Linux server](docs/server.md#deploy-on-a-linux-server) takes a systemd unit and Caddy or nginx (or Docker). See [`docs/server.md`](docs/server.md).
+- **A server of your own (preview):** `reissbrett-server` keeps a team's files, publishes them from the app (File ▸ Publish to server…, or Share ▸ Online with your server in Preferences) and hands out share links and join codes that let people edit or only view; files survive restarts and apps reconnect where they were. With accounts switched on, people sign in, arrange their files in folders, see who is in each file, share files with roles and connect AI agents ([`docs/server-accounts.md`](docs/server-accounts.md)); without them, links are the access. Releases ship it for Linux, and the desktop app joins over `wss://`; [hosting it on a rented Linux server](docs/server.md#deploy-on-a-linux-server) takes a systemd unit and Caddy or nginx (or Docker). See [`docs/server.md`](docs/server.md).
 - **Never crashes:** no `unwrap`, `expect` or `panic` in shipped code, enforced by clippy; commands run behind a guard so a bug fails one action, not your session.
 - **Clean-room:** implemented from public documentation and observed behaviour only. No proprietary code, file formats, icons or images.
 
@@ -263,7 +270,9 @@ If you clone it after a first build, run `cargo clean -p reissbrett-text` once s
 
 For the web build, install [trunk](https://trunkrs.dev/) and run `cargo xtask wasm`.
 
-New contributors and AI agents: start with [`AGENTS.md`](AGENTS.md), then [`docs/`](docs/).
+**Using it:** [getting started](docs/guide/getting-started.md) and the rest of the
+[documentation](docs/README.md). **Working on it** (people and AI agents): [`AGENTS.md`](AGENTS.md),
+then the [developer part of the index](docs/README.md).
 
 This fork's [releases](https://github.com/glennski/reissbrett/releases) are prereleases for now and
 **unsigned**: macOS (universal, ad-hoc signed, not notarized, so Gatekeeper warns), Windows (x64 and
@@ -275,16 +284,19 @@ release with both an x86 MSI and portable ZIP. Maintainers can find build, signi
 instructions in [`docs/releasing.md`](docs/releasing.md).
 
 > [!IMPORTANT]
-> **Status:** Reißbrett is in **alpha**: about 49% of the way to replacing proprietary tools for real work, by our own estimate. Nearly all tracked interface design actions in the menu checklist are wired ([`docs/parity-checklist.md`](docs/parity-checklist.md)) and the core editor works end to end, but Reißbrett opens `.fig` files only best effort, has only a first preview of multiplayer (live sessions hosted from the app or a self-hosted server, with per-person undo and share links to edit or to view; no accounts, teams or cloud yet), runs its own WebAssembly plugins, and hasn't been checked against real design documents. The honest, area-by-area picture is in the [roadmap](docs/roadmap.md) and [`docs/target-app-parity.md`](docs/target-app-parity.md). Expect rough edges and please file issues.
+> **Status:** Reißbrett is in **alpha**. Nearly all tracked interface design actions in the menu checklist are wired ([`docs/parity-checklist.md`](docs/parity-checklist.md)) and the core editor works end to end, but Reißbrett opens `.fig` files only best effort, multiplayer is a preview (live sessions hosted from the app or through a server, with per-person undo and links to edit or to view; server accounts on a server you run; no hosted cloud service of this fork), and it hasn't been checked against real design documents. The area-by-area picture is in the [roadmap](docs/roadmap.md) and [`docs/target-app-parity.md`](docs/target-app-parity.md), both assessments kept from the upstream project. Expect rough edges and please file issues.
 
 ## Privacy and online sharing
 
-Reißbrett works offline: it has no account and no telemetry, and it contacts no server until you
-share or join a file, sign in to a server, add a team library, send a message to an AI agent or ask for a
-font or an icon library. **Preferences ▸ Privacy lists every one of these places** with the host it
-would contact, whether it is on, when it is contacted and what is sent, and holds the switches for
-font and icon downloads (switch them off again at any time; what you downloaded stays). Live
-sessions are a **preview**. Before you share anything that matters, know what sharing does:
+Reißbrett works offline: no account is needed and there is no telemetry. **The desktop app checks
+for updates each time it starts**; there is no setting to turn that off. Everything else contacts a
+server only after you do something that needs it: share or join a file, sign in to a server, add a
+team library, download a font or an icon library, install from a plugin directory, allow a plugin a
+server, paste a web address on a board (the page is fetched for a link preview) or send a message to
+an AI agent. **Preferences ▸ Privacy** lists the sharing, account, library, font, icon and agent
+connections with their hosts and takes font and icon permissions back; the
+[settings and privacy guide](docs/guide/settings-and-privacy.md) has the whole list. Live sessions
+are a **preview**. Before you share anything that matters, know what sharing does:
 
 - **Share ▸ Online uploads the file to a server.** By default that is the public server at
   `collab.craftapps.dev`; you can set another one, or your own, in Preferences (and a build can
@@ -295,27 +307,24 @@ sessions are a **preview**. Before you share anything that matters, know what sh
   server stores the file unencrypted and whoever runs the server can read it. Don't share
   confidential work through a server you don't trust; run your own
   ([`docs/server.md`](docs/server.md)) or share on the local network instead.
-- **The code or link is the access.** There are no accounts: anyone who has an edit code or link
-  can open and change the file, anyone with a view code or link can open it. Stop sharing revokes
-  them and disconnects everyone else.
+- **The code or link is the access.** Without accounts (a server that doesn't switch them on):
+  anyone who has an edit code or link can open and change the file, anyone with a view code or link
+  can open it. Stop sharing revokes them and disconnects everyone else. With
+  [server accounts](docs/server-accounts.md), files are shared with people by role instead.
 - **Share ▸ Local network involves no server**, but it is not encrypted either: your app hosts
   the session and others connect to it directly, so use it on networks you trust.
 - **No guarantees.** The public server is offered as is, without backups or uptime promises, and
   files on it can be removed. Keep your own saved copy of anything you share.
 
 - **Fonts are downloaded only when you ask.** The font catalog is built into the app, so nothing is
-  requested at start-up and there is no standing connection. A file that names a font you don't have
-  lists it as missing; Download (in the Missing fonts or Fonts window) is the one thing that contacts
-  the font hosts (`cdn.jsdelivr.net`, `raw.githubusercontent.com`), once per family, after you allowed
-  downloads (Preferences ▸ Privacy switches it off again). The files are
-  checked against pinned checksums and kept in Reißbrett's font folder in your user data
-  ([`docs/fonts.md`](docs/fonts.md)). Without a connection the text shows in a stand-in font.
-  In the browser the page does the same after you allowed downloads: it fetches the file from
-  `cdn.jsdelivr.net` or `raw.githubusercontent.com` (the hosts the font catalog names), without
-  cookies and without a referrer, so those hosts see your IP address and the file requested. Downloaded
-  fonts and font files you upload stay in this browser's own storage (IndexedDB), per browser and
-  site, not in an account and not on any server; the choice to allow downloads is in the browser's
-  local storage. Clearing the site's data removes both.
+  requested for it at start-up. A file that names a font you don't have lists it as missing;
+  **Download** (in the Missing fonts or Fonts window) asks you first, for that file and that source,
+  and only then contacts the font hosts (`cdn.jsdelivr.net`, `raw.githubusercontent.com`). Preferences ▸
+  Privacy lists the permissions and revokes them. The files are checked against pinned checksums and
+  kept in Reißbrett's font folder ([`docs/fonts.md`](docs/fonts.md)). Without a connection the text
+  shows in a stand-in font. In the browser the page does the same, without cookies and referrer, so
+  those hosts see your IP address and the file requested; downloaded and uploaded fonts stay in this
+  browser's own storage, and clearing the site's data removes them.
 
 - **Icon libraries are downloaded only when you ask.** The Icons tab (desktop only) lists Phosphor
   Icons and Bootstrap Icons, both MIT, and Material Symbols, Apache-2.0. Download (or Update) is the one thing that contacts the npm

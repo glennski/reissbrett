@@ -29,7 +29,7 @@ thin browser side.
 
 | What | Where |
 |---|---|
-| The choice to allow downloads | `localStorage`, key `reissbrett.fonts.download-allowed` (`1`). Off until the user turns it on, as on the desktop; the prompt names the two hosts and says they see the IP address |
+| The choice to allow downloads | `localStorage`, key `reissbrett.fonts.download-allowed` (`1`). Set by the first **Load** in the consent dialog, which is asked per file and source as on the desktop ([Consent to downloads](#consent-to-downloads)); the dialog names the hosts and says they see the IP address |
 | Downloaded families and uploaded files | IndexedDB, database `reissbrett-fonts`, object store `fonts` (one record per file). Per browser and site, not per account; read back at start |
 | Network | `fetch` with `mode: cors`, `credentials: omit`, `referrerPolicy: no-referrer`, only after consent and only for a family the user asked for |
 

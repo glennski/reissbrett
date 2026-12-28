@@ -1,7 +1,8 @@
 # Integrating with Reißbrett
 
-For developers and coding agents that connect to Reißbrett 0.22.0: which interface to use, two
-quickstarts, sign-in and rights, examples, errors, what changed since 0.21.1 and what is missing.
+For developers and coding agents that connect to Reißbrett 0.23.0: which interface to use, two
+quickstarts, sign-in and rights, examples, errors, what changed since 0.22.0 and what is missing.
+For the order in which an agent should work, see [Working with agents](agents.md).
 
 | Reference | What is in it |
 |---|---|
@@ -39,12 +40,12 @@ REST API file JSON is a file format the editor and the CLI open, not an endpoint
 - **From a checkout**, on any system: `cargo build --release -p reissbrett-cli -p reissbrett-server`
   puts both into `target/release/`.
 
-This guide is for 0.22.0; an older release lacks what [Changes since 0.21.1](#changes-since-0211)
+This guide is for 0.23.0; an older release lacks what [Changes since 0.22.0](#changes-since-0220)
 lists.
 
 ## Quickstart: local
 
-**You need** `reissbrett-cli` 0.22.0 (`reissbrett-cli --version`), a folder the agent may read and
+**You need** `reissbrett-cli` 0.23.0 (`reissbrett-cli --version`), a folder the agent may read and
 one it may write, and a file. The examples use `examples/ridgeline-onboarding.figcraft` from the
 repository: copy it into the read folder.
 
@@ -575,6 +576,28 @@ On a server, as the messages read:
 | no window in the picture, no screen-reader tree | without a window `screenshot {window: true}` draws the page and `inspect_ui {a11y: true}` adds no tree: use `--attach` with the running app |
 | the answer is too large | lower `depth`, use `outline`, `fields`, `maxBytes`, or ask per screen |
 | fonts look different | the machine lacks the file's fonts; `dev_screen` lists them |
+
+## Changes since 0.22.0
+
+No MCP tool was removed. New or different for integrations (details in the
+[changelog](../CHANGELOG.MD)):
+
+- **File names are different.** Exports, downloads and suggested names are lowercase, with `ae oe ue
+  ss` for umlauts and `ß` and `-` for spaces and punctuation. A script that expects `Home.png` now
+  gets `home.png` ([file titles](mcp.md#file-titles)).
+- `file.rename` refuses a blank title and returns the title; the MCP tool `rename_file` is new. On a
+  server the document and the file list share one title.
+- Folders of a server account: `create_folder`, `update_folder`, `delete_folder`, `move_file`;
+  `list_files` also returns folders and, per file, who is in it (`present`).
+- `component.search`, and a `provenance` on components, sets, variants and instances.
+- Icon sets of a design: `icons.import`, `icons.sets`.
+- Plugin API 8: `plugin.network.status`, `plugin.network.revoke`, `plugin.network.deliver`. Only a
+  person can allow a server.
+- Font downloads are allowed per file and source. `font.consents` lists the permissions and
+  `font.revokeConsent` takes them back; no command gives one.
+- `account.setup` reads or answers the first-start sign-in question.
+- Context cards link to several layers: `context.bind` takes `add` and `replace`, `context.unbind`
+  a `target`, `context.add` a `width` and `height`; `view.contextOnCanvas` hides the cards.
 
 ## Changes since 0.21.1
 
