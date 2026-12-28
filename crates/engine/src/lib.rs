@@ -25,6 +25,7 @@ pub mod events;
 mod extensions;
 pub mod fonts;
 pub mod guard;
+pub mod icon_sets;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod icons;
 #[cfg(target_arch = "wasm32")]

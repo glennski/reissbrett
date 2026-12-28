@@ -84,6 +84,7 @@ pub const READ_COMMANDS: &[&str] = &[
     "devMode.measurements",
     "devResource.list",
     "doc.list",
+    "icons.sets",
     "inspect.assets",
     "inspect.code",
     "inspect.componentCode",

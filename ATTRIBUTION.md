@@ -6,7 +6,8 @@ author, source and licence. `cargo xtask assets` fails if a file under `assets/`
 
 Reißbrett's user-interface icons are drawn in code (`crates/ui-egui/src/icons.rs`): original work,
 MIT OR Apache-2.0. No third-party icon sets are used or shipped. The Icons tab can download Phosphor Icons
-(`@phosphor-icons/core` 2.1.1) and Bootstrap Icons (`bootstrap-icons` 1.13.2), both MIT, from the npm
+(`@phosphor-icons/core` 2.1.1) and Bootstrap Icons (`bootstrap-icons` 1.13.2), both MIT, and Material
+Symbols (`@material-symbols/svg-400` 0.51.0, Apache-2.0), from the npm
 registry when the user asks; each library's licence file is unpacked beside its icons and nothing of
 them is in this repository or its builds.
 
@@ -68,6 +69,7 @@ redistribute them as a set.
 |---|---|---|---|---|
 | Phosphor Icons | [`@phosphor-icons/core`](https://www.npmjs.com/package/@phosphor-icons/core) 2.1.1 | Phosphor Icons | MIT | https://phosphoricons.com |
 | Bootstrap Icons | [`bootstrap-icons`](https://www.npmjs.com/package/bootstrap-icons) 1.13.2 | The Bootstrap Authors | MIT | https://icons.getbootstrap.com |
+| Material Symbols | [`@material-symbols/svg-400`](https://www.npmjs.com/package/@material-symbols/svg-400) 0.51.0 | Google (packaged by marella/material-symbols) | Apache-2.0 | https://fonts.google.com/icons |
 
 ## Interface colours
 

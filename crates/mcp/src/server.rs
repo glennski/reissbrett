@@ -53,7 +53,8 @@ library.place {library, component: key, x, y} (or library.import, which never co
 its variant with instance.setProperties; don't rebuild, copy or detach it. provenance (component.list, get_node, \
 design_context, component.search) says what each is: a library component, a local component or an instance of one, and \
 whether an update or an unreadable library is involved. Make a new local component only for a real gap, say where it is \
-and why; component.create and create_node warn about similar names. Verify your work: \
+and why; component.create and create_node warn about similar names. Icons: icons.sets lists the icon sets of the file \
+and its libraries (place them linked); icons.import makes a set from SVG text. Verify your work: \
 inspect_document / get_node return the layer tree as JSON (check sizes, fills, layout, overrides), and \
 screenshot returns a PNG of the page or of given layers to look at. undo/redo step through history. \
 Comments: comment.list returns threads (text, anchor node id, frame, page, x/y, replies); fix open ones, \

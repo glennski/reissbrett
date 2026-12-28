@@ -5,6 +5,7 @@ pub mod dev_compare;
 pub mod dev_mode;
 pub mod export_panel;
 pub mod frame_presets;
+pub mod icon_sets_panel;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod icons_panel;
 pub mod layers;

@@ -94,6 +94,7 @@ fn registry() -> &'static Registry {
         list.extend(crate::icons::specs());
         #[cfg(target_arch = "wasm32")]
         list.extend(crate::icons_web::specs());
+        list.extend(crate::icon_sets::specs());
         list.extend(styles::specs());
         list.extend(image::specs());
         list.extend(variables::specs());

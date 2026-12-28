@@ -665,7 +665,8 @@ with `nextCursor`, and `readiness` lists the layers' development status.
   `start`/`end` raises or lowers only those chars; it wins over the layer's `sups` / `subs`
   features, which move onto the chars the first time a position is set.
 - **Icon libraries** (desktop): `icons.libraries` lists the openly licensed icon sets Reißbrett
-  can download (Phosphor Icons and Bootstrap Icons, both MIT) with their credit, whether each is
+  can download (Phosphor Icons and Bootstrap Icons, both MIT, and Material Symbols, Apache-2.0)
+  with their credit, whether each is
   downloaded, which version, whether that is the version this build pins, and whether downloading
   is allowed (`{allowed, libraries: [{id, name, licence, credit, homepage, variants, version,
   bytes, installed, installedVersion?, upToDate?, state?}]}`). A library is downloaded once, then
@@ -687,8 +688,20 @@ with `nextCursor`, and `readiness` lists the layers' development status.
   on the point (default: the middle of the view), in the frame or auto layout slot under it,
   `size` px wide (default 24) and drawn in `color` (default black), and selects it (`{id,
   parent}`). Variants: Phosphor `regular`, `thin`, `light`, `bold`, `fill`, `duotone`; Bootstrap
-  `regular`, `fill`. In the browser build the same ids answer that icon libraries are desktop
-  only.
+  `regular`, `fill`; Material `outlined`, `rounded`, `sharp`, each also with `-fill` (weight 400,
+  grade 0 and optical size 48 only). In the browser build the same ids answer that icon libraries
+  are desktop only.
+- **Icon sets of a design** (every build): `icons.import {set, icons? [{name, svg, tags?}], files?,
+  tags?, replace?}` makes each SVG a main component of vector layers in the set, in a frame
+  "Icons: <set>" on the current page, as one undo step. Nothing outside a file is loaded or run;
+  scripts, event handlers and external references are left out and said so in `warnings`, bad files
+  are listed in `failed`, a picture the set has already is in `skipped`, and a taken name gets `-2`
+  unless `replace` redraws that main component (its instances follow). Up to 500 icons of 256 KB
+  each. The set is published and enabled like any component ([Local libraries](#local-libraries),
+  [Team libraries](#team-libraries)). `icons.sets {query?, set?, library?, limit?}` lists the sets
+  of this file and of the enabled libraries with their icons, ids and library status; place one
+  with `instance.create` / `instance.place` (local, or a library icon that has `component`) or
+  `library.place {library, component: key}`, which make linked instances.
 - **Wrap style** (`auto`, `balance`, `pretty`) works at three levels: `wrapStyle` on `node.set`
   sets the layer (every paragraph); with `start`/`end` it sets the paragraphs those chars touch,
   and a paragraph's own style beats the layer's. `text.wrapStyle` sets the selected paragraphs while

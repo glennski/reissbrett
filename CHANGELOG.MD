@@ -11,6 +11,12 @@
   library, key, version, update or offline status) in `get_node`, `inspect_document`,
   `component.list`, `design_context`, `dev_component` and after placing or importing one. RSB-69
 - `rename_file` in the MCP server sets a file's title. RSB-37
+- **Your own icon sets.** `icons.import` turns SVG files into linked vector components (safe:
+  nothing they reference is loaded or run), a library publishes them, and the Icons tab's new "This
+  design and libraries" source searches, previews and places them by click or drag; `icons.sets`
+  lists them for agents. RSB-67
+- **Material Symbols** (Apache-2.0) in the icon catalogues: outlined, rounded and sharp, each also
+  filled, downloaded on request like the others. RSB-67
 
 ### Changed
 - **One name per file.** On a server, renaming a file in the list retitles its document, and
