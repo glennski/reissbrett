@@ -735,7 +735,7 @@ pub(crate) fn grid_spacing(zoom: f64, base: f64, major: u32, min_gap: f64) -> Op
 pub(crate) fn grid_settings(app: &mut FigApp, ui: &mut Ui) {
     let g = app.session.prefs.board_grid.clone().sanitized();
     let mut set = None;
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         ui.label(tr("Board grid"));
         let styles = [
             (GridStyle::Dots, tr_noop("Dots")),
@@ -750,7 +750,7 @@ pub(crate) fn grid_settings(app: &mut FigApp, ui: &mut Ui) {
         }
     });
     if g.style != GridStyle::None {
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             let (mut spacing, mut major) = (g.spacing, g.major);
             ui.label(tr("Spacing"));
             let (lo, hi) = reissbrett_engine::board_grid::SPACING;
@@ -765,19 +765,32 @@ pub(crate) fn grid_settings(app: &mut FigApp, ui: &mut Ui) {
                 }
             }
         });
-        ui.horizontal(|ui| {
-            let (mut size, mut contrast) = (g.size, g.contrast);
-            ui.label(tr("Size"));
-            let (lo, hi) = reissbrett_engine::board_grid::SIZE;
-            if ui.add(egui::Slider::new(&mut size, lo..=hi).max_decimals(2)).changed() {
-                set = Some(json!({"size": size}));
+        let (mut size, mut contrast) = (g.size, g.contrast);
+        let mut slider = |ui: &mut Ui, first: bool| {
+            if first {
+                ui.label(tr("Size"));
+                let (lo, hi) = reissbrett_engine::board_grid::SIZE;
+                if ui.add(egui::Slider::new(&mut size, lo..=hi).max_decimals(2)).changed() {
+                    set = Some(json!({"size": size}));
+                }
+            } else {
+                ui.label(tr("Contrast"));
+                let (lo, hi) = reissbrett_engine::board_grid::CONTRAST;
+                if ui.add(egui::Slider::new(&mut contrast, lo..=hi).max_decimals(2)).changed() {
+                    set = Some(json!({"contrast": contrast}));
+                }
             }
-            ui.label(tr("Contrast"));
-            let (lo, hi) = reissbrett_engine::board_grid::CONTRAST;
-            if ui.add(egui::Slider::new(&mut contrast, lo..=hi).max_decimals(2)).changed() {
-                set = Some(json!({"contrast": contrast}));
-            }
-        });
+        };
+        // Side by side where both fit, else one under the other.
+        if ui.available_width() < 420.0 {
+            ui.horizontal(|ui| slider(ui, true));
+            ui.horizontal(|ui| slider(ui, false));
+        } else {
+            ui.horizontal(|ui| {
+                slider(ui, true);
+                slider(ui, false);
+            });
+        }
         if g != Default::default() && crate::widgets::button(ui, tr("Reset grid"), false, true).clicked() {
             set = Some(json!({"reset": true}));
         }

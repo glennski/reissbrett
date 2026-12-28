@@ -271,6 +271,10 @@ impl FigApp {
     /// A narrow window's two buttons for the side panels (touch-sized); the open one closes again.
     pub(crate) fn mobile_buttons(&mut self, ctx: &egui::Context, at: egui::Pos2) {
         use a11y::Tip as _;
+        // Preferences take the whole of a narrow window: the buttons would lie on top of them.
+        if self.ui.preferences {
+            return;
+        }
         let t = theme::Tokens::get(ctx);
         egui::Area::new(egui::Id::unique("mobile_panel_buttons")).order(egui::Order::Foreground).fixed_pos(at).show(ctx, |ui| {
             for (side, icon, name) in

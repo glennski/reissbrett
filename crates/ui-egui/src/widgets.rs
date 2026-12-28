@@ -1687,16 +1687,11 @@ pub fn checkbox(ui: &mut Ui, on: bool, label: &str) -> bool {
     checkbox_tri(ui, Some(on), label)
 }
 
-/// A checkbox that can show a mixed state (`None`: a dash, for a setting that differs across a
-/// selection); returns whether it was clicked.
-pub fn checkbox_tri(ui: &mut Ui, state: Option<bool>, label: &str) -> bool {
+/// The box of a check box in `b`, ticked, empty or (`None`) mixed; `id` is its control's.
+pub(crate) fn check_box(ui: &Ui, id: Id, b: Rect, state: Option<bool>) {
     let t = Tokens::get(ui.ctx());
-    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width().min(200.0), FIELD_H), Sense::click());
-    a11y::checkbox_tri(&resp, label, state);
-    let rtl = rtl(ui);
-    let b = flip_rect(rtl, rect, Rect::from_min_size(pos2(rect.min.x, rect.center().y - 7.0), vec2(14.0, 14.0)));
     // Checking confirms in 100 ms: the fill comes in and the outline goes.
-    let on = anim::fade(ui.ctx(), resp.id.with("anim-on"), state != Some(false), anim::TOGGLE_MS);
+    let on = anim::fade(ui.ctx(), id.with("anim-on"), state != Some(false), anim::TOGGLE_MS);
     if on > 0.0 {
         ui.painter().rect_filled(b, CornerRadius::same(3), t.check_fill.gamma_multiply(on));
         // The mark inside a control is drawn: a flat dash and a tick that stay crisp this small.
@@ -1706,6 +1701,17 @@ pub fn checkbox_tri(ui: &mut Ui, state: Option<bool>, label: &str) -> bool {
     if on < 1.0 {
         ui.painter().rect_stroke(b, CornerRadius::same(3), Stroke::new(1.0, t.border_strong.gamma_multiply(1.0 - on)), StrokeKind::Inside);
     }
+}
+
+/// A checkbox that can show a mixed state (`None`: a dash, for a setting that differs across a
+/// selection); returns whether it was clicked.
+pub fn checkbox_tri(ui: &mut Ui, state: Option<bool>, label: &str) -> bool {
+    let t = Tokens::get(ui.ctx());
+    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width().min(200.0), FIELD_H), Sense::click());
+    a11y::checkbox_tri(&resp, label, state);
+    let rtl = rtl(ui);
+    let b = flip_rect(rtl, rect, Rect::from_min_size(pos2(rect.min.x, rect.center().y - 7.0), vec2(14.0, 14.0)));
+    check_box(ui, resp.id, b, state);
     let (x, align) = if rtl { (b.min.x - 8.0, Align2::RIGHT_CENTER) } else { (b.max.x + 8.0, Align2::LEFT_CENTER) };
     ui.painter().text(pos2(x, rect.center().y), align, label, regular(CONTROL_FONT), t.text);
     resp.clicked()

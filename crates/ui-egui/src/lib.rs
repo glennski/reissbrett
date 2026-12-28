@@ -349,6 +349,8 @@ mod popover_tests;
 #[cfg(test)]
 mod popup_width_tests;
 #[cfg(test)]
+mod preferences_dialog_tests;
+#[cfg(test)]
 mod preferences_tabs_tests;
 #[cfg(test)]
 mod present_copy_link_tests;

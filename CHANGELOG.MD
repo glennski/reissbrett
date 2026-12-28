@@ -56,6 +56,7 @@
 - `file.rename` refuses a blank title and returns the title. RSB-37
 
 - **File ▸ Open recent** stays available while you are signed in to a server account, so files on this computer can still be opened without being uploaded (RSB-33).
+- **A settings window that stays put.** Preferences keeps one size whatever the category holds, inside any screen, with the categories down the left (a menu in a narrow window), each category scrolling on its own under a fixed header, and settings grouped into rows that switch on a click anywhere in them. (RSB-65)
 
 ### Fixed
 - The plugin guide named the wrong module to import host functions from (`figcraft` is right) and
