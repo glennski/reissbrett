@@ -213,6 +213,12 @@ impl FigApp {
 
     /// One frame of the window drawing now.
     pub(crate) fn frame(&mut self, ui: &mut egui::Ui) {
+        self.frame_contents(ui);
+        // What stopped being drawn (a menu, a dialog, a panel) is shown leaving.
+        crate::motion::end_pass(ui.ctx());
+    }
+
+    fn frame_contents(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
         crate::os_cursor::install(&ctx);
         // Before anything reads the keys: the window's Escape, which the runtime routes to no

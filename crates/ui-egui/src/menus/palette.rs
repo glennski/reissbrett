@@ -73,7 +73,7 @@ pub(super) fn palette(app: &mut FigApp, ctx: &egui::Context) {
         i.count_and_consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown) as i64
             - i.count_and_consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp) as i64
     });
-    egui::Area::new(Id::unique("palette")).fixed_pos(area.min).order(egui::Order::Foreground).show(ctx, |ui| {
+    let shown = egui::Area::new(Id::unique("palette")).fixed_pos(area.min).order(egui::Order::Foreground).show(ctx, |ui| {
         egui::Frame::NONE
             .fill(t.glass_dialog)
             .corner_radius(CornerRadius::same(crate::theme::RADIUS_PANEL))
@@ -137,6 +137,7 @@ pub(super) fn palette(app: &mut FigApp, ctx: &egui::Context) {
                 }
             });
     });
+    crate::motion::menu(&shown.response);
     if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
         close = true;
     }

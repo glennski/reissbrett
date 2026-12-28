@@ -180,11 +180,14 @@ pub(super) fn paragraph_rows(
         let open_id = Id::unique("ty_settings_open");
         let open = egui::Popup::is_id_open(ui.ctx(), open_id);
         let more = icons::button(ui, Icon::Dots, 24.0, open, tr("Type settings"));
-        egui::Popup::from_toggle_button_response(&more)
+        let shown = egui::Popup::from_toggle_button_response(&more)
             .id(open_id)
             .width(264.0)
             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
             .show(|ui| type_settings(app, ui, doc, ids, styles, apply_style));
+        if let Some(r) = &shown {
+            crate::motion::menu(&r.response);
+        }
     });
 }
 

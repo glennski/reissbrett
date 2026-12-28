@@ -329,7 +329,7 @@ pub fn show(app: &mut FigApp, ctx: &Context) {
     let (min, max) = limits(screen);
     let size = vec2(880.0_f32.min(screen.width() - 80.0), 480.0_f32.min(screen.height() - 120.0)).clamp(min, max);
     let mut open = true;
-    egui::Window::new(tr("Local variables"))
+    let shown = egui::Window::new(tr("Local variables"))
         .id(window_id())
         .title_bar(false)
         .collapsible(false)
@@ -358,6 +358,9 @@ pub fn show(app: &mut FigApp, ctx: &Context) {
                 ui.allocate_ui_with_layout(vec2(size.x - SIDEBAR_W - 1.0, h), top_down, |ui| table(app, ui, view, &mut st));
             });
         });
+    if let Some(r) = &shown {
+        crate::motion::dialog(&r.response);
+    }
     details(app, ctx, &doc.variables, &mut st);
     bulk_details(app, ctx, &doc.variables, &mut st);
     app.ui.variables = open.then_some(st);

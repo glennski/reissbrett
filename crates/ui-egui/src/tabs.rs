@@ -32,7 +32,7 @@ const BELL_ROOM: f32 = BAR_BUTTON + 2.0;
 const CLOSE_ICON: f32 = 12.0;
 /// Room kept for a tab's live mark.
 const LIVE_MARK_WIDTH: f32 = 26.0;
-const OPEN_TIME: f64 = 0.18;
+const OPEN_TIME: f64 = crate::motion::CHIP_MS as f64 / 1000.0;
 
 /// Which tabs were open last frame and when the newly opened ones appeared. It is updated in place
 /// in egui's memory; it only allocates when the set of tabs changes.

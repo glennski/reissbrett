@@ -64,6 +64,8 @@ pub fn start() {
                 Box::new(move |cc| {
                     // The UI runtime Reißbrett's egui UI is hosted by; the page owns the canvas, so it has no window system.
                     reissbrett_ui_egui::framework::install_headless(&cc.egui_ctx);
+                    // Someone looks at this canvas: menus, dialogs and panels may move.
+                    reissbrett_ui_egui::motion::enable(&cc.egui_ctx);
                     if let Some(rs) = &cc.wgpu_render_state {
                         log::info!("reissbrett-web: wgpu backend {:?}", rs.adapter.get_info().backend);
                     }

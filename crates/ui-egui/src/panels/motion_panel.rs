@@ -499,7 +499,7 @@ pub(crate) fn wanted(app: &FigApp, allowed: bool) -> bool {
 
 /// Draw the timeline in `column`, the dock's place under the canvas; without one end playback and
 /// the preview. Runs before the canvas draws, so the canvas gets this frame's playhead.
-pub(crate) fn show(app: &mut FigApp, ui: &mut Ui, column: Option<Rect>, under: Under) {
+pub(crate) fn show(app: &mut FigApp, ui: &mut Ui, column: Option<Rect>, under: Under, presence: f32) {
     let ctx = ui.ctx().clone();
     let Ok((uid, doc)) = app.session.ds().map(|d| (d.uid, d.doc.clone())) else {
         app.ui.motion.stop();
@@ -515,7 +515,8 @@ pub(crate) fn show(app: &mut FigApp, ui: &mut Ui, column: Option<Rect>, under: U
     // the left, right and below, rounded like them, no carrier strip under it (RSB-176).
     let inset = DOCK_GAP as i8;
     let margin = Margin { left: inset, right: inset, top: 0, bottom: inset };
-    crate::shell::panel::pane(app, ui, "motion_timeline", column, margin, under, body);
+    let coming = crate::shell::panel::Coming { presence, edge: crate::motion::Pivot::Norm(0.5, 1.0) };
+    crate::shell::panel::pane(app, ui, "motion_timeline", column, margin, under, coming, body);
     // The easing popover belongs to the selected keyframe: another selection closes it.
     let stale = app.ui.motion.easing.open.as_ref().is_some_and(|e| {
         app.ui.motion.selected.as_ref().is_none_or(|k| k.node != e.target.node || k.property != e.target.property || k.time != e.target.to)

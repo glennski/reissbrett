@@ -55,6 +55,7 @@ fn install_with(ctx: &egui::Context, shell: ShellInfo, windows: Arc<dyn WindowSy
 /// runtime answers no hit test of the window.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn install(ctx: &egui::Context) -> Result<(), String> {
+    crate::motion::enable(ctx);
     let shell = ShellInfo::default().backend(craft_host::target::Backend::from_env());
     install_with(ctx, shell, Arc::new(craft_window::system::SystemWindows))
 }

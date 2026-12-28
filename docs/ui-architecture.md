@@ -23,7 +23,7 @@ tied to the egui panel that hosted them.
 | Shell | `shell.rs` | Draws one frame in those rectangles: rail, gutter, panels, dock, canvas with its toolbar, then corners, outlines and the panels' resize edges. |
 | Panels | `shell/panel.rs` | `Panel` (accessibility region, name, body) is what is shown; `side` and `pane` are the containers; `column` is a clipped child `Ui`; `resize_edge` sizes a panel. |
 | Surfaces | `surface.rs` | The glass materials (`Panel`, `Toolbar`, `Dialog`): blurred canvas and tint, or the tint opaque without a blurred image. |
-| Overlays | `popover.rs`, `panels/right/menu.rs`, `dialogs.rs` | Anchored panels (`Popover`), menus (`menu_popup`, `context_popup`), dialogs (`DialogExt::show_dialog`); blocking questions use `egui::Modal`. |
+| Overlays | `popover.rs`, `panels/right/menu.rs`, `dialogs.rs` | Anchored panels (`Popover`), menus (`menu_popup`, `context_popup`), dialogs (`DialogExt::show_dialog`); blocking questions use `egui::Modal`. How they come and go is `motion.rs`, below. |
 
 Two rectangles of the layout are kept apart. `background` is what the workspace paints: the page
 colour and the canvas's image run under the floating panes and their gutters. `canvas` is the free
@@ -51,6 +51,57 @@ is blurred once per canvas render, never once per surface.
 - A surface: paint `surface::fill(ctx, rect, radius, material)` under the contents; shadow and
   outline belong to the kind of surface, not to the material.
 - Plugin windows use the same popover and dialog helpers, so they inherit the materials.
+
+## Motion
+
+`motion.rs` is the one place for the interface's durations, curves, transitions and transforms
+(0.23.0, RSB-56). The Motion timeline of a document is a different thing and does not use it.
+
+| Token | In | Out | Used by |
+|---|---|---|---|
+| `IMMEDIATE_MS` | 0 | 0 | Selection, direct manipulation, resize, drag. |
+| `Timing::PRESS` | 60 | 90 | Press feedback. |
+| `Timing::HOVER` | 90 | 90 | Hover and focus washes. |
+| `Timing::CHIP` | 120 | 90 | Chips, tabs, segmented indicators, chevrons, sections. |
+| `Timing::TOOLTIP` | 100 | 80 | Tooltips: 4 pt travel. |
+| `Timing::MENU` | 140 | 100 | Menus, flyouts, popovers, pickers: scale 0.96, 6 pt from the anchor. |
+| `Timing::DIALOG` | 180 | 120 | Dialog windows: scale 0.98. Blocking dialogs fade only. |
+| `Timing::PANEL` | 200 | 160 | Side panels and the dock: 16 pt from the window's edge. |
+
+Entering runs on `cubic-bezier(0.2, 0, 0, 1)`, leaving on `(0.4, 0, 1, 1)`, moving on
+`(0.2, 0, 0, 1)`. Nothing is longer than `MAX_MS` (240) and nothing overshoots.
+
+### Using it
+
+- A value that changes with a state: `motion::value(ctx, id, target, timing)`, or
+  `motion::presence(ctx, id, on, timing)` for 0 to 1. The first sight of an id is at its target; a
+  new target goes on from the value shown; frames are asked for only while it moves.
+- A widget wash, hover, press or selection: the helpers in `anim.rs`, which use the above.
+- A new menu, popover or popup: nothing to do when it goes through `Popover`, `menu_popup`,
+  `context_popup`, `combo_menu` or `show_dialog`. An `egui::Area` or `egui::Popup` of its own calls
+  `motion::menu(&response)` right after it drew, `egui::Modal` calls `motion::modal`, and
+  `motion::overlay` takes an explicit `Kind` and `Pivot`. Each only needs to be drawn in a layer of
+  its own. Tooltips need nothing.
+- A plugin's panel or window uses the same containers, so it gets the same motion.
+
+An overlay comes with its transform on its layer, so hit testing follows what is seen. Once its code
+stops drawing it, a picture of its last frame fades out; the picture takes no input, so closing is
+as quick as before. With reduced motion (the system setting or Preferences) and when the window
+loses focus, everything is at its end at once.
+
+Travel, scale and leaving pictures happen only in a window someone looks at: the hosting app calls
+`motion::enable` once (the desktop app through `framework::install`, the web app beside it). An
+offscreen context, as the tests and the headless renderer use, shows overlays and panels at rest; a
+test of motion switches it on itself.
+
+### What moves, and what does not
+
+Moved onto the shared tokens: hover, press, focus and selection washes, chevrons and sections,
+tabs, menu rows, tooltips, menus and submenus, the command palette, toolbar flyouts, popovers and
+pickers, comment popups, dialogs, side panels and the dock. Unchanged: the canvas, which takes its
+new size at once when a panel comes or goes; the loading indicator; notice cards and content growing
+in, which keep their own sequence and curve on the same reduced-motion switch; egui's combo boxes and the presenter's own menus,
+which keep egui's fade.
 
 ## What has moved, and what has not
 

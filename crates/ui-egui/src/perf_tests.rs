@@ -65,6 +65,8 @@ impl Bench {
             time: 0.0,
             last: Cost::default(),
         };
+        // Measured as the desktop app runs it, with menus and panels moving.
+        crate::motion::enable(&b.ctx);
         // Fonts install on the first frame; the next ones lay out and settle.
         for _ in 0..4 {
             b.frame(vec![]);

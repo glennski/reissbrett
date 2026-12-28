@@ -876,6 +876,7 @@ fn preview(
         })
         .inner
     });
+    crate::motion::modal(&response.response);
     let (cancel, insert) = response.inner;
     if cancel || insert || response.should_close() {
         ui.data_mut(|d| d.remove::<Preview>(id));

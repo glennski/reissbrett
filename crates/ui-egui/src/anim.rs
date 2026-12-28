@@ -1,17 +1,9 @@
 //! Fast, quiet micro-animations of the interface (RSB-162), one place for the timings and the
 //! helpers the shared controls use, so no screen needs animation code of its own.
 //!
-//! The rules (design context "UI-Mikroanimationen"): the interface reacts at once and an animation
-//! accompanies the reaction, never blocks it. Effects last 60 to 160 ms; the whole choreography of
-//! a menu ends within [`BUDGET_MS`]. No bounce, no loops, nothing starts when a view merely loads
-//! (egui's `animate_*` start at their target the first time they are asked). A new target
-//! interrupts a running animation and goes on from the value it shows, so quick open, close and
-//! open again never queue up. With reduced motion (the system setting or Preferences, which make
-//! [`crate::theme::apply_with`] set egui's `animation_time` to 0) every helper returns the end
-//! state at once.
-//!
-//! Repaints: egui's `animate_*` ask for another frame only while a value is between its ends, and
-//! [`menu_row_in`] only while a row is still fading in, so an idle window stays idle.
+//! The durations, curves and rules (interruption, reduced motion, idle) are those of
+//! [`crate::motion`], which these helpers go through; [`menu_row_in`] asks for frames only while a
+//! row is still fading in, so an idle window stays idle.
 //!
 //! These are the controls' own transitions. The animation clips a person designs in a document
 //! (Motion, RSB-120) are a different thing and are not touched here.
@@ -21,30 +13,33 @@ use std::f32::consts::{FRAC_PI_2, PI};
 use egui::{Color32, Context, CornerRadius, Id, Mesh, Painter, Pos2, Rect, Response, Shape, Stroke, StrokeKind, Ui, vec2};
 
 use crate::icons::{self, Icon};
+pub use crate::motion::reduced;
+use crate::motion::{self, Easing, Timing};
 
 /// Hover: background and outline.
-pub const HOVER_MS: f32 = 80.0;
+pub const HOVER_MS: f32 = motion::HOVER_MS;
 /// Press feedback.
-pub const PRESS_MS: f32 = 60.0;
-/// Release and leaving: hover going away, a menu closing.
-pub const EXIT_MS: f32 = 90.0;
+pub const PRESS_MS: f32 = motion::PRESS_MS;
+/// Release and leaving: hover going away.
+pub const EXIT_MS: f32 = motion::HOVER_MS;
 /// A dropdown's surface opening (also how long egui fades a popup or window in, see
 /// [`SURFACE_S`]).
-pub const SURFACE_MS: f32 = 140.0;
+pub const SURFACE_MS: f32 = motion::MENU_IN_MS;
 /// One dropdown row fading in.
 pub const ROW_MS: f32 = 90.0;
 /// How much later each following dropdown row starts.
-pub const ROW_STAGGER_MS: f32 = 12.0;
-/// The most the stagger adds, however long the menu is.
-pub const ROW_STAGGER_CAP_MS: f32 = 60.0;
+pub const ROW_STAGGER_MS: f32 = 10.0;
+/// The most the stagger adds, however long the menu is: with [`ROW_MS`] the rows end with the
+/// menu's surface.
+pub const ROW_STAGGER_CAP_MS: f32 = 50.0;
 /// Where the first row starts after the menu opened.
-pub const ROW_DELAY_MS: f32 = 20.0;
+pub const ROW_DELAY_MS: f32 = 0.0;
 /// A chevron turning, a checkbox or radio confirming, a selection indicator moving.
-pub const TOGGLE_MS: f32 = 100.0;
+pub const TOGGLE_MS: f32 = motion::CHIP_MS;
 /// A section opening or closing.
-pub const SECTION_MS: f32 = 120.0;
+pub const SECTION_MS: f32 = motion::CHIP_MS;
 /// Upper bound of any choreography, delays included.
-pub const BUDGET_MS: f32 = 180.0;
+pub const BUDGET_MS: f32 = motion::MAX_MS;
 /// How long the cursor glow fades in and out.
 pub const GLOW_FADE_MS: f32 = 140.0;
 /// The cursor glow's radius in points.
@@ -55,55 +50,15 @@ pub const GLOW_ALPHA: f32 = 0.16;
 /// [`SURFACE_MS`] in seconds, egui's `Style::animation_time`: popups, menus and windows fade in over it.
 pub const SURFACE_S: f32 = SURFACE_MS / 1000.0;
 
-/// Whether the interface moves as little as possible: egui's animation time is 0.
-pub fn reduced(ctx: &Context) -> bool {
-    ctx.global_style().animation_time <= 0.0
-}
-
-/// The cubic Bezier curve through (0, 0) and (1, 1) with control points (`x1`, `y1`), (`x2`,
-/// `y2`), as CSS `cubic-bezier` evaluates it: the output for the input `x` in 0 to 1.
-fn bezier(x1: f32, y1: f32, x2: f32, y2: f32, x: f32) -> f32 {
-    let at = |a: f32, b: f32, u: f32| {
-        let v = 1.0 - u;
-        3.0 * a * u * v * v + 3.0 * b * u * u * v + u * u * u
-    };
-    let x = x.clamp(0.0, 1.0);
-    // x grows with u, so bisect for the u of this x.
-    let (mut lo, mut hi) = (0.0_f32, 1.0_f32);
-    for _ in 0..24 {
-        let mid = 0.5 * (lo + hi);
-        if at(x1, x2, mid) < x {
-            lo = mid;
-        } else {
-            hi = mid;
-        }
-    }
-    at(y1, y2, 0.5 * (lo + hi))
-}
-
-/// The curve of things appearing and moving, `cubic-bezier(0.20, 0.80, 0.20, 1.00)`: quick at
-/// the start, soft at the end.
+/// The sequences' own curve (notice cards, content growing in): quicker at the start than
+/// [`Easing::ENTER`], which the surfaces come on.
 pub fn ease_out(x: f32) -> f32 {
-    bezier(0.2, 0.8, 0.2, 1.0, x)
+    Easing(0.2, 0.8, 0.2, 1.0).at(x)
 }
 
-/// 0 to 1 and back: how much `on` is on, easing over `ms` (`ms` is the time of a whole turn). The
-/// value is 0 or 1 the first time it is asked, moves toward a new target from where it is and
-/// asks for repaints only while it is between 0 and 1. Instant under reduced motion.
+/// 0 to 1 and back: how much `on` is on, over `ms` ([`motion::presence`]).
 pub fn fade(ctx: &Context, id: Id, on: bool, ms: f32) -> f32 {
-    if reduced(ctx) {
-        return if on { 1.0 } else { 0.0 };
-    }
-    let raw = ctx.animate_bool_with_time_and_easing(id, on, ms / 1000.0, egui::emath::easing::linear);
-    // One curve for both directions, so reversing continues from the value on screen. The ends
-    // are exact: nothing is on, or all of it is, once the fade is over.
-    if raw <= 0.0 {
-        0.0
-    } else if raw >= 1.0 {
-        1.0
-    } else {
-        ease_out(raw)
-    }
+    motion::presence(ctx, id, on, Timing::new(ms, ms))
 }
 
 /// How hovered `resp` is, 0 to 1 ([`HOVER_MS`] in, [`EXIT_MS`] out); 0 when not `enabled`.
@@ -188,10 +143,7 @@ pub fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
 /// A position that glides to `target` in `ms` (instant under reduced motion), continuing from
 /// where it is when the target changes: the selection indicator of a segmented control.
 pub fn slide(ctx: &Context, id: Id, target: f32, ms: f32) -> f32 {
-    if reduced(ctx) {
-        return target;
-    }
-    ctx.animate_value_with_time(id, target, ms / 1000.0)
+    motion::value(ctx, id, target, Timing::moving(ms))
 }
 
 /// Whether `resp` has the keyboard focus the keyboard gave it. A control that took focus from a
@@ -426,7 +378,9 @@ pub fn menu_row_in(ui: &mut Ui, row: Rect, resp: &Response) -> f32 {
     let index = ((row.min.y - ui.min_rect().min.y) / row.height().max(1.0)).round().max(0.0) as usize;
     let shown = row_opacity(elapsed, index);
     if shown < 1.0 {
-        ui.set_opacity(before * shown);
+        // Never quite 0: egui leaves what an invisible painter draws out of the frame, and a row
+        // belongs to it from the start.
+        ui.set_opacity(before * shown.max(f32::EPSILON));
         ctx.request_repaint();
     }
     before
