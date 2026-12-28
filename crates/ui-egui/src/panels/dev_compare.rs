@@ -136,6 +136,9 @@ pub(crate) fn kind_color(t: &Tokens, k: ChangeKind) -> Color32 {
 
 /// Escape closes the view (before the canvas's shortcuts see it).
 pub fn keys(app: &mut FigApp, ctx: &egui::Context) {
+    if crate::dialogs::modal_up(ctx) {
+        return;
+    }
     if app.ui.dev.compare.is_some() && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
         app.ui.dev.compare = None;
     }

@@ -659,6 +659,7 @@ fn opened_join(app: &mut FigApp) {
     match app.ui.live.home_join.map(|id| app.session.live.get(id).map(reissbrett_engine::live::Live::syncing)) {
         Some(Some(true)) => {
             app.ui.live.home_join = None;
+            app.ui.live.home_join_retry = None;
             app.ui.home = false;
         }
         Some(None) => app.ui.live.home_join = None,

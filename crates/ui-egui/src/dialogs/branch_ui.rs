@@ -57,6 +57,9 @@ pub fn open(app: &mut FigApp, id: Option<&str>) {
 
 /// Escape closes the dialog (before the canvas's shortcuts see it).
 pub fn keys(app: &mut FigApp, ctx: &egui::Context) {
+    if crate::dialogs::modal_up(ctx) {
+        return;
+    }
     if app.ui.branch_review.is_some() && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
         app.ui.branch_review = None;
     }

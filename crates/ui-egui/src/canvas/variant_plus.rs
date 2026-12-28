@@ -34,7 +34,8 @@ fn place(variant: Rect, size: egui::Vec2, canvas: Rect) -> Option<Rect> {
 
 /// Draw the button under the selected variant, and add the variant when it is clicked.
 pub fn show(app: &mut FigApp, ctx: &egui::Context) {
-    if app.session.tool.busy() || app.session.active_read_only().is_some() {
+    // Dev Mode inspects: it changes nothing.
+    if app.session.tool.busy() || app.session.active_read_only().is_some() || app.ui.right_tab == crate::RightTab::Inspect {
         return;
     }
     let Ok(ds) = app.session.ds() else { return };
@@ -50,9 +51,14 @@ pub fn show(app: &mut FigApp, ctx: &egui::Context) {
     let galley = ctx.fonts_mut(|f| f.layout_no_wrap(label.to_string(), regular(CONTROL_FONT), Color32::WHITE));
     let size = vec2(galley.size().x + GLYPH + 3.0 * INSET_TIGHT, FIELD_H);
     let Some(rect) = place(variant, size, app.canvas.rect) else { return };
+    let area = egui::Id::unique(("variant_plus", id.0));
+    // A window or panel over the spot keeps it: the button would come up above it and take its clicks.
+    if ctx.layer_id_at(rect.center()).is_some_and(|l| l != egui::LayerId::background() && l.id != area) {
+        return;
+    }
     let t = Tokens::get(ctx);
     let mut clicked = false;
-    egui::Area::new(egui::Id::unique(("variant_plus", id.0))).fixed_pos(rect.min).order(egui::Order::Middle).show(ctx, |ui| {
+    egui::Area::new(area).fixed_pos(rect.min).order(egui::Order::Middle).show(ctx, |ui| {
         let (r, resp) = ui.allocate_exact_size(size, Sense::click());
         a11y::button(&resp, label);
         let radius = CornerRadius::same(RADIUS_CONTROL);

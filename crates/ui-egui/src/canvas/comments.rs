@@ -1055,6 +1055,9 @@ pub fn step(app: &mut FigApp, ctx: &egui::Context, dir: i32) -> Option<Value> {
 /// Up and Down step through the panel's threads while the Comment tool is active and nothing is
 /// being typed (an empty reply field doesn't count).
 pub fn keys(app: &mut FigApp, ctx: &egui::Context) {
+    if crate::dialogs::modal_up(ctx) {
+        return;
+    }
     let cu = &app.ui.comments;
     if app.session.tool.tool != ToolId::Comment || cu.draft.is_some() || cu.editing.is_some() || cu.mention.active() {
         return;

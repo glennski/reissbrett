@@ -98,7 +98,8 @@ pub fn open(app: &mut FigApp, source: Source, folder: Option<String>) {
 
 /// The account folder the home screen shows: where a new or brought-in file of the account goes.
 pub fn target(app: &FigApp) -> Option<String> {
-    let shown = app.ui.home && app.ui.home_view.section == super::Section::Account && app.ui.home_view.file_query.trim().is_empty();
+    let shown =
+        (app.ui.home || !app.has_files()) && app.ui.home_view.section == super::Section::Account && app.ui.home_view.file_query.trim().is_empty();
     if shown && app.session.account().is_some() { current(app, Source::Account) } else { None }
 }
 
@@ -581,7 +582,8 @@ fn outline(tree: &Folders, parent: Option<&str>, depth: usize, out: &mut Vec<(St
 
 /// New folder, Rename, Move to and Delete, over whatever the home screen shows.
 pub fn dialogs(app: &mut FigApp, ctx: &egui::Context) {
-    if !app.ui.home {
+    // With no file open the window shows Home whatever `ui.home` says.
+    if !app.ui.home && app.has_files() {
         app.ui.home_view.folders.dialog = None;
     }
     let Some(dialog) = app.ui.home_view.folders.dialog.take() else { return };

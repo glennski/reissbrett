@@ -169,6 +169,16 @@ fn a_new_folder_is_named_in_a_dialog_and_escape_leaves_none() {
 }
 
 #[test]
+fn folder_dialogs_open_on_the_home_shown_for_want_of_a_file() {
+    let mut u = Ui::new(Session::empty());
+    u.app.ui.home = false;
+    u.app.ui.home_view.section = Section::Account;
+    let s = settle(&mut u);
+    click(&mut u, text_center(&s, "New folder"));
+    assert_eq!(u.app.inspect()["homeFolders"]["dialog"], "new");
+}
+
+#[test]
 fn a_folder_holds_its_files_opens_and_leads_back_up() {
     let (mut u, paths) = home("open", &["sketch", "notes"], Section::Recents);
     let apps = folder(&mut u, "Apps", None);

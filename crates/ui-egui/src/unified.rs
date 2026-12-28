@@ -91,6 +91,7 @@ pub fn new_file(app: &mut FigApp, ctx: &Context) {
             app.ui.home = false;
         } else if let Some(session) = r["opened"]["session"].as_u64().filter(|_| home) {
             app.ui.live.home_join = Some(session);
+            app.ui.live.home_join_retry = None;
         }
         crate::home::account::folder_problem(app, &r);
     });

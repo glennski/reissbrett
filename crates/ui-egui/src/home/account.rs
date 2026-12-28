@@ -158,6 +158,8 @@ fn create(app: &mut FigApp, ctx: &egui::Context) {
     let done: crate::Done = Box::new(|app, _, r| {
         if let Some(session) = r["opened"]["session"].as_u64() {
             app.ui.live.home_join = Some(session);
+            // Retry belongs to the file opened before, not to this one.
+            app.ui.live.home_join_retry = None;
         }
         folder_problem(app, &r);
     });
