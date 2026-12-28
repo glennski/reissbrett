@@ -1,7 +1,7 @@
 //! The colour picker popover: paint type, saturation/brightness square, hue and alpha sliders,
 //! hex and RGB fields, gradient stops, image and pattern fills and document colours.
 
-use egui::{Align2, Color32, CornerRadius, Id, Mesh, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
+use egui::{Align2, Color32, CornerRadius, Id, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
 use reissbrett_color::{
     BlendMode, Color, ColorStop, Gradient, GradientKind, Hsb, ImageFilters, ImagePaint, ImageScaleMode, Paint, PaintKind, PatternAlign, PatternPaint,
     PatternTile,
@@ -15,7 +15,7 @@ use crate::i18n::{tr, tr_noop, trf};
 use crate::icons::{self, Icon};
 use crate::popover::{Hold, Open, Popover};
 use crate::theme::{Tokens, doc_c32, regular};
-use crate::widgets;
+use crate::widgets::{self, swatch};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum PickerTarget {
@@ -479,27 +479,13 @@ fn hue_color(ctx: &egui::Context, h: f32) -> Color32 {
 /// drag; returns `(changed, done)`.
 fn sv_square(ui: &mut Ui, rect: Rect, hsb: &mut Hsb) -> (bool, bool) {
     // White → hue horizontally, then transparent → black vertically.
-    let mut m = Mesh::default();
     let hc = hue_color(ui.ctx(), hsb.h);
-    let corners = [(rect.left_top(), Color32::WHITE), (rect.right_top(), hc), (rect.right_bottom(), hc), (rect.left_bottom(), Color32::WHITE)];
-    for (p, c) in corners {
-        m.colored_vertex(p, c);
-    }
-    m.add_triangle(0, 1, 2);
-    m.add_triangle(0, 2, 3);
-    ui.painter().add(m);
-    let mut m2 = Mesh::default();
-    for (p, c) in [
-        (rect.left_top(), Color32::TRANSPARENT),
-        (rect.right_top(), Color32::TRANSPARENT),
-        (rect.right_bottom(), Color32::BLACK),
-        (rect.left_bottom(), Color32::BLACK),
-    ] {
-        m2.colored_vertex(p, c);
-    }
-    m2.add_triangle(0, 1, 2);
-    m2.add_triangle(0, 2, 3);
-    ui.painter().add(m2);
+    let across = |p: Pos2| ((p.x - rect.min.x) / rect.width()).clamp(0.0, 1.0);
+    let down = |p: Pos2| ((p.y - rect.min.y) / rect.height()).clamp(0.0, 1.0);
+    ui.painter().add(swatch::rounded_fan(rect, swatch::SQUARE_RADIUS, |p| Color32::WHITE.lerp_to_gamma(hc, across(p))));
+    ui.painter().add(swatch::rounded_fan(rect, swatch::SQUARE_RADIUS, |p| Color32::BLACK.gamma_multiply(down(p))));
+    let t = Tokens::get(ui.ctx());
+    ui.painter().rect_stroke(rect, CornerRadius::same(swatch::SQUARE_RADIUS as u8), Stroke::new(1.0, t.edge), StrokeKind::Middle);
     let resp = ui.interact(rect, Id::unique("cp_sv"), Sense::click_and_drag());
     let mut changed = false;
     if (resp.dragged() || resp.clicked() || resp.drag_started())
@@ -518,21 +504,8 @@ fn sv_square(ui: &mut Ui, rect: Rect, hsb: &mut Hsb) -> (bool, bool) {
 /// Draw the hue gradient and knob, updating `hsb.h` clamped below 360; returns
 /// `(changed, done)`.
 fn hue_slider(ui: &mut Ui, rect: Rect, hsb: &mut Hsb) -> (bool, bool) {
-    let n = 12;
-    let mut m = Mesh::default();
-    for i in 0..=n {
-        let t = i as f32 / n as f32;
-        let x = rect.min.x + t * rect.width();
-        let c = hue_color(ui.ctx(), t * 360.0);
-        m.colored_vertex(pos2(x, rect.min.y), c);
-        m.colored_vertex(pos2(x, rect.max.y), c);
-        if i > 0 {
-            let k = (i * 2) as u32;
-            m.add_triangle(k - 2, k - 1, k);
-            m.add_triangle(k - 1, k, k + 1);
-        }
-    }
-    ui.painter().add(m);
+    let hues = swatch::pill_mesh(rect, rect.height() / 2.0, 12, |at| hue_color(ui.ctx(), at * 360.0));
+    ui.painter().add(hues);
     slider_knob(ui, rect, hsb.h / 360.0, Id::unique("cp_hue"))
         .map(|(t, done)| {
             hsb.h = (t * 360.0).clamp(0.0, 359.9);
@@ -560,20 +533,10 @@ fn slider_knob(ui: &mut Ui, rect: Rect, t: f32, id: Id) -> Option<(f32, bool)> {
 /// Draw the checkerboard and transparent-to-opaque alpha gradient with a knob; returns the
 /// new alpha and done state, or `None` when the slider is not interacting.
 fn alpha_slider(ui: &mut Ui, rect: Rect, color: Color) -> Option<(f32, bool)> {
-    widgets::checker(&ui.painter().with_clip_rect(rect), rect, rect.height() / 2.0);
-    let mut m = Mesh::default();
+    let radius = rect.height() / 2.0;
+    swatch::checker_rounded(ui.painter(), rect, radius, radius);
     let opaque = doc_c32(ui.ctx(), color.with_alpha(1.0));
-    for (p, c) in [
-        (rect.left_top(), Color32::TRANSPARENT),
-        (rect.right_top(), opaque),
-        (rect.right_bottom(), opaque),
-        (rect.left_bottom(), Color32::TRANSPARENT),
-    ] {
-        m.colored_vertex(p, c);
-    }
-    m.add_triangle(0, 1, 2);
-    m.add_triangle(0, 2, 3);
-    ui.painter().add(m);
+    ui.painter().add(swatch::pill_mesh(rect, radius, 1, |at| opaque.gamma_multiply(at)));
     slider_knob(ui, rect, color.a, Id::unique("cp_alpha"))
 }
 
@@ -690,7 +653,7 @@ fn image_well(app: &mut FigApp, ui: &mut Ui, target: &PickerTarget, paint: &Pain
     let w = ui.available_width();
     let (r, _) = ui.allocate_exact_size(vec2(w, 120.0), Sense::hover());
     let frame = r.shrink2(vec2(16.0, 0.0));
-    widgets::checker(&ui.painter().with_clip_rect(frame), frame, 8.0);
+    swatch::checker_rounded(ui.painter(), frame, 8.0, f32::from(crate::theme::RADIUS_CONTROL));
     let ppp = f64::from(ui.ctx().pixels_per_point());
     if let PaintKind::Image(img) = &paint.kind
         && let Some(tex) = image_texture(app, ui.ctx(), &img.image, f64::from(frame.width()) * ppp)
@@ -700,7 +663,7 @@ fn image_well(app: &mut FigApp, ui: &mut Ui, target: &PickerTarget, paint: &Pain
         let shown = Rect::from_center_size(frame.center(), vec2(tw * k, th * k));
         ui.painter().image(tex.id(), shown, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
     }
-    ui.painter().rect_stroke(frame, CornerRadius::same(4), Stroke::new(1.0, t.border), StrokeKind::Inside);
+    ui.painter().rect_stroke(frame, CornerRadius::same(crate::theme::RADIUS_CONTROL), Stroke::new(1.0, t.border), StrokeKind::Inside);
     ui.horizontal(|ui| {
         ui.add_space(16.0);
         if widgets::button(ui, tr("Upload from computer"), false, true).clicked() {
@@ -888,15 +851,17 @@ fn gradient_controls(
     let bresp = ui.interact(bar, Id::unique("cp_bar"), Sense::click());
     for (i, s) in g.stops.clone().iter().enumerate() {
         let x = bar.min.x + s.position * bar.width();
-        let r = Rect::from_center_size(pos2(x, bar.center().y), vec2(12.0, 18.0));
-        let resp = ui.interact(r, Id::unique(("cp_stopk", i)), Sense::click_and_drag());
-        ui.painter().rect_filled(r, CornerRadius::same(3), doc_c32(ui.ctx(), s.color.with_alpha(1.0)));
-        ui.painter().rect_stroke(
-            r,
-            CornerRadius::same(3),
-            Stroke::new(if i == sel { 2.0 } else { 1.0 }, if i == sel { crate::theme::MARK } else { Color32::WHITE }),
-            StrokeKind::Outside,
-        );
+        let disc = Rect::from_center_size(pos2(x, bar.center().y), Vec2::splat(widgets::SWATCH));
+        let hit = disc.expand((widgets::SWATCH_HIT - widgets::SWATCH) / 2.0);
+        let resp = ui.interact(hit, Id::unique(("cp_stopk", i)), Sense::click_and_drag());
+        crate::a11y::color(&resp, &trf("Stop {n}", &[("n", &(i + 1))]), &s.color.to_hex());
+        widgets::paint_swatch(ui.painter(), disc, &Paint::solid(s.color));
+        // A white rim against the bar; the picked stop has the ring of a picked swatch outside it.
+        ui.painter().circle_stroke(disc.center(), (widgets::SWATCH + 1.0) / 2.0, Stroke::new(1.0, Color32::WHITE));
+        if i == sel {
+            swatch::selected(ui.painter(), disc);
+        }
+        swatch::focus(ui, &resp, disc.expand(2.0));
         if resp.clicked() || resp.drag_started() {
             sel = i;
         }
@@ -963,7 +928,7 @@ fn gradient_controls(
             crate::variable_ui::bindable(app, ui, ids, &field, reissbrett_doc::VariableType::Color, 208.0, |_, ui| {
                 let (r, _) = ui.allocate_exact_size(vec2(208.0, widgets::FIELD_H), Sense::hover());
                 ui.painter().rect_filled(r, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.field);
-                let sw = Rect::from_center_size(pos2(r.min.x + 13.0, r.center().y), vec2(14.0, 14.0));
+                let sw = Rect::from_center_size(pos2(r.min.x + 2.0 + widgets::SWATCH / 2.0, r.center().y), Vec2::splat(widgets::SWATCH));
                 if let Some(c) = stop {
                     widgets::paint_swatch(ui.painter(), sw, &Paint::solid(c));
                     let text = trf("Stop {n}  {hex}", &[("n", &(sel + 1)), ("hex", &c.to_hex())]);
@@ -1195,7 +1160,9 @@ pub fn show(app: &mut FigApp, ctx: &egui::Context) {
             // Inset on both sides: `add_space` would only indent the first row of a wrap.
             inset(ui, |ui| {
                 for c in &doc_colors {
-                    if widgets::swatch(ui, &Paint::solid(*c), 14.0).on_hover_text(c.to_hex()).clicked() {
+                    let resp = widgets::swatch(ui, &Paint::solid(*c), widgets::SWATCH).on_hover_text(c.to_hex());
+                    mark_current(ui, &resp, *c, edit_color);
+                    if resp.clicked() {
                         set_color(app, &target, &mut paint, *c, sel_stop_id, ui);
                     }
                 }
@@ -1210,7 +1177,9 @@ pub fn show(app: &mut FigApp, ctx: &egui::Context) {
             });
             inset(ui, |ui| {
                 for c in recent.iter().take(14) {
-                    if widgets::swatch(ui, &Paint::solid(*c), 14.0).clicked() {
+                    let resp = widgets::swatch(ui, &Paint::solid(*c), widgets::SWATCH);
+                    mark_current(ui, &resp, *c, edit_color);
+                    if resp.clicked() {
                         set_color(app, &target, &mut paint, *c, sel_stop_id, ui);
                     }
                 }
@@ -1220,7 +1189,12 @@ pub fn show(app: &mut FigApp, ctx: &egui::Context) {
     });
     if closed {
         set_image_pending(ctx, None);
-        close(app);
+        // A press elsewhere (or on the X) has put the focus where the pointer is.
+        if ctx.input(|i| i.pointer.any_pressed() || i.pointer.any_released()) {
+            close(app);
+        } else {
+            dismiss(app, ctx);
+        }
     } else if app.ui.picker.is_some() {
         // Kept only while the picker is open: a body that closed it (the eyedropper) doesn't leave
         // a stale place for the next picker to inherit.
@@ -1230,12 +1204,21 @@ pub fn show(app: &mut FigApp, ctx: &egui::Context) {
 
 /// Escape with the picker open closes it (the selection stays); false when it was not open, so the
 /// key goes on to the binding that deselects.
-pub fn close_if_open(app: &mut FigApp) -> bool {
+pub fn close_if_open(app: &mut FigApp, ctx: &egui::Context) -> bool {
     if app.ui.picker.is_none() {
         return false;
     }
-    close(app);
+    dismiss(app, ctx);
     true
+}
+
+/// Close the picker from the keyboard: the focus goes back to the control that opened it.
+fn dismiss(app: &mut FigApp, ctx: &egui::Context) {
+    let opener = app.ui.picker_button_id;
+    close(app);
+    if let Some(id) = opener {
+        ctx.memory_mut(|m| m.request_focus(id));
+    }
 }
 
 /// The colour picker closes (its X, a press outside it, Escape, or another popover took over):
@@ -1246,6 +1229,14 @@ pub fn close(app: &mut FigApp) {
     app.ui.picker_popover = None;
     app.ui.picker_button = None;
     app.ui.picker_button_id = None;
+}
+
+/// Ring the swatch of the colour being edited.
+fn mark_current(ui: &Ui, resp: &egui::Response, swatch_color: Color, edited: Option<Color>) {
+    if edited.is_some_and(|c| swatch::same_color(c, swatch_color)) {
+        let disc = Rect::from_center_size(resp.rect.center(), Vec2::splat(widgets::SWATCH));
+        swatch::selected(ui.painter(), disc);
+    }
 }
 
 /// Swatches wrapped in rows inset 16 points from both sides of the picker.
