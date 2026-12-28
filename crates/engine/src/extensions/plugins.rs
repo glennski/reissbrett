@@ -90,6 +90,8 @@ pub struct OpenPanel {
     pub widget: Option<reissbrett_doc::NodeId>,
     /// Requests waiting to be sent (`plugin.network.deliver`); they go with the panel.
     pub requests: VecDeque<HttpRequest>,
+    /// The document those requests were asked in: their answers are delivered there only.
+    pub doc: Option<u64>,
 }
 
 /// Show `panel` as plugin `m`'s one open panel (replacing any it has), keeping `instance` loaded
@@ -106,7 +108,8 @@ pub(crate) fn open_panel(
     let values = panel.values(&Map::new());
     close_panel(s, &m.id);
     let requests = VecDeque::new();
-    s.plugins.panels.push(OpenPanel { manifest: m.clone(), command: command.into(), params, label, panel, values, instance, widget, requests });
+    let doc = s.ds().ok().map(|d| d.uid);
+    s.plugins.panels.push(OpenPanel { manifest: m.clone(), command: command.into(), params, label, panel, values, instance, widget, requests, doc });
 }
 
 impl OpenPanel {
@@ -739,6 +742,9 @@ fn call_back(s: &mut Session, at: usize, mut open: OpenPanel, what: (&str, Value
             return Err(e);
         }
     };
+    if open.requests.is_empty() && !s.plugins.asked.is_empty() {
+        open.doc = s.ds().ok().map(|d| d.uid);
+    }
     open.requests.extend(std::mem::take(&mut s.plugins.asked));
     open.requests.truncate(crate::plugin_network::MAX_PENDING);
     match out.ui.take() {

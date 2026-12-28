@@ -12,8 +12,6 @@
 //! read ([`specs`]), take back and send what was allowed. A script or an agent could otherwise open
 //! any server for a plugin and send it the document.
 
-use std::collections::BTreeSet;
-
 use reissbrett_plugin::{HttpRequest, Manifest, parse_origin, split_url};
 use serde_json::{Value, json};
 
@@ -40,7 +38,7 @@ impl Session {
         }
         let m = asking(self, "Plugins", id).map_err(|e| e.to_string())?;
         let origin = parse_origin(origin)?;
-        if self.prefs.plugin_origins.entry(m.id).or_insert_with(BTreeSet::new).insert(origin) {
+        if self.prefs.plugin_origins.entry(m.id).or_default().insert(origin) {
             self.plugins.unsaved = true;
         }
         Ok(())
@@ -91,10 +89,15 @@ pub(crate) fn permit(s: &Session, m: &Manifest, r: &HttpRequest) -> std::result:
 
 /// Whether plugin `m` may open `url` for the user: an address of an origin it may reach.
 pub(crate) fn permit_open(s: &Session, m: &Manifest, url: &str) -> std::result::Result<(), String> {
-    if m.permissions.network.is_none() {
-        return Err(format!("{} didn't ask permission to use the network", m.name));
+    // Opening an address sends it: where the network is refused, and outside what the plugin asked
+    // for, it isn't opened either.
+    if let Some(why) = crate::file_access::network_refused() {
+        return Err(why);
     }
-    allowed_origin(s, m, &split_url(url)?.0)
+    let network = m.permissions.network.as_ref().ok_or_else(|| format!("{} didn't ask permission to use the network", m.name))?;
+    let (origin, path) = split_url(url)?;
+    allowed_origin(s, m, &origin)?;
+    network.check("GET", &path)
 }
 
 /// Forget what plugin `id` was allowed, its credentials and what it still wanted to send.
@@ -154,6 +157,10 @@ fn deliver(s: &mut Session, p: &Value) -> Result<Value> {
         return Ok(json!({"plugin": id, "delivered": false, "pending": 0}));
     };
     let manifest = open.manifest.clone();
+    // Its answer would draw into another document: it waits for its own, or goes with the panel.
+    if open.doc != s.ds().ok().map(|d| d.uid) {
+        return Ok(json!({"plugin": id, "delivered": false, "pending": open.requests.len(), "otherDocument": true}));
+    }
     // Checked again: the permission may have been taken back since it was asked.
     let answer = match permit(s, &manifest, &request) {
         Err(why) => Err(why),

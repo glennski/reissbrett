@@ -278,6 +278,8 @@ fn save_to(s: &mut Session, path: Option<String>, overwrite: bool) -> Result<Val
     if let Some(path) = path.as_deref() {
         refuse_replacing_open_file(s, i, path)?;
     }
+    // A shared file's title is everyone's: a copy saved under another name must not rename it.
+    let shared = s.docs.get(i).is_some_and(|d| s.live_doc(d.uid));
     let ds = s.docs.get_mut(i).ok_or(EngineError::NoDocument)?;
     // A download (no path) writes over no file.
     let mut lock = None;
@@ -294,6 +296,7 @@ fn save_to(s: &mut Session, path: Option<String>, overwrite: bool) -> Result<Val
     let mut snapshot = FileSnapshot::of(ds);
     if let Some(path) = path.as_deref()
         && ds.path.as_deref() != Some(path)
+        && !shared
     {
         let stem = file_stem(path);
         if !super::export::names_title(&stem, &snapshot.doc.name) {

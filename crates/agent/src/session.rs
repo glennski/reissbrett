@@ -727,6 +727,9 @@ fn command_reason(cmd: &str) -> Option<String> {
     if cmd.starts_with("variable.import") || cmd.starts_with("variable.export") || cmd.starts_with("codeConnect.") {
         return Some("reads or writes a file".into());
     }
+    if cmd == "icons.import" {
+        return Some("reads SVG files".into());
+    }
     if cmd == "image.place" || cmd == "image.replace" {
         return Some("reads an image file".into());
     }
@@ -784,6 +787,7 @@ mod tests {
         assert!(approval("set_properties", &json!({})).is_none());
         assert!(approval("run_command", &json!({"command": "node.set"})).is_none());
         assert!(approval("run_command", &json!({"command": "file.save"})).is_some());
+        assert!(approval("run_command", &json!({"command": "icons.import", "params": {"set": "x", "files": ["/tmp/x"]}})).is_some());
         assert!(approval("run_command", &json!({"command": "collab.host"})).is_some());
         assert!(approval("save_file", &json!({})).is_some());
         for cmd in [

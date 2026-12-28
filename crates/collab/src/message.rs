@@ -57,6 +57,10 @@ pub const DELTA_SNAPSHOT: &str = "delta-snapshot";
 /// clients that don't say so (older ones couldn't decode the variants at all).
 pub const CONTEXT: &str = "context";
 
+/// The word a client puts in its [`Hello::client_version`] when it knows a context entry's further
+/// links (0.23): what an app without it writes keeps the links the server holds.
+pub const CONTEXT_LINKS: &str = "context-links";
+
 /// The word a client puts in its [`Hello::client_version`] when it reads motion clips
 /// ([`Entry::Motion`](crate::Entry::Motion), [`DocProp::Motions`](crate::DocProp::Motions)): a server
 /// keeps motion edits out of the batches, catch-up deltas and snapshots it sends to clients that
@@ -106,7 +110,7 @@ pub const MAX_IMAGES_PER_REQUEST: usize = 1024;
 /// (and [`AGENT_CLIENT`] in a process that [`set_agent_client`]).
 pub fn client_version() -> String {
     let base = format!(
-        "{} {SIGNALS} {HOSTING} {COMMENTS} {PACKED} {DESIGN_REVIEW} {BRANCHES} {DELTA_SNAPSHOT} {CONTEXT} {MOTION}",
+        "{} {SIGNALS} {HOSTING} {COMMENTS} {PACKED} {DESIGN_REVIEW} {BRANCHES} {DELTA_SNAPSHOT} {CONTEXT} {CONTEXT_LINKS} {MOTION}",
         env!("CARGO_PKG_VERSION")
     );
     if AGENT_PROCESS.load(std::sync::atomic::Ordering::Relaxed) { format!("{base} {AGENT_CLIENT}") } else { base }
@@ -172,6 +176,11 @@ pub fn reads_design_review(client_version: &str) -> bool {
 /// A [`Hello::client_version`] that announces [`CONTEXT`].
 pub fn reads_context(client_version: &str) -> bool {
     announces(client_version, CONTEXT)
+}
+
+/// A [`Hello::client_version`] that announces [`CONTEXT_LINKS`].
+pub fn keeps_context_links(client_version: &str) -> bool {
+    announces(client_version, CONTEXT_LINKS)
 }
 
 /// A [`Hello::client_version`] that announces [`MOTION`].

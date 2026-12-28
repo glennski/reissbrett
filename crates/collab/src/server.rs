@@ -128,6 +128,8 @@ pub struct Server {
     design_review: BTreeSet<u32>,
     /// Clients that announced they read context entries ([`crate::message::CONTEXT`]).
     context: BTreeSet<u32>,
+    /// Peers that write context entries with all their links.
+    context_links: BTreeSet<u32>,
     /// Clients that announced they read motion clips ([`crate::message::MOTION`]).
     motion: BTreeSet<u32>,
     /// Who spotlights now (a newcomer is told).
@@ -221,6 +223,7 @@ impl Server {
             branches: Vec::new(),
             design_review: BTreeSet::new(),
             context: BTreeSet::new(),
+            context_links: BTreeSet::new(),
             motion: BTreeSet::new(),
             spotlight: None,
             resync: false,
@@ -566,6 +569,11 @@ impl Server {
         } else {
             self.context.remove(&id);
         }
+        if crate::message::keeps_context_links(&hello.client_version) {
+            self.context_links.insert(id);
+        } else {
+            self.context_links.remove(&id);
+        }
         if reads_motion {
             self.motion.insert(id);
         } else {
@@ -611,6 +619,7 @@ impl Server {
         self.branches_capable.remove(&id);
         self.design_review.remove(&id);
         self.context.remove(&id);
+        self.context_links.remove(&id);
         self.motion.remove(&id);
         if self.spotlight == Some(id) {
             self.spotlight = None;
@@ -650,6 +659,7 @@ impl Server {
             // client learned what happened to it from the catch-up.
             ClientMsg::Changes { batch_id, .. } if self.issued.get(&from).is_some_and(|p| batch_id <= p.last_batch) => Vec::new(),
             ClientMsg::Changes { base_seq, batch_id, changes } => {
+                let changes = if self.context_links.contains(&from) { changes } else { self.keep_context_links(changes) };
                 let mut denied = true;
                 let result = match self.limited.get(&from) {
                     Some(Access::View) => Err(Error::Invalid(VIEW_ONLY.into())),
@@ -720,6 +730,26 @@ impl Server {
                 vec![Outgoing::To(from, ServerMsg::Refused { reason: "managing files and libraries needs a connection of its own".into() })]
             }
         }
+    }
+
+    /// An app that doesn't know a context entry's further links (0.22) writes it without them: the
+    /// ones held stay, or moving a card would unlink it for everyone.
+    fn keep_context_links(&self, changes: Vec<Change>) -> Vec<Change> {
+        changes
+            .into_iter()
+            .map(|change| {
+                let Change::Put { entry: Entry::Context(id), value } = change else { return change };
+                let held = self.state.document().context_entry(id).map(|e| e.links.as_slice()).unwrap_or_default();
+                let mut entry = value.value().into_owned();
+                match entry.as_object_mut() {
+                    Some(o) if !held.is_empty() && !o.contains_key("links") => {
+                        o.insert("links".into(), serde_json::json!(held));
+                        Change::Put { entry: Entry::Context(id), value: Json::from_value(entry) }
+                    }
+                    _ => Change::Put { entry: Entry::Context(id), value },
+                }
+            })
+            .collect()
     }
 
     /// Send an accepted batch to every connected peer. A peer that doesn't read the review

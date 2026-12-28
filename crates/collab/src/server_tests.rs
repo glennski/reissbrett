@@ -554,3 +554,34 @@ fn a_review_only_batch_is_an_empty_delta_for_a_peer_that_was_away() {
     assert_eq!(old.seq(), s.seq());
     assert_eq!(old.document().node(frame).map(|n| n.children.len()), Some(2), "both nodes are there");
 }
+
+#[test]
+fn an_app_without_context_links_moving_a_card_does_not_unlink_it() {
+    use reissbrett_doc::{ContextEntry, ContextPlacement};
+    let (mut d, page, frame) = doc();
+    let other = d.create(page, NodeKind::Frame, "Other", 200.0, 0.0, 100.0, 100.0).unwrap();
+    d.context.push(ContextEntry {
+        id: 9,
+        title: None,
+        markdown: "note".into(),
+        placement: ContextPlacement::Layer { target: frame, x: 0.0, y: 0.0 },
+        links: vec![other],
+        size: None,
+        stamp: None,
+    });
+    let mut s = Server::new(d, "tok", Limits::default());
+    let old = client_version().replace(&format!(" {}", crate::message::CONTEXT_LINKS), "");
+    let (id, out) = s.join(hello_of(&old)).unwrap();
+    let Some(Outgoing::To(_, welcome)) = out.into_iter().next() else { panic!("no welcome") };
+    let mut c = Client::join(welcome).unwrap();
+    // What 0.22 sends: the entry as it read it, without the links.
+    let moved = edit(&mut c, |d| {
+        let e = d.context_entry_mut(9).unwrap();
+        e.links.clear();
+        e.placement = ContextPlacement::Layer { target: frame, x: 40.0, y: 40.0 };
+    });
+    s.receive(id, moved);
+    let held = s.document().context_entry(9).unwrap();
+    assert_eq!(held.links, vec![other]);
+    assert_eq!(held.placement, ContextPlacement::Layer { target: frame, x: 40.0, y: 40.0 });
+}

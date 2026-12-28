@@ -164,7 +164,10 @@ impl FigApp {
         if self.session.waiting_for(DELIVER) {
             return;
         }
-        let Some(id) = self.session.plugins.panels.iter().find(|p| !p.requests.is_empty()).map(|p| p.manifest.id.clone()) else { return };
+        // Only for the document in front: that is where the answer is delivered.
+        let front = self.session.ds().ok().map(|d| d.uid);
+        let waiting = self.session.plugins.panels.iter().find(|p| !p.requests.is_empty() && p.doc == front);
+        let Some(id) = waiting.map(|p| p.manifest.id.clone()) else { return };
         self.run_background(ctx, DELIVER, json!({"id": id}), Box::new(|_, ctx, _| ctx.request_repaint()));
     }
 

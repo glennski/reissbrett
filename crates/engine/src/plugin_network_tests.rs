@@ -181,3 +181,18 @@ fn code_a_command_puts_under_the_same_id_does_not_inherit_the_grant() {
     install(&mut s, manifest(&["/api/"]), &module());
     assert!(s.prefs.plugin_origins.is_empty());
 }
+
+#[test]
+fn a_waiting_request_is_delivered_into_its_own_document_only() {
+    let (mut s, script) = installed();
+    allow(&mut s, "https://tickets.test");
+    ex(&mut s, "plugin.run", json!({"id": ID}));
+    let asked_in = s.active;
+    ex(&mut s, "file.new", json!({}));
+    let out = ex(&mut s, "plugin.network.deliver", json!({"id": ID}));
+    assert_eq!((out["delivered"].as_bool(), out["otherDocument"].as_bool(), out["pending"].as_u64()), (Some(false), Some(true), Some(1)));
+    assert!(script.lock().unwrap().net.is_empty(), "nothing was sent");
+    s.active = asked_in;
+    let (_, out) = deliver(&mut s, &script, answer("{}"));
+    assert_eq!(out["delivered"], true);
+}
