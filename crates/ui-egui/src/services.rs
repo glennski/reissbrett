@@ -18,6 +18,15 @@ pub trait Services {
     fn pick_open_contents(&mut self, _title: &str, _exts: &[&str]) -> Option<ContentsFuture> {
         None
     }
+    /// Pick one or more files. Without its own dialog for several, the platform picks one.
+    fn pick_open_many(&mut self, title: &str, exts: &[&str]) -> PathsFuture {
+        let one = self.pick_open(title, exts);
+        Box::pin(async move { one.await.map(|path| vec![path]) })
+    }
+    /// [`Services::pick_open_contents`] for one or more files.
+    fn pick_open_many_contents(&mut self, _title: &str, _exts: &[&str]) -> Option<ContentsManyFuture> {
+        None
+    }
     fn pick_save(&mut self, _title: &str, _name: &str, _exts: &[&str]) -> DialogFuture {
         Box::pin(std::future::ready(None))
     }
@@ -141,6 +150,13 @@ pub type TextFuture = Pin<Box<dyn Future<Output = Result<Option<String>, ()>>>>;
 /// was cancelled, `Err` with what to tell the user when the file couldn't be read.
 pub type ContentsFuture = Pin<Box<dyn Future<Output = Option<Result<(String, Vec<u8>), String>>>>>;
 
+/// The paths picked in a dialog that takes several files ([`Services::pick_open_many`]).
+pub type PathsFuture = Pin<Box<dyn Future<Output = Option<Vec<PathBuf>>>>>;
+
+/// The names and contents of several picked files ([`Services::pick_open_many_contents`]), each
+/// with why it couldn't be read; `None` when the picker was cancelled.
+pub type ContentsManyFuture = Pin<Box<dyn Future<Output = Option<Vec<(String, Result<Vec<u8>, String>)>>>>>;
+
 /// A dropped file's contents, read once they arrive (`Err`: what to tell the user when they
 /// couldn't be read).
 pub type ReadFuture = Pin<Box<dyn Future<Output = Result<Vec<u8>, String>>>>;
@@ -155,6 +171,8 @@ pub(crate) enum Picked {
     Path(PathBuf),
     Contents(String, Vec<u8>),
     Unreadable(String),
+    /// Several files at once, each one of the above.
+    Many(Vec<Picked>),
 }
 
 impl Picked {
@@ -167,6 +185,7 @@ impl Picked {
                 Ok(json!({"data": base64::engine::general_purpose::STANDARD.encode(&bytes), "name": name}))
             }
             Picked::Unreadable(why) => Err(why),
+            Picked::Many(files) => files.into_iter().next().map_or_else(|| Err(String::new()), Picked::file_params),
         }
     }
 }

@@ -702,8 +702,11 @@ with `nextCursor`, and `readiness` lists the layers' development status.
   grade 0 and optical size 48 only). In the browser build the same ids answer that icon libraries
   are desktop only.
 - **Icon sets of a design** (every build): `icons.import {set, icons? [{name, svg, tags?}], files?,
-  tags?, replace?}` makes each SVG a main component of vector layers in the set, in a frame
-  "Icons: <set>" on the current page, as one undo step. Nothing outside a file is loaded or run;
+  tags?, licence?, replace?}` makes each SVG a main component of vector layers in the set, in a frame
+  "Icons: <set>" on the current page, as one undo step. `files` names `.svg` / `.svgz` files or
+  folders (the files directly in a folder, not in its subfolders), all inside the automation read
+  root. `licence` records a licence or source, which `icons.sets` reports. Nothing outside a file is
+  loaded or run;
   scripts, event handlers and external references are left out and said so in `warnings`, bad files
   are listed in `failed`, a picture the set has already is in `skipped`, and a taken name gets `-2`
   unless `replace` redraws that main component (its instances follow). Up to 500 icons of 256 KB

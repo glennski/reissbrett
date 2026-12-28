@@ -488,7 +488,7 @@ fn paste_from_menu(app: &mut FigApp, into: String) {
         move |app, picked| match picked {
             Picked::Contents(_, text) => paste_variables(app, Some(&into), &String::from_utf8_lossy(&text)),
             Picked::Unreadable(why) => app.toast(why),
-            Picked::Path(_) => {}
+            Picked::Path(_) | Picked::Many(_) => {}
         },
     );
 }
