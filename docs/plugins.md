@@ -31,26 +31,190 @@ permissions its manifest asks for, and nothing more.
   updated when a newer version is published (see [Plugin directories](#plugin-directories)). No
   third-party service is involved.
 
-## Logging limits
+## Contents
 
-Logs have separate limits from the plugin's WebAssembly memory and general message limits. By
-default, each run or panel/widget callback may log at most:
+- [From idea to installed plugin](#from-idea-to-installed-plugin)
+- [Using plugins](#using-plugins) and the `plugin.*` / `widget.*` commands
+- [The manifest](#the-manifest-figcraft-pluginjson)
+- [Writing a plugin in Rust](#writing-a-plugin-in-rust): examples and the SDK
+- [ABI](#abi-version-8), [panel spec](#panel-spec) and [widget description](#widget-description)
+- [Network access](#network-access-api-8)
+- [What a plugin can't do](#what-a-plugin-cant-do) and [logging limits](#logging-limits)
+- [Plugin directories](#plugin-directories)
+- [The Periscope example](#the-periscope-example), [platforms](#platforms), [not yet](#not-yet)
 
-| Limit | Default |
+## From idea to installed plugin
+
+### 1. Decide what it needs
+
+| The idea | What to write | Manifest | `api` |
+|---|---|---|---|
+| Change or check the selected layers in one go | a command, with a form if it has options | `commands`, `permissions.access` | 1 |
+| Ask for several values, keep running, remember settings | a panel | `ui_show`, settings | 2 |
+| A live object on the canvas (counter, poll, status card) | a widget | `"widget": true` | 3 to 6 |
+| Hand the user a file (an exporter) | `save_file` | `permissions.saveFile` | 4 |
+| Read from or write to your own server | a panel and `http_request` | `permissions.network` | 8 |
+
+Ask for the least: `read` access if it changes nothing, and a `commands` allowlist with what it calls.
+`reissbrett-cli commands` lists every command and its parameters, and
+`reissbrett-cli commands --filter rename` narrows the list.
+
+### 2. Set up
+
+- A checkout of the Reißbrett repository: the Rust SDK is `plugins/sdk`, used by path (it is not
+  published to a package registry).
+- Rust with the WebAssembly target, once: `rustup target add wasm32-unknown-unknown`.
+- A folder for your plugin next to the checkout.
+
+### 3. Write it
+
+Three files. This example renames the selected layers in capitals.
+
+```toml
+# my-plugin/Cargo.toml
+[package]
+name = "my-plugin"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+figcraft-plugin-sdk = { path = "../reissbrett/plugins/sdk" }
+
+[profile.release]
+opt-level = "z"
+lto = true
+panic = "abort"
+strip = true
+```
+
+```rust
+// my-plugin/src/lib.rs
+use figcraft_plugin_sdk::{Input, Result, Value, call, entry, json, notify};
+
+fn run(input: Input) -> Result<Value> {
+    if input.selection.is_empty() {
+        return Err("Select some layers first".into());
+    }
+    for id in &input.selection {
+        let layer = call("node.get", &json!({"id": id}))?;
+        let name = layer["name"].as_str().unwrap_or_default().to_uppercase();
+        call("object.rename", &json!({"ids": [id], "name": name}))?;
+    }
+    notify(&format!("Renamed {} layers", input.selection.len()));
+    Ok(json!({"renamed": input.selection.len()}))
+}
+
+entry!(run);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nothing_selected_is_an_error() {
+        assert_eq!(run(Input::default()), Err("Select some layers first".to_string()));
+    }
+}
+```
+
+`my-plugin/figcraft-plugin.json` ([all fields](#the-manifest-figcraft-pluginjson)):
+
+```json
+{
+  "id": "org.example.upper-names",
+  "name": "Upper-case names",
+  "version": "0.1.0",
+  "description": "Renames the selected layers in capitals.",
+  "main": "my_plugin.wasm",
+  "api": 1,
+  "permissions": {
+    "access": "write",
+    "commands": ["node.get", "object.rename"]
+  },
+  "commands": [{ "id": "run", "label": "Upper-case names" }]
+}
+```
+
+### 4. Build and import
+
+In `my-plugin`:
+
+```sh
+cargo test                                               # your own logic, on this computer
+cargo build --release --target wasm32-unknown-unknown
+cp target/wasm32-unknown-unknown/release/my_plugin.wasm .
+```
+
+The module has to sit beside the manifest, under the name `main` gives. Then in the app: **Plugins ▸
+Development ▸ Import plugin from manifest…** and pick `figcraft-plugin.json`. Select some layers and
+choose the plugin in the **Plugins** menu.
+
+### 5. Run it without the app
+
+The same plugin runs headless, which makes a quick check for a script or CI. Save this as
+`check.jsonl` next to the folder `my-plugin`:
+
+```jsonl
+{"command": "plugin.import", "params": {"path": "my-plugin"}}
+{"command": "node.create", "as": "layer", "params": {"type": "rectangle", "name": "button", "width": 100, "height": 40}}
+{"command": "plugin.run", "params": {"id": "org.example.upper-names"}}
+{"command": "node.get", "params": {"id": {"$ref": "layer"}}}
+```
+
+```sh
+reissbrett-cli run check.jsonl
+```
+
+The third line answers `"output":{"renamed":1}` and the fourth shows the layer's name as `BUTTON`.
+
+### 6. Change, test and debug
+
+- **Rebuild and copy.** The module is read on every run, so nothing is imported again. Import the
+  manifest once more after changing it. Close an open panel first: it keeps the module it started
+  with.
+- **Errors.** Return `Err("…")` and the message reaches the user (and the script); the document,
+  selection and page are put back. A panic, a trap, or running out of fuel or memory does the same.
+- **Logs.** `log("…")` lines come back in `logs` of a successful `plugin.run` and go to Reißbrett's
+  log ([limits](#logging-limits)).
+- **Budget.** `plugin.run {id, fuel}` lowers the instruction budget, to find a loop early.
+- **Unit tests.** Host calls fail outside WebAssembly, so keep the logic you want to test apart from
+  the calls, or test what happens before the first one, as above.
+- **Panels and widgets** can be driven from a script with `plugin.event` and `widget.click`
+  ([commands](#using-plugins)).
+
+### 7. Install, update and share
+
+| To | Do |
 |---|---|
-| UTF-8 bytes per log line | 8 KiB |
-| Total UTF-8 log bytes | 1 MiB |
-| Log lines (including empty lines) | 1,000 |
+| use it yourself | import the manifest; the app remembers the path and reads the module from there |
+| give it to a team | publish it to your server's [plugin directory](#plugin-directories) and let them install it from **Plugins ▸ Manage plugins… ▸ Browse** |
+| release a new version | raise `version` (the directory refuses one that isn't newer) and publish again; users see **Update** when they browse |
+| remove it | **Plugins ▸ Manage plugins… ▸ Installed ▸ Remove**, or `plugin.remove {id}`; its settings and allowed origins go with it |
 
-The sandbox checks these limits before copying a line from plugin memory or forwarding it to the
-application logger. Accepted lines are kept in the run's `logs` result and forwarded once; the
-same byte and count budgets apply to both. The byte budget counts the strings' contents, excluding
-their container overhead. The general message limit also applies to log lines.
+### Versions and compatibility
 
-Exceeding a log limit fails the run with a limit error and rolls back its document edits, selection
-and page, just like other sandbox failures. Earlier accepted lines may already have reached the
-application log. Each callback starts with fresh budgets. Keep log messages short and summarize
-large data instead of logging it in full.
+- `api` is the plugin API the module was written for; this version of Reißbrett runs **1 to 8**. A
+  manifest asking for more is refused when imported, and a directory marks it as not compatible.
+- A module written for an older API runs unchanged and gets the input it always got.
+- Ask for the lowest `api` that has what you use: older Reißbrett versions then run it too.
+- The names `figcraft-plugin.json`, `figcraft_run`, the import module `figcraft` and the SDK crate
+  `figcraft-plugin-sdk` keep the upstream project's name, so that existing plugins keep working.
+
+### Security: what a user agrees to
+
+- A plugin runs in a WebAssembly sandbox with no file system, network or clock of its own, a fuel
+  budget and a memory cap.
+- It can do what its `permissions` say: read, or edit, the open document through commands, within an
+  allowlist if it has one. [Some things are refused to every plugin](#what-a-plugin-cant-do).
+- It reaches a server only if a person allowed that origin, and it can send that server what it reads
+  from the document ([network access](#network-access-api-8)).
+- A plugin directory checks that the download matches the SHA-256 it lists. There are no publisher
+  signatures: whoever holds the server's key is the publisher. Install plugins you trust.
+- Never put a real token or password into a plugin, its manifest or an example: tokens are typed by
+  the user into Manage plugins.
 
 ## Using plugins
 
@@ -133,10 +297,11 @@ the widget.
 If a callback fails, it is rolled back and its message shown; a plugin that returned an error
 keeps its panel, one that crashed or ran out of fuel or memory loses it.
 
-From scripts, the CLI and MCP the same commands apply, panels included:
+From scripts, the CLI and MCP the same commands apply, panels included. This script runs from the
+repository after `cargo xtask plugins`:
 
 ```jsonl
-{"command": "plugin.import", "params": {"path": "plugins/tidy-names"}}
+{"command": "plugin.import", "params": {"path": "target/plugins/dist/tidy-names"}}
 {"command": "select.all", "params": {}}
 {"command": "plugin.run", "params": {"id": "org.figcraft.examples.tidy-names", "command": "tidy", "params": {"case": "Title Case"}}}
 {"command": "plugin.import", "params": {"path": "target/plugins/dist/swatch-grid"}}
@@ -145,11 +310,11 @@ From scripts, the CLI and MCP the same commands apply, panels included:
 {"command": "plugin.event", "params": {"id": "org.figcraft.examples.swatch-grid", "control": "generate"}}
 {"command": "plugin.close", "params": {"id": "org.figcraft.examples.swatch-grid"}}
 {"command": "plugin.import", "params": {"path": "target/plugins/dist/counter"}}
-{"command": "widget.insert", "params": {"plugin": "org.figcraft.examples.counter", "x": 0, "y": 0}}
+{"command": "widget.insert", "as": "counter", "params": {"plugin": "org.figcraft.examples.counter", "x": 0, "y": 0}}
 {"command": "widget.list", "params": {}}
-{"command": "widget.click", "params": {"id": 12, "target": "increment"}}
-{"command": "widget.setText", "params": {"id": 12, "field": "label", "value": "Votes"}}
-{"command": "widget.menu", "params": {"id": 12, "item": "color", "value": "#14AE5C"}}
+{"command": "widget.click", "params": {"id": {"$ref": "counter"}, "target": "increment"}}
+{"command": "widget.setText", "params": {"id": {"$ref": "counter"}, "field": "label", "value": "Votes"}}
+{"command": "widget.menu", "params": {"id": {"$ref": "counter"}, "item": "color", "value": "#14AE5C"}}
 ```
 
 `reissbrett-cli run script.jsonl --in design.figcraft --out tidy.figcraft` runs that headless; over
@@ -181,77 +346,32 @@ plugins: import them in the script.
 | `plugin.directory.publish` | `{path \| plugin, server}` | Publishes a plugin folder (or its `figcraft-plugin.json`), or an installed plugin, as a new version. `server` carries the server's key: `ws://host:port/?key=…`. Returns `{published, server}`. |
 | `plugin.directory.unpublish` | `{id, version?, server}` | Removes one version (default: every version) from the directory; needs the key. Returns `{id, removed}`. |
 
-## Plugin directories
-
-A `reissbrett-server` ([`server.md`](server.md#plugin-directory)) can keep a directory of plugins for a
-team. Anyone who can reach the server may browse it and install from it; only whoever has the
-server's key may publish to it or unpublish from it. There are no accounts: the server's operator
-decides who gets the key and moderates what's there.
-
-**Installing.** In **Plugins ▸ Manage plugins… ▸ Browse**, type the server's address
-(`ws://host:47900/`, or `wss://…` behind TLS) and press **Browse**: nothing is fetched before that.
-The list shows each plugin's latest version, author (as the publisher typed it), size and the
-access it asks for; the search filters it. **Install** opens a confirmation that lists what the
-plugin asks permission to do (read or edit the document, the commands it may call, whether it draws
-a widget), the server it comes from and its SHA-256; only its **Install** button downloads and
-installs it. The app never waits for the server: while the listing or the download is on its way,
-Browse shows "Fetching from the server…" and the confirmation "Installing…", each with **Cancel**,
-and the rest of the app keeps working (closing the window cancels too). The window is drawn again
-only when the answer arrives. Scripts, the CLI, the control channel and the MCP server get their
-answer from the same commands as before, waiting for it. The download must match the SHA-256 the directory lists, and the bundle is then
-checked like an imported plugin (manifest, plugin API version, the module compiled but not run,
-asset names) before anything is written. A plugin installed this way runs in the same sandbox,
-with the same limits and its manifest's permissions, as any other.
-
-The desktop app keeps such plugins per user, beside its settings (`Plugins/` in Reißbrett's settings
-folder: `%APPDATA%\Reißbrett` on Windows, `~/Library/Application Support/Reißbrett` on macOS,
-`~/.config/Reißbrett` elsewhere; `config/` beside the executable in a portable copy), each in a folder of its own named by a hash of its id, with its
-module and its assets. The CLI and the MCP server install for the session only.
-
-**Updating.** When the directory has a newer version than the one installed, the plugin's row
-offers **Update**, with the same confirmation (the permissions may have changed). Browsing again is
-the update check; nothing checks in the background. **Remove** uninstalls it and deletes its folder.
-
-**Publishing.** A plugin folder holds `figcraft-plugin.json`, the module its `main` names and, if
-you like, an `assets/` folder of up to 32 plain files (an icon, a licence) that are installed with
-it. Publish it with the server's key:
-
-```sh
-REISSBRETT_SERVER_KEY=<key> reissbrett-cli plugin publish target/plugins/dist/counter --server ws://host:47900/
-```
-
-(the key may also be in the address, `?key=…`, but the environment keeps it out of your shell
-history), or `plugin.directory.publish {path, server}` from a script or MCP. The server checks the
-whole bundle before keeping it, refuses a version that isn't newer than the one it has, and lists
-the new version at once. `plugin.directory.unpublish` (or the operator's `reissbrett-server plugins
-remove`) takes a version, or the whole plugin, down; installed copies keep working.
-
-**In the browser** Manage plugins can browse a directory, but the browser build runs no plugins
-(see [Platforms](#platforms)), and there is no folder to keep one in. Scripts through
-`window.reissbrett` can't reach a directory (commands there don't wait for the server, and
-`plugin.directory.*` says so): import plugins with `plugin.import {manifest, wasm}` there.
-
 ## The manifest: `figcraft-plugin.json`
+
+The Swatch grid example's manifest:
 
 ```json
 {
   "id": "org.figcraft.examples.swatch-grid",
   "name": "Swatch grid",
-  "version": "1.0.0",
-  "description": "Makes a grid of colour swatches from a palette of hex colours.",
+  "version": "1.2.0",
+  "description": "Makes a grid of colour swatches from a built-in palette (in a panel) or from hex colours.",
   "main": "swatch_grid.wasm",
-  "api": 1,
+  "api": 2,
   "permissions": {
     "access": "write",
     "commands": ["view.get", "shape.rectangle", "text.create", "select.set"]
   },
   "commands": [
+    { "id": "panel", "label": "Palettes…" },
     {
       "id": "grid",
-      "label": "Swatch grid…",
+      "label": "From hex colours…",
       "params": [
-        { "name": "palette", "label": "Palette", "type": "text", "default": "#FF5A5F, #00A699" },
+        { "name": "palette", "label": "Palette", "type": "text", "default": "#FF5A5F, #FFB400, #00A699, #007A87, #7B0051, #3D3D3D" },
         { "name": "columns", "label": "Columns", "type": "number", "default": 3, "min": 1, "max": 24 },
+        { "name": "size", "label": "Swatch size", "type": "number", "default": 64, "min": 8, "max": 512 },
+        { "name": "gap", "label": "Gap", "type": "number", "default": 16, "min": 0, "max": 256 },
         { "name": "labels", "label": "Label each swatch", "type": "boolean", "default": true }
       ]
     }
@@ -275,98 +395,60 @@ remove`) takes a version, or the whole plugin, down; installed copies keep worki
 | `commands` | The menu commands, each `{id, label, params?}`. Without any, the plugin has one, `run`, unless it's a widget (a widget needs no command). |
 | `params[]` | `{name, label?, type, default?, options?, min?, max?}`; `type` is `text`, `number` (clamped to `min`/`max`), `boolean`, `select` (one of `options`, a menu), `list` (one of `options`, shown as a list), `slider` (a number between `min` and `max`, both required, shown as a slider with its value beside it) or `color` (hex, `#RRGGBB` or `#RRGGBBAA`). A default that doesn't fit is dropped. |
 
-## What a plugin can't do
+## Writing a plugin in Rust
 
-Whatever its manifest says, Reißbrett refuses these calls (the plugin gets the refusal as an error
-it can handle):
+`plugins/` in the repository is a workspace of its own: `plugins/sdk` (the crate
+`figcraft-plugin-sdk`, `no_std` with `alloc`) wraps the ABI with serde_json, and
+`plugins/examples` has five plugins:
 
-- read or write files: a plugin never gets a path or the disk. With `permissions.saveFile` it can
-  only hand Reißbrett a file (one per run, 16 MB at most, a plain file name) for the user to save
-  through Reißbrett's own dialog; the user can cancel it;
-- files and the app: `file.*`, `app.*`, `pref.*`, `help.*`, `library.add`, `libraries.*`,
-  `image.place` with a `path` (pass the image as base64 `data` instead), `variable.export`,
-  `codeConnect.export` and `component.playground` with a `path` (leave it out to get the result
-  back), `codeConnect.import` with a `path` and `variable.import` with a file path instead of JSON,
-  `window.*` (new windows open files), `view.theme*`;
-- live sessions and online files: `collab.*`;
-- other documents and the version history: `doc.*` and `version.*` (except `doc.list`, which gives a
-  plugin the open files' names but not their paths, and `version.list`);
-- the undo history and nesting: `edit.undo`, `edit.redo`, `edit.repeat`, `command.batch` (a run is
-  already one undo step), `plugin.*` / `plugins.*` (no plugin runs another) and `widget.*`;
-- writing layer data whose key starts with `reissbrett.widget` (a widget's own data: no plugin can
-  forge a widget or change another one's state);
-- commands that open a dialog or panel (for example `object.rename` without a `name`, which would
-  start renaming in the layers panel): the call is undone and refused;
-- for a `read` plugin, any command that changes the document (checked before the call for commands
-  that make an undo step, and after it for the rest: a change is undone and refused).
+- **Tidy names** (`tidy-names`): cleans up the selected layers' names (extra spaces, the "copy" left
+  by duplicating) and optionally their letter case, inside the selection too. Two commands: one
+  with a form (case, include layers inside), and a quick one without.
+- **Swatch grid** (`swatch-grid`, API 2): a grid of colour swatches, centred in the view, named after
+  their colours and optionally labelled. **Palettes…** opens a panel with a list of built-in
+  palettes (picking one shows its colours), columns, labels and their colour, and a Generate
+  button; the palette
+  picked last is remembered as a setting for next time. **From hex colours…** takes a palette of
+  hex colours in the parameters form.
+- **Counter** (`counter`, API 6): a widget, a count between − and + buttons under a label; each
+  click changes the count kept in the widget's state, a double-click on the label edits it, and its
+  menu resets the count, counts in tens or colours it; its **Set count…** opens a panel whose Set
+  button redraws the widget with the count entered. It only reads the document.
+- **Export names** (`export-names`, API 4): saves the names of the selected layers (optionally the
+  layers inside them too) as `layer-names.txt`. It reads the document and offers the file with
+  `save_file`; Reißbrett asks where it goes.
+- **Periscope tickets** (`periscope`, API 8): the reference plugin for the network. A docked panel
+  lists a server's projects and tickets, filters them by text and status, shows one and opens it in
+  the browser. It only reads. See [The Periscope example](#the-periscope-example).
 
-Limits per run, and again per panel callback: 1,000,000,000 fuel (about a second or two of plain
-WebAssembly in a debug build, far less in a release build), 64 MB of memory, 100,000 host calls
-(each also costs 10,000 fuel, including `reply_len`, `reply_read` and `set_output`), 16 MB per string either way, 1,000 log lines, and modules up to
-16 MB. A panel spec is at most 1 MB with 64 controls, each image at most 256 KB; settings are at most 64 KB per plugin (keys
-and JSON values), keys 1–128 characters. A widget callback gets the same limits; its description is
-at most 4 MB with 256 layers nested 16 deep, its state at most 16 KB (keys 1–128 characters), and
-its images 1 MB each, 2 MB together and 4096 pixels on a side. A property menu has at most 8
-items (labels up to 32 characters), a colour item 1–8 colours; a field's value is at most 1,000
-characters.
+`cargo xtask plugins` (part of `cargo xtask wasm` and `cargo xtask ci`; it needs the
+`wasm32-unknown-unknown` target: `rustup target add wasm32-unknown-unknown`) checks, tests and
+builds them, and leaves each example's manifest and module side by side in
+`target/plugins/dist/<example>/`, ready to import. With `CARGO_TARGET_DIR` set, that location is
+`$CARGO_TARGET_DIR/plugins/dist/<example>/`. Plugin compilation and host tests use the caller's
+same Cargo target directory; wasm modules are built under its `wasm32-unknown-unknown/release/`
+directory. The plugin workspace keeps its own lockfile and release profile.
 
-Copying a byte across the guest-memory boundary costs one additional fuel, reserved before the
-allocation or copy. This also applies when the configured per-call overhead is zero. A reply
-read is charged for the bytes actually returned, not the requested buffer size. `calls` counts
-every ABI import, including calls which only query the reply length.
+### The SDK
 
-## Network access (API 8)
+The SDK gives `call`, `selection`, `log`, `notify` and the
+`Input` (`command`, `params` with `str`/`f64`/`bool` helpers, `selection`, and `event` when the
+panel calls back: `control`, `value` and every field's `values`); returning `Err` fails the run and
+rolls it back. With `"api": 2` in the manifest: `show_ui(&json!({...}))` and `close_ui()` for the
+panel, `setting(key)`, `set_setting(key, &value)` and `delete_setting(key)` for settings. With
+`"api": 3` and `"widget": true`: `input.widget` (`id`, `state`, `target`) when the widget is
+inserted or clicked, and `render_widget(&json!({"state": ..., "root": ...}))` to draw it. With
+`"api": 4`, `input.widget` also has `field` or `menu` and the `value` that came with it, and the
+description may have fields and a `menu`; with `"permissions": {"saveFile": true}` too,
+`save_file(name, mime, &bytes)` offers a file; Reißbrett asks the user where it goes and the plugin
+never learns a path. With `"api": 7`, `input.now_ms` and `input.utc_offset_min`. With `"api": 8`
+and `permissions.network`: `http_request(&json!({...}))`, `open_url(url)`, `input.origins`, and
+`input.response` when an answer arrives (`id`, `status`, `ok`, `content_type`, `body`, `error`,
+`values`, and `response.json()` for a successful JSON body). Outside
+WebAssembly every host call fails, so the plugin's own logic can be unit-tested with `cargo test`.
 
-A plugin never opens a connection. It hands the host a request; the host checks it, sends it and
-calls the plugin's panel back with the answer. Nothing waits in between: the canvas stays usable.
-
-1. The manifest asks: `"permissions": {"network": {"methods": ["GET"], "paths": ["/api/"],
-   "reason": "Read the tickets of your server"}}`. `methods` are `GET` (the default), `POST`,
-   `PUT`, `PATCH`, `DELETE`; `paths` are prefixes that begin with `/` (none: any path), 16 at most.
-   The permission is separate from `access`: a `read` plugin with `POST` can't change the document,
-   but it can send data to an origin you allowed, so read the methods before allowing one.
-2. The user allows an origin: Plugins ▸ Manage plugins ▸ Installed, the Allow button. **Only a
-   person can.** There is no command for it, and input injected through the control channel
-   neither types into these fields nor presses the button, so no script or agent can open a server
-   for a plugin and send it your document. They can look (`plugin.network.status`), take access
-   away (`plugin.network.revoke`) and run a plugin with what you allowed. `https` only; `http` only
-   for `localhost`, `127.0.0.1` and `[::1]`. The plugin gets the allowed ones as `origins` in its
-   input and can't add to them.
-3. If the server needs one, the user types an access token in the same place. That is a person's
-   job too: with a token of its own choosing an agent could point the plugin's requests at another
-   account on the server you allowed. The host sends it as `Authorization: Bearer <token>` to that
-   origin only, replaces it in the answer if the server echoes it, and keeps it in memory until
-   Reißbrett quits. There is no platform secret store yet, so it is entered again after a restart.
-
-A headless run (CLI, MCP without a window) has nobody to ask, so its plugins reach no server. There
-is deliberately no operator flag for it, unlike `--allow-font-downloads`: a font download fetches a
-fixed, checksum-pinned file, a plugin's server can be sent anything.
-4. The plugin calls `http_request` with `{"id", "method"?, "url", "body"?}` (`body` is sent as
-   `application/json`, 256 KB at most). It returns `0` when queued, `1` with the reason when refused.
-   The plugin can't set headers. Addresses with a user name, a fragment, `..`, a backslash, spaces or
-   an encoded dot or slash are refused.
-5. The answer arrives as `response` in the input of the panel's next callback:
-   `{"id", "status", "ok", "contentType", "body"}`, or `{"id", "status": 0, "ok": false, "error"}`
-   when there is none. `values` holds the panel's fields, as with an event. Every status is an
-   answer, redirects included: none is followed.
-
-Limits: 8 requests waiting per panel, 1 MB per answer, 5 s to connect and 20 s in all; one request
-goes out at a time. Requests belong to a panel: a run (or panel callback) that asks must show one, or
-have one open. Requests of a run that shows no panel, and of a widget's canvas callbacks, are
-dropped. Closing the panel drops what is waiting.
-
-`open_url` asks the app to open an address of an allowed origin in the browser, one per call;
-scripts and agents get no browser.
-
-What you allowed goes to the same plugin from the same place. Removing it, installing it from
-another source or folder, a version that asks for something else under `permissions.network`, or
-other code passed to `plugin.import` as `wasm` takes the allowed origins and tokens away. A plugin
-imported from a folder runs whatever module that folder holds now, so whoever can write there has
-what you allowed it. Under automation roots (the CLI's and MCP server's file sandbox) nothing is
-sent.
-
-A plugin with network access reads your document and can send what it reads to an origin you
-allowed (in a `POST` body, or in an address it asks for). Install plugins you trust.
+Any language that compiles to WebAssembly works the same way: export `memory` and `figcraft_run`,
+import what you need from `figcraft`.
 
 ## ABI (version 8)
 
@@ -532,116 +614,169 @@ Each item has an `item` name (like a target's, each once), a `label` (default: t
 `type`: `action` (the default), `toggle` (with `checked`) or `color` (with `options`, 1–8 hex
 colours, and optionally `value`, one of them: the current one). Every redraw replaces the menu.
 
-## Writing a plugin in Rust
+## Network access (API 8)
 
-`plugins/` in the repository is a workspace of its own: `plugins/sdk` (the crate
-`figcraft-plugin-sdk`, `no_std` with `alloc`) wraps the ABI with serde_json, and
-`plugins/examples` has five plugins:
+A plugin never opens a connection. It hands the host a request; the host checks it, sends it and
+calls the plugin's panel back with the answer. Nothing waits in between: the canvas stays usable.
 
-- **Tidy names** (`tidy-names`): cleans up the selected layers' names (extra spaces, the "copy" left
-  by duplicating) and optionally their letter case, inside the selection too. Two commands: one
-  with a form (case, include layers inside), and a quick one without.
-- **Swatch grid** (`swatch-grid`, API 2): a grid of colour swatches, centred in the view, named after
-  their colours and optionally labelled. **Palettes…** opens a panel with a list of built-in
-  palettes (picking one shows its colours), columns, labels and their colour, and a Generate
-  button; the palette
-  picked last is remembered as a setting for next time. **From hex colours…** takes a palette of
-  hex colours in the parameters form.
-- **Counter** (`counter`, API 5): a widget, a count between − and + buttons under a label; each
-  click changes the count kept in the widget's state, a double-click on the label edits it, and its
-  menu resets the count, counts in tens or colours it; its **Set count…** opens a panel whose Set
-  button redraws the widget with the count entered. It only reads the document.
-- **Export names** (`export-names`, API 4): saves the names of the selected layers (optionally the
-  layers inside them too) as `layer-names.txt`. It reads the document and offers the file with
-  `save_file`; Reißbrett asks where it goes.
-- **Periscope tickets** (`periscope`, API 8): the reference plugin for the network. A docked panel
-  lists a server's projects and tickets, filters them by text and status, shows one and opens it in
-  the browser. It only reads. See [The Periscope example](#the-periscope-example).
+1. The manifest asks: `"permissions": {"network": {"methods": ["GET"], "paths": ["/api/"],
+   "reason": "Read the tickets of your server"}}`. `methods` are `GET` (the default), `POST`,
+   `PUT`, `PATCH`, `DELETE`; `paths` are prefixes that begin with `/` (none: any path), 16 at most.
+   The permission is separate from `access`: a `read` plugin with `POST` can't change the document,
+   but it can send data to an origin you allowed, so read the methods before allowing one.
+2. The user allows an origin: Plugins ▸ Manage plugins ▸ Installed, the Allow button. **Only a
+   person can.** There is no command for it, and input injected through the control channel
+   neither types into these fields nor presses the button, so no script or agent can open a server
+   for a plugin and send it your document. They can look (`plugin.network.status`), take access
+   away (`plugin.network.revoke`) and run a plugin with what you allowed. `https` only; `http` only
+   for `localhost`, `127.0.0.1` and `[::1]`. The plugin gets the allowed ones as `origins` in its
+   input and can't add to them.
+3. If the server needs one, the user types an access token in the same place. That is a person's
+   job too: with a token of its own choosing an agent could point the plugin's requests at another
+   account on the server you allowed. The host sends it as `Authorization: Bearer <token>` to that
+   origin only, replaces it in the answer if the server echoes it, and keeps it in memory until
+   Reißbrett quits. There is no platform secret store yet, so it is entered again after a restart.
+4. The plugin calls `http_request` with `{"id", "method"?, "url", "body"?}` (`body` is sent as
+   `application/json`, 256 KB at most). It returns `0` when queued, `1` with the reason when refused.
+   The plugin can't set headers. Addresses with a user name, a fragment, `..`, a backslash, spaces or
+   an encoded dot or slash are refused.
+5. The answer arrives as `response` in the input of the panel's next callback:
+   `{"id", "status", "ok", "contentType", "body"}`, or `{"id", "status": 0, "ok": false, "error"}`
+   when there is none. `values` holds the panel's fields, as with an event. Every status is an
+   answer, redirects included: none is followed.
 
-### Quickstart
+A headless run (CLI, MCP without a window) has nobody to ask, so its plugins reach no server. There
+is deliberately no operator flag for it, unlike `--allow-font-downloads`: a font download fetches a
+fixed, checksum-pinned file, a plugin's server can be sent anything.
 
-1. Write the two files below (the template) and a `figcraft-plugin.json` with an `id`, a `name`,
-   `"main": "my_plugin.wasm"` and `"api": 1` or higher.
-2. Build: `cargo build --release --target wasm32-unknown-unknown` (once:
-   `rustup target add wasm32-unknown-unknown`).
-3. Put the `.wasm` next to the `figcraft-plugin.json` whose `main` names it, then Plugins ▸
-   Development ▸ Import plugin from manifest… (or `plugin.import {path}`).
-4. Iterate: rebuild, copy the module over, run again. The module is read on every run, so nothing is
-   imported again; after a change to the manifest, import it once more. Close an open panel first:
-   it keeps the module it started with.
+Limits: 8 requests waiting per panel, 1 MB per answer, 5 s to connect and 20 s in all; one request
+goes out at a time. Requests belong to a panel: a run (or panel callback) that asks must show one, or
+have one open. Requests of a run that shows no panel, and of a widget's canvas callbacks, are
+dropped. Closing the panel drops what is waiting.
 
-No step needs a change to Reißbrett.
+`open_url` asks the app to open an address of an allowed origin in the browser, one per call;
+scripts and agents get no browser.
 
-`cargo xtask plugins` (part of `cargo xtask wasm` and `cargo xtask ci`; it needs the
-`wasm32-unknown-unknown` target: `rustup target add wasm32-unknown-unknown`) checks, tests and
-builds them, and leaves each example's manifest and module side by side in
-`target/plugins/dist/<example>/`, ready to import. With `CARGO_TARGET_DIR` set, that location is
-`$CARGO_TARGET_DIR/plugins/dist/<example>/`. Plugin compilation and host tests use the caller's
-same Cargo target directory; wasm modules are built under its `wasm32-unknown-unknown/release/`
-directory. The plugin workspace keeps its own lockfile and release profile.
+What you allowed goes to the same plugin from the same place. Removing it, installing it from
+another source or folder, a version that asks for something else under `permissions.network`, or
+other code passed to `plugin.import` as `wasm` takes the allowed origins and tokens away. A plugin
+imported from a folder runs whatever module that folder holds now, so whoever can write there has
+what you allowed it. Under automation roots (the CLI's and MCP server's file sandbox) nothing is
+sent.
 
-A plugin of your own:
+A plugin with network access reads your document and can send what it reads to an origin you
+allowed (in a `POST` body, or in an address it asks for). Install plugins you trust.
 
-```toml
-# Cargo.toml
-[package]
-name = "my-plugin"
-version = "0.1.0"
-edition = "2024"
+## What a plugin can't do
 
-[lib]
-crate-type = ["cdylib"]
+Whatever its manifest says, Reißbrett refuses these calls (the plugin gets the refusal as an error
+it can handle):
 
-[dependencies]
-figcraft-plugin-sdk = { path = "../reissbrett/plugins/sdk" }
+- read or write files: a plugin never gets a path or the disk. With `permissions.saveFile` it can
+  only hand Reißbrett a file (one per run, 16 MB at most, a plain file name) for the user to save
+  through Reißbrett's own dialog; the user can cancel it;
+- files and the app: `file.*`, `app.*`, `pref.*`, `help.*`, `library.add`, `libraries.*`,
+  `image.place` with a `path` (pass the image as base64 `data` instead), `variable.export`,
+  `codeConnect.export` and `component.playground` with a `path` (leave it out to get the result
+  back), `codeConnect.import` with a `path` and `variable.import` with a file path instead of JSON,
+  `window.*` (new windows open files), `view.theme*`;
+- live sessions and online files: `collab.*`;
+- other documents and the version history: `doc.*` and `version.*` (except `doc.list`, which gives a
+  plugin the open files' names but not their paths, and `version.list`);
+- the undo history and nesting: `edit.undo`, `edit.redo`, `edit.repeat`, `command.batch` (a run is
+  already one undo step), `plugin.*` / `plugins.*` (no plugin runs another) and `widget.*`;
+- writing layer data whose key starts with `reissbrett.widget` (a widget's own data: no plugin can
+  forge a widget or change another one's state);
+- commands that open a dialog or panel (for example `object.rename` without a `name`, which would
+  start renaming in the layers panel): the call is undone and refused;
+- for a `read` plugin, any command that changes the document (checked before the call for commands
+  that make an undo step, and after it for the rest: a change is undone and refused).
 
-[profile.release]
-opt-level = "z"
-lto = true
-panic = "abort"
-strip = true
+Limits per run, and again per panel callback: 1,000,000,000 fuel (about a second or two of plain
+WebAssembly in a debug build, far less in a release build), 64 MB of memory, 100,000 host calls
+(each also costs 10,000 fuel, including `reply_len`, `reply_read` and `set_output`), 16 MB per string either way, 1,000 log lines, and modules up to
+16 MB. A panel spec is at most 1 MB with 64 controls, each image at most 256 KB; settings are at most 64 KB per plugin (keys
+and JSON values), keys 1–128 characters. A widget callback gets the same limits; its description is
+at most 4 MB with 256 layers nested 16 deep, its state at most 16 KB (keys 1–128 characters), and
+its images 1 MB each, 2 MB together and 4096 pixels on a side. A property menu has at most 8
+items (labels up to 32 characters), a colour item 1–8 colours; a field's value is at most 1,000
+characters.
+
+Copying a byte across the guest-memory boundary costs one additional fuel, reserved before the
+allocation or copy. This also applies when the configured per-call overhead is zero. A reply
+read is charged for the bytes actually returned, not the requested buffer size. `calls` counts
+every ABI import, including calls which only query the reply length.
+
+## Logging limits
+
+Logs have separate limits from the plugin's WebAssembly memory and general message limits. By
+default, each run or panel/widget callback may log at most:
+
+| Limit | Default |
+|---|---|
+| UTF-8 bytes per log line | 8 KiB |
+| Total UTF-8 log bytes | 1 MiB |
+| Log lines (including empty lines) | 1,000 |
+
+The sandbox checks these limits before copying a line from plugin memory or forwarding it to the
+application logger. Accepted lines are kept in the run's `logs` result and forwarded once; the
+same byte and count budgets apply to both. The byte budget counts the strings' contents, excluding
+their container overhead. The general message limit also applies to log lines.
+
+Exceeding a log limit fails the run with a limit error and rolls back its document edits, selection
+and page, just like other sandbox failures. Earlier accepted lines may already have reached the
+application log. Each callback starts with fresh budgets. Keep log messages short and summarize
+large data instead of logging it in full.
+
+## Plugin directories
+
+A `reissbrett-server` ([`server.md`](server.md#plugin-directory)) can keep a directory of plugins for a
+team. Anyone who can reach the server may browse it and install from it; only whoever has the
+server's key may publish to it or unpublish from it. There are no accounts: the server's operator
+decides who gets the key and moderates what's there.
+
+**Installing.** In **Plugins ▸ Manage plugins… ▸ Browse**, type the server's address
+(`ws://host:47900/`, or `wss://…` behind TLS) and press **Browse**: nothing is fetched before that.
+The list shows each plugin's latest version, author (as the publisher typed it), size and the
+access it asks for; the search filters it. **Install** opens a confirmation that lists what the
+plugin asks permission to do (read or edit the document, the commands it may call, whether it draws
+a widget), the server it comes from and its SHA-256; only its **Install** button downloads and
+installs it. The app never waits for the server: while the listing or the download is on its way,
+Browse shows "Fetching from the server…" and the confirmation "Installing…", each with **Cancel**,
+and the rest of the app keeps working (closing the window cancels too). The window is drawn again
+only when the answer arrives. Scripts, the CLI, the control channel and the MCP server get their
+answer from the same commands as before, waiting for it. The download must match the SHA-256 the directory lists, and the bundle is then
+checked like an imported plugin (manifest, plugin API version, the module compiled but not run,
+asset names) before anything is written. A plugin installed this way runs in the same sandbox,
+with the same limits and its manifest's permissions, as any other.
+
+The desktop app keeps such plugins per user, beside its settings (`Plugins/` in Reißbrett's settings
+folder: `%APPDATA%\Reissbrett` on Windows, `~/Library/Application Support/Reissbrett` on macOS,
+`~/.config/Reissbrett` elsewhere; `config/` beside the executable in a portable copy), each in a folder of its own named by a hash of its id, with its
+module and its assets. The CLI and the MCP server install for the session only.
+
+**Updating.** When the directory has a newer version than the one installed, the plugin's row
+offers **Update**, with the same confirmation (the permissions may have changed). Browsing again is
+the update check; nothing checks in the background. **Remove** uninstalls it and deletes its folder.
+
+**Publishing.** A plugin folder holds `figcraft-plugin.json`, the module its `main` names and, if
+you like, an `assets/` folder of up to 32 plain files (an icon, a licence) that are installed with
+it. Publish it with the server's key:
+
+```sh
+REISSBRETT_SERVER_KEY=<key> reissbrett-cli plugin publish target/plugins/dist/counter --server ws://host:47900/
 ```
 
-```rust
-// src/lib.rs
-use figcraft_plugin_sdk::{Input, Result, Value, call, entry, json, notify};
+(the key may also be in the address, `?key=…`, but the environment keeps it out of your shell
+history), or `plugin.directory.publish {path, server}` from a script or MCP. The server checks the
+whole bundle before keeping it, refuses a version that isn't newer than the one it has, and lists
+the new version at once. `plugin.directory.unpublish` (or the operator's `reissbrett-server plugins
+remove`) takes a version, or the whole plugin, down; installed copies keep working.
 
-fn run(input: Input) -> Result<Value> {
-    if input.selection.is_empty() {
-        return Err("Select some layers first".into());
-    }
-    for id in &input.selection {
-        let layer = call("node.get", &json!({"id": id}))?;
-        let name = layer["name"].as_str().unwrap_or_default().to_uppercase();
-        call("object.rename", &json!({"ids": [id], "name": name}))?;
-    }
-    notify(&format!("Renamed {} layers", input.selection.len()));
-    Ok(json!({"renamed": input.selection.len()}))
-}
-
-entry!(run);
-```
-
-Build it with `cargo build --release --target wasm32-unknown-unknown`, put
-`target/wasm32-unknown-unknown/release/my_plugin.wasm` next to a `figcraft-plugin.json` whose `main`
-names it, and import the manifest. The SDK gives `call`, `selection`, `log`, `notify` and the
-`Input` (`command`, `params` with `str`/`f64`/`bool` helpers, `selection`, and `event` when the
-panel calls back: `control`, `value` and every field's `values`); returning `Err` fails the run and
-rolls it back. With `"api": 2` in the manifest: `show_ui(&json!({...}))` and `close_ui()` for the
-panel, `setting(key)`, `set_setting(key, &value)` and `delete_setting(key)` for settings. With
-`"api": 3` and `"widget": true`: `input.widget` (`id`, `state`, `target`) when the widget is
-inserted or clicked, and `render_widget(&json!({"state": ..., "root": ...}))` to draw it. With
-`"api": 4`, `input.widget` also has `field` or `menu` and the `value` that came with it, and the
-description may have fields and a `menu`; with `"permissions": {"saveFile": true}` too,
-`save_file(name, mime, &bytes)` offers a file; Reißbrett asks the user where it goes and the plugin
-never learns a path. With `"api": 7`, `input.now_ms` and `input.utc_offset_min`. With `"api": 8`
-and `permissions.network`: `http_request(&json!({...}))`, `open_url(url)`, `input.origins`, and
-`input.response` when an answer arrives (`id`, `status`, `ok`, `content_type`, `body`, `error`,
-`values`, and `response.json()` for a successful JSON body). Outside
-WebAssembly every host call fails, so the plugin's own logic can be unit-tested with `cargo test`.
-
-Any language that compiles to WebAssembly works the same way: export `memory` and `figcraft_run`,
-import what you need from `figcraft`.
+**In the browser** Manage plugins can browse a directory, but the browser build runs no plugins
+(see [Platforms](#platforms)), and there is no folder to keep one in. Scripts through
+`window.reissbrett` can't reach a directory (commands there don't wait for the server, and
+`plugin.directory.*` says so): import plugins with `plugin.import {manifest, wasm}` there.
 
 ## The Periscope example
 
