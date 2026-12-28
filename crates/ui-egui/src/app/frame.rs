@@ -327,8 +327,9 @@ impl FigApp {
     /// A narrow window's two buttons for the side panels (touch-sized); the open one closes again.
     pub(crate) fn mobile_buttons(&mut self, ctx: &egui::Context, at: egui::Pos2) {
         use a11y::Tip as _;
-        // Preferences take the whole of a narrow window: the buttons would lie on top of them.
-        if self.ui.preferences {
+        // These lie above the dialogs' layer: not over Preferences, which take the whole of a narrow
+        // window, nor over any modal dialog.
+        if self.ui.preferences || crate::dialogs::modal_up(ctx) {
             return;
         }
         let t = theme::Tokens::get(ctx);
@@ -384,6 +385,9 @@ impl FigApp {
     /// the canvas, where the navigation bar was (the shortcut works too).
     pub(crate) fn expand_button(&mut self, ctx: &egui::Context, at: egui::Pos2) {
         use a11y::Tip as _;
+        if crate::dialogs::modal_up(ctx) {
+            return;
+        }
         let t = theme::Tokens::get(ctx);
         egui::Area::new(egui::Id::unique("expand_interface")).order(egui::Order::Foreground).fixed_pos(at).show(ctx, |ui| {
             let (r, resp) = ui.allocate_exact_size(egui::vec2(32.0, 32.0), egui::Sense::click());

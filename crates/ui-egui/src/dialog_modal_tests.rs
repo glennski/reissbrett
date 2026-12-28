@@ -101,3 +101,21 @@ fn a_tool_window_leaves_the_canvas_usable() {
     click(&mut u, canvas);
     assert_eq!(selected(&u), 1, "the canvas takes a click beside Find and replace");
 }
+
+#[test]
+fn preferences_are_modal_and_escape_leaves_the_window_behind_open() {
+    let (mut u, canvas) = setup();
+    crate::menus::invoke(&mut u.app, "edit.findReplace");
+    u.frame(vec![]);
+    u.app.ui.preferences = true;
+    for _ in 0..3 {
+        u.frame(vec![]);
+    }
+    let corner = Pos2::new(u.app.canvas.rect.min.x + 4.0, u.app.canvas.rect.max.y - 4.0);
+    click(&mut u, corner);
+    click(&mut u, canvas);
+    assert_eq!(selected(&u), 0, "nothing behind Preferences is clicked");
+    press(&mut u, Key::Escape);
+    assert!(!u.app.ui.preferences, "the first Escape closes Preferences");
+    assert!(u.app.ui.find.is_some(), "not the tool window behind it");
+}

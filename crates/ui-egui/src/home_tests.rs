@@ -929,8 +929,9 @@ fn a_jam_file_is_a_document_open_and_drops_take() {
     }
 }
 
-/// The Preferences dialog can be opened and toggled from the home screen via
-/// the `Cmd/Ctrl + ,` shortcut as well as by clicking Preferences in the sidebar.
+/// The Preferences dialog can be opened from the home screen via the `Cmd/Ctrl + ,` shortcut as
+/// well as by clicking Preferences in the sidebar. It is modal (RSB-38): the sidebar behind it takes
+/// no click until it is closed.
 #[test]
 fn home_screen_preferences_shortcut_and_sidebar_access() {
     let mut u = first_run();
@@ -954,8 +955,10 @@ fn home_screen_preferences_shortcut_and_sidebar_access() {
     click(&mut u, text_center(&s, "Preferences"));
     assert!(u.app.ui.preferences, "Clicking Preferences in sidebar should open Preferences");
 
-    // Clicking it again toggles it closed.
+    // The sidebar is behind the dialog now: a click there closes nothing, Escape does.
     let s = shapes(&mut u);
     click(&mut u, text_center(&s, "Preferences"));
-    assert!(!u.app.ui.preferences, "Clicking Preferences in sidebar again should close it");
+    assert!(u.app.ui.preferences, "the sidebar behind the dialog takes no click");
+    press(&mut u, Key::Escape);
+    assert!(!u.app.ui.preferences, "Escape should close Preferences");
 }

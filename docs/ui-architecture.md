@@ -59,8 +59,8 @@ exactly one. Above them, by `egui::Order`: dialogs are `Middle` (egui windows), 
 `Foreground`, tooltips `Tooltip`. `egui::Modal` and `show_dialog` block everything under them: the
 pointer, the keyboard's focus and the editor's shortcuts (`dialogs::modal_up`), with Escape closing.
 `show_tool` blocks nothing, for windows used beside the canvas (find and replace, variables, fonts,
-keyboard shortcuts, the import report, plugin windows). Windows drawn without these helpers (Preferences, Local
-variables, Check designs, the branch review, Compare changes) block nothing either.
+keyboard shortcuts, the import report, plugin windows). Preferences draws itself and is modal the same way. Windows drawn without these helpers (Local
+variables, Check designs, the branch review, Compare changes) block nothing.
 
 A panel that is drawn before the canvas lays its glass over what the canvas published in the
 previous frame (`canvas::publish_frost`); a surface drawn after it gets the current one. The image

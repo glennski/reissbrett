@@ -283,6 +283,25 @@ fn framed<R>(
     shown
 }
 
+/// Keep the dialog on `layer` modal for this frame: the keyboard stays inside and Escape sets
+/// `open` false. `popup` says whether a menu was open before the dialog drew. A window that draws
+/// itself calls [`backdrop`] first in its content, then this.
+fn keep_modal(ctx: &Context, layer: egui::LayerId, popup: bool, open: &mut bool) {
+    let top = ctx.memory_mut(|m| {
+        m.set_modal_layer(layer);
+        m.top_modal_layer() == Some(layer)
+    });
+    if top && !popup && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+        *open = false;
+    }
+    let (id, now) = (modal_id(ctx), ctx.cumulative_frame_nr());
+    if *open {
+        ctx.data_mut(|d| d.insert_temp(id, now));
+    } else {
+        ctx.data_mut(|d| d.remove::<u64>(id));
+    }
+}
+
 /// The last frame a modal dialog showed in this window.
 fn modal_id(ctx: &Context) -> egui::Id {
     egui::Id::unique(("modal_dialog", ctx.viewport_id()))
@@ -307,20 +326,7 @@ impl DialogExt<'_> for egui::Window<'_> {
         let popup = egui::Popup::is_any_open(ctx);
         let shown = framed(self, ctx, title, open, true, add);
         if let Some(r) = &shown {
-            let layer = r.response.layer_id;
-            let top = ctx.memory_mut(|m| {
-                m.set_modal_layer(layer);
-                m.top_modal_layer() == Some(layer)
-            });
-            if top && !popup && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
-                *open = false;
-            }
-            let (id, now) = (modal_id(ctx), ctx.cumulative_frame_nr());
-            if *open {
-                ctx.data_mut(|d| d.insert_temp(id, now));
-            } else {
-                ctx.data_mut(|d| d.remove::<u64>(id));
-            }
+            keep_modal(ctx, r.response.layer_id, popup, open);
         }
         shown
     }
@@ -440,7 +446,13 @@ fn about_body(ui: &mut egui::Ui, t: &Tokens) {
 pub fn keys(app: &mut FigApp, ctx: &Context) {
     crate::variables_panel::clipboard_keys(app, ctx);
     // The context editor and the font consent question are egui modals, which close on Escape themselves.
-    if !app.ui.fig_import_retries.is_empty() || app.ui.font_consent.is_some() || egui::Popup::is_any_open(ctx) || app.ui.context.popup_open() {
+    // A modal dialog takes its own Escape, so none closes a window behind it.
+    if modal_up(ctx)
+        || !app.ui.fig_import_retries.is_empty()
+        || app.ui.font_consent.is_some()
+        || egui::Popup::is_any_open(ctx)
+        || app.ui.context.popup_open()
+    {
         return;
     }
     // Check designs closes too, but isn't in [`open`]: it stays up while the design is edited, so the
