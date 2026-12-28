@@ -542,6 +542,8 @@ fn a_narrow_inspector_reads_sizing_modes_and_colours_in_full() {
     let mut s = Session::new();
     let frame = s.execute("frame.create", &json!({"x": 0, "y": 0, "width": 300, "height": 200})).unwrap()["id"].clone();
     s.execute("node.set", &json!({"ids": [frame], "props": {"layout": {"mode": "vertical"}, "sizingH": "hug", "sizingV": "hug"}})).unwrap();
+    // The widest hex there is.
+    s.execute("node.set", &json!({"ids": [frame], "props": {"fills": [{"type": "solid", "color": "#DDDDDD"}]}})).unwrap();
     s.execute("select.set", &json!({"ids": [frame]})).unwrap();
     let mut u = Ui::new(s);
     let shown = |u: &mut Ui, width: f32| {
@@ -558,7 +560,7 @@ fn a_narrow_inspector_reads_sizing_modes_and_colours_in_full() {
     };
     for (width, sizing) in [(240.0, vec!["Hug"]), (200.0, vec!["W \u{b7} Hug", "H \u{b7} Hug"])] {
         let texts = shown(&mut u, width);
-        for want in sizing.iter().copied().chain(["FFFFFF"]) {
+        for want in sizing.iter().copied().chain(["DDDDDD", "100%"]) {
             assert!(texts.iter().any(|(t, cut)| t == want && !cut), "{width}: {want} in {texts:?}");
         }
     }

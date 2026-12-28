@@ -1486,9 +1486,9 @@ pub fn paint_field(
     let value = if a11y::active(&swatch.ctx) { paint_name(paint) } else { String::new() };
     a11y::color(&swatch, tr("Edit colour"), &value);
     swatch::focus(ui, &swatch, sw);
-    // In a narrow panel the opacity field and the gap give way, so a hex colour reads in full.
-    let (gap, op_w) = if width < 130.0 { (4.0, 42.0) } else { (6.0, 48.0) };
-    let text_r = Rect::from_min_max(pos2(sw.max.x + gap, r.min.y), pos2(r.max.x - op_w - 4.0, r.max.y));
+    // In a narrow panel the opacity field and the gaps give way, so any hex colour reads in full.
+    let (gap, op_w, end) = if width < 130.0 { (2.0, 40.0, 0.0) } else { (6.0, 48.0, 4.0) };
+    let text_r = Rect::from_min_max(pos2(sw.max.x + gap, r.min.y), pos2(r.max.x - op_w - end, r.max.y));
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(text_r));
     content(&mut child, text_r);
     let op_r = Rect::from_min_max(pos2(r.max.x - op_w, r.min.y), r.max);
