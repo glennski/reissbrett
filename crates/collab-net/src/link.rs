@@ -9,8 +9,8 @@ use reissbrett_collab::code;
 use reissbrett_collab::message::{Access, Admin, AdminReply, ClientMsg, LibraryReply, LibraryReq, PluginReply, PluginReq};
 use reissbrett_engine::account::{AccountInfo, AccountReq};
 use reissbrett_engine::live::{
-    Bind, Event, FilesReply, FilesReq, HostInfo, HostOptions, LiveLink, NO_SESSION, NetReply, NetRequest, PageInfo, Presence, PublishOptions,
-    Published, Resume, Role, SessionId, SessionInfo, Shared, WayIn, WebPage,
+    Bind, Event, FilesReply, FilesReq, HostInfo, HostOptions, LiveLink, NO_SESSION, NetReply, NetRequest, PageInfo, PluginCall, PluginResponse,
+    Presence, PublishOptions, Published, Resume, Role, SessionId, SessionInfo, Shared, WayIn, WebPage,
 };
 
 use crate::account::Accounts;
@@ -300,6 +300,10 @@ impl LiveLink for NetLink {
         crate::fetch::web(url)
     }
 
+    fn plugin_http(&mut self, call: &PluginCall) -> Result<PluginResponse, String> {
+        crate::fetch::plugin(call)
+    }
+
     fn account(&mut self, req: AccountReq) -> Result<Option<AccountInfo>, String> {
         self.accounts.handle(req)
     }
@@ -321,6 +325,7 @@ impl LiveLink for NetLink {
                 NetRequest::Web { url } => NetReply::Web(crate::fetch::web(&url)),
                 NetRequest::Account(req) => NetReply::Account(accounts.handle(req)),
                 NetRequest::AccountFiles(req) => NetReply::AccountFiles(accounts.files_request(req)),
+                NetRequest::PluginHttp(call) => NetReply::PluginHttp(crate::fetch::plugin(&call)),
             };
             inbox.push(Event::Net { job, reply: Box::new(reply) });
         });

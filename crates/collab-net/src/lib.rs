@@ -95,6 +95,8 @@ mod links_tests;
 #[cfg(test)]
 mod loopback_tests;
 #[cfg(test)]
+mod plugin_e2e_tests;
+#[cfg(test)]
 mod rename_tests;
 #[cfg(test)]
 mod session_tests;
