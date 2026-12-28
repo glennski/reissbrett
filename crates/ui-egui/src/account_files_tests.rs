@@ -86,7 +86,14 @@ impl LiveLink for Link {
                 }
                 FilesReply::CoverSet { version }
             }
-            FilesReq::Import { .. } | FilesReq::Access(_) => return Err("not in this test".into()),
+            FilesReq::Import { .. }
+            | FilesReq::Access(_)
+            | FilesReq::Folders
+            | FilesReq::Presence
+            | FilesReq::FolderCreate { .. }
+            | FilesReq::FolderUpdate { .. }
+            | FilesReq::FolderRemove { .. }
+            | FilesReq::Move { .. } => return Err("not in this test".into()),
         })
     }
     fn background(&mut self, job: u64, req: NetRequest) -> bool {

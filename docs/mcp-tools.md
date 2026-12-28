@@ -58,6 +58,10 @@ tools behave together is in [mcp.md](mcp.md).
 | [`dev_commands`](#dev_commands) | - | yes | - | yes | yes |
 | [`list_files`](#list_files) | - | - | yes | yes | yes |
 | [`create_file`](#create_file) | - | - | yes | - | no |
+| [`create_folder`](#create_folder) | - | - | yes | - | no |
+| [`update_folder`](#update_folder) | - | - | yes | - | no |
+| [`delete_folder`](#delete_folder) | - | - | yes | - | no |
+| [`move_file`](#move_file) | - | - | yes | - | no |
 | [`resolve_link`](#resolve_link) | - | - | yes | - | no |
 | [`close_file`](#close_file) | - | - | yes | - | no |
 | [`workspace_status`](#workspace_status) | - | - | yes | yes | yes |
@@ -546,7 +550,7 @@ Reading commands. The reading commands dev_read may run, with their parameter do
 
 ### list_files
 
-List files. The files in the signed-in account: {files: [{id, name, bytes, updated}]}. Open one with open_file.
+List files. The files in the signed-in account and its folders: {files: [{id, name, bytes, updated, folder, present: [{name, color, agent, you, editing}]}], folders: [{id, name, parent}]} (`folder` and `parent` are folder ids; null: the top level; `present`: who is in the file right now, idle sessions left out). Open a file with open_file.
 
 No parameters.
 
@@ -556,7 +560,45 @@ Create file. Make a new, empty file in the account and open it (like open_file).
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
+| `folder` | string or null | - | The folder to make it in (an id from list_files); default the top level |
 | `name` | string | yes | The file's name |
+
+### create_folder
+
+Create folder. Make a folder in the account: {id, name, parent}. Folders are the account's own way of arranging its file list; they change no file and no one's access.
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `name` | string | yes | The folder's name |
+| `parent` | string or null | - | The folder it goes in; default the top level |
+
+### update_folder
+
+Rename or move folder. Give a folder a new name, move it into another folder (`parent`: its id, or null for the top level), or both. A folder can't be moved into itself or a folder inside it.
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `folder` | string | yes | A folder id from list_files |
+| `name` | string | - |  |
+| `parent` | string or null | - |  |
+
+### delete_folder
+
+Delete folder. Remove a folder. One that holds something is refused unless `contents` is "move": its folders and files then go to the folder above. No file is ever deleted.
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `contents` | string: `move` | - |  |
+| `folder` | string | yes | A folder id from list_files |
+
+### move_file
+
+Move file to folder. Put one of the account's files into a folder (`folder`: its id, or null for the top level). The file keeps its id, links and who has access.
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `file` | string | yes | A file id from list_files |
+| `folder` | string or null | yes |  |
 
 ### resolve_link
 

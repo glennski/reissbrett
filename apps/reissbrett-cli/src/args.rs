@@ -364,9 +364,9 @@ pub enum FilesCommand {
     Create(FilesCreateArgs),
     /// Move a file into a folder, or out to the top level
     Move(FilesMoveArgs),
-    /// The account's folders
     /// Who is in your files right now
     Presence(FilesListArgs),
+    /// The account's folders
     Folders {
         #[command(subcommand)]
         command: FoldersCommand,
@@ -475,8 +475,10 @@ pub struct FolderCreateArgs {
 
 #[derive(Args)]
 pub struct FolderRenameArgs {
+    /// The folder's id (from `files folders list`)
     #[arg(value_name = "ID")]
     pub id: String,
+    /// Its new name
     #[arg(value_name = "NAME")]
     pub name: String,
     /// Print JSON
@@ -486,6 +488,7 @@ pub struct FolderRenameArgs {
 
 #[derive(Args)]
 pub struct FolderMoveArgs {
+    /// The folder's id (from `files folders list`)
     #[arg(value_name = "ID")]
     pub id: String,
     #[command(flatten)]
@@ -497,6 +500,7 @@ pub struct FolderMoveArgs {
 
 #[derive(Args)]
 pub struct FolderDeleteArgs {
+    /// The folder's id (from `files folders list`)
     #[arg(value_name = "ID")]
     pub id: String,
     /// Move what it holds to the folder above (needed when it isn't empty)
