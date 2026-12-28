@@ -47,7 +47,7 @@ fn a_component_sets_properties_fit_the_narrowest_panel() {
     // The narrowest the panel goes: its default is wider.
     u.app.run("view.panelWidths", json!({"right": *crate::RIGHT_PANEL.start()}));
     u.frame(vec![]);
-    assert_eq!(u.app.ui.right_width, crate::PANEL_DEFAULT);
+    assert_eq!(u.app.ui.right_width, *crate::RIGHT_PANEL.start());
     let nodes = tree(&mut u);
     let find = |text: &str| -> Vec<&Node> { nodes.iter().filter(|n| label(n) == text && n.bounds().is_some()).collect() };
     for text in ["Delete property", "Edit property"] {
@@ -151,7 +151,8 @@ fn the_edit_property_window_renames_the_property_and_sets_its_default() {
     click(&mut u, centre(&edit));
     u.frame(vec![]);
     let panel_left = 1440.0 - f64::from(u.app.ui.right_width);
-    let in_window = |n: &Node| n.bounds().is_some_and(|b| b.x1 <= panel_left);
+    // The window beside the panel, below the top bar (which has its own Zoom dropdown).
+    let in_window = |n: &Node| n.bounds().is_some_and(|b| b.x1 <= panel_left && b.y0 >= f64::from(crate::tabs::HEIGHT));
 
     // The window's name field renames the property, and the window follows it.
     let nodes = tree(&mut u);
@@ -197,7 +198,8 @@ fn the_window_sets_the_default_of_a_text_boolean_or_instance_swap_property_and_i
     s("select.set", json!({"ids": [set]}));
     u.frame(vec![]);
     let panel_left = 1440.0 - f64::from(u.app.ui.right_width);
-    let in_window = |n: &Node| n.bounds().is_some_and(|b| b.x1 <= panel_left);
+    // The window beside the panel, below the top bar (which has its own Zoom dropdown).
+    let in_window = |n: &Node| n.bounds().is_some_and(|b| b.x1 <= panel_left && b.y0 >= f64::from(crate::tabs::HEIGHT));
     let def = |u: &mut Ui, name: &str| {
         let props = u.app.session.execute("component.properties", &json!({"id": set})).unwrap();
         props["properties"].as_array().unwrap().iter().find(|p| p["name"] == name).cloned().unwrap()

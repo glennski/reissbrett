@@ -265,7 +265,44 @@ impl FigApp {
         if board {
             self.ui.right_tab = RightTab::Design;
         }
-        !hidden && (!board || self.ui.board_panel)
+        !hidden && if board { self.ui.board_panel } else { !self.ui.right_collapsed }
+    }
+
+    /// Whether the inspector is showing: what its toggle in the top bar says.
+    pub(crate) fn inspector_shown(&self) -> bool {
+        let Ok(ds) = self.session.ds() else { return false };
+        if ds.view.ui_hidden {
+            false
+        } else if self.ui.narrow {
+            self.ui.mobile_panel == Some(MobilePanel::Right)
+        } else if reissbrett_engine::board::is_board(&ds.doc) {
+            self.ui.board_panel && !(ds.view.ui_minimized && ds.selection.is_empty())
+        } else {
+            !self.ui.right_collapsed && !(ds.view.ui_minimized && ds.selection.is_empty())
+        }
+    }
+
+    /// `view.rightSidebar`: show or hide the inspector. A minimized interface is expanded to show it.
+    pub(crate) fn toggle_inspector(&mut self) {
+        let show = !self.inspector_shown();
+        if self.ui.narrow {
+            self.ui.mobile_panel = show.then_some(MobilePanel::Right);
+            return;
+        }
+        if show && self.session.ds().is_ok_and(|d| d.view.ui_minimized) {
+            self.run("view.minimize", serde_json::json!({"on": false}));
+        }
+        if self.session.doc().is_ok_and(reissbrett_engine::board::is_board) {
+            self.ui.board_panel = show;
+        } else {
+            self.ui.right_collapsed = !show;
+        }
+    }
+
+    /// Open the inspector on `tab`.
+    pub(crate) fn show_inspector(&mut self, tab: RightTab) {
+        self.ui.right_tab = tab;
+        self.ui.right_collapsed = false;
     }
 
     /// A narrow window's two buttons for the side panels (touch-sized); the open one closes again.
@@ -312,11 +349,9 @@ impl FigApp {
             self.ui.nav_bar_focus = false;
             return;
         }
-        let t = theme::Tokens::get(ctx);
         egui::Area::new(egui::Id::unique("nav_bar_peek")).order(egui::Order::Middle).fixed_pos(bar.min).show(ctx, |ui| {
             ui.set_min_size(bar.size());
             ui.set_max_size(bar.size());
-            ui.painter().rect_filled(bar, 0.0, t.rail);
             a11y::region(&mut self.ui.nav, ui, a11y::Region::Layers, egui::accesskit::Role::Navigation, i18n::tr("Sidebar"));
             self.ui.nav_bar_focus = crate::layers::rail(self, ui);
         });

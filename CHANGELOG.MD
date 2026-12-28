@@ -8,6 +8,9 @@
 - The editor window has its own layout and surface system on top of egui: the rail, the side panels, the motion timeline and the canvas are placed from one calculation, and the panels, toolbar, dialogs and menus share one glass material, which is opaque where there is no blurred canvas behind it. See [UI architecture](docs/ui-architecture.md). (RSB-38)
 - The interface moves in one way: menus, popovers and pickers grow out of what opened them, dialogs and tooltips come and go softly, side panels slide in from the window's edge, and hover, press and selection share one set of short timings. Nothing takes longer than a quarter of a second or bounces, closing does not delay the next click, and reduced motion turns it all off. (RSB-56)
 - The general icons of the interface (tools, navigation, panels and actions) are Google's Material Symbols Rounded (Apache-2.0), drawn sharp at every size in the theme's colours. Layout, alignment and boolean marks, components and the logo are unchanged. (RSB-63)
+- The editor is one continuous canvas with floating parts: the icon rail is a card of its own, the side panels float over the page without a frame around them, and the top bar fades into the canvas. (RSB-52)
+- Zoom, Present, Export, Share, the people in a live session, notifications and theme are in the top bar, next to a new Inspector toggle that opens and closes the right panel on its own (also View ▸ Panels ▸ Show/Hide right sidebar). In a narrow window the less urgent ones move into a More menu. (RSB-52)
+- Side panels are 240 pt wide by default and can be sized from 200 to 420 pt; which panels are closed is remembered. F6 also reaches the top bar. (RSB-52)
 
 ### Fixed
 

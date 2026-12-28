@@ -223,7 +223,7 @@ fn motion_timeline(s: &mut Session, p: &Value) -> Result<Value> {
     )
 }
 
-/// Move the keyboard `step` regions on (toolbar, layers, canvas, properties): the UI does it.
+/// Move the keyboard `step` regions on (toolbar, layers, canvas, properties, top bar): the UI does it.
 fn region(s: &mut Session, step: i64) -> Result<Value> {
     s.request_ui("focus.region", json!({"step": step}));
     ok()
@@ -430,6 +430,7 @@ pub fn specs() -> Vec<CommandSpec> {
         spec!("view.designPrototype", "Switch between Design and Prototype", "{}", false, |s, _| ui(s, "panel.designPrototype")),
         spec!("view.devMode", "Developer Mode", "{}", false, |s, _| ui(s, "panel.devMode")),
         spec!("view.leftSidebar", "Show/Hide left sidebar", "{}", false, |s, _| ui(s, "panel.leftSidebar")),
+        spec!("view.rightSidebar", "Show/Hide right sidebar", "{}", false, |s, _| ui(s, "panel.rightSidebar")),
         spec!(
             "view.motion",
             "Motion timeline",

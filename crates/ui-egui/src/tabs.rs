@@ -26,8 +26,10 @@ const TAB_INSET: f32 = 4.0;
 const TAB_RADIUS: CornerRadius = CornerRadius::same(16);
 /// Size of the new tab and theme buttons that hold their icons.
 const BAR_BUTTON: f32 = 32.0;
-/// The notifications bell's place left of the theme toggle (centre to centre).
-const BELL_ROOM: f32 = BAR_BUTTON + 2.0;
+/// The new-tab button's place after the last tab.
+const NEW_TAB_ROOM: f32 = 44.0;
+/// Left free between the new-tab button and the actions, to drag the window by.
+const DRAG_GAP: f32 = 24.0;
 /// Size of a tab's close cross.
 const CLOSE_ICON: f32 = 12.0;
 /// Room kept for a tab's live mark.
@@ -117,9 +119,20 @@ fn tab_drop_position(visible: &[(usize, Rect)], from: usize, pointer_x: f32) -> 
 /// open/close/reorder animation and tab closing, pausing the presenter when going Home.
 pub fn tab_bar(app: &mut FigApp, ui: &mut Ui) {
     let t = Tokens::get(ui.ctx());
-    // The top bar is part of the outer shell: the chrome colour, no line under it.
-    egui::Panel::top("tab_bar").exact_size(HEIGHT).show_separator_line(false).frame(egui::Frame::NONE.fill(t.chrome)).show(ui, |ui| {
+    // Over a file's canvas the bar fades from the shell's colour into the page, which runs on
+    // behind it; elsewhere it is the shell's colour. No line under it.
+    let editor = !app.ui.home && app.has_files() && app.ui.present.is_none();
+    egui::Panel::top("tab_bar").exact_size(HEIGHT).show_separator_line(false).frame(egui::Frame::NONE).show(ui, |ui| {
         let rect = ui.max_rect();
+        if editor {
+            // F6 reaches the bar; its global actions are no longer in the Design panel.
+            if !app.session.ds().is_ok_and(|d| d.view.ui_hidden) {
+                crate::a11y::region(&mut app.ui.nav, ui, crate::a11y::Region::Topbar, egui::accesskit::Role::Toolbar, tr("Top bar"));
+            }
+            fade(app, ui, &t, rect);
+        } else {
+            ui.painter().rect_filled(rect, 0.0, t.chrome);
+        }
         let buttons_w = if app.ui.title_bar == TitleBar::Custom { window_buttons(app, ui, rect) } else { 0.0 };
         let mut x = rect.min.x + if app.ui.title_bar == TitleBar::Inset { 76.0 } else { 8.0 };
         x += home_tab(app, ui, &t, x, rect);
@@ -135,9 +148,14 @@ pub fn tab_bar(app: &mut FigApp, ui: &mut Ui) {
             motion.opening.clone()
         });
         let preferred: Vec<f32> = document_tabs.iter().map(|&i| preferred_width(app, i)).collect();
-        // Leave the new-tab button, bell, theme toggle, window controls and a draggable gap free.
-        let room = (rect.max.x - buttons_w - 70.0 - x - 34.0 - BELL_ROOM).max(0.0);
         let present_pref: Vec<f32> = app.ui.presents.iter().map(present_tab_width).collect();
+        // The global actions take what two tabs and the new-tab button leave; then the tabs take the
+        // rest, less a gap to drag the window by.
+        let right = rect.max.x - buttons_w - crate::topbar::MARGIN;
+        let tabs_want = (preferred.iter().chain(&present_pref).sum::<f32>()).min(2.0 * MIN_TAB_WIDTH + OVERFLOW_WIDTH);
+        let plan = crate::topbar::plan(app, ui, editor, (right - x - tabs_want - NEW_TAB_ROOM - DRAG_GAP).max(0.0));
+        let actions_x = right - plan.width();
+        let room = (actions_x - x - NEW_TAB_ROOM - DRAG_GAP).max(0.0);
         let present_on = app.ui.present.as_ref().and(app.ui.present_active);
         let active_present = present_on.and_then(|id| app.ui.presents.iter().position(|p| p.id == id));
         let present_layout = tab_layout(&present_pref, present_room(room, &present_pref, !document_tabs.is_empty()), active_present);
@@ -262,10 +280,9 @@ pub fn tab_bar(app: &mut FigApp, ui: &mut Ui) {
             crate::menus::invoke(app, "file.new");
             app.ui.home = false;
         }
-        let theme_r = theme_toggle(app, ui, &t, rect, buttons_w);
-        let bell_r = crate::notices::bell(app, ui, &t, theme_r.center() - vec2(BELL_ROOM, 0.0), BAR_BUTTON, BAR_ICON);
+        crate::topbar::show(app, ui, &t, rect, actions_x, &plan);
         if app.ui.title_bar != TitleBar::Native {
-            drag_free_space(ui, rect, nr.max.x, bell_r.min.x);
+            drag_free_space(ui, rect, nr.max.x, actions_x);
         }
         if let Some(i) = switch {
             pause_present(app);
@@ -355,22 +372,24 @@ fn home_tab(app: &mut FigApp, ui: &mut Ui, t: &Tokens, x: f32, rect: Rect) -> f3
     w
 }
 
-/// The theme toggle, left of the window buttons; returns its rect.
-fn theme_toggle(app: &mut FigApp, ui: &mut Ui, t: &Tokens, rect: Rect, buttons_w: f32) -> Rect {
-    let theme_r = Rect::from_center_size(pos2(rect.max.x - buttons_w - 26.0, rect.center().y), Vec2::splat(BAR_BUTTON));
-    let tresp = ui.interact(theme_r, ui.scope_id().with("theme"), Sense::click()).tip(tr("Toggle light/dark theme"));
-    crate::anim::wash(ui, &tresp, theme_r, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
-    icons::paint(
-        ui.painter(),
-        Rect::from_center_size(theme_r.center(), Vec2::splat(BAR_ICON)),
-        if app.ui.dark { Icon::Sun } else { Icon::Moon },
-        t.icon,
-    );
-    if tresp.clicked() {
-        let cmd = if app.ui.dark { "view.themeLight" } else { "view.themeDark" };
-        app.run(cmd, json!({}));
+/// The bar's ground over a canvas: the page and the canvas's image, under a fade of the shell's
+/// colour from the top edge down to nothing.
+fn fade(app: &FigApp, ui: &Ui, t: &Tokens, rect: Rect) {
+    let page = crate::canvas::page_background(app, ui.ctx(), t);
+    ui.painter().rect_filled(rect, 0.0, page);
+    crate::canvas::paint_backdrop(app, ui.painter(), rect);
+    let mut mesh = egui::Mesh::default();
+    let stops = [(rect.min.y, t.chrome), (rect.center().y, t.chrome.gamma_multiply(0.8)), (rect.max.y, Color32::TRANSPARENT)];
+    for (i, (y, color)) in stops.into_iter().enumerate() {
+        mesh.colored_vertex(pos2(rect.min.x, y), color);
+        mesh.colored_vertex(pos2(rect.max.x, y), color);
+        if i > 0 {
+            let v = 2 * i as u32;
+            mesh.add_triangle(v - 2, v - 1, v);
+            mesh.add_triangle(v - 1, v + 1, v);
+        }
     }
-    theme_r
+    ui.painter().add(egui::Shape::mesh(mesh));
 }
 
 /// What a drag on a document tab is doing.

@@ -51,10 +51,13 @@ pub(crate) fn child_fill(t: &Tokens) -> Color32 {
 fn hover_fill(t: &Tokens) -> Color32 {
     t.border.gamma_multiply(0.3)
 }
-/// Width of the icon rail left of the side panel; the Home tab above it is as wide. It includes the
-/// gutter between the rail and the workspace ([`crate::theme::WORKSPACE_INSET`]), which has the
-/// rail's colour: the icons sit on the centre line of everything that looks like the rail.
-pub const RAIL_WIDTH: f32 = 56.0 + crate::theme::WORKSPACE_INSET;
+
+/// The rail's card.
+const RAIL_CARD: f32 = 56.0;
+/// The card's top above the first item: the main menu and the line under it.
+const RAIL_HEAD: f32 = 64.0;
+/// The rail's column: the floating card and the space on each side of it.
+pub const RAIL_WIDTH: f32 = RAIL_CARD + 2.0 * crate::theme::WORKSPACE_INSET;
 /// Size of the rail's tab icons: 20 pt, which `icons::paint` draws at 20 pt at 100 % and 200 %
 /// display scale.
 const RAIL_ICON: f32 = 20.0;
@@ -122,27 +125,9 @@ pub fn node_icon(doc: &Document, id: NodeId) -> Icon {
     }
 }
 
-/// The slim icon rail at the far left: main menu, File, Assets, Variables. Returns whether one of
-/// its controls has the keyboard.
-pub fn rail(app: &mut FigApp, ui: &mut Ui) -> bool {
-    let t = Tokens::get(ui.ctx());
-    let r = ui.max_rect();
-    let mut y = r.min.y + 8.0;
-    // Main menu (logo).
-    let lr = Rect::from_center_size(pos2(r.center().x, y + 16.0), vec2(36.0, 32.0));
-    let lresp = ui.interact(lr, ui.scope_id().with("rail_menu"), Sense::click()).tip(tr("Main menu"));
-    crate::anim::wash_on(ui, &lresp, app.ui.main_menu, lr, CornerRadius::same(6), t.rail_hover);
-    icons::paint(ui.painter(), Rect::from_center_size(lr.center(), vec2(18.0, 18.0)), Icon::Logo, t.icon);
-    let mut focused = lresp.has_focus();
-    if lresp.clicked() {
-        app.ui.main_menu = !app.ui.main_menu;
-    }
-    if app.ui.main_menu {
-        a11y::popup(&mut app.ui.nav, lresp.id, crate::menus::main_menu_id());
-    }
-    y += 44.0;
-    ui.painter().line_segment([pos2(r.min.x + 18.0, y), pos2(r.max.x - 18.0, y)], Stroke::new(1.0, t.separator));
-    y += 12.0;
+/// What the rail holds below the main menu: each item's icon, name and the panel it opens
+/// (`None`: the variables window).
+fn rail_items(app: &FigApp) -> Vec<(Icon, &'static str, Option<LeftTab>)> {
     let mut items = vec![
         (Icon::Page, tr("File"), Some(LeftTab::File)),
         (Icon::Assets, tr("Assets"), Some(LeftTab::Assets)),
@@ -157,6 +142,49 @@ pub fn rail(app: &mut FigApp, ui: &mut Ui) -> bool {
     if crate::dialogs::plugins_ui::any_docked(app) {
         items.push((Icon::Actions, tr("Plugins"), Some(LeftTab::Plugins)));
     }
+    items
+}
+
+/// The rail's floating card in its `column`: inset from the window's edge and as high as what it
+/// holds (never past the column).
+pub(crate) fn rail_card(app: &FigApp, column: Rect) -> Rect {
+    let inset = crate::theme::WORKSPACE_INSET;
+    let height = RAIL_HEAD + RAIL_ITEM * rail_items(app).len() as f32 + 8.0;
+    let top = column.min.y + inset;
+    let height = height.min((column.max.y - inset - top).max(0.0));
+    Rect::from_min_size(pos2(column.center().x - RAIL_CARD / 2.0, top), vec2(RAIL_CARD, height))
+}
+
+/// The slim icon rail at the far left, a floating card: main menu, File, Assets, Variables. Returns
+/// whether one of its controls has the keyboard.
+pub fn rail(app: &mut FigApp, ui: &mut Ui) -> bool {
+    let t = Tokens::get(ui.ctx());
+    let card = rail_card(app, ui.max_rect());
+    let radius = crate::theme::RADIUS_PANEL;
+    let around = ui.painter().with_clip_rect(card.expand(40.0));
+    crate::theme::float_shadow(&around, card, radius, &t);
+    ui.painter().add(crate::surface::fill(ui.ctx(), card, radius, crate::surface::Material::Panel));
+    crate::theme::float_outline(ui.painter(), card, radius, &t);
+    // What the card holds is centred in it and stays in it.
+    let r = card;
+    ui.shrink_clip_rect(card);
+    let mut y = card.min.y + 16.0;
+    // Main menu (logo).
+    let lr = Rect::from_center_size(pos2(r.center().x, y + 16.0), vec2(36.0, 32.0));
+    let lresp = ui.interact(lr, ui.scope_id().with("rail_menu"), Sense::click()).tip(tr("Main menu"));
+    crate::anim::wash_on(ui, &lresp, app.ui.main_menu, lr, CornerRadius::same(6), t.rail_hover);
+    icons::paint(ui.painter(), Rect::from_center_size(lr.center(), vec2(18.0, 18.0)), Icon::Logo, t.icon);
+    let mut focused = lresp.has_focus();
+    if lresp.clicked() {
+        app.ui.main_menu = !app.ui.main_menu;
+    }
+    if app.ui.main_menu {
+        a11y::popup(&mut app.ui.nav, lresp.id, crate::menus::main_menu_id());
+    }
+    y += 44.0;
+    ui.painter().line_segment([pos2(r.min.x + 12.0, y), pos2(r.max.x - 12.0, y)], Stroke::new(1.0, t.separator));
+    y += 12.0;
+    let items = rail_items(app);
     for (icon, label, tab) in items {
         // The design's 68 pt slot: a 40 pt round indicator 4 pt in, the label under it.
         let ir = Rect::from_center_size(pos2(r.center().x, y + 24.0), Vec2::splat(RAIL_INDICATOR));
@@ -180,7 +208,7 @@ pub fn rail(app: &mut FigApp, ui: &mut Ui) -> bool {
             if t.dark { t.rail_hover } else { t.rail_hover.gamma_multiply(0.55) },
         );
         icons::paint(ui.painter(), Rect::from_center_size(ir.center(), Vec2::splat(RAIL_ICON)), icon, if active { t.accent_text } else { t.icon });
-        let shown = crate::widgets::elide_font(ui, label, (r.width() - 6.0).max(0.0), regular(11.0));
+        let shown = crate::widgets::elide_font(ui, label, (r.width() - 4.0).max(0.0), regular(11.0));
         ui.painter().text(pos2(r.center().x, y + 56.5), Align2::CENTER_CENTER, shown, regular(11.0), if active { t.text } else { t.text_secondary });
         if resp.clicked() {
             match tab {

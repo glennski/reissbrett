@@ -10,6 +10,7 @@ use egui::{Event, Pos2, RawInput, Rect, pos2, vec2};
 use reissbrett_engine::{Prefs, Session};
 use serde_json::json;
 
+use crate::layers;
 use crate::layers_drag_tests::Ui;
 use crate::theme::WORKSPACE_INSET as GUTTER;
 use crate::{CANVAS_MIN, FigApp, LEFT_PANEL, NoServices, PANEL_DEFAULT, RIGHT_DEFAULT, RIGHT_PANEL, Services, fit_panels};
@@ -73,27 +74,22 @@ fn panels_fit_the_window() {
         ((1384.0, Some(100.0), Some(100.0)), (l0, r0), "never narrower than their least"),
         ((1384.0, Some(900.0), Some(900.0)), (l1, r1), "never wider than their most"),
         ((1384.0, None, Some(300.0)), (0.0, 300.0), "the left panel closed"),
-        ((744.0, Some(240.0), Some(240.0)), (240.0, 240.0), "the smallest window with the default widths"),
-        ((744.0, Some(480.0), Some(480.0)), (l0, 744.0 - l0 - CANVAS_MIN), "the smallest window: the left panel gives way first, then the right"),
-        ((744.0, Some(480.0), Some(240.0)), (744.0 - 240.0 - CANVAS_MIN, 240.0), "the left panel gives the canvas its room"),
-        ((744.0, None, Some(480.0)), (0.0, 480.0), "with the left panel closed the right one has room"),
+        ((744.0, Some(240.0), Some(240.0)), (l0, r0), "the smallest window: both panels give the canvas what they can"),
+        ((1000.0, Some(420.0), Some(420.0)), (l0, 1000.0 - l0 - CANVAS_MIN), "the left panel gives way first, then the right"),
+        ((1000.0, Some(420.0), Some(240.0)), (1000.0 - 240.0 - CANVAS_MIN, 240.0), "the left panel gives the canvas its room"),
+        ((1000.0, None, Some(420.0)), (0.0, 420.0), "with the left panel closed the right one has room"),
         ((300.0, Some(240.0), Some(240.0)), (l0, r0), "a window smaller than any layout: the least widths"),
         ((1384.0, Some(f32::NAN), Some(f32::INFINITY)), (PANEL_DEFAULT, RIGHT_DEFAULT), "junk widths: the default"),
-        ((744.0, Some(480.0), None), (l1, 0.0), "the right panel closed (a board's): the left one keeps as much of its width as it may"),
-        ((744.0, Some(450.0), None), (450.0, 0.0), "the right panel closed: the left one at its most"),
-        ((1384.0, Some(200.0), Some(480.0)), (l0, 480.0), "a stored left width under 240 (the old limit was 200) is brought up to 240"),
-        ((1384.0, Some(470.0), Some(520.0)), (l1, r1), "stored widths over the limits (the old ones were 480) are brought down to 450 and 500"),
-        (
-            (744.0, Some(300.0), Some(500.0)),
-            (240.0, 344.0),
-            "the smallest window with the right panel at its most: the right gives way last, the left to its 240 floor",
-        ),
+        ((744.0, Some(420.0), None), (744.0 - CANVAS_MIN, 0.0), "the right panel closed: the left one keeps what the canvas leaves"),
+        ((1384.0, Some(150.0), Some(420.0)), (l0, 420.0), "a stored width under the least is brought up to it"),
+        ((1384.0, Some(450.0), Some(500.0)), (l1, r1), "stored widths over the limits (the old ones were 450 and 500) are brought down"),
+        ((1000.0, Some(300.0), Some(420.0)), (l0, 320.0), "the right panel at its most: it gives way last, the left to its floor"),
     ];
     for ((avail, left, right), want, why) in rows {
         assert_eq!(fit_panels(avail, left, right), want, "{why}");
     }
-    // Whatever is asked, a window of the smallest size or more keeps its canvas.
-    for avail in [744.0, 900.0, 1384.0] {
+    // Whatever is asked, a window wide enough for both panels' least keeps its canvas.
+    for avail in [l0 + r0 + CANVAS_MIN, 1000.0, 1384.0] {
         for left in [None, Some(l0), Some(300.0), Some(l1)] {
             for right in [r0, 333.0, r1] {
                 let (l, r) = fit_panels(avail, left, Some(right));
@@ -131,17 +127,17 @@ fn dragging_an_edge_sizes_its_panel_within_its_limits_and_keeps_the_views_centre
     let (left, right) = edges(&u);
     drag(&mut u, pos2(left, 300.0), pos2(left + 700.0, 300.0));
     assert_eq!(widths(&u).0, *LEFT_PANEL.end());
-    assert_eq!(widths(&u).0, 450.0, "Figma's left sidebar stops at 450");
+    assert_eq!(widths(&u).0, 420.0, "the left panel stops at 420");
     let (left, _) = edges(&u);
     drag(&mut u, pos2(left, 300.0), pos2(20.0, 300.0));
     assert_eq!(widths(&u).0, *LEFT_PANEL.start());
-    assert_eq!(widths(&u).0, 240.0, "and at 240 the other way");
+    assert_eq!(widths(&u).0, 200.0, "and at 200 the other way");
     drag(&mut u, pos2(right, 300.0), pos2(right + 500.0, 300.0));
     assert_eq!(widths(&u).1, *RIGHT_PANEL.start());
     let (_, right) = edges(&u);
     u.drag_to(pos2(right, 300.0), pos2(right - 900.0, 300.0));
     assert_eq!(widths(&u).1, *RIGHT_PANEL.end(), "at its most while the pointer is past it");
-    assert_eq!(widths(&u).1, 500.0, "Figma's right sidebar stops at 500");
+    assert_eq!(widths(&u).1, 420.0, "the right panel stops at 420");
     u.frame(vec![Event::PointerMoved(pos2(right - 100.0, 300.0))]);
     assert_eq!(widths(&u).1, *RIGHT_PANEL.start() + 100.0, "back with the pointer");
     u.button(pos2(right - 100.0, 300.0), false);
@@ -172,7 +168,10 @@ fn the_command_sets_and_resets_the_widths() {
     u.app.run("view.panelWidths", json!({"left": 320, "right": 400}));
     u.frame(vec![]);
     assert_eq!(widths(&u), (320.0, 400.0));
-    assert_eq!(u.app.inspect()["panels"], json!({"left": 320.0, "right": 400.0, "leftCollapsed": false, "minimized": false}));
+    assert_eq!(
+        u.app.inspect()["panels"],
+        json!({"left": 320.0, "right": 400.0, "leftCollapsed": false, "rightCollapsed": false, "minimized": false})
+    );
     u.app.run("view.panelWidths", json!({"left": 5000}));
     assert_eq!(widths(&u), (*LEFT_PANEL.end(), 400.0), "within its limits; the other panel as it was");
     for junk in [json!({"left": "wide"}), json!({"left": null, "right": null}), json!({})] {
@@ -191,22 +190,18 @@ fn the_widths_come_back_with_the_preferences() {
     u.frame(vec![]);
     assert_eq!(widths(&u), (360.0, 300.0));
     let (left, right) = edges(&u);
-    assert_eq!(
-        right - left,
-        1440.0 - 56.0 - 360.0 - 300.0 - 2.0 * GUTTER,
-        "the canvas between them (the icon rail is 56 wide, the gutter 8 on each side)"
-    );
+    assert_eq!(right - left, 1440.0 - layers::RAIL_WIDTH - 360.0 - 300.0, "the canvas between them, with no gutter");
     // Widths from a damaged file are brought within the limits when drawn.
     let mut s = Session::new();
     s.prefs.panel_widths = (-5.0, f32::NAN);
     let mut u = Ui::new(s);
     u.frame(vec![]);
     let (left, right) = edges(&u);
-    assert_eq!((left, 1440.0 - right), (56.0 + *LEFT_PANEL.start() + GUTTER, RIGHT_DEFAULT + GUTTER));
+    assert_eq!((left, 1440.0 - right), (layers::RAIL_WIDTH + *LEFT_PANEL.start(), RIGHT_DEFAULT));
     // Widths saved under the old limits (left 200 to 480, right up to 480) or over the new ones
     // are clamped when loaded, not rejected.
     for (stored, want) in
-        [((200.0, 240.0), (240.0, 240.0)), ((239.0, 500.0), (240.0, 500.0)), ((451.0, 480.0), (450.0, 480.0)), ((480.0, 600.0), (450.0, 500.0))]
+        [((150.0, 240.0), (200.0, 240.0)), ((199.0, 420.0), (200.0, 420.0)), ((421.0, 480.0), (420.0, 420.0)), ((480.0, 600.0), (420.0, 420.0))]
     {
         let mut s = Session::new();
         s.prefs.panel_widths = stored;
@@ -234,7 +229,7 @@ fn minimize_ui_hides_the_panels_and_keeps_their_widths() {
     // The left sidebar alone: its edge goes with it, the right panel stays.
     u.app.run("view.leftSidebar", json!({}));
     u.frame(vec![]);
-    assert_eq!(edges(&u), (56.0 + GUTTER, shown.1));
+    assert_eq!(edges(&u), (layers::RAIL_WIDTH, shown.1));
 }
 
 /// The middle of the accessible control with `role` and `label`, if one shows.
@@ -266,16 +261,16 @@ fn minimize_collapses_the_rail_and_both_sidebars_and_the_right_one_follows_the_s
     u.button(minimize, true);
     u.button(minimize, false);
     u.frame(vec![]);
-    assert_eq!(edges(&u), (GUTTER, 1440.0 - GUTTER), "no rail and no sidebars: the canvas has the window inside its gutter");
+    assert_eq!(edges(&u), (0.0, 1440.0), "no rail and no sidebars: the canvas has the window");
     assert!(control(&mut u, Role::Toolbar, "Tools").is_some(), "the toolbar stays");
     assert_eq!(widths(&u), (320.0, 400.0), "the widths are kept");
     // A selection brings the right sidebar, the left stays away; deselecting takes it again.
     u.app.run("select.all", json!({}));
     u.frame(vec![]);
-    assert!(edges(&u).0 == GUTTER && edges(&u).1 < 1440.0 - GUTTER, "the right sidebar shows for the selection: {:?}", edges(&u));
+    assert!(edges(&u).0 == 0.0 && edges(&u).1 < 1440.0, "the right sidebar shows for the selection: {:?}", edges(&u));
     u.app.run("select.set", json!({"ids": []}));
     u.frame(vec![]);
-    assert_eq!(edges(&u), (GUTTER, 1440.0 - GUTTER), "and goes once nothing is selected");
+    assert_eq!(edges(&u), (0.0, 1440.0), "and goes once nothing is selected");
     // Expand puts the interface back as it was.
     let expand = control(&mut u, Role::Button, "Expand the interface").expect("the Expand button at the top left");
     u.button(expand, true);
@@ -291,7 +286,7 @@ fn minimize_collapses_the_rail_and_both_sidebars_and_the_right_one_follows_the_s
 
 #[test]
 fn the_smallest_window_keeps_its_canvas_whatever_the_widths() {
-    for asked in [(240.0, 240.0), (450.0, 500.0), (450.0, 240.0), (240.0, 500.0)] {
+    for asked in [(240.0, 240.0), (420.0, 420.0), (420.0, 240.0), (240.0, 420.0)] {
         let mut s = Session::new();
         s.prefs.panel_widths = asked;
         let ctx = crate::framework::headless_context();
@@ -304,7 +299,9 @@ fn the_smallest_window_keeps_its_canvas_whatever_the_widths() {
             ctx.run_ui(input, |ui| app.ui(ui)).textures_delta.clear();
         }
         let canvas = app.canvas.rect;
-        assert!(canvas.width() >= CANVAS_MIN, "{asked:?}: the canvas is {} wide", canvas.width());
+        // 800 pt has no room for the canvas's full 480 beside the rail: both panels go to their least.
+        let room = 800.0 - layers::RAIL_WIDTH - LEFT_PANEL.start() - RIGHT_PANEL.start();
+        assert!(canvas.width() >= room.min(CANVAS_MIN), "{asked:?}: the canvas is {} wide", canvas.width());
         assert!(screen.contains_rect(canvas), "{asked:?}: the canvas {canvas:?} is in the window");
         assert!(canvas.height() > 300.0, "{asked:?}: and has its height");
         assert_eq!((app.ui.left_width, app.ui.right_width), asked, "the widths asked for come back in a wider window");

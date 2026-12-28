@@ -45,7 +45,7 @@ batches: `reissbrett-cli mcp --attach 7979 --timeout 300`. Headless has no such 
 
 While an attached agent works, the app shows where, as it shows a person in a live session: its
 avatar, in a colour of its own and named as its comments are signed ("Claude (agent)", see
-Comments), joins the people row at the top of the right panel, and the canvas outlines the layers
+Comments), joins the people row in the top bar, and the canvas outlines the layers
 its last edit changed, or that it last selected, with its name. Both go 8 seconds after its last
 command, and only the file it works in shows them. This is display only: no undo step, nothing
 saved, nothing sent to a live session's other people, and nothing changes in what the agent may
@@ -1373,7 +1373,7 @@ on; `key` resolves keys the way the canvas does. Commands behind keys:
   digits in quick succession does on the canvas.
 - `view.zoomAt {x, y, out?, width?, height?}`: the zoom tool (hold Z on the canvas; Alt zooms out).
   A point zooms one step in (or out) keeping that page point in place; an area fills the view.
-- `view.designPrototype` (`Shift+E`), `view.devMode` (`Shift+D`) and `view.leftSidebar`
+- `view.designPrototype` (`Shift+E`), `view.devMode` (`Shift+D`), `view.rightSidebar` and `view.leftSidebar`
   (`Shift+Cmd+\`) switch the right panel's tab or hide the left sidebar in the app (no-ops headless).
 - `doc.nextTab` / `doc.previousTab` (`Ctrl+Tab` / `Ctrl+Shift+Tab`): the next or previous open file.
 - Board tools (boards only): `tool.sticky` (`Q`), `tool.shape` (`B`), `tool.connector` (`X`),
@@ -1416,7 +1416,7 @@ on; `key` resolves keys the way the canvas does. Commands behind keys:
 - `text.listIndent` / `text.listOutdent` (`Cmd+]` / `Cmd+[` while editing text): the selected list
   items a level deeper or out, like Tab and Shift+Tab.
 - `view.nextRegion` / `view.previousRegion` (`F6` / `Shift+F6`, live while editing text too): move
-  the keyboard between the app's regions (toolbar, layers, canvas, properties). In the app, Tab and
+  the keyboard between the app's regions (toolbar, layers, canvas, properties, top bar). In the app, Tab and
   Shift+Tab then move between the region's controls, Enter or Space activate one, the arrows move
   along the toolbar and through the layer rows, and Escape returns to the canvas (no-ops headless).
 - `object.rename {ids?}` without a `name` (`Cmd+R`, or `F2`): rename the layer inline in the app's

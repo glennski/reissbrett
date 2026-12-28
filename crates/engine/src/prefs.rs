@@ -51,6 +51,9 @@ pub struct Prefs {
     /// The widths of the main window's left and right panels (the interface keeps them within its
     /// limits; other windows have their own while they are open).
     pub panel_widths: (f32, f32),
+    /// The main window's side panels, closed by their toggles (Layers and the inspector).
+    pub left_collapsed: bool,
+    pub right_collapsed: bool,
     /// The height asked for the main window's pages list, dragged at its lower edge (`None`: a
     /// share of the panel; the interface keeps it within its limits).
     pub pages_height: Option<f32>,
@@ -189,7 +192,9 @@ impl Default for Prefs {
             invert_zoom: false,
             wheel_steps_fields: false,
             theme: "system".into(),
-            panel_widths: (240.0, 272.0),
+            panel_widths: (240.0, 240.0),
+            left_collapsed: false,
+            right_collapsed: false,
             pages_height: None,
             language: "system".into(),
             user_name: cmd::comment::DEFAULT_AUTHOR.into(),

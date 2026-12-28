@@ -5,7 +5,7 @@
 pub(crate) mod layout;
 pub(crate) mod panel;
 
-use egui::{CornerRadius, Id, Rect, Stroke, StrokeKind, Ui, accesskit::Role, pos2};
+use egui::{Id, Rect, Ui, accesskit::Role, pos2};
 
 use crate::motion::{self, Timing};
 use crate::state::{MOBILE_STRIP, MobilePanel};
@@ -75,33 +75,23 @@ pub(crate) fn show(app: &mut FigApp, ui: &mut Ui, v: Visible) -> bool {
         dock: motion_panel::wanted(app, !hidden && !minimized && mobile.is_none()),
     });
 
-    if let Some(rect) = at.rail {
-        // Outside the workspace and darker than the canvas, with no line of its own: the rail,
-        // the top bar and the gutter below form one shell.
-        let mut col = panel::column(ui, "left_rail", rect);
-        col.painter().rect_filled(rect, 0.0, t.rail);
-        a11y::region(&mut app.ui.nav, &col, a11y::Region::Layers, Role::Navigation, i18n::tr("Sidebar"));
-        layers::rail(app, &mut col);
-    }
-    let workspace = at.background;
-    // The page's own background under the whole workspace: the floating panes hover over it,
-    // with no opaque strip of the shell's colour behind them.
+    // The page's own background under the whole window below the top bar, and the canvas's image
+    // over it: the floating rail and panes hover over one continuous canvas.
     let page = canvas::page_background(app, &ctx, &t);
     if !hidden {
-        // The gutter of the shell's colour around the workspace (there is none at the top: the tab
-        // capsules already leave room below them inside the bar).
-        let bar = |x0: f32, y0: f32, x1: f32, y1: f32| ui.painter().rect_filled(Rect::from_min_max(pos2(x0, y0), pos2(x1, y1)), 0.0, t.chrome);
-        let inner = at.rail.map_or(area, |r| if mirrored { area.with_max_x(r.min.x) } else { area.with_min_x(r.max.x) });
-        bar(inner.min.x, workspace.max.y, inner.max.x, inner.max.y);
-        bar(inner.min.x, inner.min.y, workspace.min.x, workspace.max.y);
-        bar(workspace.max.x, inner.min.y, inner.max.x, workspace.max.y);
-        ui.painter().rect_filled(workspace, 0.0, page);
-        // The canvas's own image over it, so the gutters around the panes show the canvas.
-        canvas::paint_backdrop(app, ui.painter(), workspace);
+        ui.painter().rect_filled(area, 0.0, page);
+        canvas::paint_backdrop(app, ui.painter(), area);
     }
     // For the surfaces drawn before the canvas: what it showed last.
     canvas::publish_frost(app, &ctx);
     let under = panel::Under { page, image: canvas::backdrop(app, ctx.pixels_per_point()) };
+    let mut rail_card = None;
+    if let Some(rect) = at.rail {
+        let mut col = panel::column(ui, "left_rail", rect);
+        a11y::region(&mut app.ui.nav, &col, a11y::Region::Layers, Role::Navigation, i18n::tr("Sidebar"));
+        rail_card = Some(layers::rail_card(app, rect));
+        layers::rail(app, &mut col);
+    }
     // How far each pane is in coming, asked every frame so that opening one moves it.
     let moves = motion::spatial(&ctx);
     let presence = |id: &'static str, open: bool| {
@@ -128,19 +118,19 @@ pub(crate) fn show(app: &mut FigApp, ui: &mut Ui, v: Visible) -> bool {
     motion_panel::show(app, ui, at.dock, under, dock_there);
     canvas_area(app, ui, at.canvas, !hidden && mobile.is_none());
 
-    // The workspace is one rounded area: what the rectangle holds is clipped to R28 by
-    // painting the shell's colour over its four corners, after the panes and the canvas.
+    // The floating panes' shadow and outline over the canvas (the design's `UI/edge`).
     if !hidden {
-        theme::round_corners(ui.painter(), workspace, f32::from(theme::RADIUS_WORKSPACE), t.chrome);
-        // The workspace's own hairline, and the floating panes' outline: what lets a pane read
-        // as a plate that hovers over the workspace (the design's `UI/edge`).
-        panel::lift(ui, &panes, workspace, &t);
-        ui.painter().rect_stroke(workspace, CornerRadius::same(theme::RADIUS_WORKSPACE), Stroke::new(1.0, t.edge), StrokeKind::Inside);
+        panel::lift(ui, &panes, area, &t);
+        // With no panel beside it, the canvas starts right of the rail: its shadow goes over it too.
+        if let (Some(card), None) = (rail_card, at.left) {
+            let shadow = ui.painter().with_clip_rect(at.canvas.intersect(card.expand(40.0)));
+            theme::float_shadow(&shadow, card, theme::RADIUS_PANEL, &t);
+        }
     }
     // The window is used up, as far as egui's own pointer bookkeeping goes.
     ui.advance_cursor_after_rect(area);
 
-    let rows = workspace.y_range();
+    let rows = area.y_range();
     if narrow {
         // In the strip beside the open panel; with none open, on the Design panel's side.
         let at_right = (mobile == Some(MobilePanel::Left)) != mirrored;

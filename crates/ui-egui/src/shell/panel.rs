@@ -144,7 +144,7 @@ pub(crate) struct Floating {
 /// The floating panes' shadow over the canvas, and their outline, once the canvas has drawn. The
 /// canvas starts at a surface's edge, so the shadow [`pane`] painted before it is covered on that
 /// side: it is painted again, over the canvas, in the strip it spreads into.
-pub(crate) fn lift(ui: &Ui, panes: &[Floating], workspace: Rect, t: &Tokens) {
+pub(crate) fn lift(ui: &Ui, panes: &[Floating], area: Rect, t: &Tokens) {
     const REACH: f32 = 40.0;
     for &Floating { surface, canvas_on_right, presence } in panes {
         let mut painter = ui.painter().clone();
@@ -152,7 +152,7 @@ pub(crate) fn lift(ui: &Ui, panes: &[Floating], workspace: Rect, t: &Tokens) {
         let (x0, x1) = if canvas_on_right { (surface.max.x, surface.max.x + REACH) } else { (surface.min.x - REACH, surface.min.x) };
         // Down past the surface too, so the shadow follows the rounded corner instead of being cut
         // off flat at the surface's bottom edge.
-        let strip = Rect::from_min_max(egui::pos2(x0, surface.min.y), egui::pos2(x1, surface.max.y + REACH)).intersect(workspace);
+        let strip = Rect::from_min_max(egui::pos2(x0, surface.min.y), egui::pos2(x1, surface.max.y + REACH)).intersect(area);
         theme::float_shadow(&painter.with_clip_rect(strip), surface, theme::RADIUS_PANEL, t);
         theme::float_outline(&painter, surface, theme::RADIUS_PANEL, t);
     }

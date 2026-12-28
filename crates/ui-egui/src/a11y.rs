@@ -2,7 +2,7 @@
 //! screen reader reads), and the keyboard navigation mode.
 //!
 //! Keyboard navigation: F6 / Shift+F6 move the keyboard between the regions of the window (the
-//! toolbar, the layers panel, the canvas and the properties panel); Tab / Shift+Tab follow the
+//! toolbar, the layers panel, the canvas, the properties panel and the top bar); Tab / Shift+Tab follow the
 //! framework's one Tab order over every control the window draws, across regions; Enter or Space
 //! activate the control; the arrows move along the toolbar and through the layer rows; a menu or
 //! flyout opened from the keyboard takes it, and gives it back to its button when it closes; a press
@@ -40,11 +40,13 @@ pub enum Region {
     #[default]
     Canvas,
     Properties,
+    /// The tabs and the global actions. A press on it leaves the keyboard where it was.
+    Topbar,
 }
 
 impl Region {
     /// In F6 order.
-    pub const ALL: [Region; 4] = [Region::Toolbar, Region::Layers, Region::Canvas, Region::Properties];
+    pub const ALL: [Region; 5] = [Region::Toolbar, Region::Layers, Region::Canvas, Region::Properties, Region::Topbar];
 
     pub fn id(self) -> &'static str {
         match self {
@@ -52,6 +54,7 @@ impl Region {
             Region::Layers => "layers",
             Region::Canvas => "canvas",
             Region::Properties => "properties",
+            Region::Topbar => "topbar",
         }
     }
 
@@ -64,23 +67,25 @@ impl Region {
     }
 
     /// This region's entry of a per-region array.
-    fn of<T>(self, a: &[T; 4]) -> &T {
-        let [t, l, c, p] = a;
+    fn of<T>(self, a: &[T; 5]) -> &T {
+        let [t, l, c, p, b] = a;
         match self {
             Region::Toolbar => t,
             Region::Layers => l,
             Region::Canvas => c,
             Region::Properties => p,
+            Region::Topbar => b,
         }
     }
 
-    fn of_mut<T>(self, a: &mut [T; 4]) -> &mut T {
-        let [t, l, c, p] = a;
+    fn of_mut<T>(self, a: &mut [T; 5]) -> &mut T {
+        let [t, l, c, p, b] = a;
         match self {
             Region::Toolbar => t,
             Region::Layers => l,
             Region::Canvas => c,
             Region::Properties => p,
+            Region::Topbar => b,
         }
     }
 }
@@ -89,9 +94,9 @@ impl Region {
 #[derive(Clone, Copy, Default)]
 struct Drawn {
     /// Where each region is (None: not shown).
-    rects: [Option<Rect>; 4],
+    rects: [Option<Rect>; 5],
     /// The control F6 lands on in each region (the active tool, the selected layer's row).
-    preferred: [Option<Id>; 4],
+    preferred: [Option<Id>; 5],
     /// The canvas widget.
     canvas: Option<Id>,
     /// An open popup the app draws itself: (the control that opened it, the popup's area id).
@@ -153,8 +158,10 @@ impl Nav {
     /// so a control scrolled below a panel's bottom still belongs to it).
     fn region_at(&self, p: Pos2) -> Option<Region> {
         let rect = |r: Region| *r.of(&self.last.rects);
-        if rect(Region::Toolbar).is_some_and(|r| r.contains(p)) {
-            return Some(Region::Toolbar);
+        for r in [Region::Toolbar, Region::Topbar] {
+            if rect(r).is_some_and(|rect| rect.contains(p)) {
+                return Some(r);
+            }
         }
         for r in [Region::Layers, Region::Properties] {
             if rect(r).is_some_and(|rect| rect.x_range().contains(p.x) && p.y >= rect.min.y) {
@@ -484,7 +491,7 @@ fn keys(app: &mut FigApp, ctx: &Context) {
         nav.opener = None;
         nav.refocus = 0;
         if ctx.layer_id_at(p).is_none_or(|l| l == LayerId::background())
-            && let Some(r) = nav.region_at(p)
+            && let Some(r) = nav.region_at(p).filter(|r| *r != Region::Topbar)
         {
             nav.region = r;
         }
@@ -795,7 +802,7 @@ fn menus_open(app: &FigApp) -> bool {
 /// The region `step` regions on from the current one, skipping regions not shown.
 fn next_region(nav: &Nav, step: i32) -> Region {
     // A full turn at most each way.
-    let step = step.clamp(-4, 4);
+    let step = step.clamp(-5, 5);
     let n = Region::ALL.len() as i32;
     let cur = nav.region.index() as i32;
     let dir = step.signum();
