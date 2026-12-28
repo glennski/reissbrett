@@ -96,6 +96,8 @@ aside; for the overwritten case it can't know, so the documentation does.
 
 ## The one list
 
+- **File ▸ Open recent** still lists the files on this computer that were opened before. They open
+  from disk as local files and are not uploaded.
 - **Home** shows **Your files** only (plus Templates): no Recents, no Online. Each row: the name, its
   size, when it changed, and how it stands, in words and with a mark (the mark is never the only sign):
   **Synced**, **Syncing…**, **Offline**, **Changes waiting to be sent** (this computer has work the
