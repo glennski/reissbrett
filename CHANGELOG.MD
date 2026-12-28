@@ -74,6 +74,8 @@
   shortcuts, import report and plugin windows stay open beside the work. (RSB-38)
 - Document tabs are 220 pt wide when there is room, the title takes what the file mark, the live mark
   and the close button leave, and a file only you can open in a live session shows a padlock. (RSB-52)
+- In a window too narrow for both side panels and the canvas, the right panel closes by itself and
+  comes back with the room; opening it again closes the other one instead. (RSB-52)
 
 ### Fixed
 - The plugin guide named the wrong module to import host functions from (`figcraft` is right) and

@@ -2,7 +2,9 @@ use super::{
     Arc, CJK_CHANGES, FigApp, LEFT_PANEL, MobilePanel, PANEL_DEFAULT, RIGHT_DEFAULT, RIGHT_PANEL, RightTab, ToastClock, Value, a11y, cjk, i18n,
     icons, json, repaint_in, theme,
 };
+use crate::layers::RAIL_WIDTH;
 use crate::notices::Origin;
+use crate::state::{CANVAS_MIN, fold_panels};
 
 impl FigApp {
     /// Show what `command params` would do on the canvas as a live preview (`text.preview`) while
@@ -266,6 +268,23 @@ impl FigApp {
             self.ui.right_tab = RightTab::Design;
         }
         !hidden && if board { self.ui.board_panel } else { !self.ui.right_collapsed }
+    }
+
+    /// In a window `width` wide with no room for both side panels and the canvas's least, fold
+    /// one away, and bring it back with the room (see [`fold_panels`]).
+    pub(crate) fn fold_crowded_panels(&mut self, width: f32) {
+        let rail = if self.session.prefs.nav_bar_auto_hide { 0.0 } else { RAIL_WIDTH };
+        let room = width - rail >= LEFT_PANEL.start() + RIGHT_PANEL.start() + CANVAS_MIN;
+        let board = self.session.doc().is_ok_and(reissbrett_engine::board::is_board);
+        let right = if board { self.ui.board_panel } else { !self.ui.right_collapsed };
+        let ((left, right), folded) = fold_panels(room, (!self.ui.left_collapsed, right), self.ui.folded_panel);
+        self.ui.left_collapsed = !left;
+        if board {
+            self.ui.board_panel = right;
+        } else {
+            self.ui.right_collapsed = !right;
+        }
+        self.ui.folded_panel = folded;
     }
 
     /// Whether the inspector is showing: what its toggle in the top bar says.

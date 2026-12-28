@@ -38,6 +38,9 @@ is centred in that area, 20 pt above the window's bottom edge.
 - Panels are anchored. Their facing edge resizes them: 240 pt by default, 200 to 420, and narrower
   than asked where the canvas would get less than 480 pt (`fit_panels`). Widths and which panels
   are closed are kept in the preferences (main window, not while the window is narrow).
+- Without room for both panels at 200 pt and the canvas's 480, one folds away (the inspector,
+  unless it is the one just opened) and comes back with the room. A folded panel is not kept as
+  closed in the preferences (`fold_panels`).
 - The layers side closes from the rail or `view.leftSidebar`; the inspector from the top bar's
   Inspector toggle or `view.rightSidebar`. Asking for one of the inspector's tabs opens it. Minimize
   and Hide UI work as before.

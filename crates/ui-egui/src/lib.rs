@@ -821,6 +821,9 @@ pub struct UiState {
     pub left_collapsed: bool,
     /// The inspector is closed by its toggle (`view.rightSidebar`).
     pub right_collapsed: bool,
+    /// The side panel folded away for lack of room ([`fold_panels`]): it comes back with the room,
+    /// and the preferences don't keep it as closed.
+    pub(crate) folded_panel: Option<MobilePanel>,
     /// The auto-hidden navigation bar shows over the layers panel (`view.autoHideNavBar`).
     pub nav_bar_out: bool,
     /// One of the shown navigation bar's controls has the keyboard: the bar stays out.
@@ -1026,6 +1029,7 @@ impl Default for UiState {
             batch_rename: None,
             left_collapsed: false,
             right_collapsed: false,
+            folded_panel: None,
             nav_bar_out: false,
             nav_bar_focus: false,
             mobile_panel: None,
