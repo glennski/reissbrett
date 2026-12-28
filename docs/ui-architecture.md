@@ -130,8 +130,8 @@ it into a rectangle (12, 16, 20 or 24 points) in the theme colour of the state s
 The general icons are Material Symbols Rounded (0.23.0, RSB-63): the upstream SVG files, pinned by
 commit, in `assets/icons/material-symbols/` with their Apache-2.0 licence (provenance in
 `ATTRIBUTION.md`). `icons/material.rs` maps names to files; a symbol is rasterized once per pixel
-size into a mask and tinted. SVG files were chosen over the variable font: the 58 in use are about
-30 KB of source in the binary, the font is several megabytes, and nothing is fetched at run time.
+size into a mask and tinted. SVG files were chosen over the variable font: the 62 in use are about
+31 KB of source in the binary, the font is several megabytes, and nothing is fetched at run time.
 The mapping follows the 0.23 design: shape, frame, text and image tools and layers use symbols too.
 Layout, alignment and boolean marks, sections, slices, components, the logo, window buttons and the
 single variable mark stay drawn in code, as their meaning is Reißbrett's own. A mark inside a

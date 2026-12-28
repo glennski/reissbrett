@@ -15,21 +15,34 @@ use crate::theme::{Tokens, regular, semibold};
 use crate::{FigApp, LeftTab};
 
 pub const ROW: f32 = 32.0;
-/// A layer row's height and the gap between two rows (32 + 4), the type icon and
-/// the name's size, and the step of one level of nesting.
+/// A page row's height and the gap between two rows (32 + 4).
 const LAYER_ROW: f32 = 32.0;
 const LAYER_GAP: f32 = 4.0;
+/// A layer row's height and the gap between two rows of the tree (28 + 2).
+const TREE_ROW: f32 = 28.0;
+const TREE_GAP: f32 = 2.0;
 const LAYER_ICON: f32 = 16.0;
 const LAYER_FONT: f32 = crate::widgets::CONTROL_FONT;
 /// A panel section's title ("Pages", "Layers"): the right panel's section header size
 /// ([`crate::widgets::section_header`]), semibold; the rows are in its regular cut.
 const SECTION_FONT: f32 = crate::widgets::CONTROL_FONT;
-const LAYER_INDENT: f32 = 16.0;
-/// Where a row's content starts, inside the row: the 12 pt disclosure slot, 8 to the icon, 8 more
+/// The step of one level of nesting, and how many levels show as indentation: a deeper row stays at
+/// the third level's indent and takes a guide line (its real depth is in its tooltip and its
+/// accessible level).
+const LAYER_INDENT: f32 = 8.0;
+const INDENT_LEVELS: usize = 3;
+/// Where a row's content starts, inside the row: the 12 pt disclosure slot, 4 to the icon, 4 more
 /// to the name (so the icon and name are `ICON_AT` and `NAME_AT` from the disclosure's start).
-const LAYER_PAD: f32 = 12.0;
-const ICON_AT: f32 = 20.0;
-const NAME_AT: f32 = 44.0;
+const LAYER_PAD: f32 = 8.0;
+const ICON_AT: f32 = 16.0;
+const NAME_AT: f32 = 36.0;
+/// The room a name keeps before the indent gives way, in a narrow panel.
+const NAME_KEEPS: f32 = 100.0;
+/// The width over which a cut name fades out.
+const NAME_FADE: f32 = 14.0;
+/// How long the pointer rests on a cut name before it moves, and how fast it then moves (pt/s).
+const SCROLL_DELAY: f64 = 0.5;
+const SCROLL_SPEED: f64 = 50.0;
 
 /// The radius of a page or layer row: the panel surface's R20 less the 8 pt it sits in from it.
 pub(crate) fn row_radius() -> CornerRadius {
@@ -88,12 +101,12 @@ pub fn node_icon(doc: &Document, id: NodeId) -> Icon {
         NodeKind::Frame => {
             if let Some(l) = &n.layout {
                 match l.mode {
-                    reissbrett_doc::LayoutMode::Vertical => Icon::LayoutV,
+                    reissbrett_doc::LayoutMode::Vertical => Icon::LayerStack,
                     reissbrett_doc::LayoutMode::Grid => Icon::LayoutGrid,
-                    _ => Icon::LayoutH,
+                    _ => Icon::LayerRow,
                 }
             } else {
-                Icon::Frame
+                Icon::LayerFrame
             }
         }
         NodeKind::Group => Icon::Group,
@@ -116,9 +129,9 @@ pub fn node_icon(doc: &Document, id: NodeId) -> Icon {
             }
         }
         NodeKind::Vector { .. } => Icon::Vector,
-        NodeKind::Text(_) => Icon::Text,
+        NodeKind::Text(_) => Icon::LayerText,
         NodeKind::BooleanOp { op } => op_icon(*op),
-        NodeKind::Component { .. } => Icon::Component,
+        NodeKind::Component { .. } => Icon::MainComponent,
         NodeKind::ComponentSet { .. } => Icon::ComponentSet,
         NodeKind::Instance { .. } => Icon::Instance,
         NodeKind::Slice => Icon::Slice,
@@ -885,8 +898,6 @@ struct RowCache {
     expanded: u64,
     filter: String,
     rows: Arc<Vec<Row>>,
-    /// The width the widest row needs to show its whole name ([`widest_row`]).
-    width: f32,
 }
 
 fn hash_expanded(expanded: &BTreeSet<NodeId>) -> u64 {
@@ -907,22 +918,14 @@ pub(crate) fn rows_for(ui: &Ui, doc: &Arc<Document>, page: NodeId, expanded: &BT
         return c.rows;
     }
     let rows = Arc::new(listed_rows(doc, page, expanded, filter));
-    // Outside the context's data lock: laying out the names takes the context too.
-    let width = widest_row(ui, doc, &rows);
     ui.data_mut(|d| {
-        d.insert_temp(id, RowCache { doc: Some(doc.clone()), page: Some(page), expanded: ex, filter: filter.to_string(), rows: rows.clone(), width })
+        d.insert_temp(id, RowCache { doc: Some(doc.clone()), page: Some(page), expanded: ex, filter: filter.to_string(), rows: rows.clone() })
     });
     rows
 }
 
-/// The width the rows [`rows_for`] last listed need to show their names in full, from the
-/// panel's left edge (0 before any were listed).
-pub(crate) fn list_width(ui: &Ui) -> f32 {
-    ui.data(|d| d.get_temp::<RowCache>(Id::unique("layer_rows"))).map_or(0.0, |c| c.width)
-}
-
-/// A name's room on a row stops growing here: a name of thousands of characters (#1650) elides
-/// past it instead of making the list that wide. 520 pt holds a long variant name
+/// A name is laid out this wide at most: a name of thousands of characters (#1650) ends in an
+/// ellipsis here. 520 pt holds a long variant name
 /// (`Size=small, Type=primary, State=default, Icon=leading, Width=full`) in full at the 13 pt rows.
 pub(crate) const NAME_ROOM: f32 = 520.0;
 
@@ -937,39 +940,99 @@ fn name_font() -> egui::FontId {
     regular(LAYER_FONT)
 }
 
-/// Whether `name` in `font` fits `max_w` on a row, so it is not cut short and needs no tooltip.
-fn name_fits(ui: &Ui, name: &str, font: &egui::FontId, max_w: f32) -> bool {
-    crate::bidi::name_galley(ui.painter(), name, font.clone(), Color32::WHITE, NAME_ROOM).size().x <= max_w + 0.5
+/// The row whose cut name is being read along, and since when the pointer has rested on it.
+#[derive(Clone, Copy)]
+struct Reading {
+    id: NodeId,
+    since: f64,
 }
 
-/// The width the widest of `rows` needs to show its whole name, from the panel's left edge: the
-/// row's margins, its indent, the disclosure triangle and icon, the name in its font (up to
-/// [`NAME_ROOM`]) and the eye and padlock's room. The list is made this wide, so it scrolls
-/// sideways when a name doesn't fit the panel (#1904). A name's bytes at the widest glyph bound
-/// its width, and the rows are laid out in descending order of that bound until the bound falls
-/// under the widest found, so no name that could be the widest is skipped: a list with one long
-/// name lays out a handful, a list of names all alike lays them all out, through egui's galley
-/// cache. A name is laid out as it is painted: on one line, cut at [`NAME_ROOM`].
-fn widest_row(ui: &Ui, doc: &Document, rows: &[Row]) -> f32 {
-    // What sits left of the name (the row's margin, the indent's start, the triangle and icon)
-    // and right of it (the eye and padlock, the margin): see the row loop in `layers`.
-    const AROUND: f32 = 8.0 + LAYER_PAD + NAME_AT + 56.0 + 8.0;
-    // No glyph of the 13 pt fonts is wider than this: a name's byte count bounds its width.
-    const GLYPH: f32 = 16.0;
-    let indent = |r: &Row| r.depth as f32 * LAYER_INDENT;
-    let mut bounds: Vec<(f32, usize)> =
-        rows.iter().enumerate().filter_map(|(i, r)| doc.node(r.id).map(|n| (indent(r) + row_name(n).len() as f32 * GLYPH, i))).collect();
-    bounds.sort_by(|a, b| b.0.total_cmp(&a.0));
-    let mut widest = 0.0f32;
-    for (bound, i) in bounds {
-        if bound <= widest {
-            break;
-        }
-        let Some((r, n)) = rows.get(i).and_then(|r| doc.node(r.id).map(|n| (r, n))) else { continue };
-        let w = crate::bidi::name_galley(ui.painter(), row_name(n), name_font(), Color32::WHITE, NAME_ROOM).size().x;
-        widest = widest.max(indent(r) + w);
+fn reading_id() -> Id {
+    Id::unique("layer_name_reading")
+}
+
+/// How far a name `overflow` points too long has moved after `t` seconds under the pointer:
+/// nothing for [`SCROLL_DELAY`], then once to its end, where it stays. Returns the offset and how
+/// long until the next frame is wanted (`None`: it is at its end).
+fn read_along(overflow: f32, t: f64) -> (f32, Option<f64>) {
+    if t < SCROLL_DELAY {
+        return (0.0, Some(SCROLL_DELAY - t));
     }
-    widest + AROUND
+    let run = (f64::from(overflow) / SCROLL_SPEED).max(0.3);
+    let p = ((t - SCROLL_DELAY) / run).min(1.0) as f32;
+    (overflow * p * p * (3.0 - 2.0 * p), (p < 1.0).then_some(0.0))
+}
+
+/// `galley` (laid out in the placeholder colour) in `color`, fading out towards the edges of `area`
+/// it runs past, its left end at `x`. The fade is in the glyphs' own alpha, so it reads the same on
+/// every row background.
+fn faded(galley: &Arc<egui::Galley>, color: Color32, x: f32, area: Rect) -> Arc<egui::Galley> {
+    let (left, right) = (x < area.min.x - 0.5, x + galley.size().x > area.max.x + 0.5);
+    let mut g = (**galley).clone();
+    for placed in &mut g.rows {
+        let from = x + placed.pos.x;
+        for v in &mut Arc::make_mut(&mut placed.row).visuals.mesh.vertices {
+            let at = from + v.pos.x;
+            let mut a = 1.0_f32;
+            if left {
+                a = a.min((at - area.min.x) / NAME_FADE);
+            }
+            if right {
+                a = a.min((area.max.x - at) / NAME_FADE);
+            }
+            // A colour glyph (an emoji) keeps its own colour.
+            let own = if v.color == Color32::PLACEHOLDER { color } else { v.color };
+            v.color = own.gamma_multiply(a.clamp(0.0, 1.0));
+        }
+    }
+    Arc::new(g)
+}
+
+/// Paint a layer's name in `area`, on one line. One that fits sits at the row's start. One that
+/// doesn't shows its own start (a right-to-left name its right end) and fades at the cut; under a
+/// resting pointer (`reading`: for how long) it moves once to its other end. Returns whether it is
+/// cut.
+fn paint_row_name(ui: &Ui, area: Rect, rtl: bool, name: &str, color: Color32, reading: Option<f64>) -> bool {
+    let painter = ui.painter().with_clip_rect(ui.clip_rect().intersect(area));
+    let galley = crate::bidi::name_galley(&painter, name, name_font(), Color32::PLACEHOLDER, NAME_ROOM);
+    let size = galley.size();
+    let overflow = size.x - area.width();
+    let y = area.center().y - size.y / 2.0;
+    if overflow <= 0.5 {
+        let x = if rtl { area.max.x - size.x } else { area.min.x };
+        painter.galley(pos2(x, y), galley, color);
+        return false;
+    }
+    let offset = match reading {
+        Some(t) => {
+            let (offset, again) = read_along(overflow, t);
+            if let Some(wait) = again {
+                ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(wait));
+            }
+            offset
+        }
+        None => 0.0,
+    };
+    let from_right = galley.rows.first().is_some_and(|r| r.rtl_paragraph);
+    let x = if from_right { area.max.x - size.x + offset } else { area.min.x - offset };
+    painter.galley(pos2(x, y), faded(&galley, color, x, area), color);
+    true
+}
+
+/// The names of the layers above `id`, outermost first (none on the page itself).
+fn layer_path(doc: &Document, id: NodeId, page: NodeId) -> Option<String> {
+    let mut names: Vec<&str> = doc.ancestors(id).into_iter().filter(|a| *a != page).filter_map(|a| doc.node(a)).map(row_name).collect();
+    names.reverse();
+    (!names.is_empty()).then(|| names.join(" \u{203a} "))
+}
+
+/// The tooltip of a row whose name is cut or whose depth its indent no longer shows.
+fn name_tip(ui: &mut Ui, name: &str, path: Option<&str>) {
+    let t = Tokens::get(ui.ctx());
+    ui.label(egui::RichText::new(name).font(regular(12.0)));
+    if let Some(path) = path {
+        ui.label(egui::RichText::new(path).font(regular(11.0)).color(t.text_secondary));
+    }
 }
 
 /// The rows to list, uncached: the expanded tree, or the layers matching `filter` (lowercase).
@@ -1149,16 +1212,27 @@ fn rename_id(id: NodeId) -> Id {
     Id::unique(("rename", id))
 }
 
-/// Left edge of a row's contents (disclosure triangle) in the row's inner rect `rr`.
+/// Left edge of a row's contents (disclosure triangle) in the row's inner rect `rr`: indented by
+/// the depth up to [`INDENT_LEVELS`], by less in a panel too narrow to leave a name its room.
 fn row_x0(rr: Rect, depth: usize) -> f32 {
-    rr.min.x + LAYER_PAD + depth as f32 * LAYER_INDENT
+    let most = (rr.width() - LAYER_PAD - NAME_AT - NAME_KEEPS - 4.0).clamp(0.0, INDENT_LEVELS as f32 * LAYER_INDENT);
+    rr.min.x + LAYER_PAD + depth.min(INDENT_LEVELS) as f32 * most / INDENT_LEVELS as f32
+}
+
+/// The line beside a row nested deeper than its indent shows, joined to the rows like it above and
+/// below (`joins`).
+fn depth_guide(ui: &Ui, t: &Tokens, r: Rect, rr: Rect, x0: f32, joins: [bool; 2]) {
+    let x = crate::widgets::flip_x(crate::widgets::rtl(ui), rr, x0 - 4.0);
+    let top = if joins[0] { r.min.y - TREE_GAP } else { r.min.y + 6.0 };
+    let bottom = if joins[1] { r.max.y } else { r.max.y - 6.0 };
+    ui.painter().line_segment([pos2(x, top), pos2(x, bottom)], Stroke::new(1.0, t.icon_secondary.gamma_multiply(0.5)));
 }
 
 /// The name field of the row being renamed (row rect `r`): the new name once committed. The
 /// rename ends when the field lets go of the keyboard.
 fn rename_field(app: &mut FigApp, ui: &mut Ui, id: NodeId, depth: usize, name: &str, r: Rect) -> Option<String> {
     let rr = r.shrink2(vec2(8.0, 0.0));
-    let rect = Rect::from_min_max(pos2(row_x0(rr, depth) + NAME_AT - 4.0, r.min.y + 4.0), pos2(rr.max.x - 4.0, r.max.y - 4.0));
+    let rect = Rect::from_min_max(pos2(row_x0(rr, depth) + NAME_AT - 4.0, r.min.y + 2.0), pos2(rr.max.x - 4.0, r.max.y - 2.0));
     let rect = crate::widgets::flip_rect(crate::widgets::rtl(ui), rr, rect);
     let start = app.ui.rename.is_some_and(|x| x.start);
     let (out, open) = crate::widgets::rename_field(ui, rename_id(id), name, rect, regular(LAYER_FONT), start);
@@ -1395,31 +1469,6 @@ fn drop_layers(app: &mut FigApp, doc: &Document, rows: &[Row], moving: &[NodeId]
     app.run("layers.reparent", json!({"ids": ids, "parent": parent.id, "index": index}));
 }
 
-/// The eye and padlock's span on a row (`rr`, the row inset 8 pt from each side) wider than the view:
-/// its end stops 8 pt inside the view's edge, where it is on a row as wide as the view, but never so
-/// far in that the buttons cover the row's disclosure triangle, icon or name start (`name_x`,
-/// unmirrored). Returns that row span (what [`eye_lock`] places them at the end of) and the
-/// buttons' 48 pt: the eye and padlock are 20 pt each, 4 pt from the end and 2 pt apart.
-fn row_buttons(rr: Rect, view: Rect, name_x: f32, rtl: bool) -> (Rect, Rect) {
-    if rtl {
-        let name_start = rr.min.x + rr.max.x - name_x;
-        let end = Rect::from_min_max(pos2(rr.min.x.max((view.min.x + 8.0).min(name_start - 48.0)), rr.min.y), rr.max);
-        return (end, Rect::from_x_y_ranges(end.min.x..=(end.min.x + 48.0), rr.y_range()));
-    }
-    let end = Rect::from_min_max(rr.min, pos2(rr.max.x.min((view.max.x - 8.0).max(name_x + 48.0)), rr.max.y));
-    (end, Rect::from_x_y_ranges((end.max.x - 48.0)..=end.max.x, rr.y_range()))
-}
-
-/// Where a row's name is drawn: the view, less the eye and padlock's `buttons` while they show, so
-/// a long name is clipped before them instead of drawn under them.
-fn name_clip(view: Rect, buttons: Rect, buttons_shown: bool, rtl: bool) -> Rect {
-    match (buttons_shown, rtl) {
-        (false, _) => view,
-        (true, false) => Rect::from_x_y_ranges(view.min.x..=view.max.x.min(buttons.min.x), view.y_range()),
-        (true, true) => Rect::from_x_y_ranges(view.min.x.max(buttons.max.x)..=view.max.x, view.y_range()),
-    }
-}
-
 /// Whether row `r`'s layer shows as hidden and as locked: what a sweep in progress sets for the rows
 /// it took in, else the layer's own state. The row joins the sweep when the pointer is on it.
 fn swept_state(ui: &Ui, r: Rect, row: &Row, n: &reissbrett_doc::Node, sweep: &mut Option<Sweep>) -> (bool, bool) {
@@ -1548,6 +1597,20 @@ fn paint_row_bg(ui: &Ui, t: &Tokens, rr: Rect, state: [bool; 3], hovered: bool) 
     }
 }
 
+/// Swap in the open rows and the last revealed selection of the file `uid`: each open file keeps
+/// its own (layer ids repeat from file to file). Collapsed rows stay per page, ids being unique
+/// within a file.
+fn keep_per_file(app: &mut FigApp, uid: u64) {
+    if app.ui.layers_of == Some(uid) {
+        return;
+    }
+    if let Some(old) = app.ui.layers_of.replace(uid) {
+        let (expanded, seen) = app.ui.layers_kept.remove(&uid).unwrap_or_default();
+        let left = (std::mem::replace(&mut app.ui.expanded, expanded), std::mem::replace(&mut app.ui.layers_seen_sel, seen));
+        app.ui.layers_kept.insert(old, left);
+    }
+}
+
 /// Draw the layer tree with search, cached rows, reveal-selection expansion and scrolling,
 /// rename/Tab navigation, selection and drag/drop, sweep toggles and Dev Mode restrictions.
 fn layers(app: &mut FigApp, ui: &mut Ui) {
@@ -1580,15 +1643,13 @@ fn layers(app: &mut FigApp, ui: &mut Ui) {
     let page = ds.page;
     let sel = ds.selection.clone();
     let hover = ds.hover;
+    let uid = ds.uid;
+    keep_per_file(app, uid);
     // Reveal a new selection: expand its ancestors and scroll its row into view, once, so
     // "Collapse layers" and manual collapsing stick.
     let reveal = reveal_selection(app, &doc, page, &sel);
     let filter = app.ui.layer_filter.trim().to_lowercase();
     let rows = rows_for(ui, &doc, page, &app.ui.expanded, &filter);
-    // The rows are as wide as the panel, or as the widest name needs: the list then scrolls
-    // sideways too, so long and deeply nested names read in full without widening the sidebar,
-    // as the reference app's Layers panel does with its horizontal scrollbar (#1904).
-    let row_w = w.max(list_width(ui));
     let mut scroll_to = if reveal { sel.first().and_then(|s| rows.iter().position(|r| r.id == *s)) } else { None };
     // A rename in progress ends when its layer isn't listed any more; Tab / Shift+Tab commit it and
     // go on to the next / previous row.
@@ -1629,23 +1690,29 @@ fn layers(app: &mut FigApp, ui: &mut Ui) {
     // A layer can't go into itself or its own descendants.
     let blocked = |id: NodeId| moving.contains(&id) || doc.ancestors(id).iter().any(|a| moving.contains(a));
     let mut drop: Option<(NodeId, i8)> = None;
+    // The row under a resting pointer, whose cut name moves along.
+    let now = ui.input(|i| i.time);
+    let resting = ui.input(|i| !i.pointer.any_down()) && dragging.is_none() && !renaming;
+    let still = crate::motion::reduced(ui.ctx());
+    let was_reading: Option<Reading> = ui.data(|d| d.get_temp(reading_id()));
+    let mut reading: Option<Reading> = None;
     // The drag is over a row that takes no drop: the not-allowed cursor shows.
     let mut refused = false;
     // Only the rows in view are laid out and drawn; the rest is empty scroll space.
-    // A mirrored list starts scrolled to its right end, where its rows start (#1904's wide rows);
-    // its own scroll state, so switching the UI language doesn't leave it at the left end.
-    egui::ScrollArea::both().id_salt(("layer_list", rtl)).auto_shrink([false, false]).stick_to_right(rtl).show_viewport(ui, |ui, viewport| {
-        ui.spacing_mut().item_spacing.y = LAYER_GAP;
-        let pitch = LAYER_ROW + LAYER_GAP;
+    // Up and down only (a long name is cut in its row), with its own scroll position per file and
+    // page.
+    egui::ScrollArea::vertical().id_salt(("layer_list", uid, page)).auto_shrink([false, false]).show_viewport(ui, |ui, viewport| {
+        ui.spacing_mut().item_spacing.y = TREE_GAP;
+        let pitch = TREE_ROW + TREE_GAP;
         let top = ui.max_rect().top();
         let left = ui.max_rect().left();
         let total = rows.len() as f32 * pitch;
-        let row_w = row_w.max(viewport.width());
+        let row_w = w.max(viewport.width());
         ui.set_height(total.max(viewport.height()));
         ui.set_width(row_w);
         if let Some(i) = scroll_to {
-            // The row at the width in view: revealing a layer scrolls up or down, not sideways.
-            ui.scroll_to_rect(Rect::from_min_size(pos2(left + viewport.min.x, top + i as f32 * pitch), vec2(viewport.width(), LAYER_ROW)), None);
+            // Only as far as it takes: a row in view stays where it is.
+            ui.scroll_to_rect(Rect::from_min_size(pos2(left, top + i as f32 * pitch), vec2(row_w, TREE_ROW)), None);
         }
         if rows.is_empty() {
             ui.add_space(8.0);
@@ -1670,7 +1737,7 @@ fn layers(app: &mut FigApp, ui: &mut Ui) {
         let ui = &mut band_ui;
         for (i, row) in rows.iter().enumerate().take(last).skip(first) {
             let Some(n) = doc.node(row.id) else { continue };
-            let (r, resp) = ui.allocate_exact_size(vec2(row_w, LAYER_ROW), Sense::click_and_drag());
+            let (r, resp) = ui.allocate_exact_size(vec2(row_w, TREE_ROW), Sense::click_and_drag());
             let selected = selected_ids.contains(&row.id);
             a11y::layer_row(&mut app.ui.nav, &resp);
             if sel.last() == Some(&row.id) {
@@ -1687,7 +1754,7 @@ fn layers(app: &mut FigApp, ui: &mut Ui) {
             a11y::tree_item(&resp, if n.name.is_empty() { tr(n.kind.label()) } else { &n.name }, &info);
             let is_comp = is_component(&n.kind);
             let rr = r.shrink2(vec2(8.0, 0.0));
-            let bg = hierarchy_bg(&roots, i - roots_start, rr, pitch - LAYER_ROW);
+            let bg = hierarchy_bg(&roots, i - roots_start, rr, pitch - TREE_ROW);
             let in_selected = !selected && bg.is_some();
             if let Some((rect, corners)) = bg {
                 // Inside a selected component, variant set or instance the rows take its tint.
@@ -1702,6 +1769,10 @@ fn layers(app: &mut FigApp, ui: &mut Ui) {
                 hovered_row = Some(row.id);
             }
             let x0 = row_x0(rr, row.depth);
+            if row.depth > INDENT_LEVELS {
+                let deep = |j: Option<usize>| j.and_then(|j| rows.get(j)).is_some_and(|r| r.depth > INDENT_LEVELS);
+                depth_guide(ui, &t, r, rr, x0, [deep(i.checked_sub(1)), deep(Some(i + 1))]);
+            }
             // Expand triangle.
             let fx = |x: f32| crate::widgets::flip_x(rtl, rr, x);
             if row.has_kids {
@@ -1724,7 +1795,6 @@ fn layers(app: &mut FigApp, ui: &mut Ui) {
             let icon_rect = Rect::from_center_size(pos2(fx(x0 + ICON_AT + LAYER_ICON / 2.0), r.center().y), vec2(LAYER_ICON, LAYER_ICON));
             icons::paint(ui.painter(), icon_rect, icon, icon_col);
             let name_x = x0 + NAME_AT;
-            let (buttons_end, buttons) = row_buttons(rr, ui.clip_rect(), name_x, rtl);
             let toggles = swept_state(ui, r, row, n, &mut sweep);
             if app.ui.rename.is_some_and(|rn| rn.id == row.id) {
                 if let Some(new) = rename_field(app, ui, row.id, row.depth, &n.name, r) {
@@ -1732,21 +1802,31 @@ fn layers(app: &mut FigApp, ui: &mut Ui) {
                 }
             } else {
                 let col = row_color(&t, is_comp, shown, t.text, t.text_tertiary);
-                let font = name_font();
-                let name = row_name(n).to_string();
-                // Room before the lock and eye buttons (the row is wide enough for the whole
-                // name, up to `NAME_ROOM`: a row widened by a deeper name gives no more).
-                let max_w = (rr.max.x - 56.0 - name_x).clamp(20.0, NAME_ROOM);
+                let name = row_name(n);
+                // Up to the lock and eye buttons while they show: the name's start never moves.
                 let buttons_shown = (over && !dev) || toggles.0 || toggles.1 || row.locked_above;
-                let clip = name_clip(ui.clip_rect(), buttons, buttons_shown, rtl);
-                // A name the row is too narrow for is cut short: the row keeps its columns, and the
-                // whole name is in the tooltip (and is the row's accessible name).
-                if over && !name_fits(ui, &name, &font, max_w) {
-                    resp.clone().on_hover_text(&name);
+                let end = rr.max.x - if buttons_shown { 48.0 } else { 4.0 };
+                let area = Rect::from_x_y_ranges(name_x..=end.max(name_x + 1.0), r.y_range());
+                let area = crate::widgets::flip_rect(rtl, rr, area);
+                let on_name = over && resting && ui.input(|i| i.pointer.hover_pos()).is_some_and(|p| area.x_range().contains(p.x));
+                if on_name {
+                    let since = was_reading.filter(|w| w.id == row.id).map_or(now, |w| w.since);
+                    reading = Some(Reading { id: row.id, since });
                 }
-                crate::bidi::paint_name_from(&ui.painter().with_clip_rect(clip), pos2(fx(name_x), r.center().y), rtl, &name, font, col, max_w);
+                // With reduced motion nothing moves: the whole name is in the tooltip at once.
+                let t_read = reading.filter(|x| x.id == row.id && !still).map(|x| now - x.since);
+                let cut = paint_row_name(ui, area, rtl, name, col, t_read);
+                if cut || row.depth > INDENT_LEVELS {
+                    let path = layer_path(&doc, row.id, page);
+                    let tip = |ui: &mut Ui| name_tip(ui, name, path.as_deref());
+                    if (resp.has_focus() && app.ui.nav.keyboard) || (on_name && still) {
+                        resp.show_tooltip_ui(tip);
+                    } else if on_name {
+                        resp.clone().on_hover_ui(tip);
+                    }
+                }
             }
-            let (v, l) = eye_lock(ui, &t, [r, buttons_end], row, n, toggles, over && !dev, dev, &mut sweep);
+            let (v, l) = eye_lock(ui, &t, [r, rr], row, n, toggles, over && !dev, dev, &mut sweep);
             vis = v.or(vis);
             lock = l.or(lock);
             if resp.clicked() {
@@ -1780,8 +1860,7 @@ fn layers(app: &mut FigApp, ui: &mut Ui) {
             if resp.drag_started() && !crate::menus::dev_mode_refuses(app, "node.reparent") {
                 ui.data_mut(|d| d.insert_temp(drag_id, row.id));
             }
-            // In the row and in the list's view: a wide row runs on under the canvas (#1904), and a
-            // drag released there lands nowhere.
+            // In the row and in the list's view.
             let clip = ui.clip_rect();
             let over = dragging.is_some() && ui.input(|i| i.pointer.hover_pos()).is_some_and(|p| r.contains(p) && clip.contains(p));
             // What is inside the dragged layers, and inside an instance, takes no drop.
@@ -1808,7 +1887,7 @@ fn layers(app: &mut FigApp, ui: &mut Ui) {
         if let Some((i, id, depth)) = rename_row.filter(|(i, ..)| !(first..last).contains(i))
             && let Some(n) = doc.node(id)
         {
-            let r = Rect::from_min_size(pos2(band.min.x, top + i as f32 * pitch), vec2(row_w, LAYER_ROW));
+            let r = Rect::from_min_size(pos2(band.min.x, top + i as f32 * pitch), vec2(row_w, TREE_ROW));
             if let Some(new) = rename_field(app, ui, id, depth, &n.name, r) {
                 rename_done = Some((id, new));
             }
@@ -1819,6 +1898,12 @@ fn layers(app: &mut FigApp, ui: &mut Ui) {
         if rest.height() > 0.0 && ui.interact(rest, Id::unique("layers_empty_space"), Sense::CLICK).clicked() {
             app.run("select.none", json!({}));
         }
+    });
+    ui.data_mut(|d| match reading {
+        Some(x) => {
+            d.insert_temp(reading_id(), x);
+        }
+        None => d.remove::<Reading>(reading_id()),
     });
     // The dragged layers' name follows the pointer.
     if let (Some(dg), Some(p)) = (dragging, ui.input(|i| i.pointer.hover_pos())) {
@@ -1879,5 +1964,4 @@ fn layers(app: &mut FigApp, ui: &mut Ui) {
     if let Some((id, m)) = clicked {
         select_clicked(app, &rows, &sel, id, m);
     }
-    let _ = Color32::TRANSPARENT;
 }

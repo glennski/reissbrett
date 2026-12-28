@@ -63,6 +63,12 @@
 - `file.rename` refuses a blank title and returns the title. RSB-37
 
 - **File ▸ Open recent** stays available while you are signed in to a server account, so files on this computer can still be opened without being uploaded (RSB-33).
+- The layer list is built for deep and large files: 28 pt rows, 16 pt type icons (auto layout rows
+  and stacks, frames, text and main components each have their own), and indentation that stops after
+  three levels with a guide line beside deeper layers. A name that doesn't fit fades out; resting the
+  pointer on it scrolls that name once, or shows it in full with its path under reduced motion and on
+  keyboard focus. The list no longer scrolls sideways, and each open file keeps its own open layers.
+  (RSB-72)
 
 ### Fixed
 - The plugin guide named the wrong module to import host functions from (`figcraft` is right) and

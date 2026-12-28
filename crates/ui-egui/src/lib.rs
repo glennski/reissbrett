@@ -249,6 +249,8 @@ mod layers_keys_tests;
 #[cfg(test)]
 mod layers_rename_tests;
 #[cfg(test)]
+mod layers_tree_tests;
+#[cfg(test)]
 mod layers_wide_names_tests;
 #[cfg(test)]
 mod layout_settings_tests;
@@ -745,6 +747,10 @@ pub struct UiState {
     /// layer row or a press on the canvas).
     pub pages_focus: Option<u64>,
     pub layers_seen_sel: Vec<NodeId>,
+    /// The file [`Self::expanded`] and [`Self::layers_seen_sel`] belong to, and what every other
+    /// file's layers panel was left at.
+    pub(crate) layers_of: Option<u64>,
+    pub(crate) layers_kept: std::collections::BTreeMap<u64, (BTreeSet<NodeId>, Vec<NodeId>)>,
     pub dark: bool,
     pub follow_system: bool,
     pub tool_flyout: Option<&'static str>,
@@ -976,6 +982,8 @@ impl Default for UiState {
             layers_focus: false,
             pages_focus: None,
             layers_seen_sel: Vec::new(),
+            layers_of: None,
+            layers_kept: Default::default(),
             dark: false,
             follow_system: false,
             tool_flyout: None,

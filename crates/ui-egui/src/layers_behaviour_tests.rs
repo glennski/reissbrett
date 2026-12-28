@@ -1035,11 +1035,11 @@ fn row_left(u: &mut Ui, id: NodeId) -> f32 {
     panic!("the row has a left edge");
 }
 
-/// The centre of `id`'s icon, a top-level row: 8 (margin) + 12 (the disclosure slot) + 20 + 8
-/// (the icon's half) points right of the row's left edge.
+/// The centre of `id`'s icon, a top-level row: 8 (margin) + 8 (the row's padding) + 12 (the
+/// disclosure slot) + 4 (gap) + 8 (the icon's half) points right of the row's left edge.
 fn icon_of(u: &mut Ui, id: NodeId) -> Pos2 {
     let left = row_left(u, id);
-    Pos2::new(left + 48.0, u.row_at(id).y)
+    Pos2::new(left + 40.0, u.row_at(id).y)
 }
 
 /// Measured in Figma's web app, 2026-11-12: a double-click on a layer's icon zooms the canvas to
