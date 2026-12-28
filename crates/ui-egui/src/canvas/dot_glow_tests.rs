@@ -47,63 +47,73 @@ fn discs(out: &egui::FullOutput) -> Vec<Pos2> {
     found
 }
 
+/// One frame on a screen with `ppp` pixels per point.
+fn frame(u: &mut Ui, ppp: f32, events: Vec<Event>) -> egui::FullOutput {
+    let mut raw = egui::RawInput { events, ..Default::default() };
+    raw.viewports.entry(egui::ViewportId::ROOT).or_default().native_pixels_per_point = Some(ppp);
+    u.frame_raw(raw)
+}
+
 /// A design file with a rectangle on it, rendered once.
-fn canvas() -> (Ui, egui::Rect) {
+fn canvas(ppp: f32) -> (Ui, egui::Rect) {
     let mut s = Session::new();
-    let frame = s.execute("frame.create", &json!({"x": 0, "y": 0, "width": 96, "height": 96, "name": "Cover"})).unwrap();
-    let frame = NodeId(frame["id"].as_u64().unwrap());
+    let made = s.execute("frame.create", &json!({"x": 0, "y": 0, "width": 96, "height": 96, "name": "Cover"})).unwrap();
+    let id = NodeId(made["id"].as_u64().unwrap());
     s.execute("select.set", &json!({"ids": []})).unwrap();
     let mut u = Ui::new(s);
     u.app.session.execute("view.zoom100", &Value::Null).unwrap();
-    settle(&mut u);
-    let b = u.app.session.doc().unwrap().world_bounds(frame).unwrap();
+    settle(&mut u, ppp);
+    let b = u.app.session.doc().unwrap().world_bounds(id).unwrap();
     let cover = egui::Rect::from_two_pos(u.app.to_screen(b.x0, b.y0), u.app.to_screen(b.x1, b.y1));
     (u, cover)
 }
 
-fn settle(u: &mut Ui) {
+fn settle(u: &mut Ui, ppp: f32) {
     for _ in 0..200 {
-        u.frame(vec![]);
-        let zoom = u.app.session.ds().unwrap().view.zoom;
-        if u.app.canvas.tex_view.as_ref().is_some_and(|v| v.scale == zoom) && !u.app.canvas.tex_coarse {
+        frame(u, ppp, vec![]);
+        let scale = u.app.session.ds().unwrap().view.zoom * f64::from(ppp);
+        if u.app.canvas.tex_view.as_ref().is_some_and(|v| v.scale == scale) && !u.app.canvas.tex_coarse {
             break;
         }
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
     for _ in 0..3 {
-        u.frame(vec![]);
+        frame(u, ppp, vec![]);
     }
 }
 
 #[test]
 fn only_bare_dots_near_the_pointer_are_lit_and_nothing_is_rendered_again() {
-    let (mut u, cover) = canvas();
-    let at = cover.right_bottom() + vec2(10.0, 10.0);
-    u.frame(vec![Event::PointerMoved(at - vec2(5.0, 0.0))]);
-    let seq = u.app.canvas.tex_seq;
-    let lit = discs(&u.frame_output(vec![Event::PointerMoved(at)]));
-    assert!(lit.len() > 20, "dots light up: {}", lit.len());
-    assert!(lit.iter().all(|p| p.distance(at) < RADIUS + 1.0), "within the radius only");
-    assert!(lit.iter().all(|p| !cover.shrink(2.0).contains(*p)), "no dot under the layer: {cover:?}");
-    assert_eq!(u.app.canvas.tex_seq, seq, "the canvas was not rendered again");
-    // Resting: it goes out, and then no frame is asked for by it.
-    for _ in 0..25 {
-        u.frame(vec![]);
+    for ppp in [1.0, 2.0] {
+        let (mut u, cover) = canvas(ppp);
+        let at = cover.right_bottom() + vec2(10.0, 10.0);
+        frame(&mut u, ppp, vec![Event::PointerMoved(at - vec2(5.0, 0.0))]);
+        let seq = u.app.canvas.tex_seq;
+        let lit = discs(&frame(&mut u, ppp, vec![Event::PointerMoved(at)]));
+        assert!(lit.len() > 20, "{ppp}x: dots light up: {}", lit.len());
+        assert!(lit.iter().all(|p| p.distance(at) < RADIUS + 1.0), "{ppp}x: within the radius only");
+        assert!(lit.iter().all(|p| !cover.shrink(2.0).contains(*p)), "{ppp}x: no dot under the layer: {cover:?}");
+        assert_eq!(u.app.canvas.tex_seq, seq, "{ppp}x: the canvas was not rendered again");
+        // Resting: it goes out, and then no frame is asked for by it.
+        for _ in 0..25 {
+            frame(&mut u, ppp, vec![]);
+        }
+        assert!(discs(&frame(&mut u, ppp, vec![])).is_empty(), "{ppp}x: faded");
+        assert!(u.app.canvas.glow.moved.is_none());
+        // Over the panel on the left there is nothing.
+        let left = u.app.canvas.rect.min.x;
+        frame(&mut u, ppp, vec![Event::PointerMoved(pos2(left - 30.0, at.y))]);
+        assert!(discs(&frame(&mut u, ppp, vec![Event::PointerMoved(pos2(left - 40.0, at.y))])).is_empty());
     }
-    assert!(discs(&u.frame_output(vec![])).is_empty(), "faded");
-    assert!(u.app.canvas.glow.moved.is_none());
-    // Over the panel on the left there is nothing.
-    u.frame(vec![Event::PointerMoved(pos2(u.app.canvas.rect.min.x - 30.0, at.y))]);
-    assert!(discs(&u.frame_output(vec![Event::PointerMoved(pos2(u.app.canvas.rect.min.x - 40.0, at.y))])).is_empty());
 }
 
 #[test]
 fn reduced_motion_the_preference_and_the_grid_off_keep_it_dark() {
     for command in ["pref.reduceMotion", "pref.dotHighlight", "pref.canvasDots"] {
-        let (mut u, cover) = canvas();
+        let (mut u, cover) = canvas(1.0);
         let on = command == "pref.reduceMotion";
         u.app.session.execute(command, &json!({"on": on})).unwrap();
-        settle(&mut u);
+        settle(&mut u, 1.0);
         let at = cover.right_bottom() + vec2(10.0, 10.0);
         u.frame(vec![Event::PointerMoved(at - vec2(5.0, 0.0))]);
         assert!(discs(&u.frame_output(vec![Event::PointerMoved(at)])).is_empty(), "{command}");
