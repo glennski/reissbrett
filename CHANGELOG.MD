@@ -69,6 +69,9 @@
   pointer on it scrolls that name once, or shows it in full with its path under reduced motion and on
   keyboard focus. The list no longer scrolls sideways, and each open file keeps its own open layers.
   (RSB-72)
+- Dialogs are modal: the window behind them is dimmed and takes no clicks or keys, the keyboard stays
+  inside, and Escape closes them. Find and replace, the variables, fonts, missing fonts, keyboard
+  shortcuts, import report and plugin windows stay open beside the work. (RSB-38)
 
 ### Fixed
 - The plugin guide named the wrong module to import host functions from (`figcraft` is right) and

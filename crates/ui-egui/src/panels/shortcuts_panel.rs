@@ -642,7 +642,7 @@ fn import_dialog(app: &mut FigApp, ctx: &Context) {
     let id = Id::unique("shortcuts_import");
     let width = (ctx.content_rect().width() - 96.0).clamp(240.0, 420.0);
     let mut open = true;
-    let window = crate::dialogs::window(title, ctx).id(id).show_dialog(ctx, title, &mut open, |ui| {
+    let window = crate::dialogs::window(title, ctx).id(id).show_tool(ctx, title, &mut open, |ui| {
         ui.set_width(width);
         ui.label(egui::RichText::new(i18n::trn("{n} shortcuts loaded", report.applied, &[])).font(semibold(14.0)).color(t.text));
         ui.add_space(6.0);

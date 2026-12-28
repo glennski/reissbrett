@@ -165,9 +165,9 @@ pub(crate) fn handle_input(
         save.run(app);
     }
     // Text fields in panels own the keyboard (also the key that ends their editing), except for
-    // the save shortcuts.
+    // the save shortcuts, and so does a modal dialog.
     // The IME is observed once at the end of the pass; `FigApp::frame` marks this editor idle there.
-    if typing || crate::a11y::field_focused(ctx) || app.ui.palette.is_some() || field_save.is_some() {
+    if typing || crate::a11y::field_focused(ctx) || app.ui.palette.is_some() || crate::dialogs::modal_up(ctx) || field_save.is_some() {
         if app.ui.palette.is_none()
             && let Some(save) = field_save
         {

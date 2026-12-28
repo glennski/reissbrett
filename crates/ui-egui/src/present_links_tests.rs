@@ -427,6 +427,8 @@ fn the_prototype_takes_no_clicks_while_the_notice_shows() {
     crate::live_tests::text_center(&shapes, "Open link");
     u.key(egui::pos2(700.0, 450.0), egui::Key::Escape);
     assert!(notice(&u).is_null());
+    // The dialog is gone from the next frame on, and the pointer is the prototype's again.
+    u.frames(1, Vec::new);
     u.button(at, true);
     u.button(at, false);
     u.frames(5, Vec::new);

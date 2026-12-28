@@ -24,7 +24,7 @@ tied to the egui panel that hosted them.
 | Top bar | `tabs.rs`, `topbar.rs` | Home, the tabs and the global actions, over a fade of the shell's colour. |
 | Panels | `shell/panel.rs` | `Panel` (accessibility region, name, body) is what is shown; `side` and `pane` are the containers; `column` is a clipped child `Ui`; `resize_edge` sizes a panel. |
 | Surfaces | `surface.rs` | The glass materials (`Panel`, `Toolbar`, `Dialog`): blurred canvas and tint, or the tint opaque without a blurred image. |
-| Overlays | `popover.rs`, `panels/right/menu.rs`, `dialogs.rs` | Anchored panels (`Popover`), menus (`menu_popup`, `context_popup`), dialogs (`DialogExt::show_dialog`); blocking questions use `egui::Modal`. How they come and go is `motion.rs`, below. |
+| Overlays | `popover.rs`, `panels/right/menu.rs`, `dialogs.rs` | Anchored panels (`Popover`), menus (`menu_popup`, `context_popup`), modal dialogs (`DialogExt::show_dialog`) and tool windows (`DialogExt::show_tool`); questions asked in the middle of another action use `egui::Modal`. How they come and go is `motion.rs`, below. |
 
 ## The floating workspace
 
@@ -53,8 +53,11 @@ is centred in that area, 20 pt above the window's bottom edge.
 Drawing order is also the order of the keyboard: top bar, rail, start-side panel, end-side panel,
 timeline, canvas, toolbar. All of these are on egui's background layer and do not overlap, so a press reaches
 exactly one. Above them, by `egui::Order`: dialogs are `Middle` (egui windows), menus and popovers
-`Foreground`, tooltips `Tooltip`. `egui::Modal` blocks everything under it; dialog windows do not
-block the canvas, as before (several of them are tools used beside it).
+`Foreground`, tooltips `Tooltip`. `egui::Modal` and `show_dialog` block everything under them: the
+pointer, the keyboard's focus and the editor's shortcuts (`dialogs::modal_up`), with Escape closing.
+`show_tool` blocks nothing, for windows used beside the canvas (find and replace, variables, fonts,
+keyboard shortcuts, the import report, plugin windows). Windows drawn without these helpers (Preferences, Local
+variables, Check designs, the branch review, Compare changes) block nothing either.
 
 A panel that is drawn before the canvas lays its glass over what the canvas published in the
 previous frame (`canvas::publish_frost`); a surface drawn after it gets the current one. The image

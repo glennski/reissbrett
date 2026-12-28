@@ -779,6 +779,8 @@ fn window_buttons(app: &mut FigApp, ui: &mut Ui, bar: Rect) -> f32 {
             }
         }
     }
+    let all = Rect::from_min_max(pos2(bar.max.x - W * 3.0, bar.min.y), bar.max);
+    ui.ctx().data_mut(|d| d.insert_temp(crate::dialogs::window_buttons_id(), all));
     W * 3.0
 }
 
