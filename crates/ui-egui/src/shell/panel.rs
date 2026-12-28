@@ -74,7 +74,6 @@ pub(crate) struct Coming {
 /// painted first and its corners are cut after the contents, which egui can only clip square. It
 /// slides and fades in as `coming` says, and is shown leaving once it isn't drawn. Returns the
 /// surface.
-#[expect(clippy::too_many_arguments, reason = "a pane is its place, its surroundings and its contents")]
 pub(crate) fn pane(
     app: &mut FigApp,
     ui: &mut Ui,
@@ -110,7 +109,6 @@ pub(crate) fn pane(
 
 /// A side panel in its column: inset from the window's edges and the top, not on the side facing
 /// the canvas, which starts at the surface's edge. `presence`: how far it is in coming.
-#[expect(clippy::too_many_arguments, reason = "a panel is its place, its surroundings and its contents")]
 pub(crate) fn side(
     app: &mut FigApp,
     ui: &mut Ui,

@@ -357,17 +357,7 @@ pub fn show(app: &mut FigApp, ctx: &egui::Context) {
             }
         }
     }
-    // The connectors' far ends: dragged onto another layer, the link moves there.
-    for (id, target, from, at) in ends {
-        if let Some(r) = dot(ctx, canvas, id, Id::unique(("context_link_end", id, target)), at, Sense::drag()) {
-            if r.hovered() {
-                ctx.set_cursor_icon(CursorIcon::Grab);
-            }
-            if r.drag_started() {
-                app.ui.context.link = Some(LinkDrag { id, replace: Some(target), from });
-            }
-        }
-    }
+    drag_ends(app, ctx, canvas, ends);
     app.ui.context.drag = drag;
     app.ui.context.resize = resize;
     let drop = ctx.layer_painter(egui::LayerId::new(Order::Foreground, Id::unique("context_link_drag"))).with_clip_rect(canvas);
@@ -390,18 +380,40 @@ pub fn show(app: &mut FigApp, ctx: &egui::Context) {
             }
         }
     }
+    if let Some(asked) = asked {
+        run(app, ctx, asked);
+    }
+}
+
+/// The connectors' far ends (entry, its layer, the line's start, the end): dragged onto another
+/// layer, the link moves there.
+fn drag_ends(app: &mut FigApp, ctx: &egui::Context, canvas: Rect, ends: Vec<(u64, NodeId, Pos2, Pos2)>) {
+    for (id, target, from, at) in ends {
+        if let Some(r) = dot(ctx, canvas, id, Id::unique(("context_link_end", id, target)), at, Sense::drag()) {
+            if r.hovered() {
+                ctx.set_cursor_icon(CursorIcon::Grab);
+            }
+            if r.drag_started() {
+                app.ui.context.link = Some(LinkDrag { id, replace: Some(target), from });
+            }
+        }
+    }
+}
+
+/// Run what a card was asked to do.
+fn run(app: &mut FigApp, ctx: &egui::Context, asked: Act) {
     match asked {
-        Some(Act::Edit(id, size)) => context_panel::edit(app, id, if fits_editor(size) { Host::Card } else { Host::Popup }, true),
-        Some(Act::Done) => context_panel::close_editor(app, ctx),
-        Some(Act::Move(id, to)) => {
+        Act::Edit(id, size) => context_panel::edit(app, id, if fits_editor(size) { Host::Card } else { Host::Popup }, true),
+        Act::Done => context_panel::close_editor(app, ctx),
+        Act::Move(id, to) => {
             let p = app.to_page(to);
             app.run("context.move", json!({"id": id, "x": p.x, "y": p.y}));
         }
-        Some(Act::Resize(id, size)) => {
+        Act::Resize(id, size) => {
             app.run("context.resize", json!({"id": id, "width": size.x.round(), "height": size.y.round()}));
         }
-        Some(Act::Link(id, target)) => bind(app, id, target, json!({"id": id, "target": target, "add": true})),
-        Some(Act::Unlink(id, target)) => {
+        Act::Link(id, target) => bind(app, id, target, json!({"id": id, "target": target, "add": true})),
+        Act::Unlink(id, target) => {
             let n = list_name(app, id);
             let mut params = json!({"id": id});
             if let Some(target) = target {
@@ -411,19 +423,18 @@ pub fn show(app: &mut FigApp, ctx: &egui::Context) {
                 app.toast(trf("{name} is no longer linked and stays on the canvas", &[("name", &n)]));
             }
         }
-        Some(Act::ToRail(id)) => {
+        Act::ToRail(id) => {
             let n = list_name(app, id);
             if app.run("context.toRail", json!({"id": id})).is_some() {
                 app.toast(trf("{name} is no longer on the canvas", &[("name", &n)]));
             }
         }
-        Some(Act::Delete(id)) => {
+        Act::Delete(id) => {
             let n = list_name(app, id);
             if app.run("context.remove", json!({"id": id})).is_some() {
                 app.toast(trf("Deleted {name}", &[("name", &n)]));
             }
         }
-        None => {}
     }
 }
 

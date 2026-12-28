@@ -120,7 +120,7 @@ fn lit_dots(
             if color.a < 0.05 {
                 continue;
             }
-            let (px, py) = reissbrett_render::dot_pixel(&image, dots, i, j);
+            let (px, py) = reissbrett_render::dot_pixel(image, dots, i, j);
             let p = Point::new(image.origin.0 + (px as f64 + 0.5) / image.scale, image.origin.1 + (py as f64 + 0.5) / image.scale);
             // The middle of the disc: the dot's own point to the pixel.
             let center = app.to_screen(p.x, p.y);

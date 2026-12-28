@@ -147,6 +147,8 @@ fn state_json(family: &str, state: &Download) -> Value {
 
 /// Delete the installed files of a family that no longer match their checksum: the store takes a
 /// file that is there for installed, so a damaged one would never be fetched again.
+// The app's own font store, not a path anyone names: the automation roots don't apply.
+#[allow(clippy::disallowed_methods)]
 fn drop_damaged(store: &FontStore, source: &str, family: &str) {
     let Some(have) = store.installed_family(source, family) else { return };
     for f in &have.files {

@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use egui::{Align2, Color32, CornerRadius, Id, Rect, Sense, Stroke, Ui, Vec2, pos2, vec2};
+use egui::{Align2, Color32, CornerRadius, Id, Pos2, Rect, Sense, Stroke, Ui, Vec2, pos2, vec2};
 use reissbrett_doc::{Document, NodeId, NodeKind};
 use reissbrett_engine::live::BranchList;
 use serde_json::json;
@@ -1611,6 +1611,44 @@ fn keep_per_file(app: &mut FigApp, uid: u64) {
     }
 }
 
+/// A row double-clicked: on its icon it zooms to the layer and renames nothing (measured in Figma's
+/// web app, 2026-11-12), elsewhere on the row it renames. Whether it zoomed.
+fn double_clicked(app: &mut FigApp, resp: &egui::Response, icon: Rect, sel: &[NodeId], id: NodeId) -> bool {
+    if resp.interact_pointer_pos().is_some_and(|p| icon.contains(p)) {
+        if sel != [id] {
+            app.run("select.set", json!({"ids": [id]}));
+        }
+        app.run("view.zoomSelection", json!({}));
+        // The layer is the anchor of the next Shift-click's range.
+        app.ui.layer_anchor = Some(id);
+        return true;
+    }
+    if !crate::menus::dev_mode_refuses(app, "object.rename") {
+        app.ui.rename = Some(Rename { id, start: true });
+    }
+    false
+}
+
+/// The triangle that opens and closes a row, centred `at`. When clicked: whether with Alt, which
+/// takes everything below along.
+fn disclosure(ui: &mut Ui, t: &Tokens, at: Pos2, id: NodeId, open: bool, rtl: bool) -> Option<bool> {
+    let tri = Rect::from_center_size(at, vec2(14.0, 14.0));
+    let resp = ui.interact(tri, ui.scope_id().with(("tri", id)), Sense::click());
+    a11y::button(&resp, if open { tr("Collapse") } else { tr("Expand") });
+    icons::paint(ui.painter(), tri.shrink(1.0), crate::widgets::disclosure_icon(open, rtl), t.icon_secondary);
+    resp.clicked().then(|| ui.input(|i| i.modifiers.alt))
+}
+
+/// What the list says when it has no rows.
+fn empty_hint(ui: &mut Ui, t: &Tokens, unfiltered: bool) {
+    ui.add_space(8.0);
+    ui.horizontal(|ui| {
+        ui.add_space(16.0);
+        let hint = if unfiltered { tr("Add a frame (F) or a shape (R) to get started") } else { tr("No matching layers") };
+        ui.add(egui::Label::new(egui::RichText::new(hint).font(regular(11.0)).color(t.text_secondary)).wrap());
+    });
+}
+
 /// Draw the layer tree with search, cached rows, reveal-selection expansion and scrolling,
 /// rename/Tab navigation, selection and drag/drop, sweep toggles and Dev Mode restrictions.
 fn layers(app: &mut FigApp, ui: &mut Ui) {
@@ -1715,12 +1753,7 @@ fn layers(app: &mut FigApp, ui: &mut Ui) {
             ui.scroll_to_rect(Rect::from_min_size(pos2(left, top + i as f32 * pitch), vec2(row_w, TREE_ROW)), None);
         }
         if rows.is_empty() {
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                ui.add_space(16.0);
-                let hint = if filter.is_empty() { tr("Add a frame (F) or a shape (R) to get started") } else { tr("No matching layers") };
-                ui.add(egui::Label::new(egui::RichText::new(hint).font(regular(11.0)).color(t.text_secondary)).wrap());
-            });
+            empty_hint(ui, &t, filter.is_empty());
         }
         drag_autoscroll(ui, dragging.is_some());
         let first = ((viewport.min.y / pitch).floor().max(0.0) as usize).min(rows.len());
@@ -1776,17 +1809,11 @@ fn layers(app: &mut FigApp, ui: &mut Ui) {
             // Expand triangle.
             let fx = |x: f32| crate::widgets::flip_x(rtl, rr, x);
             if row.has_kids {
-                let tri = Rect::from_center_size(pos2(fx(x0 + 6.0), r.center().y), vec2(14.0, 14.0));
-                let tresp = ui.interact(tri, ui.scope_id().with(("tri", row.id)), Sense::click());
                 let open = app.ui.expanded.contains(&row.id);
-                a11y::button(&tresp, if open { tr("Collapse") } else { tr("Expand") });
-                icons::paint(ui.painter(), tri.shrink(1.0), crate::widgets::disclosure_icon(open, rtl), t.icon_secondary);
-                if tresp.clicked() {
-                    if ui.input(|i| i.modifiers.alt) {
-                        deep = Some((row.id, !open));
-                    } else {
-                        toggle = Some(row.id);
-                    }
+                match disclosure(ui, &t, pos2(fx(x0 + 6.0), r.center().y), row.id, open, rtl) {
+                    Some(true) => deep = Some((row.id, !open)),
+                    Some(false) => toggle = Some(row.id),
+                    None => {}
                 }
             }
             let icon = node_icon(&doc, row.id);
@@ -1832,21 +1859,9 @@ fn layers(app: &mut FigApp, ui: &mut Ui) {
             if resp.clicked() {
                 clicked = Some((row.id, ui.input(|i| i.modifiers)));
             }
-            if resp.double_clicked() {
-                // On the icon it zooms to the layer and renames nothing (measured in Figma's web
-                // app, 2026-11-12); elsewhere on the row it renames.
-                if resp.interact_pointer_pos().is_some_and(|p| icon_rect.contains(p)) {
-                    if sel.as_slice() != [row.id] {
-                        app.run("select.set", json!({"ids": [row.id]}));
-                    }
-                    app.run("view.zoomSelection", json!({}));
-                    // The release is also a click: it must not toggle or extend the selection.
-                    clicked = None;
-                    // The layer is the anchor of the next Shift-click's range.
-                    app.ui.layer_anchor = Some(row.id);
-                } else if !crate::menus::dev_mode_refuses(app, "object.rename") {
-                    app.ui.rename = Some(Rename { id: row.id, start: true });
-                }
+            if resp.double_clicked() && double_clicked(app, &resp, icon_rect, &sel, row.id) {
+                // The release is also a click: it must not toggle or extend the selection.
+                clicked = None;
             }
             if resp.secondary_clicked() {
                 if !sel.contains(&row.id) {

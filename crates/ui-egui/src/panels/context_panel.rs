@@ -655,10 +655,10 @@ pub fn show(app: &mut FigApp, ui: &mut Ui) {
     if let Some(id) = jump {
         show_on_canvas(app, &ctx, id);
     }
-    if let Some(row) = place {
-        if run_entry(app, "context.place", json!({"id": row.id}), trf("{name} is now a free card on the canvas", &[("name", &row.name)])) {
-            show_cards(app);
-        }
+    if let Some(row) = place
+        && run_entry(app, "context.place", json!({"id": row.id}), trf("{name} is now a free card on the canvas", &[("name", &row.name)]))
+    {
+        show_cards(app);
     }
     if let Some(id) = open {
         edit(app, id, Host::Popup, false);
