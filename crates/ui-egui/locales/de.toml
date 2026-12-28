@@ -2123,6 +2123,7 @@ status = "draft — needs native review"
 "{n} fps" = "{n} fps"
 
 [commands]
+"component.search" = "Komponenten suchen"
 "motion.export" = "Bewegung exportieren"
 "align.bottom" = "Unten ausrichten"
 "align.hcenter" = "Horizontal zentrieren"

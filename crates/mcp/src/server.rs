@@ -46,7 +46,14 @@ component.combineVariants on them; component.addVariant {id} adds one more. What
 component property: component.addProperty {id, name, type: text|boolean|instanceSwap, layer} on the component (on the \
 set once its variants are combined, then component.bindProperty {layer, property} for each other variant's layer), and \
 instance.setProperties {ids, properties} sets it on each copy. get_node shows whether a layer is an instance and of \
-which main. Verify your work: \
+which main. \
+Library first: before building anything run component.search {query: \"primary button\", properties?}; it lists the \
+published components of the enabled libraries (library) apart from this file's own (local). Place a library one with \
+library.place {library, component: key, x, y} (or library.import, which never copies twice, then instance.create) and set \
+its variant with instance.setProperties; don't rebuild, copy or detach it. provenance (component.list, get_node, \
+design_context, component.search) says what each is: a library component, a local component or an instance of one, and \
+whether an update or an unreadable library is involved. Make a new local component only for a real gap, say where it is \
+and why; component.create and create_node warn about similar names. Verify your work: \
 inspect_document / get_node return the layer tree as JSON (check sizes, fills, layout, overrides), and \
 screenshot returns a PNG of the page or of given layers to look at. undo/redo step through history. \
 Comments: comment.list returns threads (text, anchor node id, frame, page, x/y, replies); fix open ones, \

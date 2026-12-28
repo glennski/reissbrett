@@ -306,6 +306,13 @@ fn keep_fixed_text_height(cmd: &str, doc: &mut Document, nid: NodeId, p: &Value)
 pub fn create(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "node.create";
     let mut out = create_layer(s, p)?;
+    // A new main component with a name a library or this file already uses is named, not refused.
+    if string(p, "type").is_some_and(|t| t.eq_ignore_ascii_case("component"))
+        && string(p, "name").is_some()
+        && let Some(id) = out.get("id").and_then(crate::params::id_of)
+    {
+        crate::provenance::warn_similar(s, id, &mut out);
+    }
     let Some(kids) = get(p, "children") else { return Ok(out) };
     let Value::Array(kids) = kids else { return Err(bad(cmd, "`children` must be a list of node.create params")) };
     // The path of the child the error came from, in front of the error.

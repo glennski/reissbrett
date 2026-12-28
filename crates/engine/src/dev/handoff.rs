@@ -68,6 +68,7 @@ pub const READ_COMMANDS: &[&str] = &[
     "branch.list",
     "codeConnect.list",
     "component.list",
+    "component.search",
     "context.get",
     "context.list",
     "dev.assets",
@@ -650,6 +651,7 @@ fn dev_spec(s: &mut Session, p: &Value) -> Result<Value> {
     let depth = limit_param(cmd, p, "depth", DEFAULT_DEPTH, MAX_DEPTH)?;
     let cap = limit_param(cmd, p, "maxNodes", DEFAULT_NODES, MAX_NODES)?.max(1);
     let snap = snapshot(s)?;
+    let sources = crate::provenance::sources(s);
     let doc = s.doc()?;
     let mut used = Used::default();
     let mut nodes = Vec::new();
@@ -690,7 +692,7 @@ fn dev_spec(s: &mut Session, p: &Value) -> Result<Value> {
         "nodes": nodes,
         "tokens": tokens,
         "styles": styles,
-        "components": components_json(doc, &used.components),
+        "components": components_json(doc, &sources, &used.components),
         "responsive": responsive,
         "assets": assets_block,
         "missing": missing,

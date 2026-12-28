@@ -40,6 +40,7 @@ pub use assets::library;
 pub use assets::library_server;
 pub use assets::library_swap;
 pub use assets::playground;
+pub use assets::provenance;
 pub use assets::style_vars;
 pub use assets::token_roles;
 pub use automation::batch;

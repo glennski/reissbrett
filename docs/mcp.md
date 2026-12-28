@@ -482,7 +482,8 @@ with `nextCursor`, and `readiness` lists the layers' development status.
   each other variant's layer (a property added to one variant before combining stays that
   variant's, so an instance switched to another variant loses it); `instance.setProperties {ids,
   properties}` sets it on each copy. The server's `initialize` instructions say this too, since
-  agents otherwise tend to copy layers.
+  agents otherwise tend to copy layers. Look first with `component.search`: see
+  [Library first](#library-first-discovery-provenance-and-reuse).
 - Children of an auto-layout frame are positioned by the layout: set `layout`, `gap`, `padding`,
   `mainAlign`, `crossAlign`, `sizingH`/`sizingV` instead of x/y. In one call, `layout` applies
   before the keys that tune it, so `{"layout": {"mode": "vertical"}, "gap": 8}` keeps the gap;
@@ -1770,6 +1771,39 @@ name and sets them this way);
   a missing main (`component.restoreMain` makes it a main here).
   A main component copied from a file that publishes it as a library pastes as an instance of
   it from that library (enabled the same way); a main that library doesn't offer pastes as a copy.
+
+### Library first: discovery, provenance and reuse
+
+Before building a component, an agent looks whether an enabled library or this file has it.
+
+1. `component.search {query?, properties?, library?, limit?}` looks through the components and
+   component sets of the enabled libraries and of this file. `query` matches names and
+   descriptions; `properties` maps a property or variant property to a value (`{"State":
+   "Hover"}`, or `null` for any value); `library` is a library's id or name, or `"local"`. The
+   answer is `{activePage, libraries, library, local, next, truncated?}`: library components come
+   with `library`, `key`, `version` and their variants, and, once the file has its copy,
+   `component` (its layer id). `next` says what to do: place a library hit, reuse a local one, or
+   make the component on the active page.
+2. A library hit is placed with `library.place {library, component: key}` (or `library.import`,
+   then `instance.create`). Placing it again reuses the file's one copy of the main, so every
+   instance keeps the same link; variants are chosen by their own `key`.
+3. When nothing fits, build it and `component.create`. A name another component here or in an
+   enabled library already has comes back in `similar`, with a warning: check it before keeping a
+   second one (`create_node` type `component` says the same).
+
+Every component, set, variant and instance answers with its `provenance`: in `get_node`,
+`inspect_document` (not in `outline` mode), `component.list`, `design_context` and `dev_component`,
+and in the results of `instance.create`, `library.place`, `library.import` and `library.swapAt`:
+
+- `origin`: `local` (made in this file), `library` (the file's copy of a published component) or,
+  on an instance whose main is gone, `unknown` with `mainMissing`.
+- `library {id, name}`, `key`, `version` (the version the copy was taken at), `latestVersion`, and
+  `readOnly: true`: edit the library file and publish, not the copy.
+- `status`: `current`, `updateAvailable` (`library.updates`, `library.acceptUpdates`),
+  `removedFromLibrary`, `notEnabled`, `unavailable` (the library can't be read: `error` says why,
+  `offline` marks a server that doesn't answer; the copy keeps working), `notChecked` (a team
+  library this computer hasn't asked about yet) or `waiting`.
+- A local component says `published` and, once published, `publishedVersion`.
 
 ### Team libraries
 

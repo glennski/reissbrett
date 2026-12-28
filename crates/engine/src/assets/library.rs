@@ -594,6 +594,8 @@ struct Entry {
     /// is safely older than that, since file systems keep the time in coarse ticks.
     read_at: Option<std::time::SystemTime>,
     result: std::result::Result<Arc<PublishedLibrary>, String>,
+    /// Why a team library's server couldn't answer last time: `result` is what it said before.
+    stale: Option<String>,
 }
 
 /// How far a file's modification time must lie before its read for the stamp to be trusted.
@@ -657,7 +659,7 @@ impl Cache {
         if self.entries.len() >= MAX_CACHED && !self.entries.contains_key(path) {
             self.entries.clear();
         }
-        self.entries.insert(path.to_string(), Entry { stamp: stamp.ok(), read_at, result: result.clone() });
+        self.entries.insert(path.to_string(), Entry { stamp: stamp.ok(), read_at, result: result.clone(), stale: None });
         result.map_err(EngineError::Other)
     }
 
@@ -671,7 +673,19 @@ impl Cache {
         if self.entries.len() >= MAX_CACHED && !self.entries.contains_key(path) {
             self.entries.clear();
         }
-        self.entries.insert(path.to_string(), Entry { stamp: None, read_at: None, result });
+        self.entries.insert(path.to_string(), Entry { stamp: None, read_at: None, result, stale: None });
+    }
+
+    /// Keep what was fetched for `path`, and why it couldn't be fetched again.
+    pub fn mark_stale(&mut self, path: &str, why: &str) {
+        if let Some(e) = self.entries.get_mut(path) {
+            e.stale = Some(why.to_string());
+        }
+    }
+
+    /// Why the last fetch of `path` failed while an earlier one stays in use.
+    pub fn stale(&self, path: &str) -> Option<&str> {
+        self.entries.get(path).and_then(|e| e.stale.as_deref())
     }
 }
 

@@ -3,6 +3,13 @@
 ## [0.23.0] - unreleased
 
 ### Added
+- **Look in the libraries first.** `component.search` finds the components and variant sets of the
+  enabled libraries and of this file by name, description or variant values, says which to place,
+  and names the page a new one belongs on. `component.create` warns when another component has the
+  name. RSB-69
+- Components, variant sets, variants and instances say where they come from (`provenance`: local or
+  library, key, version, update or offline status) in `get_node`, `inspect_document`,
+  `component.list`, `design_context`, `dev_component` and after placing or importing one. RSB-69
 
 ### Changed
 

@@ -345,6 +345,7 @@ impl Session {
         match (result, kept) {
             (Err(e), Some(lib)) => {
                 log::info!("team library {}: {e}; the last version fetched stays in use", shown_path(link));
+                self.libraries.mark_stale(link, &e);
                 Ok(lib)
             }
             (result, _) => {

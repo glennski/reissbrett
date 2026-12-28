@@ -594,7 +594,7 @@ fn screens_of(doc: &Document, page: NodeId) -> Vec<(NodeId, Option<String>)> {
 }
 
 /// The components of the file (a set once, standalone components) with how often instances use them.
-fn components_overview(doc: &Document) -> Vec<Value> {
+fn components_overview(doc: &Document, sources: &crate::provenance::Sources) -> Vec<Value> {
     let mut uses: BTreeMap<NodeId, usize> = BTreeMap::new();
     for n in doc.nodes() {
         if let NodeKind::Instance { component, .. } = &n.kind {
@@ -617,6 +617,7 @@ fn components_overview(doc: &Document) -> Vec<Value> {
             continue;
         }
         let mut v = json!({"id": n.id, "name": n.name, "type": n.kind.type_name(), "role": role_of(doc, n.id), "used": uses.get(&n.id).copied().unwrap_or(0), "page": doc.page_of(n.id)});
+        v["provenance"] = crate::provenance::of(doc, Some(sources), n.id);
         let props = crate::cmd::component::describe_props(doc, n.id);
         if let Some(p) = props.get("properties").filter(|p| p.as_array().is_some_and(|a| !a.is_empty())) {
             v["properties"] = p.clone();
@@ -834,6 +835,7 @@ fn tokens_overview(doc: &Document) -> Value {
 
 /// `dev.overview`: what the file holds, so an agent knows what to ask for.
 fn overview(s: &mut Session, p: &Value) -> Result<Value> {
+    let sources = crate::provenance::sources(s);
     let doc = s.doc()?;
     let only_page = match get(p, "page") {
         None | Some(Value::Null) => None,
@@ -914,7 +916,7 @@ fn overview(s: &mut Session, p: &Value) -> Result<Value> {
         "version": 1,
         "document": {"name": doc.name, "colorProfile": doc.color_profile.id()},
         "pages": pages,
-        "components": components_overview(doc),
+        "components": components_overview(doc, &sources),
         "flows": flows,
         "sizesOfOneScreen": groups,
         "tokens": tokens_overview(doc),
@@ -1239,6 +1241,7 @@ fn component(s: &mut Session, p: &Value) -> Result<Value> {
     let id = named(cmd, s.doc()?, p)?;
     let format = pick_format(cmd, p)?;
     let budget = budget_of(cmd, p)?;
+    let sources = crate::provenance::sources(s);
     let doc = s.doc()?;
     // An instance stands for its component; a variant for its set.
     let comp = match doc.node(id).map(|n| &n.kind) {
@@ -1262,6 +1265,7 @@ fn component(s: &mut Session, p: &Value) -> Result<Value> {
     };
     let node = doc.node(set).ok_or_else(|| bad(cmd, "no such component"))?;
     let mut out = json!({"version": 1, "component": {"id": set, "name": node.name, "type": node.kind.type_name(), "role": role_of(doc, set)}});
+    out["component"]["provenance"] = crate::provenance::of(doc, Some(&sources), set);
     if let Some(i) = instance_json(doc, id) {
         out["instance"] = i;
     }

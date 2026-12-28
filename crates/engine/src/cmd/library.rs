@@ -115,19 +115,23 @@ pub fn specs() -> Vec<CommandSpec> {
                 let (_, lib, key) = component_arg(s, "library.swapAt", p)?;
                 let map = import(s.doc_mut()?, &lib, &[key], false)?;
                 let local = map.get(&key).copied().ok_or_else(|| EngineError::Other("the component didn't import".into()))?;
-                super::component::swap_at(s, &with(p, &["x", "y"], json!({"component": local})))
+                let mut out = super::component::swap_at(s, &with(p, &["x", "y"], json!({"component": local})))?;
+                out["provenance"] = super::component::provenance(s, local);
+                Ok(out)
             }
         ),
         spec!(
             "library.import",
             "Import library component",
-            "{library, component}  → {component (local, read-only main to instantiate with instance.create)}",
+            "{library, component (id or name of a published component, set or variant)}  → {component (local, read-only main to instantiate with instance.create), added (false: the copy this file already had; importing again never makes a second main), provenance}",
             true,
             |s, p| {
                 let (_, lib, key) = component_arg(s, "library.import", p)?;
+                let before = s.doc()?.libraries.components.len();
                 let map = import(s.doc_mut()?, &lib, &[key], false)?;
                 let local = map.get(&key).copied().ok_or_else(|| EngineError::Other("the component didn't import".into()))?;
-                Ok(json!({"component": local}))
+                let added = s.doc()?.libraries.components.len() > before;
+                Ok(json!({"component": local, "added": added, "provenance": super::component::provenance(s, local)}))
             }
         ),
         spec!(
