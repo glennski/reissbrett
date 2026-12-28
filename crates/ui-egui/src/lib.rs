@@ -218,6 +218,8 @@ mod header_icon_size_tests;
 #[cfg(test)]
 mod hex_field_target_tests;
 #[cfg(test)]
+mod home_folders_tests;
+#[cfg(test)]
 mod home_recents_tests;
 #[cfg(test)]
 mod home_tests;

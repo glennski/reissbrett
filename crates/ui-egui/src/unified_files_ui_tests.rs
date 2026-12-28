@@ -144,10 +144,12 @@ fn connected_the_home_screen_is_one_list_of_the_accounts_files_each_saying_how_i
     h.app.session.execute("account.files.list", &json!({})).unwrap();
     h.app.ui.home = true;
     let shapes = h.frames(3);
-    // The two lists that were beside it are gone; what there is, is the account's.
-    assert!(has_text(&shapes, "Your files") && has_text(&shapes, "Templates"), "{:?}", names(&shapes));
-    for gone in ["Recents", "Online", "Join with a code", "Open file"] {
-        assert!(!has_text(&shapes, gone), "{gone} still shows: {:?}", names(&shapes));
+    // The sidebar has its four places (RSB-57); Your files is the account's list alone.
+    for place in ["Your files", "Recents", "Online", "Templates"] {
+        assert!(has_text(&shapes, place), "{place}: {:?}", names(&shapes));
+    }
+    for gone in ["Join with a code", "Open file"] {
+        assert!(!has_text(&shapes, gone), "{gone} shows on Your files: {:?}", names(&shapes));
     }
     for shown in ["Mood board", "Icons", "New file", "Import a file from this computer…"] {
         assert!(has_text(&shapes, shown), "{shown}: {:?}", names(&shapes));
@@ -325,8 +327,10 @@ fn rows_and_buttons_are_named_with_their_state_and_the_offline_line_is_a_live_re
     find(&nodes, Role::Button, "Actions for Icons");
     find(&nodes, Role::Button, "New file");
     find(&nodes, Role::Button, "Import a file from this computer…");
-    // No Recents tab, no Online tab: the sections are tabs, and these two aren't there.
-    assert!(nodes.iter().all(|n| n.role() != Role::Tab || !matches!(n.label(), Some("Recents" | "Online"))));
+    // The sections are tabs, all four of them (RSB-57).
+    for place in ["Your files", "Recents", "Online", "Templates"] {
+        find(&nodes, Role::Tab, place);
+    }
     // The server goes away: a polite live region says so, wherever the keyboard is.
     wire.lock().unwrap().offline = true;
     u.app.session.execute("account.files.list", &json!({})).unwrap();

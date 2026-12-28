@@ -294,6 +294,10 @@ files move FILE --into ID|--top`; `files create` takes `--folder ID`. The server
 in `list_files` and has `create_folder`, `update_folder`, `delete_folder` and `move_file`. The HTTP
 requests are in [server accounts](server-accounts.md#folders).
 
+On the home screen the folders stand above the files, in Your files (the account's) and in Recents
+(this computer's): open one to go in, go back up with the path above it, drag a file or folder onto a
+folder or onto a step of that path, or use a folder's and a file's "…" menu (also on right-click).
+
 ## Who is in a file
 
 For your account's files the server knows who is connected, and says so to whoever has a role in

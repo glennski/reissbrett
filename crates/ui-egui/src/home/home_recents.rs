@@ -18,7 +18,8 @@ use reissbrett_format::thumbnail::{FileKind, Preview};
 use serde_json::{Value, json};
 
 use crate::FigApp;
-use crate::a11y;
+use crate::a11y::{self, Tip};
+use crate::home::folders::{self, Dragged, Item, Source};
 use crate::i18n::{tr, tr_noop, trf, trn};
 use crate::icons::{self, Icon};
 use crate::theme::{Tokens, regular, semibold};
@@ -34,6 +35,8 @@ const FOOTER_H: f32 = 58.0;
 /// A table row, and the table's header.
 const ROW_H: f32 = 44.0;
 const HEADER_H: f32 = 32.0;
+/// The end of a table row, for its "…" button.
+const MORE_W: f32 = 32.0;
 /// Pictures are decoded at most this many pixels on their longer side (the widest card on a
 /// double-density screen).
 const PICTURE_PX: u32 = 720;
@@ -555,8 +558,7 @@ impl Recents {
     }
 
     /// For `ui.inspect`: each file listed, whether it is there and whether its picture is in.
-    pub fn inspect(&self, prefs: &Prefs) -> Value {
-        let paths: Vec<String> = listed(&prefs.recent_files).take(SHOWN).cloned().collect();
+    fn inspect(&self, prefs: &Prefs, paths: Vec<String>) -> Value {
         let files: Vec<Value> = sorted(self.shown(&paths), Sort::of(prefs))
             .iter()
             .map(|f| {
@@ -578,7 +580,48 @@ impl Recents {
 /// The recent files that may be listed: all of them, or, when the app runs confined to automation
 /// roots, those inside them (no name or picture of another file is shown).
 pub(crate) fn listed(recents: &[String]) -> impl Iterator<Item = &String> {
-    recents.iter().filter(|p| reissbrett_engine::file_access::allowed(p, reissbrett_engine::file_access::Access::Read))
+    recents.iter().filter(|p| allowed(p))
+}
+
+fn allowed(path: &str) -> bool {
+    reissbrett_engine::file_access::allowed(path, reissbrett_engine::file_access::Access::Read)
+}
+
+/// Which files a section lists.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Listing<'a> {
+    /// The newest recent files that are in no folder, or the files of the folder shown.
+    Recents,
+    /// Your files on this computer: every one known that is in no folder, or the folder's.
+    Files,
+    /// Every recent and filed file whose path has the query (lower case).
+    Search(&'a str),
+}
+
+fn paths(prefs: &Prefs, folder: Option<&str>, listing: Listing) -> Vec<String> {
+    let tree = &prefs.local_folders;
+    let recents = listed(&prefs.recent_files);
+    let unfiled = |p: &&String| tree.folder_of(p).is_none();
+    match (listing, folder) {
+        (Listing::Search(_), _) => {
+            let filed = tree.placed.keys().filter(|p| allowed(p) && !prefs.recent_files.contains(p));
+            recents.chain(filed).cloned().collect()
+        }
+        (_, Some(folder)) => tree.items(folder).filter(|p| allowed(p)).map(str::to_string).collect(),
+        (Listing::Recents, None) => recents.filter(unfiled).take(SHOWN).cloned().collect(),
+        (Listing::Files, None) => recents.filter(unfiled).cloned().collect(),
+    }
+}
+
+/// Which of a folder's files there are to show, and which pictures come first: the recently used.
+pub(crate) fn rank(recents: &[String]) -> impl Fn(&str) -> Option<u64> {
+    |p| allowed(p).then(|| recents.iter().position(|r| r == p).map_or(0, |i| (recents.len() - i) as u64))
+}
+
+/// What `ui.inspect` and the sections list at this moment.
+fn listing_of(app: &FigApp) -> Listing<'static> {
+    let local_files = app.ui.home_view.section == crate::home::Section::Account && app.session.account().is_none();
+    if local_files { Listing::Files } else { Listing::Recents }
 }
 
 /// The recent files for `ui.inspect`: `{view, sort, order, files: [{path, name, exists, picture,
@@ -591,7 +634,7 @@ pub fn inspect(app: &FigApp) -> Value {
         "view": View::of(prefs).id(),
         "sort": sort.key.id(),
         "order": if sort.descending { "desc" } else { "asc" },
-        "files": app.ui.home_view.recents.inspect(prefs),
+        "files": app.ui.home_view.recents.inspect(prefs, paths(prefs, folders::current(app, Source::Local).as_deref(), listing_of(app))),
     })
 }
 
@@ -602,37 +645,77 @@ enum Action {
     Remove(String),
     Sort(Sort),
     View(View),
+    /// Move to folder…: the file's path and name.
+    Move(String, String),
+    Folder(folders::Act),
 }
 
-/// The Recent files heading, its toolbar and the files as cards or a table. With a `query` (lower
-/// case, from the Home search) only the files not open whose path has it, from every recent file;
-/// nothing at all when none has it. How many files are shown.
-pub fn section(app: &mut FigApp, ui: &mut Ui, t: &Tokens, query: &str) -> usize {
+/// The folders, then the files' heading, its toolbar and the files as cards or a table. A search
+/// leaves out the files already open, and shows nothing at all when nothing has its query. How many
+/// folders and files are shown.
+pub fn section(app: &mut FigApp, ui: &mut Ui, t: &Tokens, listing: Listing) -> usize {
+    let query = match listing {
+        Listing::Search(query) => query,
+        _ => "",
+    };
     let searching = !query.is_empty();
-    // A search reaches every recent file; the files shown without one stay known through it.
-    let paths: Vec<String> = listed(&app.session.prefs.recent_files).take(if searching { usize::MAX } else { SHOWN }).cloned().collect();
+    let folder = if searching { None } else { folders::current(app, Source::Local) };
+    let paths = paths(&app.session.prefs, folder.as_deref(), listing);
+    let tiles = {
+        let rank = rank(&app.session.prefs.recent_files);
+        let tree = &app.session.prefs.local_folders;
+        if searching { folders::matching(tree, query, &rank) } else { folders::tiles(tree, folder.as_deref(), &rank) }
+    };
+    // The pictures inside the folder cards are read like the files' own.
+    let mut known = paths.clone();
+    known.extend(tiles.iter().flat_map(|tile| tile.previews.iter()).filter(|p| !paths.contains(p)).cloned());
     let time = ui.input(|i| i.time);
     let now = reissbrett_engine::cmd::comment::now_secs();
     let reduce_motion = app.reduce_motion();
     let (view, sort) = (View::of(&app.session.prefs), Sort::of(&app.session.prefs));
+    let has_folders = !app.session.prefs.local_folders.folders.is_empty();
     let state = &mut app.ui.home_view.recents;
-    state.refresh(ui.ctx(), &paths, time);
+    state.refresh(ui.ctx(), &known, time);
     let mut files = sorted(state.shown(&paths), sort);
     if searching {
         let docs = &app.session.docs;
         files.retain(|f| f.path.to_lowercase().contains(query) && !docs.iter().any(|d| d.path.as_deref() == Some(f.path.as_str())));
-        if files.is_empty() {
+        if files.is_empty() && tiles.is_empty() {
             return 0;
         }
     }
-    let with_created = files.iter().any(|f| f.stat.is_some_and(|s| s.created.is_some()));
-    let mut action = toolbar(ui, t, view, sort, with_created);
-    ui.add_space(16.0);
-    let chosen = match view {
-        View::Grid => grid(ui, t, state, &files, now, time, reduce_motion),
-        View::List => list(ui, t, state, &files, now, sort, with_created),
-    };
-    action = action.or(chosen);
+    let mut action = None;
+    if !searching || !tiles.is_empty() {
+        ui.add_space(28.0);
+        let section = folders::Section {
+            source: Source::Local,
+            tree: &app.session.prefs.local_folders,
+            current: folder.as_deref(),
+            tiles: &tiles,
+            view,
+            can_create: !searching,
+            busy: false,
+        };
+        let mut preview = |path: &str| {
+            let (page, texture, _) = state.picture(path, true, time)?;
+            Some(folders::Preview { page, texture: texture.map(|x| (x.id(), x.size_vec2())) })
+        };
+        action = folders::section(ui, t, &section, &mut preview).map(Action::Folder);
+    }
+    if !files.is_empty() {
+        let with_created = files.iter().any(|f| f.stat.is_some_and(|s| s.created.is_some()));
+        let title = if folder.is_none() && listing == Listing::Recents { tr("Recent files") } else { tr("Files") };
+        let chosen = toolbar(ui, t, title, view, sort, with_created);
+        action = action.or(chosen);
+        ui.add_space(16.0);
+        let chosen = match view {
+            View::Grid => grid(ui, t, state, &files, now, time, reduce_motion, has_folders),
+            View::List => list(ui, t, state, &files, now, sort, with_created, has_folders),
+        };
+        action = action.or(chosen);
+    } else if folder.is_some() && tiles.is_empty() {
+        folders::empty_folder(ui, t);
+    }
     match action {
         Some(Action::Open(path)) => {
             if app.run_user("file.open", json!({"path": path})).is_some() {
@@ -641,6 +724,10 @@ pub fn section(app: &mut FigApp, ui: &mut Ui, t: &Tokens, query: &str) -> usize 
         }
         Some(Action::Reveal(path)) => app.services.reveal_path(Path::new(&path)),
         Some(Action::Remove(path)) => {
+            // Out of its folder too, or the folder would go on listing it.
+            if app.session.prefs.local_folders.folder_of(&path).is_some() {
+                app.run("folders.assign", json!({"path": path, "folder": null}));
+            }
             app.run("file.openRecent", json!({"remove": path}));
             app.services.save_prefs(&app.session.prefs);
         }
@@ -652,18 +739,31 @@ pub fn section(app: &mut FigApp, ui: &mut Ui, t: &Tokens, query: &str) -> usize 
             view.store(&mut app.session.prefs);
             app.services.save_prefs(&app.session.prefs);
         }
+        Some(Action::Move(path, name)) => {
+            folders::apply(app, ui.ctx(), Source::Local, folders::Act::Move(Item::File(path), name));
+        }
+        Some(Action::Folder(act)) => {
+            // A folder opened from the search is shown where folders are.
+            if searching && matches!(act, folders::Act::Open(_)) {
+                app.ui.home_view.file_query.clear();
+                if app.ui.home_view.section != crate::home::Section::Account {
+                    app.ui.home_view.section = crate::home::Section::Recents;
+                }
+            }
+            folders::apply(app, ui.ctx(), Source::Local, act);
+        }
         None => {}
     }
-    files.len()
+    files.len() + if searching { tiles.len() } else { 0 }
 }
 
-/// "Recent files", and at the right the sort menu and the grid and list buttons.
-fn toolbar(ui: &mut Ui, t: &Tokens, view: View, sort: Sort, with_created: bool) -> Option<Action> {
+/// The files' `title`, and at the right the sort menu and the grid and list buttons.
+fn toolbar(ui: &mut Ui, t: &Tokens, title: &str, view: View, sort: Sort, with_created: bool) -> Option<Action> {
     let mut action = None;
     ui.add_space(28.0);
     let width = ui.available_width();
     let (row, _) = ui.allocate_exact_size(vec2(width, widgets::FIELD_H), Sense::hover());
-    ui.painter().text(pos2(row.min.x, row.center().y), Align2::LEFT_CENTER, tr("Recent files"), semibold(12.0), t.text_secondary);
+    ui.painter().text(pos2(row.min.x, row.center().y), Align2::LEFT_CENTER, title, semibold(12.0), t.text_secondary);
     let toggle = Rect::from_min_size(pos2(row.max.x - 56.0, row.min.y), vec2(56.0, widgets::FIELD_H));
     ui.scope_builder(egui::UiBuilder::new().max_rect(toggle), |ui| {
         let active = Some(if view == View::Grid { 0 } else { 1 });
@@ -715,8 +815,8 @@ fn card_id(path: &str) -> Id {
 }
 
 /// Clicks, keys and the context menu on a card or row: a click selects, a double-click or Enter
-/// opens, a right-click selects and offers the menu.
-fn interact(ui: &Ui, resp: &Response, recents: &mut Recents, file: &Shown) -> Option<Action> {
+/// opens, a right-click selects and offers the menu; with folders, it can be dragged onto one.
+fn interact(ui: &Ui, resp: &Response, recents: &mut Recents, file: &Shown, has_folders: bool) -> Option<Action> {
     let mut action = None;
     if resp.gained_focus() {
         recents.selected = Some(file.path.clone());
@@ -735,21 +835,45 @@ fn interact(ui: &Ui, resp: &Response, recents: &mut Recents, file: &Shown) -> Op
         recents.selected = Some(file.path.clone());
         resp.request_focus();
     }
-    crate::right::context_popup(resp).show(|ui| {
-        if crate::right::menu_item(ui, tr("Open"), "") {
-            action = Some(Action::Open(file.path.clone()));
-            ui.close();
-        }
-        if cfg!(not(target_arch = "wasm32")) && file.stat.is_some_and(|s| s.exists) && crate::right::menu_item(ui, reveal_label(), "") {
-            action = Some(Action::Reveal(file.path.clone()));
-            ui.close();
-        }
-        ui.separator();
-        if crate::right::menu_item(ui, tr("Remove from recents"), "") {
-            action = Some(Action::Remove(file.path.clone()));
-            ui.close();
-        }
-    });
+    if has_folders && resp.drag_started() {
+        resp.dnd_set_drag_payload(Dragged { source: Source::Local, item: Item::File(file.path.clone()), name: file.name.clone() });
+    }
+    crate::right::context_popup(resp).show(|ui| menu(ui, file, has_folders, &mut action));
+    action
+}
+
+fn menu(ui: &mut Ui, file: &Shown, has_folders: bool, action: &mut Option<Action>) {
+    if crate::right::menu_item(ui, tr("Open"), "") {
+        *action = Some(Action::Open(file.path.clone()));
+        ui.close();
+    }
+    if cfg!(not(target_arch = "wasm32")) && file.stat.is_some_and(|s| s.exists) && crate::right::menu_item(ui, reveal_label(), "") {
+        *action = Some(Action::Reveal(file.path.clone()));
+        ui.close();
+    }
+    if has_folders && crate::right::menu_item(ui, tr("Move to folder…"), "") {
+        *action = Some(Action::Move(file.path.clone(), file.name.clone()));
+        ui.close();
+    }
+    ui.separator();
+    if crate::right::menu_item(ui, tr("Remove from recents"), "") {
+        *action = Some(Action::Remove(file.path.clone()));
+        ui.close();
+    }
+}
+
+/// The "…" button on a card or row, with the same menu: how the keyboard reaches it.
+fn more_button(ui: &Ui, t: &Tokens, rect: Rect, file: &Shown, has_folders: bool) -> Option<Action> {
+    let mut action = None;
+    let label = trf("Actions for {name}", &[("name", &file.name)]);
+    let resp = ui.interact(rect, card_id(&file.path).with("more"), Sense::click()).tip(&label);
+    a11y::menu_button(&resp, &label, a11y::menu_open(&resp));
+    crate::anim::wash(ui, &resp, rect, CornerRadius::same(5), t.pressed);
+    if resp.has_focus() {
+        ui.painter().rect_stroke(rect, CornerRadius::same(5), Stroke::new(2.0, t.focus), StrokeKind::Outside);
+    }
+    icons::paint(ui.painter(), widgets::icon_glyph_rect(rect), Icon::Dots, t.icon);
+    crate::right::menu_popup(&resp).width(240.0).show(|ui| menu(ui, file, has_folders, &mut action));
     action
 }
 
@@ -812,7 +936,17 @@ fn spoken(file: &Shown, now: u64) -> String {
     if detail.is_empty() { file.name.clone() } else { format!("{}, {detail}", file.name) }
 }
 
-fn grid(ui: &mut Ui, t: &Tokens, recents: &mut Recents, files: &[Shown], now: u64, time: f64, reduce_motion: bool) -> Option<Action> {
+#[allow(clippy::too_many_arguments)]
+fn grid(
+    ui: &mut Ui,
+    t: &Tokens,
+    recents: &mut Recents,
+    files: &[Shown],
+    now: u64,
+    time: f64,
+    reduce_motion: bool,
+    has_folders: bool,
+) -> Option<Action> {
     let (columns, card_w) = grid_columns(ui.available_width());
     let (picture_h, card_h) = card_heights(card_w);
     let mut action = None;
@@ -821,13 +955,13 @@ fn grid(ui: &mut Ui, t: &Tokens, recents: &mut Recents, files: &[Shown], now: u6
         let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), card_h), Sense::hover());
         for (i, file) in row.iter().enumerate() {
             let rect = Rect::from_min_size(pos2(r.min.x + i as f32 * (card_w + GAP), r.min.y), vec2(card_w, card_h));
-            let resp = ui.interact(rect, card_id(&file.path), Sense::click());
+            let resp = ui.interact(rect, card_id(&file.path), Sense::click_and_drag());
             a11y::named_button(&resp, &spoken(file, now));
             let resp = resp.on_hover_text(&file.path);
             let visible = ui.is_rect_visible(rect);
             let picture = recents.picture(&file.path, visible, time);
             let selected = recents.selected.as_deref() == Some(file.path.as_str());
-            if let Some(a) = interact(ui, &resp, recents, file) {
+            if let Some(a) = interact(ui, &resp, recents, file, has_folders) {
                 action = Some(a);
             }
             if !visible {
@@ -840,6 +974,8 @@ fn grid(ui: &mut Ui, t: &Tokens, recents: &mut Recents, files: &[Shown], now: u6
             let alpha = picture.as_ref().map_or(1.0, |(_, _, a)| if reduce_motion { 1.0 } else { *a });
             fading |= alpha < 1.0;
             card(CardPaint { ui, tokens: t, rect, picture_h, response: &resp, selected, file, stat, picture, alpha, now });
+            let more = Rect::from_center_size(pos2(rect.max.x - 20.0, rect.min.y + picture_h + FOOTER_H / 2.0), vec2(24.0, 24.0));
+            action = more_button(ui, t, more, file, has_folders).or(action);
         }
         ui.add_space(GAP);
     }
@@ -905,7 +1041,8 @@ fn card(paint: CardPaint<'_>) {
     p.line_segment([pos2(rect.min.x, area.max.y + 0.5), pos2(rect.max.x, area.max.y + 0.5)], Stroke::new(1.0, t.border));
     let y = area.max.y + 1.0 + FOOTER_H / 2.0;
     file_icon(ui, t, pos2(rect.min.x + 24.0, y), file);
-    let (x, w) = (rect.min.x + 44.0, rect.width() - 56.0);
+    // The "…" button takes the footer's end.
+    let (x, w) = (rect.min.x + 44.0, rect.width() - 80.0);
     let name = widgets::elide_font(ui, &file.name, w, semibold(12.5));
     p.text(pos2(x, y - 8.0), Align2::LEFT_CENTER, name, semibold(12.5), t.text);
     let detail = widgets::elide_font(ui, &file.detail(now), w, regular(11.5));
@@ -927,20 +1064,30 @@ fn card(paint: CardPaint<'_>) {
 
 /// The table: Name, Last modified and Created (where the platform keeps it) headers that sort, and
 /// a row per file.
-fn list(ui: &mut Ui, t: &Tokens, recents: &mut Recents, files: &[Shown], now: u64, sort: Sort, with_created: bool) -> Option<Action> {
+#[allow(clippy::too_many_arguments)]
+fn list(
+    ui: &mut Ui,
+    t: &Tokens,
+    recents: &mut Recents,
+    files: &[Shown],
+    now: u64,
+    sort: Sort,
+    with_created: bool,
+    has_folders: bool,
+) -> Option<Action> {
     let width = ui.available_width();
     let date_w = 180.0_f32.min(width / 4.0);
     let mut columns = vec![(SortKey::Name, tr("Name")), (SortKey::Modified, tr("Last modified"))];
     if with_created {
         columns.push((SortKey::Created, tr("Created")));
     }
-    // Each column's left edge: the name takes what the dates leave.
-    let date_x = |i: usize| width - date_w * (columns.len() - i) as f32;
+    // Each column's left edge: the name takes what the dates and the "…" button leave.
+    let date_x = |i: usize| width - MORE_W - date_w * (columns.len() - i) as f32;
     let mut action = None;
     let (header, _) = ui.allocate_exact_size(vec2(width, HEADER_H), Sense::hover());
     for (i, (key, label)) in columns.iter().enumerate() {
         let x0 = if i == 0 { header.min.x } else { header.min.x + date_x(i) };
-        let x1 = if i + 1 < columns.len() { header.min.x + date_x(i + 1) } else { header.max.x };
+        let x1 = if i + 1 < columns.len() { header.min.x + date_x(i + 1) } else { header.max.x - MORE_W };
         let cell = Rect::from_min_max(pos2(x0, header.min.y), pos2(x1, header.max.y));
         let resp = ui.interact(cell, Id::unique(("home_recents_header", key.id())), Sense::click());
         a11y::button(&resp, &trf("Sort by {column}", &[("column", label)]));
@@ -966,10 +1113,10 @@ fn list(ui: &mut Ui, t: &Tokens, recents: &mut Recents, files: &[Shown], now: u6
     ui.painter().line_segment([pos2(header.min.x, header.max.y - 0.5), pos2(header.max.x, header.max.y - 0.5)], Stroke::new(1.0, t.border));
     for file in files {
         let (r, _) = ui.allocate_exact_size(vec2(width, ROW_H), Sense::hover());
-        let resp = ui.interact(r, card_id(&file.path), Sense::click());
+        let resp = ui.interact(r, card_id(&file.path), Sense::click_and_drag());
         a11y::named_button(&resp, &spoken(file, now));
         let resp = resp.on_hover_text(&file.path);
-        if let Some(a) = interact(ui, &resp, recents, file) {
+        if let Some(a) = interact(ui, &resp, recents, file, has_folders) {
             action = Some(a);
         }
         if !ui.is_rect_visible(r) {
@@ -1017,6 +1164,8 @@ fn list(ui: &mut Ui, t: &Tokens, recents: &mut Recents, files: &[Shown], now: u6
             );
         }
         p.line_segment([pos2(r.min.x, r.max.y - 0.5), pos2(r.max.x, r.max.y - 0.5)], Stroke::new(1.0, t.border.gamma_multiply(0.6)));
+        let more = Rect::from_center_size(pos2(r.max.x - MORE_W / 2.0, r.center().y), vec2(24.0, 24.0));
+        action = more_button(ui, t, more, file, has_folders).or(action);
     }
     arrows(ui, recents, files, 0, 1);
     action

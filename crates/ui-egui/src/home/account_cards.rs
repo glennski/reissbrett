@@ -74,9 +74,9 @@ fn card(ui: &mut Ui, t: &Tokens, p: Place, f: &Row, l: &Listing, covers: &mut Co
     let rect = p.rect;
     let out_of_reach = l.out_of_reach(f);
     let c = cells(f, l.who, out_of_reach);
-    let resp = ui.interact(rect, row_id(&f.id), Sense::click());
+    let resp = ui.interact(rect, row_id(&f.id), l.sense(f));
     a11y::named_button(&resp, &format!("{}, {}", f.name, c.details));
-    interact(ui, &resp, f, act);
+    interact(ui, &resp, f, l, act);
     if !ui.is_rect_visible(rect) {
         return;
     }
@@ -117,6 +117,6 @@ fn card(ui: &mut Ui, t: &Tokens, p: Place, f: &Row, l: &Listing, covers: &mut Co
     let resp = if cut { resp.on_hover_text(format!("{}\n{}", f.name, c.details)) } else { resp };
     super::focus_ring(ui, t, rect, &resp, 8);
     let more = Rect::from_center_size(pos2(rect.max.x - 12.0 - MORE / 2.0, y), vec2(MORE, MORE));
-    more_button(ui, t, more, f, l.busy, act);
-    crate::right::context_popup(&resp).show(|ui| file_menu(ui, f, l.busy, act));
+    more_button(ui, t, more, f, l, act);
+    crate::right::context_popup(&resp).show(|ui| file_menu(ui, f, l, act));
 }

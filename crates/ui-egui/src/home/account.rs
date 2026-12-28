@@ -7,14 +7,15 @@
 //! says so while it waits or when the server can't be reached.
 
 use crate::dialogs::DialogExt;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
-use egui::{Align2, Rect, RichText, Ui, pos2};
+use egui::{Align2, Rect, RichText, Ui, pos2, vec2};
 use reissbrett_engine::live::{Row, SyncState, utc_date};
 use serde_json::{Value, json};
 
 use super::account_cards;
 use super::account_list::{self, Act, Listing};
+use super::folders::{self, Item, Source};
 use super::home_recents::{Sort, View};
 use crate::FigApp;
 use crate::a11y;
@@ -29,6 +30,9 @@ const CREATE: &str = "account.files.create";
 const OPEN: &str = "account.files.open";
 const RENAME: &str = "account.files.rename";
 const DELETE: &str = "account.files.delete";
+const MOVE: &str = "account.files.move";
+/// The folder commands: nothing is moved or dragged while one is on its way.
+const FOLDER_CHANGES: [&str; 5] = [MOVE, "account.folders.create", "account.folders.rename", "account.folders.move", "account.folders.delete"];
 
 /// The section whose view this is (`Prefs::home_views`).
 const SECTION: &str = "account";
@@ -152,8 +156,25 @@ fn create(app: &mut FigApp, ctx: &egui::Context) {
         if let Some(session) = r["opened"]["session"].as_u64() {
             app.ui.live.home_join = Some(session);
         }
+        folder_problem(app, &r);
     });
-    app.run_background(ctx, CREATE, json!({"name": tr("Untitled")}), done);
+    app.run_background(ctx, CREATE, new_file_params(app), done);
+}
+
+/// `account.files.create`'s params for a new file: in the folder the home screen shows.
+pub(crate) fn new_file_params(app: &FigApp) -> Value {
+    let mut params = json!({"name": tr("Untitled")});
+    if let Some(folder) = folders::target(app) {
+        params["folder"] = json!(folder);
+    }
+    params
+}
+
+/// A new file that was made but couldn't be put in its folder says so.
+pub(crate) fn folder_problem(app: &mut FigApp, result: &Value) {
+    if let Some(why) = result["folderProblem"].as_str() {
+        app.toast(trf("The file was made, but it couldn't be put in the folder: {why}", &[("why", &why)]));
+    }
 }
 
 /// The files show (as the section or as search hits): after something else did, ask the server.
@@ -180,13 +201,15 @@ pub(super) fn search(app: &mut FigApp, ui: &mut Ui, t: &Tokens, query: &str) -> 
     let listed_open =
         |i: usize| app.session.docs.get(i).is_some_and(|d| super::file_matches(&d.doc.name, d.path.as_deref().unwrap_or_default(), query));
     let mut rows = account_list::sorted(app.session.unified_rows(), app.ui.home_view.account.sort);
+    let stamps: HashMap<String, u64> = rows.iter().map(|r| (r.id.clone(), r.updated)).collect();
     rows.retain(|f| f.name.to_lowercase().contains(query) && !f.document.is_some_and(listed_open));
+    let folder_count = search_folders(app, ui, t, query, &stamps);
     if rows.is_empty() {
-        return 0;
+        return folder_count;
     }
     super::subheading(ui, t, tr("Your files"));
     let open_tabs: HashSet<String> = app.session.live.iter().filter(|l| l.status.active()).filter_map(|l| l.account.clone()).collect();
-    let listing = Listing { who: &who, open: &open_tabs, busy: false, selected: None };
+    let listing = Listing { who: &who, open: &open_tabs, busy: false, can_move: false, selected: None };
     let mut act = None;
     for f in &rows {
         let out_of_reach = listing.out_of_reach(f);
@@ -204,29 +227,64 @@ pub(super) fn search(app: &mut FigApp, ui: &mut Ui, t: &Tokens, query: &str) -> 
         }
     }
     if let Some(act) = act {
-        apply(app, &rows, &listing, act);
+        apply(app, &ctx, &rows, &listing, act);
     }
-    rows.len()
+    rows.len() + folder_count
 }
 
-/// The section, in `main`.
+/// The account's folders with `query` in their name, as part of the Home search; choosing one
+/// shows it in Your files. How many are listed.
+fn search_folders(app: &mut FigApp, ui: &mut Ui, t: &Tokens, query: &str, stamps: &HashMap<String, u64>) -> usize {
+    let ctx = ui.ctx().clone();
+    let moving = FOLDER_CHANGES.iter().any(|c| app.session.waiting_for(c));
+    let view = view_of(&app.session.prefs);
+    let Some(tree) = app.session.account_folders() else { return 0 };
+    let tiles = folders::matching(tree, query, &|id| stamps.get(id).copied());
+    if tiles.is_empty() {
+        return 0;
+    }
+    ui.add_space(28.0);
+    let section = folders::Section { source: Source::Account, tree, current: None, tiles: &tiles, view, can_create: false, busy: moving };
+    let act = folders::section(ui, t, &section, &mut |_| None);
+    let count = tiles.len();
+    if let Some(act) = act {
+        if matches!(act, folders::Act::Open(_)) {
+            app.ui.home_view.file_query.clear();
+            app.ui.home_view.section = crate::home::Section::Account;
+        }
+        folders::apply(app, &ctx, Source::Account, act);
+    }
+    count
+}
+
+/// The section, in `main`: the folder shown of the account's files (the top level, or one the
+/// person went into), its folders and its files.
 pub fn section(app: &mut FigApp, ui: &mut Ui, main: Rect, t: &Tokens) {
     let ctx = ui.ctx().clone();
     shown(app, &ctx);
-    ui.painter().text(main.min, Align2::LEFT_TOP, tr("Your files"), semibold(18.0), t.text);
+    let folder = folders::current(app, Source::Account);
+    let named = folder.as_deref().and_then(|id| app.session.account_folders()?.get(id)).map(|f| f.name.clone());
+    let title = named.as_deref().unwrap_or(tr("Your files"));
+    let title = widgets::elide_font(ui, title, main.width(), semibold(18.0));
+    ui.painter().text(main.min, Align2::LEFT_TOP, title, semibold(18.0), t.text);
     let Some(who) = app.session.account().cloned() else { return };
     let body = Rect::from_min_max(pos2(main.min.x, main.min.y + 40.0), pos2(main.min.x + main.width().min(1000.0), main.max.y));
     ui.scope_builder(egui::UiBuilder::new().max_rect(body).layout(egui::Layout::top_down(egui::Align::Min)), |ui| {
         ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
         ui.spacing_mut().item_spacing.y = 6.0;
-        let host = reissbrett_engine::online::server_host(&who.server).to_string();
-        let args: [(&str, &dyn std::fmt::Display); 2] = [("name", &who.name), ("server", &host)];
-        let intro = if who.desktop {
-            trf("Signed in as {name} on {server}. Your files are saved to your account as you work, and each is kept on this computer too: they open without the server, and what you change is sent when it is back.", &args)
+        let mut from_folders = None;
+        if let (Some(id), Some(tree)) = (folder.as_deref(), app.session.account_folders()) {
+            from_folders = folders::breadcrumb(ui, t, Source::Account, tree, id, tr("Your files"));
         } else {
-            trf("Signed in as {name} on {server}. Your files are saved to your account as you work: there is nothing to save or download.", &args)
-        };
-        widgets::label(ui, &intro, t.text_secondary);
+            let host = reissbrett_engine::online::server_host(&who.server).to_string();
+            let args: [(&str, &dyn std::fmt::Display); 2] = [("name", &who.name), ("server", &host)];
+            let intro = if who.desktop {
+                trf("Signed in as {name} on {server}. Your files are saved to your account as you work, and each is kept on this computer too: they open without the server, and what you change is sent when it is back.", &args)
+            } else {
+                trf("Signed in as {name} on {server}. Your files are saved to your account as you work: there is nothing to save or download.", &args)
+            };
+            widgets::label(ui, &intro, t.text_secondary);
+        }
         let creating = app.session.waiting_for(CREATE);
         ui.horizontal(|ui| {
             if widgets::button(ui, tr("New file"), true, !creating).clicked() {
@@ -240,29 +298,66 @@ pub fn section(app: &mut FigApp, ui: &mut Ui, main: Rect, t: &Tokens) {
         if let Some(session) = app.ui.live.home_join {
             crate::live::join_status(app, ui, t, session);
         }
+        ui.add_space(6.0);
         let (view, sort) = (view_of(&app.session.prefs), app.ui.home_view.account.sort);
-        let rows = account_list::sorted(app.session.unified_rows(), sort);
-        if rows.is_empty() && who.files.is_some() && who.problem.is_none() {
-            ui.add_space(8.0);
-            widgets::label(ui, tr("No files in your account yet. Choose New file to make one."), t.text_secondary);
-        }
-        ui.add_space(6.0);
-        let from_toolbar = if rows.is_empty() { None } else { account_list::toolbar(ui, t, view, sort) };
-        ui.add_space(6.0);
+        let all = account_list::sorted(app.session.unified_rows(), sort);
+        // Folder cards show the covers of what changed last.
+        let stamps: HashMap<String, (u64, bool)> = all.iter().map(|r| (r.id.clone(), (r.updated, r.draft))).collect();
+        let rows: Vec<Row> = all.into_iter().filter(|r| r.folder == folder).collect();
         let busy = app.session.waiting_for(RENAME) || app.session.waiting_for(DELETE);
+        let moving = FOLDER_CHANGES.iter().any(|c| app.session.waiting_for(c));
         let open: HashSet<String> = app.session.live.iter().filter(|l| l.status.active()).filter_map(|l| l.account.clone()).collect();
         let selected = app.ui.home_view.account.selected.clone();
-        let listing = Listing { who: &who, open: &open, busy, selected: selected.as_deref() };
+        let can_move = app.session.account_folders().is_some_and(|f| !f.folders.is_empty()) && !moving;
+        let listing = Listing { who: &who, open: &open, busy, can_move, selected: selected.as_deref() };
         let mut from_files = None;
-        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+        egui::ScrollArea::vertical().id_salt(("account_files", &folder)).auto_shrink([false, false]).show(ui, |ui| {
+            let mut folder_count = 0;
+            if let Some(tree) = app.session.account_folders() {
+                let rank = |id: &str| stamps.get(id).map(|(updated, draft)| if *draft { u64::MAX } else { *updated });
+                let tiles = folders::tiles(tree, folder.as_deref(), &rank);
+                folder_count = tiles.len();
+                let covers = &mut app.ui.home_view.account.covers;
+                let mut preview = |id: &str| {
+                    // Only a file the server has can have a cover.
+                    let (updated, _) = stamps.get(id).filter(|(_, draft)| !draft)?;
+                    let (texture, size) = covers.picture(&ctx, id, *updated)?;
+                    Some(folders::Preview { page: None, texture: Some((texture, vec2(size[0] as f32, size[1] as f32))) })
+                };
+                let section = folders::Section {
+                    source: Source::Account,
+                    tree,
+                    current: folder.as_deref(),
+                    tiles: &tiles,
+                    view,
+                    can_create: true,
+                    busy: moving,
+                };
+                from_folders = folders::section(ui, t, &section, &mut preview).or(from_folders.take());
+                ui.add_space(8.0);
+            }
+            if rows.is_empty() {
+                if folder.is_some() && folder_count == 0 {
+                    folders::empty_folder(ui, t);
+                } else if folder.is_none() && folder_count == 0 && who.files.is_some() && who.problem.is_none() {
+                    widgets::label(ui, tr("No files in your account yet. Choose New file to make one."), t.text_secondary);
+                }
+                return;
+            }
+            from_files = account_list::toolbar(ui, t, view, sort);
+            ui.add_space(6.0);
             ui.spacing_mut().item_spacing.y = 2.0;
-            from_files = match view {
+            let chosen = match view {
                 View::List => account_list::list(ui, t, &rows, &listing, sort),
                 View::Grid => account_cards::grid(ui, t, &rows, &listing, &mut app.ui.home_view.account.covers),
             };
+            from_files = chosen.or(from_files.take());
         });
-        if let Some(act) = from_files.or(from_toolbar) {
-            apply(app, &rows, &listing, act);
+        if let Some(act) = from_files {
+            apply(app, &ctx, &rows, &listing, act);
+        }
+        if let Some(act) = from_folders {
+            folders::apply(app, &ctx, Source::Account, act);
         }
     });
 }
@@ -270,7 +365,17 @@ pub fn section(app: &mut FigApp, ui: &mut Ui, main: Rect, t: &Tokens) {
 /// What the server is being asked, or why it couldn't say. A status: screen readers announce it
 /// when it changes.
 fn status(app: &mut FigApp, ui: &mut Ui, t: &Tokens) {
-    let working = [(LIST, tr("Loading your files…")), (CREATE, tr("Making the file…")), (RENAME, tr("Renaming…")), (DELETE, tr("Deleting…"))];
+    let working = [
+        (LIST, tr("Loading your files…")),
+        (CREATE, tr("Making the file…")),
+        (RENAME, tr("Renaming…")),
+        (DELETE, tr("Deleting…")),
+        (MOVE, tr("Moving…")),
+        ("account.folders.create", tr("Making the folder…")),
+        ("account.folders.rename", tr("Renaming…")),
+        ("account.folders.move", tr("Moving…")),
+        ("account.folders.delete", tr("Deleting…")),
+    ];
     if let Some((_, text)) = working.iter().find(|(c, _)| app.session.waiting_for(c)) {
         return crate::loading::busy_line(ui, text);
     }
@@ -307,7 +412,10 @@ fn status(app: &mut FigApp, ui: &mut Ui, t: &Tokens) {
 
 /// What the user did in the list: choose a file, open it (a file that was never opened here can't
 /// be while the server is away), or start renaming or deleting it.
-fn apply(app: &mut FigApp, rows: &[Row], listing: &Listing, act: Act) {
+fn apply(app: &mut FigApp, ctx: &egui::Context, rows: &[Row], listing: &Listing, act: Act) {
+    if let Act::Move(id, name) = act {
+        return folders::apply(app, ctx, Source::Account, folders::Act::Move(Item::File(id), name));
+    }
     let a = &mut app.ui.home_view.account;
     match act {
         Act::Select(id) => a.selected = Some(id),
@@ -324,6 +432,7 @@ fn apply(app: &mut FigApp, rows: &[Row], listing: &Listing, act: Act) {
             a.focus_rename = true;
         }
         Act::Delete(id, name) => a.remove = Some((id, name)),
+        Act::Move(..) => {}
         Act::Sort(sort) => a.sort = sort,
         Act::View(view) => {
             set_view(&mut app.session.prefs, view);
@@ -343,6 +452,7 @@ pub fn dialog_keys(app: &mut FigApp, ctx: &egui::Context) {
 
 /// The confirmation of Delete…, and Rename….
 pub fn dialogs(app: &mut FigApp, ctx: &egui::Context) {
+    folders::dialogs(app, ctx);
     dialog_keys(app, ctx);
     let t = Tokens::get(ctx);
     if let Some((id, name)) = app.ui.home_view.account.remove.take() {
@@ -411,7 +521,7 @@ pub fn inspect(app: &FigApp) -> Value {
             .map(|r| {
                 let details = if a.desktop { detail_of(r) } else { detail(&json!({"bytes": r.bytes, "updated": r.updated})) };
                 let cover = app.ui.home_view.account.covers.state(&r.id);
-                json!({"id": r.id, "name": r.name, "detail": details, "state": r.state.id(), "local": r.local, "cover": cover})
+                json!({"id": r.id, "name": r.name, "detail": details, "state": r.state.id(), "local": r.local, "cover": cover, "folder": r.folder})
             })
             .collect()
     });
@@ -425,6 +535,8 @@ pub fn inspect(app: &FigApp) -> Value {
         "selected": app.ui.home_view.account.selected,
         "name": a.name,
         "files": files,
+        "folder": folders::current(app, Source::Account),
+        "folders": app.session.account_folders().map(|f| f.folders.iter().map(|x| json!({"id": x.id, "name": x.name, "parent": x.parent})).collect::<Vec<_>>()),
         "problem": a.problem,
         "offline": a.desktop && a.offline,
         "loading": app.session.waiting_for(LIST),

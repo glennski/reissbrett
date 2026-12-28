@@ -14,6 +14,7 @@ use egui::{Align2, Color32, CornerRadius, Id, Key, Rect, Response, Sense, Stroke
 use reissbrett_engine::live::{Row, Signed};
 
 use super::account::{detail, detail_of, size, state_mark, state_words};
+use super::folders::{Dragged, Item, Source};
 use crate::a11y::{self, Tip};
 use crate::home_recents::{Sort, SortKey, View, heading};
 use crate::i18n::{tr, trf};
@@ -47,6 +48,8 @@ pub(super) enum Act {
     Rename(String, String),
     /// Delete… was chosen: the file's id and name.
     Delete(String, String),
+    /// Move to folder… was chosen: the file's id and name.
+    Move(String, String),
     /// The keyboard moved to this file, or a click chose it.
     Select(String),
     /// A header or the sort menu asked for this order.
@@ -62,6 +65,8 @@ pub(super) struct Listing<'a> {
     pub open: &'a HashSet<String>,
     /// A rename or a delete is on its way: the menu's Rename and Delete wait.
     pub busy: bool,
+    /// There are folders to move a file to, and no move is on its way.
+    pub can_move: bool,
     /// The file the keyboard or a click last chose.
     pub selected: Option<&'a str>,
 }
@@ -70,6 +75,16 @@ impl Listing<'_> {
     /// A file that was never opened here can't be opened while the server is away.
     pub fn out_of_reach(&self, f: &Row) -> bool {
         self.who.desktop && self.who.offline && !f.local && f.session.is_none()
+    }
+
+    /// Whether `f` can be moved (the server keeps folders only for files it has).
+    pub fn moves(&self, f: &Row) -> bool {
+        self.can_move && !f.draft
+    }
+
+    /// What a file's row or card senses: with folders, it can be dragged onto one.
+    pub fn sense(&self, f: &Row) -> Sense {
+        if self.moves(f) { Sense::click_and_drag() } else { Sense::click() }
     }
 
     /// The mark before a file's name, and its colour.
@@ -178,8 +193,9 @@ pub(super) fn text_in(ui: &Ui, rect: Rect, rtl: bool, text: &str, font: egui::Fo
     shown != text
 }
 
-/// The files' menu: Open, Rename… and Delete….
-pub(super) fn file_menu(ui: &mut Ui, f: &Row, busy: bool, act: &mut Option<Act>) {
+/// The files' menu: Open, Rename…, Move to folder… and Delete….
+pub(super) fn file_menu(ui: &mut Ui, f: &Row, l: &Listing, act: &mut Option<Act>) {
+    let busy = l.busy;
     if crate::right::menu_item(ui, tr("Open"), "") {
         *act = Some(Act::Open(f.id.clone()));
         ui.close();
@@ -189,6 +205,10 @@ pub(super) fn file_menu(ui: &mut Ui, f: &Row, busy: bool, act: &mut Option<Act>)
         *act = Some(Act::Rename(f.id.clone(), f.name.clone()));
         ui.close();
     }
+    if l.moves(f) && crate::right::menu_item(ui, tr("Move to folder…"), "") {
+        *act = Some(Act::Move(f.id.clone(), f.name.clone()));
+        ui.close();
+    }
     if crate::right::menu_item(ui, tr("Delete…"), "") && !busy {
         *act = Some(Act::Delete(f.id.clone(), f.name.clone()));
         ui.close();
@@ -196,18 +216,21 @@ pub(super) fn file_menu(ui: &mut Ui, f: &Row, busy: bool, act: &mut Option<Act>)
 }
 
 /// The menu button of a file in `rect` (24 px), with the menu it opens.
-pub(super) fn more_button(ui: &Ui, t: &Tokens, rect: Rect, f: &Row, busy: bool, act: &mut Option<Act>) {
+pub(super) fn more_button(ui: &Ui, t: &Tokens, rect: Rect, f: &Row, l: &Listing, act: &mut Option<Act>) {
     let label = trf("Actions for {name}", &[("name", &f.name)]);
     let resp = ui.interact(rect, Id::unique(("account_more", &f.id)), Sense::click()).tip(&label);
     a11y::menu_button(&resp, &label, a11y::menu_open(&resp));
     crate::anim::wash(ui, &resp, rect, CornerRadius::same(5), t.pressed);
     icons::paint(ui.painter(), widgets::icon_glyph_rect(rect), Icon::Dots, t.icon);
-    crate::right::menu_popup(&resp).width(240.0).show(|ui| file_menu(ui, f, busy, act));
+    crate::right::menu_popup(&resp).width(240.0).show(|ui| file_menu(ui, f, l, act));
 }
 
 /// Clicks and keys on a file's row or card: a click or Enter opens it, the arrow keys are the
 /// list's (they move the keyboard from file to file, not egui's own focus movement).
-pub(super) fn interact(ui: &Ui, resp: &Response, f: &Row, act: &mut Option<Act>) {
+pub(super) fn interact(ui: &Ui, resp: &Response, f: &Row, l: &Listing, act: &mut Option<Act>) {
+    if l.moves(f) && resp.drag_started() {
+        resp.dnd_set_drag_payload(Dragged { source: Source::Account, item: Item::File(f.id.clone()), name: f.name.clone() });
+    }
     if resp.gained_focus() {
         *act = Some(Act::Select(f.id.clone()));
     }
@@ -303,11 +326,11 @@ fn header(ui: &mut Ui, t: &Tokens, width: f32, cols: &Columns, sort: Sort) -> Op
 fn row(ui: &mut Ui, t: &Tokens, width: f32, cols: &Columns, f: &Row, list: &Listing, act: &mut Option<Act>) {
     let rtl = crate::i18n::right_to_left();
     let (r, _) = ui.allocate_exact_size(vec2(width, ROW), Sense::hover());
-    let resp = ui.interact(r, row_id(&f.id), Sense::click());
+    let resp = ui.interact(r, row_id(&f.id), list.sense(f));
     let out_of_reach = list.out_of_reach(f);
     let c = cells(f, list.who, out_of_reach);
     a11y::named_button(&resp, &format!("{}, {}", f.name, c.details));
-    interact(ui, &resp, f, act);
+    interact(ui, &resp, f, list, act);
     if !ui.is_rect_visible(r) {
         return;
     }
@@ -330,8 +353,8 @@ fn row(ui: &mut Ui, t: &Tokens, width: f32, cols: &Columns, f: &Row, list: &List
     let resp = if cut || left_out { resp.on_hover_text(format!("{}\n{}", f.name, c.details)) } else { resp };
     super::focus_ring(ui, t, r, &resp, 5);
     let more = Rect::from_center_size(span(r, rtl, cols.more).center(), vec2(MORE_W, MORE_W));
-    more_button(ui, t, more, f, list.busy, act);
-    crate::right::context_popup(&resp).show(|ui| file_menu(ui, f, list.busy, act));
+    more_button(ui, t, more, f, list, act);
+    crate::right::context_popup(&resp).show(|ui| file_menu(ui, f, list, act));
 }
 
 /// The header and a row for each of `rows`, in the order given. The one thing the user did this
@@ -377,7 +400,10 @@ pub(super) fn toolbar(ui: &mut Ui, t: &Tokens, view: View, sort: Sort) -> Option
         }
     });
     let label = tr(sort.key.label());
-    let w = (ui.painter().layout_no_wrap(label.to_string(), regular(11.0), t.text).size().x + 40.0).max(110.0);
+    let w = (ui.painter().layout_no_wrap(label.to_string(), regular(widgets::CONTROL_FONT), t.text).size().x
+        + 2.0 * widgets::content_inset(f32::MAX)
+        + 20.0)
+        .max(110.0);
     let menu = Rect::from_min_size(pos2(toggle.min.x - 8.0 - w, row.min.y), vec2(w, widgets::FIELD_H));
     ui.scope_builder(egui::UiBuilder::new().max_rect(menu), |ui| {
         let resp = widgets::dropdown(ui, label, w, None);

@@ -1,7 +1,8 @@
-//! The home screen: Recents (new file, open, join with a code, the Getting started tips, open and
-//! recent files ([`crate::home_recents`]), and templates to start from on a first run), Online (your online files:
-//! [`crate::online`]) and Templates (the starter templates as cards with thumbnails rendered from
-//! the documents themselves, searched and filtered by kind).
+//! The home screen: Your files (the account's when signed in to one, else this computer's, in
+//! folders: [`folders`]), Recents (new file, open, join with a code, the Getting started tips, open
+//! and recent files ([`crate::home_recents`]), and templates to start from on a first run), Online
+//! (your online files: [`crate::online`]) and Templates (the starter templates as cards with
+//! thumbnails rendered from the documents themselves, searched and filtered by kind).
 
 use std::collections::BTreeMap;
 
@@ -11,6 +12,7 @@ use serde_json::json;
 
 use crate::FigApp;
 use crate::a11y;
+use crate::home_recents::Listing;
 use crate::i18n::{tr, tr_noop};
 use crate::icons::{self, Icon};
 use crate::theme::{Tokens, regular, semibold};
@@ -19,6 +21,7 @@ pub mod account;
 mod account_cards;
 mod account_list;
 pub mod covers;
+pub(crate) mod folders;
 pub mod home_recents;
 pub mod online;
 pub mod server_files;
@@ -28,7 +31,7 @@ pub mod server_files;
 pub enum Section {
     #[default]
     Recents,
-    /// The files of the account the page is signed in to (only then).
+    /// Your files: the account's when signed in to one, else the files on this computer.
     Account,
     Online,
     Templates,
@@ -71,6 +74,8 @@ pub struct Home {
     pub recents: crate::home_recents::Recents,
     /// Your files, when the page is signed in to an account.
     pub account: account::AccountUi,
+    /// The folder shown, and the folder dialog that is open.
+    pub folders: folders::FoldersUi,
 }
 
 const SIDEBAR: f32 = 240.0;
@@ -191,12 +196,6 @@ pub fn show(app: &mut FigApp, ui: &mut Ui) {
         if account::available(app) && !std::mem::replace(&mut app.ui.home_view.account.shown, true) {
             app.ui.home_view.section = Section::Account;
         }
-        if !account::available(app) && app.ui.home_view.section == Section::Account {
-            app.ui.home_view.section = Section::Recents;
-        }
-        if app.session.unified() && matches!(app.ui.home_view.section, Section::Recents | Section::Online) {
-            app.ui.home_view.section = Section::Account;
-        }
         // A file from the account or a code is on its way and not there yet: the loading card
         // takes the page, so a large file is not a page that looks idle.
         if file_loading(app, ui, main, &t) {
@@ -209,7 +208,7 @@ pub fn show(app: &mut FigApp, ui: &mut Ui) {
             opened_join(app);
             return;
         }
-        if app.ui.home_view.file_query.trim().is_empty() && app.ui.home_view.section == Section::Account {
+        if app.ui.home_view.file_query.trim().is_empty() && app.ui.home_view.section == Section::Account && account::available(app) {
             let area = main.shrink2(vec2(40.0, 32.0));
             account::section(app, ui, area, &t);
             opened_join(app);
@@ -224,6 +223,7 @@ pub fn show(app: &mut FigApp, ui: &mut Ui) {
                         if app.ui.home_view.file_query.trim().is_empty() {
                             match app.ui.home_view.section {
                                 Section::Templates => templates(app, ui, &t),
+                                Section::Account => local_files(app, ui, &t),
                                 _ => recents(app, ui, &t),
                             }
                         } else {
@@ -237,6 +237,7 @@ pub fn show(app: &mut FigApp, ui: &mut Ui) {
     });
     // The content is one rounded area: the shell's colour over its four corners, after what it holds.
     crate::theme::round_corners(ui.painter(), content, f32::from(crate::theme::RADIUS_WORKSPACE), t.chrome);
+    folders::drag_ghost(ui.ctx());
     // The whole window is the drop target, not only the canvas.
     crate::drop_overlay(ui.ctx(), ui.ctx().content_rect(), tr("Drop to open"));
 }
@@ -261,8 +262,9 @@ fn dropped(app: &mut FigApp, ctx: &egui::Context) {
     }
 }
 
-/// Draw the Home sidebar: app icon and wordmark, file search (Escape clears it), section
-/// tabs (choosing one clears the file query) and Preferences at the bottom.
+/// Draw the Home sidebar: app icon and wordmark, the search (Escape clears it; on Templates it
+/// searches templates), section tabs (choosing one clears the file query and shows the top level)
+/// and Preferences at the bottom.
 fn sidebar(app: &mut FigApp, ui: &mut Ui, t: &Tokens, left: Rect) {
     let mut y = left.min.y + 20.0;
     crate::theme::paint_app_icon(ui, Rect::from_min_size(pos2(left.min.x + 12.0, y - 4.0), vec2(32.0, 32.0)));
@@ -270,21 +272,21 @@ fn sidebar(app: &mut FigApp, ui: &mut Ui, t: &Tokens, left: Rect) {
     y += 52.0;
     let search = Rect::from_min_size(pos2(left.min.x + 8.0, y), vec2(SIDEBAR - 16.0, widgets::FIELD_H));
     ui.scope_builder(egui::UiBuilder::new().max_rect(search), |ui| {
-        let response = widgets::text_input(ui, Id::unique("home_file_search"), &mut app.ui.home_view.file_query, search.width(), tr("Search files"));
-        a11y::text(&response, tr("Search files"), &app.ui.home_view.file_query);
+        let view = &mut app.ui.home_view;
+        // On Templates the field searches templates; a file search already typed stays one.
+        let (id, query, hint) = if view.section == Section::Templates && view.file_query.is_empty() {
+            (Id::unique("home_template_search_side"), &mut view.query, tr("Search templates"))
+        } else {
+            (Id::unique("home_file_search"), &mut view.file_query, tr("Search files"))
+        };
+        let response = widgets::text_input(ui, id, query, search.width(), hint);
+        a11y::text(&response, hint, query);
         if (response.has_focus() || response.lost_focus()) && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-            app.ui.home_view.file_query.clear();
+            query.clear();
         }
     });
     y += widgets::FIELD_H + 12.0;
     for (section, icon, label) in Section::ALL {
-        // Your files are there only once the page is signed in to an account. Connected to one,
-        // the app has that one list: no Recents and no Online beside it.
-        if (section == Section::Account && !account::available(app))
-            || (app.session.unified() && matches!(section, Section::Recents | Section::Online))
-        {
-            continue;
-        }
         let r = Rect::from_min_size(pos2(left.min.x + 8.0, y), vec2(SIDEBAR - 16.0, 32.0));
         let resp = ui.interact(r, ui.scope_id().with(("home_section", label)), Sense::click());
         // A search stays in its area; the file hits are not templates, so that one isn't lit.
@@ -309,6 +311,8 @@ fn sidebar(app: &mut FigApp, ui: &mut Ui, t: &Tokens, left: Rect) {
         if resp.clicked() {
             app.ui.home_view.section = section;
             app.ui.home_view.file_query.clear();
+            folders::open(app, folders::Source::Local, None);
+            folders::open(app, folders::Source::Account, None);
         }
         y += 34.0;
     }
@@ -359,13 +363,9 @@ fn search_results(app: &mut FigApp, ui: &mut Ui, t: &Tokens) {
     if account::available(app) {
         count += account::search(app, ui, t, &query);
     }
-    // Connected to an account, the files are the account's: not the recent files, nor the online ones.
-    let unified = app.session.unified();
-    if !unified {
-        count += crate::home_recents::section(app, ui, t, &query);
-    }
+    count += crate::home_recents::section(app, ui, t, Listing::Search(&query));
 
-    let online: Vec<_> = app.session.prefs.online_files.iter().filter(|f| !unified && file_matches(&f.name, &f.server, &query)).cloned().collect();
+    let online: Vec<_> = app.session.prefs.online_files.iter().filter(|f| file_matches(&f.name, &f.server, &query)).cloned().collect();
     let mut open_online = None;
     if !online.is_empty() {
         subheading(ui, t, tr("Online files"));
@@ -444,20 +444,90 @@ fn action_card(ui: &mut Ui, t: &Tokens, icon: Icon, title: &str, sub: &str) -> b
     resp.clicked()
 }
 
+/// The way back up and the name of the folder shown, in place of a page's heading.
+fn folder_heading(app: &mut FigApp, ui: &mut Ui, t: &Tokens, folder: &str, root: &str) {
+    let tree = &app.session.prefs.local_folders;
+    let name = tree.get(folder).map(|f| f.name.clone()).unwrap_or_default();
+    let act = folders::breadcrumb(ui, t, folders::Source::Local, tree, folder, root);
+    ui.add_space(12.0);
+    let shown = widgets::elide_font(ui, &name, ui.available_width(), semibold(18.0));
+    heading(ui, t, &shown);
+    if let Some(act) = act {
+        folders::apply(app, ui.ctx(), folders::Source::Local, act);
+    }
+}
+
+/// Start a new file of `command`, or open one: what the File menu does.
+fn start(app: &mut FigApp, command: &str) {
+    // Connected to an account, the menu's way puts the file in it (and shows it once it is there).
+    if app.session.unified() {
+        return crate::menus::invoke(app, command);
+    }
+    if command == "file.open" {
+        return app.open_dialog();
+    }
+    app.run(command, json!({}));
+    app.ui.home = false;
+}
+
+/// Your files without an account: the files on this computer, arranged in the app's own folders.
+fn local_files(app: &mut FigApp, ui: &mut Ui, t: &Tokens) {
+    let folder = folders::current(app, folders::Source::Local);
+    match &folder {
+        Some(folder) => folder_heading(app, ui, t, folder, tr("Your files")),
+        None => {
+            heading(ui, t, tr("Your files"));
+            widgets::label(ui, tr("Organise files in folders and subfolders. Nothing moves on your disk."), t.text_secondary);
+            ui.add_space(12.0);
+        }
+    }
+    let (mut new_file, mut open) = (false, false);
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 8.0;
+        new_file = widgets::button(ui, tr("New file"), true, true).clicked();
+        open = widgets::button(ui, tr("Open file…"), false, true).clicked();
+    });
+    if new_file {
+        start(app, "file.new");
+    }
+    if open {
+        start(app, "file.open");
+    }
+    opened_join(app);
+    let none = app.session.prefs.local_folders.folders.is_empty() && crate::home_recents::listed(&app.session.prefs.recent_files).next().is_none();
+    if folder.is_none() && none {
+        ui.add_space(24.0);
+        ui.label(egui::RichText::new(tr("No files yet")).font(semibold(13.0)).color(t.text));
+        ui.add_space(6.0);
+        widgets::label(ui, tr("Create a file or open an existing one."), t.text_secondary);
+    }
+    crate::home_recents::section(app, ui, t, Listing::Files);
+}
+
 fn recents(app: &mut FigApp, ui: &mut Ui, t: &Tokens) {
+    if let Some(folder) = folders::current(app, folders::Source::Local) {
+        folder_heading(app, ui, t, &folder, tr("Recents"));
+        opened_join(app);
+        crate::home_recents::section(app, ui, t, Listing::Recents);
+        return;
+    }
     heading(ui, t, tr("Recents"));
     let (mut new_file, mut new_board, mut open) = (false, false, false);
+    let open_words = if app.session.unified() {
+        (tr("Import file"), tr("Import a file from this computer…"))
+    } else {
+        (tr("Open file"), tr("Open .figcraft, .svg or images"))
+    };
     ui.horizontal_wrapped(|ui| {
         new_file = action_card(ui, t, Icon::PenNib, tr("New design file"), tr("Start from a blank canvas"));
         new_board = action_card(ui, t, Icon::Board, tr("New board"), tr("Sticky notes, shapes and connectors"));
-        open = action_card(ui, t, Icon::Page, tr("Open file"), tr("Open .figcraft, .svg or images"));
+        open = action_card(ui, t, Icon::Page, open_words.0, open_words.1);
     });
     if new_file || new_board {
-        app.run(if new_board { "file.newBoard" } else { "file.new" }, json!({}));
-        app.ui.home = false;
+        start(app, if new_board { "file.newBoard" } else { "file.new" });
     }
     if open {
-        app.open_dialog();
+        start(app, "file.open");
     }
     // Join a file someone shared (the Join dialog shows what the join is doing).
     subheading(ui, t, tr("Join with a code"));
@@ -471,7 +541,7 @@ fn recents(app: &mut FigApp, ui: &mut Ui, t: &Tokens) {
         getting_started(app, ui, t);
     }
     open_files(app, ui, t, "");
-    if crate::home_recents::listed(&app.session.prefs.recent_files).next().is_none() {
+    if crate::home_recents::listed(&app.session.prefs.recent_files).next().is_none() && app.session.prefs.local_folders.folders.is_empty() {
         // A first run: nothing to reopen yet, so offer something to start from.
         subheading(ui, t, tr("Start from a template"));
         let shown: Vec<&Template> = TEMPLATES.iter().take(FIRST_RUN).collect();
@@ -482,7 +552,7 @@ fn recents(app: &mut FigApp, ui: &mut Ui, t: &Tokens) {
         }
         return;
     }
-    crate::home_recents::section(app, ui, t, "");
+    crate::home_recents::section(app, ui, t, Listing::Recents);
 }
 
 /// The Open files list: the documents whose name or path has `query` (lower case; all for ""), a
