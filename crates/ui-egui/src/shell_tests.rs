@@ -229,3 +229,21 @@ fn the_narrowest_inspector_keeps_its_controls_inside() {
     }
     assert!(controls > 20, "only {controls} controls found");
 }
+
+#[test]
+fn the_rails_last_label_clears_the_cards_rounded_foot() {
+    let mut s = Session::new();
+    s.execute("file.new", &json!({})).unwrap();
+    let mut u = Ui::new(s);
+    u.frame(vec![]);
+    let shapes = u.frame_output(vec![]).shapes;
+    // The rail clips what it draws to its card.
+    let gap = shapes.iter().find_map(|s| match &s.shape {
+        egui::Shape::Text(t) if t.galley.text() == "Variables" && s.clip_rect.width() <= layers::RAIL_WIDTH => {
+            Some(s.clip_rect.max.y - t.visual_bounding_rect().max.y)
+        }
+        _ => None,
+    });
+    let gap = gap.expect("the Variables label on the rail");
+    assert!(gap >= f32::from(theme::RADIUS_PANEL) * 0.6, "{gap}");
+}

@@ -42,7 +42,7 @@ impl Section {
     /// The sidebar, top to bottom.
     const ALL: [(Section, Icon, &str); 4] = [
         (Section::Account, Icon::Home, tr_noop("Your files")),
-        (Section::Recents, Icon::Home, tr_noop("Recents")),
+        (Section::Recents, Icon::Clock, tr_noop("Recents")),
         (Section::Online, Icon::Online, tr_noop("Online")),
         (Section::Templates, Icon::Assets, tr_noop("Templates")),
     ];

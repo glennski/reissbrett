@@ -68,7 +68,9 @@ fn hover_fill(t: &Tokens) -> Color32 {
 /// The rail's card.
 const RAIL_CARD: f32 = 56.0;
 /// The card's top above the first item: the main menu and the line under it.
-const RAIL_HEAD: f32 = 64.0;
+const RAIL_HEAD: f32 = 72.0;
+/// The room under the last item, so its label clears the card's rounded corners.
+const RAIL_FOOT: f32 = 12.0;
 /// The rail's column: the floating card and the space on each side of it.
 pub const RAIL_WIDTH: f32 = RAIL_CARD + 2.0 * crate::theme::WORKSPACE_INSET;
 /// Size of the rail's tab icons: 20 pt, which `icons::paint` draws at 20 pt at 100 % and 200 %
@@ -162,7 +164,7 @@ fn rail_items(app: &FigApp) -> Vec<(Icon, &'static str, Option<LeftTab>)> {
 /// holds (never past the column).
 pub(crate) fn rail_card(app: &FigApp, column: Rect) -> Rect {
     let inset = crate::theme::WORKSPACE_INSET;
-    let height = RAIL_HEAD + RAIL_ITEM * rail_items(app).len() as f32 + 8.0;
+    let height = RAIL_HEAD + RAIL_ITEM * rail_items(app).len() as f32 + RAIL_FOOT;
     let top = column.min.y + inset;
     let height = height.min((column.max.y - inset - top).max(0.0));
     Rect::from_min_size(pos2(column.center().x - RAIL_CARD / 2.0, top), vec2(RAIL_CARD, height))
