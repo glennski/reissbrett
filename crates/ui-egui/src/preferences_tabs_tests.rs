@@ -1,6 +1,6 @@
-//! The Preferences window's categories as tabs in its title bar (RSB-135, RSB-133): each tab shows
-//! only its own settings, the window keeps its name though no title is drawn, the arrow keys step
-//! through the tabs, and the Privacy section is one click from the top.
+//! The Preferences window's categories as tabs (RSB-135, RSB-133; a column since RSB-65): each tab
+//! shows only its own settings, the window keeps its name, the arrow keys step through the tabs,
+//! and the Privacy section is one click from the top.
 
 use egui::accesskit::{Action, ActionRequest, Node, Role, TreeId};
 use egui::{Event, Key, Modifiers};
@@ -94,11 +94,11 @@ fn each_category_is_a_tab_that_shows_only_its_own_settings() {
 }
 
 #[test]
-fn the_tabs_take_the_place_of_a_title_and_the_window_keeps_its_name() {
+fn the_window_keeps_its_name_and_holds_the_tabs() {
     let mut u = open();
     let all = nodes(&mut u);
     assert!(all.iter().any(|n| n.role() == Role::Window && n.label() == Some("Preferences")), "the window is named for assistive technology");
-    assert!(all.iter().any(|n| n.role() == Role::Tab), "and the tabs sit in its title bar");
+    assert!(all.iter().any(|n| n.role() == Role::Tab), "and the categories are its tabs");
     // The close button says which window it closes, and closes it.
     act(&mut u, Role::Button, "Close Preferences", Action::Click);
     assert!(!u.app.ui.preferences);
@@ -114,5 +114,5 @@ fn the_arrow_keys_step_from_tab_to_tab_and_select_it() {
     key(&mut u, Key::ArrowLeft);
     assert_eq!(u.app.ui.preferences_tab, PrefsTab::General);
     key(&mut u, Key::ArrowLeft);
-    assert_eq!(u.app.ui.preferences_tab, PrefsTab::General, "the first tab is the end of the row");
+    assert_eq!(u.app.ui.preferences_tab, PrefsTab::General, "the first tab is the end of the list");
 }

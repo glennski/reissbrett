@@ -12,6 +12,7 @@ use egui::Ui;
 
 use crate::FigApp;
 use crate::a11y;
+use crate::dialogs::{card, padded};
 use crate::i18n::{tr, trf};
 use crate::theme::Tokens;
 use crate::widgets;
@@ -192,34 +193,30 @@ fn switch(app: &mut FigApp, on: bool) {
 #[cfg(target_arch = "wasm32")]
 fn switch(_: &mut FigApp, _: bool) {}
 
-/// The section, drawn inside Preferences.
+/// The section, drawn inside Preferences under its heading.
 pub fn section(app: &mut FigApp, ui: &mut Ui) {
     let t = Tokens::get(ui.ctx());
-    ui.add_space(8.0);
-    ui.label(tr("Privacy"));
-    let intro = tr(
-        "Reißbrett has no telemetry and contacts no server until you ask it to. These are all the places it can reach, and what you can switch off.",
-    );
-    ui.add(egui::Label::new(egui::RichText::new(intro).font(crate::theme::regular(11.0)).color(t.text_secondary)).wrap());
-    for kind in Kind::all() {
-        ui.add_space(4.0);
-        row(app, ui, kind);
-    }
-    ui.add_space(4.0);
-    details(app, ui);
+    ui.add_space(18.0);
+    card(ui, &t, |ui| {
+        for kind in Kind::all() {
+            padded(ui, |ui| row(app, ui, kind));
+        }
+    });
+    ui.add_space(16.0);
+    card(ui, &t, |ui| padded(ui, |ui| details(app, ui)));
 }
 
 /// One kind: its name, its state line (a live region) and its switch.
 fn row(app: &mut FigApp, ui: &mut Ui, kind: Kind) {
     let t = Tokens::get(ui.ctx());
-    ui.label(kind.title());
+    ui.label(egui::RichText::new(kind.title()).font(crate::theme::semibold(13.0)).color(t.text));
     if let Some(on) = allowed(kind)
         && widgets::checkbox(ui, on, tr("Allow icon library downloads"))
     {
         switch(app, !on);
     }
     let line = state(app, kind);
-    let resp = ui.add(egui::Label::new(egui::RichText::new(&line).font(crate::theme::regular(11.0)).color(t.text_secondary)).wrap());
+    let resp = ui.add(egui::Label::new(egui::RichText::new(&line).font(crate::theme::regular(12.0)).color(t.text_secondary)).wrap());
     a11y::live_status(&resp, &line);
     if kind == Kind::Fonts {
         permissions(app, ui);

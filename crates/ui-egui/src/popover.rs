@@ -1,6 +1,6 @@
-//! The chrome every detached panel shares: a card with a header — the title 16 points in from its
-//! left edge, a 24-point X 8 in from its right — a hairline under the header and the theme's popup
-//! shadow, around one slot.
+//! The chrome every detached panel shares: a glass card with a header — the title 16 points in from
+//! its left edge, a 24-point X 8 in from its right — a hairline under the header, an edge line and
+//! the theme's popup shadow, around one slot.
 //!
 //! The measurements are our own: they are the header the colour picker has always drawn, and the
 //! card is as wide as it. The shadow comes from the theme, so the dark theme gets its own. Nothing
@@ -35,8 +35,8 @@ const SLOT_PAD: f32 = 16.0;
 /// A lifted popover keeps this much screen under it; it stays [`EDGE`] inside the others.
 const SCREEN_GAP: f32 = 16.0;
 const EDGE: f32 = 8.0;
-/// The panel's corners.
-const RADIUS: u8 = 13;
+/// The panel's corners: the surfaces' own.
+const RADIUS: u8 = crate::theme::RADIUS_PANEL;
 
 /// The surface a popover draws on: the panels' own, or the dark one the style picker uses.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -227,10 +227,17 @@ impl Popover {
             let slot = frame.inner;
             let panel = Rect::from_min_size(header.min, vec2(self.width, frame.response.rect.max.y - header.min.y));
             let shadow = ctx.global_style().visuals.popup_shadow;
-            let fill = if dark { t.menu } else { t.panel };
+            // The panels' popovers are glass over the canvas (opaque where there is nothing to
+            // blur); the style browser keeps its dark surface.
+            let fill = if dark {
+                RectShape::filled(panel, CornerRadius::same(RADIUS), t.menu).into()
+            } else {
+                crate::surface::fill(ctx, panel, RADIUS, crate::surface::Material::Dialog)
+            };
             let shapes = vec![
                 egui::Shape::from(shadow.as_shape(panel, RADIUS)),
-                RectShape::filled(panel, CornerRadius::same(RADIUS), fill).into(),
+                fill,
+                RectShape::stroke(panel, CornerRadius::same(RADIUS), egui::Stroke::new(1.0, t.edge), egui::StrokeKind::Inside).into(),
                 // A point of the theme's border colour under the header.
                 RectShape::filled(
                     Rect::from_min_max(pos2(panel.min.x, header.max.y - 1.0), pos2(panel.max.x, header.max.y)),

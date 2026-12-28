@@ -40,6 +40,9 @@ use html_export::html_export_dialog;
 pub use menu_input::MenuInput;
 use menu_input::menu_input_dialog;
 pub use preferences::PrefsTab;
+#[cfg(test)]
+pub(crate) use preferences::dialog_size as preferences_size;
+pub(crate) use preferences::{card, padded};
 pub mod branch_ui;
 pub mod check_designs;
 pub mod credits;
@@ -585,74 +588,4 @@ pub fn show(app: &mut FigApp, ctx: &Context) {
     crate::windows::confirm_close(app, ctx);
     crate::windows::confirm_close_tab(app, ctx);
     crate::import_report::show_retry(app, ctx);
-}
-
-/// Preferences ▸ Interface size: a size relative to the system's display scale (100 % is the
-/// system's own), as a drop-down that takes effect at once. The browser has its own zoom, so there
-/// the row only says so.
-fn interface_size(app: &mut FigApp, ui: &mut egui::Ui, chosen: f64) {
-    let t = Tokens::get(ui.ctx());
-    if cfg!(target_arch = "wasm32") {
-        ui.label(tr("Interface size"));
-        crate::widgets::label(ui, tr("Use your browser's zoom to change the interface size."), t.text_secondary);
-        return;
-    }
-    let percent = |size: f64| trf("{percent}%", &[("percent", &crate::ui_scale::percent(size as f32))]);
-    let shown = percent(chosen);
-    ui.horizontal(|ui| {
-        ui.label(tr("Interface size"));
-        let resp = crate::widgets::dropdown(ui, &shown, 120.0, None);
-        crate::a11y::combo(&resp, tr("Interface size"), &shown, crate::a11y::menu_open(&resp));
-        crate::right::menu_popup(&resp).show(|ui| {
-            let focused = ui.memory(|memory| memory.focused());
-            let step = ui.input(|input| {
-                if input.key_pressed(egui::Key::ArrowDown) || (input.key_pressed(egui::Key::Tab) && !input.modifiers.shift) {
-                    1
-                } else if input.key_pressed(egui::Key::ArrowUp) || (input.key_pressed(egui::Key::Tab) && input.modifiers.shift) {
-                    -1
-                } else {
-                    0
-                }
-            });
-            let mut rows = Vec::with_capacity(crate::ui_scale::SIZES.len());
-            for size in crate::ui_scale::SIZES {
-                let label = percent(size);
-                let selected = (chosen - size).abs() < 1e-6;
-                let row = crate::right::menu_row(ui, &format!("{}{label}", if selected { "✓ " } else { "    " }), "", 0.0, |_, _, _| {});
-                crate::a11y::menu_item(&row, &label, "", Some(selected));
-                if row.has_focus() {
-                    ui.memory_mut(|memory| memory.set_focus_lock_filter(row.id, egui::EventFilter { tab: true, ..Default::default() }));
-                }
-                rows.push(row.id);
-                if row.clicked() {
-                    app.run("pref.uiScale", json!({"scale": size}));
-                    ui.close();
-                }
-            }
-            // Spatial focus can jump to a control behind the popup when the menu overlaps the
-            // Preferences window. Once an item is focused, walk the menu's own rows instead.
-            if step != 0
-                && let Some(index) = rows.iter().position(|id| Some(*id) == focused)
-            {
-                let next = index.saturating_add_signed(step).min(rows.len() - 1);
-                ui.memory_mut(|memory| {
-                    memory.request_focus(rows[next]);
-                    memory.move_focus(egui::FocusDirection::None);
-                });
-            }
-        });
-    });
-    crate::widgets::label(
-        ui,
-        tr("Relative to your system's display scaling (100% is the system's own size). Document zoom is separate."),
-        t.text_secondary,
-    );
-    // Said in words, not only by the menu's value: the window is too small for the size chosen.
-    if app.ui.ui_scale.limited {
-        let note = trf(
-            "The window is too small for {size}%, so the interface is drawn at {drawn}%. Make the window larger to use {size}%.",
-            &[("size", &crate::ui_scale::percent(chosen as f32)), ("drawn", &crate::ui_scale::percent(app.ui.ui_scale.zoom))],
-        );
-        crate::widgets::label(ui, &note, t.text_secondary);
-    }
 }

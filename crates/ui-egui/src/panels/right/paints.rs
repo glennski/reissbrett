@@ -288,12 +288,13 @@ fn range_fill(app: &mut FigApp, ui: &mut Ui, doc: &Document, id: NodeId, start: 
         let w = ui.available_width() - 28.0;
         let (r, _) = ui.allocate_exact_size(vec2(w, FIELD_H), Sense::hover());
         ui.painter().rect_filled(r, CornerRadius::same(5), t.field);
-        let sw = Rect::from_min_size(pos2(r.min.x + 4.0, r.center().y - 8.0), vec2(16.0, 16.0));
-        let text_r = Rect::from_min_max(pos2(sw.max.x + 8.0, r.min.y), pos2(r.max.x - 4.0, r.max.y));
+        let sw = Rect::from_min_size(pos2(r.min.x + 2.0, r.center().y - widgets::SWATCH / 2.0), egui::Vec2::splat(widgets::SWATCH));
+        let text_r = Rect::from_min_max(pos2(sw.max.x + 6.0, r.min.y), pos2(r.max.x - 4.0, r.max.y));
         match fills.as_ref().and_then(|f| f.first()) {
             Some(p) => {
                 widgets::paint_swatch(ui.painter(), sw, p);
-                let range_swatch = ui.interact(sw.expand(2.0), Id::unique("range_swatch"), Sense::click());
+                let range_swatch = ui.interact(sw.expand((widgets::SWATCH_HIT - widgets::SWATCH) / 2.0), Id::unique("range_swatch"), Sense::click());
+                crate::widgets::swatch::focus(ui, &range_swatch, sw);
                 app.picker_control(crate::colorpicker::PickerTarget::TextRange { id, start, end }, &range_swatch);
                 if let Some(c) = p.solid_color() {
                     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(text_r));
@@ -313,7 +314,13 @@ fn range_fill(app: &mut FigApp, ui: &mut Ui, doc: &Document, id: NodeId, start: 
                 }
             }
             None => {
-                let label = if fills.is_some() { tr("None") } else { tr("Mixed") };
+                let label = if fills.is_some() {
+                    crate::widgets::swatch::paint_none(ui.painter(), sw);
+                    tr("None")
+                } else {
+                    crate::widgets::swatch::paint_mixed(ui.painter(), sw);
+                    tr("Mixed")
+                };
                 ui.painter().text(pos2(text_r.min.x, r.center().y), Align2::LEFT_CENTER, label, regular(11.0), t.text_secondary);
                 let response = ui.interact(r, Id::unique("range_mixed"), Sense::click());
                 app.picker_control(crate::colorpicker::PickerTarget::TextRange { id, start, end }, &response);
@@ -493,15 +500,26 @@ fn paint_row(app: &mut FigApp, ui: &mut Ui, ids: &[NodeId], i: usize, p: &Paint,
     let cmd = if fills { "fill.set" } else { "stroke.set" };
     let kind = if fills { PropertyKind::Fill } else { PropertyKind::Stroke };
     let highlight = crate::property_rows::fill(app, kind, i, t.selected_row);
+    // The variable bound to this paint's colour (its key on the layers: `fill` or `fills/<i>/color`)
+    // and the fill or stroke style the layer takes its paints from.
+    let bound = app.session.doc().ok().filter(|_| !region).and_then(|d| {
+        let key = ids.first().and_then(|id| d.node(*id)).and_then(|n| reissbrett_engine::cmd::lists::paint_binding_key(n, fills, i))?;
+        Some((key.to_string(), crate::variable_ui::bound_name(d, &ids, key)?))
+    });
+    let styled = app.session.doc().ok().filter(|_| !region).and_then(|d| {
+        let styles = &d.node(*ids.first()?)?.styles;
+        let id = if fills { styles.fill.as_ref() } else { styles.stroke.as_ref() }?;
+        Some(d.style(id)?.name.clone())
+    });
+    let binding = match (&bound, styled) {
+        (Some((_, name)), _) => Some(trf("Color variable: {name}", &[("name", name)])),
+        (None, Some(name)) => Some(trf("Color style: {name}", &[("name", &name)])),
+        (None, None) => None,
+    };
     let resp = row_target(ui, 32.0, highlight, |ui| {
         let w = ui.available_width() - 60.0;
         let (sresp, e) = widgets::paint_field(ui, Id::unique(("swatch", fills, i)), Id::unique(("pop", fills, i)), p, w, |child, text_r| {
             let r = child.max_rect();
-            // The variable bound to this paint's colour (its key on the layers: `fill` or `fills/<i>/color`).
-            let bound = app.session.doc().ok().filter(|_| !region).and_then(|d| {
-                let key = ids.first().and_then(|id| d.node(*id)).and_then(|n| reissbrett_engine::cmd::lists::paint_binding_key(n, fills, i))?;
-                Some((key.to_string(), crate::variable_ui::bound_name(d, &ids, key)?))
-            });
             match &p.kind {
                 PaintKind::Solid { .. } if bound.is_some() => {
                     let (key, name) = bound.clone().unwrap_or_default();
@@ -552,6 +570,11 @@ fn paint_row(app: &mut FigApp, ui: &mut Ui, ids: &[NodeId], i: usize, p: &Paint,
             }
         });
         app.picker_control(crate::colorpicker::PickerTarget::Paint { fills, index: i, ids: ids.clone() }, &sresp);
+        if let Some(binding) = &binding {
+            // The swatch sits in the middle of its hit area.
+            crate::widgets::swatch::bound_mark(ui.painter(), Rect::from_center_size(sresp.rect.center(), egui::Vec2::splat(widgets::SWATCH)));
+            sresp.on_hover_text(binding);
+        }
         match e {
             Some(FieldEdit::Set(v)) => {
                 app.run(cmd, json!({"ids": ids, "index": i, "opacity": (v / 100.0).clamp(0.0, 1.0)}));

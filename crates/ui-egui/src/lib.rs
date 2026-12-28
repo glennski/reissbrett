@@ -99,6 +99,8 @@ mod scrollbar_tests;
 #[cfg(test)]
 mod shell_tests;
 #[cfg(test)]
+mod swatch_tests;
+#[cfg(test)]
 mod theme_contrast_tests;
 #[cfg(test)]
 mod theme_startup_tests;
@@ -353,6 +355,8 @@ mod plugins_browse_tests;
 mod popover_tests;
 #[cfg(test)]
 mod popup_width_tests;
+#[cfg(test)]
+mod preferences_dialog_tests;
 #[cfg(test)]
 mod preferences_tabs_tests;
 #[cfg(test)]

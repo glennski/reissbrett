@@ -983,7 +983,7 @@ fn field(ui: &mut Ui, id: Id, p: &Param, current: &Value, field_w: f32) -> Optio
                 .horizontal(|ui| {
                     let color = reissbrett_color::Color::from_hex(hex).unwrap_or(reissbrett_color::Color::BLACK);
                     let label = format!("{name} {}", tr("Color"));
-                    let picked = widgets::swatch_named(ui, &reissbrett_color::Paint::solid(color), widgets::FIELD_H, &label).clicked();
+                    let picked = widgets::swatch_named(ui, &reissbrett_color::Paint::solid(color), widgets::SWATCH, &label).clicked();
                     (picked, widgets::text_field_named(ui, id, hex, field_w - widgets::FIELD_H - 8.0, name).and_then(|s| p.coerce(&json!(s)).ok()))
                 })
                 .inner;
