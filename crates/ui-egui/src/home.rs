@@ -62,7 +62,7 @@ impl Section {
 #[derive(Default)]
 pub struct Home {
     pub section: Section,
-    /// Searches known files and starter templates together from the home sidebar.
+    /// Searches the person's own files, from the home sidebar.
     pub file_query: String,
     /// The Templates search text and kind filter.
     pub query: String,
@@ -261,7 +261,7 @@ fn dropped(app: &mut FigApp, ctx: &egui::Context) {
     }
 }
 
-/// Draw the Home sidebar: app icon and wordmark, file/template search (Escape clears it), section
+/// Draw the Home sidebar: app icon and wordmark, file search (Escape clears it), section
 /// tabs (choosing one clears the file query) and Preferences at the bottom.
 fn sidebar(app: &mut FigApp, ui: &mut Ui, t: &Tokens, left: Rect) {
     let mut y = left.min.y + 20.0;
@@ -270,14 +270,8 @@ fn sidebar(app: &mut FigApp, ui: &mut Ui, t: &Tokens, left: Rect) {
     y += 52.0;
     let search = Rect::from_min_size(pos2(left.min.x + 8.0, y), vec2(SIDEBAR - 16.0, widgets::FIELD_H));
     ui.scope_builder(egui::UiBuilder::new().max_rect(search), |ui| {
-        let response = widgets::text_input(
-            ui,
-            Id::unique("home_file_search"),
-            &mut app.ui.home_view.file_query,
-            search.width(),
-            tr("Search files and templates"),
-        );
-        a11y::text(&response, tr("Search files and templates"), &app.ui.home_view.file_query);
+        let response = widgets::text_input(ui, Id::unique("home_file_search"), &mut app.ui.home_view.file_query, search.width(), tr("Search files"));
+        a11y::text(&response, tr("Search files"), &app.ui.home_view.file_query);
         if (response.has_focus() || response.lost_focus()) && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
             app.ui.home_view.file_query.clear();
         }
@@ -293,7 +287,8 @@ fn sidebar(app: &mut FigApp, ui: &mut Ui, t: &Tokens, left: Rect) {
         }
         let r = Rect::from_min_size(pos2(left.min.x + 8.0, y), vec2(SIDEBAR - 16.0, 32.0));
         let resp = ui.interact(r, ui.scope_id().with(("home_section", label)), Sense::click());
-        let current = app.ui.home_view.file_query.trim().is_empty() && app.ui.home_view.section == section;
+        // A search stays in its area; the file hits are not templates, so that one isn't lit.
+        let current = app.ui.home_view.section == section && (section != Section::Templates || app.ui.home_view.file_query.trim().is_empty());
         a11y::tab(&resp, tr(label), current);
         crate::anim::wash_on(
             ui,
@@ -354,12 +349,16 @@ fn file_matches(name: &str, location: &str, query: &str) -> bool {
     name.to_lowercase().contains(query) || location.to_lowercase().contains(query)
 }
 
-/// One search over known files and starter templates. It never sends a query or owner token to a
+/// The Home search: the person's own files only (open, recent, online and the account's); the
+/// starter templates are searched in their own area. It never sends a query or owner token to a
 /// server; online files are opened through their existing owner-token command only on click.
 fn search_results(app: &mut FigApp, ui: &mut Ui, t: &Tokens) {
-    heading(ui, t, tr("Search results"));
+    heading(ui, t, &format!("{} · {}", tr("Search results"), tr("Files")));
     let query = app.ui.home_view.file_query.trim().to_lowercase();
     let mut count = open_files(app, ui, t, &query);
+    if account::available(app) {
+        count += account::search(app, ui, t, &query);
+    }
     // Connected to an account, the files are the account's: not the recent files, nor the online ones.
     let unified = app.session.unified();
     if !unified {
@@ -387,19 +386,13 @@ fn search_results(app: &mut FigApp, ui: &mut Ui, t: &Tokens) {
             }
         }
     }
-    let templates: Vec<&Template> = TEMPLATES.iter().filter(|template| matches(template, &query, None)).collect();
-    if !templates.is_empty() {
-        subheading(ui, t, tr("Templates"));
-        template_grid(app, ui, t, &templates);
-    }
-    if count == 0 && templates.is_empty() {
-        ui.label(egui::RichText::new(tr("No files or templates match your search")).font(semibold(13.0)).color(t.text));
+    if count == 0 && account::listed(app) {
+        ui.label(egui::RichText::new(tr("No files match your search")).font(semibold(13.0)).color(t.text));
         ui.add_space(6.0);
-        widgets::label(ui, tr("Try another search, or browse templates."), t.text_secondary);
+        widgets::label(ui, tr("Try another name."), t.text_secondary);
         ui.add_space(16.0);
-        if widgets::button(ui, tr("Show all templates"), false, true).clicked() {
+        if widgets::button(ui, tr("Clear search"), false, true).clicked() {
             app.ui.home_view.file_query.clear();
-            app.ui.home_view.section = Section::Templates;
         }
     }
     if let Some(file) = open_online {

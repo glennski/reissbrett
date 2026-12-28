@@ -8,6 +8,8 @@
 
 ### Fixed
 
+- The search on Home lists your own files, the account's files included, instead of templates; templates are searched in their own area (RSB-46).
+
 ## [0.22.0] - 2026-12-27
 
 Version 0.22.0 makes a coding agent build a design the way it was drawn. Until now an agent that was

@@ -156,14 +156,63 @@ fn create(app: &mut FigApp, ctx: &egui::Context) {
     app.run_background(ctx, CREATE, json!({"name": tr("Untitled")}), done);
 }
 
+/// The files show (as the section or as search hits): after something else did, ask the server.
+fn shown(app: &mut FigApp, ctx: &egui::Context) {
+    let frame = ctx.cumulative_frame_nr();
+    if app.ui.home_view.account.drawn.replace(frame).is_none_or(|d| d.saturating_add(1) < frame) {
+        refresh(app, ctx);
+    }
+}
+
+/// Whether the account's list is known (nothing to know without an account): until it is, a search
+/// can't say that no file matches.
+pub(super) fn listed(app: &FigApp) -> bool {
+    app.session.account().is_none_or(|a| a.files.is_some())
+}
+
+/// The account's files with `query` (lower case) in their name, as a group of the Home search. A
+/// file whose open document has it too is listed with the open files, not again. How many are listed.
+pub(super) fn search(app: &mut FigApp, ui: &mut Ui, t: &Tokens, query: &str) -> usize {
+    let ctx = ui.ctx().clone();
+    shown(app, &ctx);
+    status(app, ui, t);
+    let Some(who) = app.session.account().cloned() else { return 0 };
+    let listed_open =
+        |i: usize| app.session.docs.get(i).is_some_and(|d| super::file_matches(&d.doc.name, d.path.as_deref().unwrap_or_default(), query));
+    let mut rows = account_list::sorted(app.session.unified_rows(), app.ui.home_view.account.sort);
+    rows.retain(|f| f.name.to_lowercase().contains(query) && !f.document.is_some_and(listed_open));
+    if rows.is_empty() {
+        return 0;
+    }
+    super::subheading(ui, t, tr("Your files"));
+    let open_tabs: HashSet<String> = app.session.live.iter().filter(|l| l.status.active()).filter_map(|l| l.account.clone()).collect();
+    let listing = Listing { who: &who, open: &open_tabs, busy: false, selected: None };
+    let mut act = None;
+    for f in &rows {
+        let out_of_reach = listing.out_of_reach(f);
+        let detail = account_list::cells(f, &who, out_of_reach).details;
+        let row = super::FileRow {
+            mark: Some(listing.mark(f, t)),
+            name: &f.name,
+            ink: if out_of_reach { t.text_tertiary } else { t.text },
+            detail: &detail,
+            detail_size: 11.0,
+            detail_ink: t.text_secondary,
+        };
+        if super::listed(ui, t, ui.scope_id().with(("search_account", &f.id)), account_list::ROW, &row) {
+            act = Some(Act::Open(f.id.clone()));
+        }
+    }
+    if let Some(act) = act {
+        apply(app, &rows, &listing, act);
+    }
+    rows.len()
+}
+
 /// The section, in `main`.
 pub fn section(app: &mut FigApp, ui: &mut Ui, main: Rect, t: &Tokens) {
     let ctx = ui.ctx().clone();
-    // Shown again after something else was: ask the server.
-    let frame = ctx.cumulative_frame_nr();
-    if app.ui.home_view.account.drawn.replace(frame).is_none_or(|d| d.saturating_add(1) < frame) {
-        refresh(app, &ctx);
-    }
+    shown(app, &ctx);
     ui.painter().text(main.min, Align2::LEFT_TOP, tr("Your files"), semibold(18.0), t.text);
     let Some(who) = app.session.account().cloned() else { return };
     let body = Rect::from_min_max(pos2(main.min.x, main.min.y + 40.0), pos2(main.min.x + main.width().min(1000.0), main.max.y));

@@ -164,6 +164,38 @@ fn connected_the_home_screen_is_one_list_of_the_accounts_files_each_saying_how_i
     assert!(inspected.contains("\"local\":true"));
 }
 
+/// The search on "Your files" finds the account's files by part of their name, never a starter
+/// template; with no hit it says so, and cleared it is the list again.
+#[test]
+fn searching_your_files_finds_the_accounts_files_and_no_templates() {
+    // "app" also names a starter template (Mobile app).
+    let (mut h, _, wire) = harness(vec![file("f1", "App sketches"), file("f2", "Icons")], &[]);
+    h.app.ui.home_view.file_query = "aPP".into();
+    let shapes = h.frames(3);
+    assert!(has_text(&shapes, "Search results · Files") && has_text(&shapes, "App sketches"), "{:?}", names(&shapes));
+    assert!(!has_text(&shapes, "Icons") && !has_text(&shapes, "Mobile app"), "{:?}", names(&shapes));
+
+    // A name no file has, though a template has it.
+    h.app.ui.home_view.file_query = "mobile".into();
+    let shapes = h.frames(3);
+    assert!(has_text(&shapes, "No files match your search") && !has_text(&shapes, "Mobile app"), "{:?}", names(&shapes));
+    h.click(text_center(&shapes, "Clear search"));
+    let shapes = h.frames(3);
+    assert!(has_text(&shapes, "New file") && has_text(&shapes, "App sketches") && has_text(&shapes, "Icons"), "{:?}", names(&shapes));
+
+    // Over to the templates and back to the files.
+    h.click(text_center(&shapes, "Templates"));
+    let shapes = h.frames(3);
+    assert!(has_text(&shapes, "Mobile app") && !has_text(&shapes, "Icons"), "{:?}", names(&shapes));
+    h.app.ui.home_view.file_query = "icons".into();
+    let shapes = h.frames(3);
+    assert!(has_text(&shapes, "Icons") && !has_text(&shapes, "Mobile app"), "{:?}", names(&shapes));
+    h.click(text_center(&shapes, "Icons"));
+    h.frames(3);
+    let joined = wire.lock().unwrap().joined.clone();
+    assert_eq!(joined, ["figcraft://join?server=wss://reissbrett.test/&file=f2&account=1"], "the hit opens that file");
+}
+
 #[test]
 fn a_row_with_a_copy_opens_from_it_and_one_without_opens_from_the_server() {
     let (mut h, _, wire) = harness(vec![file("f1", "Mood board"), file("f2", "Icons")], &[("f2", false)]);
