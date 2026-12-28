@@ -12,6 +12,7 @@ use reissbrett_engine::live::Row;
 
 use super::account_list::{Act, Listing, arrows, cells, file_menu, interact, more_button, row_id, text_in};
 use super::covers::Covers;
+use super::presence;
 use crate::a11y;
 use crate::home_recents::{GAP, card_heights, grid_columns};
 use crate::icons::{self, Icon};
@@ -74,9 +75,9 @@ fn card(ui: &mut Ui, t: &Tokens, p: Place, f: &Row, l: &Listing, covers: &mut Co
     let rect = p.rect;
     let out_of_reach = l.out_of_reach(f);
     let c = cells(f, l.who, out_of_reach);
-    let resp = ui.interact(rect, row_id(&f.id), Sense::click());
+    let resp = ui.interact(rect, row_id(&f.id), l.sense(f));
     a11y::named_button(&resp, &format!("{}, {}", f.name, c.details));
-    interact(ui, &resp, f, act);
+    interact(ui, &resp, f, l, act);
     if !ui.is_rect_visible(rect) {
         return;
     }
@@ -116,7 +117,11 @@ fn card(ui: &mut Ui, t: &Tokens, p: Place, f: &Row, l: &Listing, covers: &mut Co
     // The whole name and the whole line are the card's tooltip, as they are the list row's.
     let resp = if cut { resp.on_hover_text(format!("{}\n{}", f.name, c.details)) } else { resp };
     super::focus_ring(ui, t, rect, &resp, 8);
+    // Who is in the file, on the picture's top corner.
+    let most = if rect.width() < 240.0 { 2 } else { 3 };
+    let end = if crate::i18n::right_to_left() { rect.min.x + 10.0 } else { rect.max.x - 10.0 };
+    presence::group(ui, t, row_id(&f.id).with("present"), pos2(end, rect.min.y + 20.0), most, l.present(f), true);
     let more = Rect::from_center_size(pos2(rect.max.x - 12.0 - MORE / 2.0, y), vec2(MORE, MORE));
-    more_button(ui, t, more, f, l.busy, act);
-    crate::right::context_popup(&resp).show(|ui| file_menu(ui, f, l.busy, act));
+    more_button(ui, t, more, f, l, act);
+    crate::right::context_popup(&resp).show(|ui| file_menu(ui, f, l, act));
 }

@@ -20,11 +20,18 @@
   `account.folders.*` and `account.files.move`, `reissbrett-cli files folders` and `files move`, and
   the server's MCP tools `create_folder`, `update_folder`, `delete_folder` and `move_file`. Files on
   this computer have app folders of their own (`folders.*`) that move nothing on disk. (RSB-36)
+- **Folders on the home screen.** Your files and Recents show folders above the files, as cards with
+  pictures of what is in them or as rows: open one and go back up with the path above it, drag files
+  and folders onto a folder, or use the "…" menu to make, rename, move and delete them. Deleting a
+  folder says what is in it first and never deletes a file. The search finds folders too. (RSB-36)
 - **Who is in your files, live.** The server says in one answer which of your files people or their
   agents are in right now, to those with access only: several windows of one account count once,
   an agent is shown apart from a person, "editing" means a change in the last minute, and a session
   that does nothing for five minutes or loses its connection drops out. Available as
   `account.files.presence`, `reissbrett-cli files presence` and the MCP tool `list_files`. (RSB-55)
+- **See who is in a file from the home screen.** Cards and rows of your account's files show the
+  people and agents in them as small avatars, with names, "editing" and "AI agent" in the tooltip,
+  the popup and what a screen reader reads. (RSB-55)
 - **Plugins can read from your own servers (plugin API 8).** A plugin asks in its manifest; only
   you can allow a server, and give it an access token, in Plugins ▸ Manage plugins. Scripts and
   agents can look (`plugin.network.status`) and take access back (`plugin.network.revoke`), but
@@ -56,6 +63,9 @@
 - **Continue without signing in** is offered on every step, also while the sign-in is running, and is remembered. You can sign in later in Preferences. The command `account.setup` reads or answers the question, and `ui.inspect` shows it as `setup` (RSB-33).
 
 ### Changed
+- **Home has the same four places for everyone:** Your files, Recents, Online and Templates, also
+  when connected to a server account and when not signed in (then Your files is this computer's
+  files). On Templates the sidebar's field searches templates. (RSB-57)
 - The editor window has its own layout and surface system on top of egui: the rail, the side panels, the motion timeline and the canvas are placed from one calculation, and the panels, toolbar, dialogs and menus share one glass material, which is opaque where there is no blurred canvas behind it. See [UI architecture](docs/ui-architecture.md). (RSB-38)
 - The interface moves in one way: menus, popovers and pickers grow out of what opened them, dialogs and tooltips come and go softly, side panels slide in from the window's edge, and hover, press and selection share one set of short timings. Nothing takes longer than a quarter of a second or bounces, closing does not delay the next click, and reduced motion turns it all off. (RSB-56)
 - The general icons of the interface (tools, navigation, panels and actions) are Google's Material Symbols Rounded (Apache-2.0), drawn sharp at every size in the theme's colours. Layout, alignment and boolean marks, components and the logo are unchanged. (RSB-63)

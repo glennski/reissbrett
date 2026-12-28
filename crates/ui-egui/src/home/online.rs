@@ -180,7 +180,8 @@ fn row(app: &mut FigApp, ui: &mut Ui, t: &Tokens, f: &OnlineFile, busy: bool) {
     let ink = if gone { t.text_tertiary } else { t.text };
     let glyph = if gone { Icon::Close } else { mark(f.shared.is_some()) };
     let tint = if f.shared.is_some() && !gone { t.success } else { t.icon_secondary };
-    let shown = FileRow { mark: Some((glyph, tint)), name: &f.name, ink, detail: &details, detail_size: 11.0, detail_ink: t.text_secondary };
+    let shown =
+        FileRow { mark: Some((glyph, tint)), name: &f.name, ink, detail: &details, detail_size: 11.0, detail_ink: t.text_secondary, trailing: 0.0 };
     file_row(ui, t, r.with_max_x(more.min.x - 4.0), &resp, &shown);
     // The menu button takes its own clicks.
     let mresp = ui
@@ -316,6 +317,7 @@ fn team_row(app: &mut FigApp, ui: &mut Ui, t: &Tokens, server: &str, web: &str, 
         detail: &details,
         detail_size: 11.0,
         detail_ink: t.text_secondary,
+        trailing: 0.0,
     };
     file_row(ui, t, r.with_max_x(more.min.x - 4.0), &resp, &shown);
     let mresp =

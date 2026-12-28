@@ -92,8 +92,9 @@ pub fn new_file(app: &mut FigApp, ctx: &Context) {
         } else if let Some(session) = r["opened"]["session"].as_u64().filter(|_| home) {
             app.ui.live.home_join = Some(session);
         }
+        crate::home::account::folder_problem(app, &r);
     });
-    app.run_background(ctx, CREATE, json!({"name": tr("Untitled")}), done);
+    app.run_background(ctx, CREATE, crate::home::account::new_file_params(app), done);
 }
 
 /// A file just made on this computer (a board, one from a template) goes in the account too.
@@ -106,7 +107,12 @@ pub fn import(app: &mut FigApp, ctx: &Context, params: Value) {
     let name =
         params["path"].as_str().map(|p| std::path::Path::new(p).file_name().map_or_else(|| p.to_string(), |f| f.to_string_lossy().into_owned()));
     let name = name.or_else(|| params["name"].as_str().map(str::to_string)).unwrap_or_default();
-    let done: crate::Done = Box::new(move |app, _, r| {
+    // Brought in while a folder shows: it goes there.
+    let folder = crate::home::folders::target(app);
+    let done: crate::Done = Box::new(move |app, ctx, r| {
+        if let (Some(folder), Some(id)) = (folder, r["id"].as_str().filter(|_| r["draft"] != true)) {
+            app.run_background(ctx, "account.files.move", json!({"id": id, "folder": folder}), Box::new(|_, _, _| {}));
+        }
         app.ui.home = false;
         show_tab(app, &r);
         if r["draft"] == true {
