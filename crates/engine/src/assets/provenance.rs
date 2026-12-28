@@ -320,7 +320,7 @@ pub(crate) fn search(s: &mut Session, p: &Value) -> Result<Value> {
             let record = doc.libraries.components.iter().find(|r| r.library == *lid && r.key == asset.id && doc.contains(r.root));
             // Variants are placed by their key: the library's ids, not this file's.
             c.describe(&mut v);
-            for x in v["variants"].as_array_mut().into_iter().flatten() {
+            for x in v.get_mut("variants").and_then(Value::as_array_mut).into_iter().flatten() {
                 if let Some(o) = x.as_object_mut()
                     && let Some(key) = o.remove("id")
                 {
