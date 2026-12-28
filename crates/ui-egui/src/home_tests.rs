@@ -203,7 +203,7 @@ fn home_search_finds_known_files_and_opens_an_existing_tab() {
     u.app.ui.home = true;
     u.app.ui.home_view.file_query = "  TRAIL  ".into();
     let s = settle(&mut u);
-    assert!(has_text(&s, "Search results"));
+    assert!(has_text(&s, "Search results · Files"));
     assert!(has_text(&s, "North Trail") && has_text(&s, "South Trail") && has_text(&s, "Trail Live"));
     assert!(!has_text(&s, "Other") && !has_text(&s, "test-only-secret"));
     assert_eq!(texts(&s).iter().filter(|(name, pos, _)| name == "North Trail" && pos.y > 90.0).count(), 1, "an open file is not repeated in recents");
@@ -211,7 +211,7 @@ fn home_search_finds_known_files_and_opens_an_existing_tab() {
 
     u.app.ui.home_view.file_query = "nothing matches".into();
     let s = shapes(&mut u);
-    assert!(has_text(&s, "No files or templates match your search"));
+    assert!(has_text(&s, "No files match your search"));
     assert!(!has_text(&s, "Trail Live") && !has_text(&s, "South Trail"));
     assert!(!texts(&s).iter().any(|(name, pos, _)| name == "North Trail" && pos.y > 90.0));
 
@@ -256,7 +256,7 @@ fn home_search_field_filters_as_typed_and_a_section_click_clears_it() {
     let mut u = first_run();
     u.app.session.prefs.recent_files = vec!["C:/designs/Glacier.figcraft".into(), "C:/designs/Forest.figcraft".into()];
     let s = shapes(&mut u);
-    click(&mut u, text_center(&s, "Search files and templates"));
+    click(&mut u, text_center(&s, "Search files"));
     u.frame(vec![Event::Text("glacier".into())]);
     let s = settle(&mut u);
     assert_eq!(u.app.ui.home_view.file_query, "glacier");
@@ -266,7 +266,7 @@ fn home_search_field_filters_as_typed_and_a_section_click_clears_it() {
     let s = shapes(&mut u);
     assert!(has_text(&s, "Forest"));
     // Escape in the field clears the search too.
-    click(&mut u, text_center(&s, "Search files and templates"));
+    click(&mut u, text_center(&s, "Search files"));
     u.frame(vec![Event::Text("forest".into())]);
     assert_eq!(u.app.ui.home_view.file_query, "forest");
     u.frame(vec![Event::Key { key: Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE }]);
@@ -316,25 +316,34 @@ fn a_search_keeps_the_other_recent_files_pictures_and_the_selection() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// The file search lists files only: a word that names a template finds no template, and the
+/// Templates area searches them with its own field.
 #[test]
-fn home_search_includes_templates_and_opens_a_matching_card() {
+fn home_search_keeps_templates_to_their_own_area() {
     let mut u = first_run();
     u.app.ui.home_view.file_query = "MOBILE".into();
     let s = settle(&mut u);
-    assert!(has_text(&s, "Templates") && has_text(&s, "Mobile app"));
-    assert!(!has_text(&s, "Dashboard"));
+    assert!(has_text(&s, "No files match your search"));
+    assert!(!has_text(&s, "Mobile app") && !has_text(&s, "Dashboard"));
+
+    click(&mut u, text_center(&s, "Templates"));
+    assert!(u.app.ui.home_view.file_query.is_empty(), "choosing an area ends the file search");
+    u.app.ui.home_view.query = "MOBILE".into();
+    let s = settle(&mut u);
+    assert!(has_text(&s, "Mobile app") && !has_text(&s, "Dashboard"));
     click(&mut u, text_center(&s, "Mobile app"));
     assert_eq!(u.app.session.doc().unwrap().name, "Mobile app");
     assert!(!u.app.ui.home);
 }
 
 #[test]
-fn empty_home_search_can_browse_all_templates() {
+fn empty_home_search_can_be_cleared_back_to_the_area_it_started_in() {
     let mut u = first_run();
+    u.app.ui.home_view.section = Section::Templates;
     u.app.ui.home_view.file_query = "no such design".into();
     let s = shapes(&mut u);
-    assert!(has_text(&s, "No files or templates match your search"));
-    click(&mut u, text_center(&s, "Show all templates"));
+    assert!(has_text(&s, "No files match your search"));
+    click(&mut u, text_center(&s, "Clear search"));
     assert!(u.app.ui.home_view.file_query.is_empty());
     assert_eq!(u.app.ui.home_view.section, Section::Templates);
     assert!(has_text(&settle(&mut u), "Dashboard"));

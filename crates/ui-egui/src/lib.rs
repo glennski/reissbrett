@@ -755,6 +755,8 @@ pub struct UiState {
     /// Files the user opened whose fonts are yet to be checked (by document uid).
     pub font_checks: Vec<u64>,
     pub missing_fonts: Option<missing_fonts::Shown>,
+    /// The question before the first download from a font source in a file.
+    pub font_consent: Option<dialogs::font_consent::Ask>,
     /// The window that settles a file changed under its tab (reload, save anyway, save a copy).
     pub file_conflict: Option<file_conflict::Shown>,
     /// The Fonts window (Text ▸ Fonts, `font.manager`).
@@ -974,6 +976,7 @@ impl Default for UiState {
             fig_import_retries: Default::default(),
             font_checks: Vec::new(),
             missing_fonts: None,
+            font_consent: None,
             file_conflict: None,
             fonts: None,
             sampled_color: None,

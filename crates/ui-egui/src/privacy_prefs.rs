@@ -2,9 +2,10 @@
 //! it does, what it sends, and the switches that take the permission back.
 //!
 //! The window states what is there, in plain words, and offers a switch only where the app has a
-//! setting to switch: the font store and the icon libraries (allowed by a click, never by a command,
-//! and taken back here), online sharing (the server address in Preferences, empty is off). It does
-//! not invent switches: the account, team libraries and the AI agent have their own places to
+//! setting to switch: the icon libraries (allowed by a click, never by a command, and taken back
+//! here), online sharing (the server address in Preferences, empty is off). Font downloads are
+//! allowed per file and source ([`reissbrett_engine::fonts::consent`]): their permissions are listed
+//! here and revoked one by one. It does not invent switches: the account, team libraries and the AI agent have their own places to
 //! connect and disconnect, which it names.
 
 use egui::Ui;
@@ -66,7 +67,7 @@ impl Kind {
             Kind::Sharing => tr("Only when you share a file online or join one. Nothing is sent at start-up."),
             Kind::Account => tr("Only after you sign in. While you are signed in, the app uses that server for the account's files."),
             Kind::TeamLibraries => tr("Only when you add a library by its link or check libraries for updates."),
-            Kind::Fonts => tr("Only when you download a font, after you allowed it. Nothing is requested at start-up."),
+            Kind::Fonts => tr("Only when you download a font, after you allowed it for that file. Nothing is requested at start-up."),
             Kind::Icons => tr("Only when you download or update a library, after you allowed it. A library you have works offline."),
             Kind::Agent => {
                 tr("Only when you send a message in the Agent tab. A command-line agent runs as its own program with its own connections.")
@@ -120,13 +121,15 @@ fn agent_host(_: &FigApp) -> String {
 }
 
 /// Whether the permission for `kind` is on, for the kinds that have a switch.
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn allowed(kind: Kind) -> Option<bool> {
-    match kind {
-        Kind::Fonts => Some(fonts::downloads_allowed()),
-        #[cfg(not(target_arch = "wasm32"))]
-        Kind::Icons => Some(icons::downloads_allowed()),
-        _ => None,
-    }
+    (kind == Kind::Icons).then(icons::downloads_allowed)
+}
+
+/// The browser build has no switch.
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn allowed(_: Kind) -> Option<bool> {
+    None
 }
 
 /// The state line under a kind's name: what is on now.
@@ -138,7 +141,11 @@ pub(crate) fn state(app: &FigApp, kind: Kind) -> String {
         Kind::Account if host.is_empty() => tr("Off: you are not signed in. Nothing is sent.").to_string(),
         Kind::Account => trf("Signed in: the app uses {host}. Disconnect in the Server account section to stop.", &[("host", &host)]),
         Kind::TeamLibraries => tr("Nothing is asked until you add or check a library.").to_string(),
-        Kind::Fonts | Kind::Icons => switch_state(kind, &host),
+        Kind::Fonts => match app.session.font_consents().count() {
+            0 => trf("Off: nothing is downloaded from {host} until you allow it.", &[("host", &host)]),
+            n => trf("On for the files you allowed: {n}. Only they download from {host}.", &[("n", &n), ("host", &host)]),
+        },
+        Kind::Icons => switch_state(kind, &host),
         Kind::Agent => agent_state(app, &host),
     }
 }
@@ -168,38 +175,22 @@ fn agent_state(_: &FigApp, _: &str) -> String {
     tr("No provider is connected, so nothing is sent. You connect one in the Agent tab.").to_string()
 }
 
-/// Turn the permission for `kind` on or off, from the user's own click. Only the app's interface
-/// calls this: no command can allow a download, so an agent cannot.
-fn switch(app: &mut FigApp, kind: Kind, on: bool) {
-    let result = match (kind, on) {
-        (Kind::Fonts, true) => fonts::allow_downloads(),
-        (Kind::Fonts, false) => fonts::disallow_downloads(),
-        #[cfg(not(target_arch = "wasm32"))]
-        (Kind::Icons, true) => icons::allow_downloads(),
-        #[cfg(not(target_arch = "wasm32"))]
-        (Kind::Icons, false) => icons::disallow_downloads(),
-        _ => return,
-    };
+/// Turn the icon libraries' permission on or off, from the user's own click. Only the app's
+/// interface calls this: no command can allow a download, so an agent cannot.
+#[cfg(not(target_arch = "wasm32"))]
+fn switch(app: &mut FigApp, on: bool) {
+    let result = if on { icons::allow_downloads() } else { icons::disallow_downloads() };
     match result {
-        Ok(()) => app.toast(switched_text(kind, on)),
+        // The toast is read out too.
+        Ok(()) if on => app.toast(tr("Icon library downloads are allowed").to_string()),
+        Ok(()) => app.toast(tr("Icon library downloads are off").to_string()),
         Err(e) => app.show_error(e),
     }
 }
 
-/// What the toast says after the switch of `kind` changed (it is read out too).
-fn switched_text(kind: Kind, on: bool) -> String {
-    match (kind, on) {
-        (Kind::Fonts, true) => tr("Font downloads are allowed").to_string(),
-        (Kind::Fonts, false) => tr("Font downloads are off").to_string(),
-        (_, true) => tr("Icon library downloads are allowed").to_string(),
-        (_, false) => tr("Icon library downloads are off").to_string(),
-    }
-}
-
-/// The switch's label.
-fn switch_label(kind: Kind) -> &'static str {
-    if kind == Kind::Fonts { tr("Allow font downloads") } else { tr("Allow icon library downloads") }
-}
+/// The browser build has no switch ([`allowed`]).
+#[cfg(target_arch = "wasm32")]
+fn switch(_: &mut FigApp, _: bool) {}
 
 /// The section, drawn inside Preferences.
 pub fn section(app: &mut FigApp, ui: &mut Ui) {
@@ -223,13 +214,46 @@ fn row(app: &mut FigApp, ui: &mut Ui, kind: Kind) {
     let t = Tokens::get(ui.ctx());
     ui.label(kind.title());
     if let Some(on) = allowed(kind)
-        && widgets::checkbox(ui, on, switch_label(kind))
+        && widgets::checkbox(ui, on, tr("Allow icon library downloads"))
     {
-        switch(app, kind, !on);
+        switch(app, !on);
     }
     let line = state(app, kind);
     let resp = ui.add(egui::Label::new(egui::RichText::new(&line).font(crate::theme::regular(11.0)).color(t.text_secondary)).wrap());
     a11y::live_status(&resp, &line);
+    if kind == Kind::Fonts {
+        permissions(app, ui);
+    }
+}
+
+/// The files font downloads were allowed for, each with a Revoke button (`font.revokeConsent`).
+fn permissions(app: &mut FigApp, ui: &mut Ui) {
+    let consents: Vec<(String, String, String)> =
+        app.session.font_consents().map(|c| (c.document.clone(), c.name.clone(), c.provider.clone())).collect();
+    if consents.is_empty() {
+        return;
+    }
+    let id = egui::Id::unique("font_permissions");
+    let open = ui.data(|d| d.get_temp::<bool>(id)).unwrap_or(false);
+    if widgets::disclosure(ui, tr("Manage permissions"), open) {
+        ui.data_mut(|d| d.insert_temp(id, !open));
+    }
+    if !open {
+        return;
+    }
+    let t = Tokens::get(ui.ctx());
+    for (document, name, provider) in consents {
+        ui.horizontal(|ui| {
+            let source = fonts::consent::source_name(&provider);
+            let what = trf("{name} · {source}", &[("name", &name), ("source", &source)]);
+            ui.label(egui::RichText::new(&what).font(crate::theme::regular(11.0)).color(t.text_secondary)).on_hover_text(&document);
+            let revoke = widgets::button(ui, tr("Revoke"), false, true);
+            a11y::named_button(&revoke, &trf("Revoke: {what}", &[("what", &what)]));
+            if revoke.clicked() {
+                app.run("font.revokeConsent", serde_json::json!({"document": document, "provider": provider}));
+            }
+        });
+    }
 }
 
 /// The fold that shows when each one is contacted, what it sends and where to.

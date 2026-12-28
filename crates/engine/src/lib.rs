@@ -156,6 +156,9 @@ pub struct Session {
     /// A command changed a preference that is kept at once (not only when the app quits): the app
     /// saves the preferences and clears this.
     pub prefs_unsaved: bool,
+    /// Font download consents for documents that have no file yet: this run only
+    /// ([`fonts::consent`]).
+    run_font_consents: Vec<fonts::consent::FontConsent>,
     pub tool: tools::ToolState,
     pub ui_requests: Vec<UiRequest>,
     /// The interface's theme once the UI knows it ([`Session::set_ui_dark`]): new files get the

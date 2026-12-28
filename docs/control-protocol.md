@@ -317,6 +317,10 @@ area around the view). `importReport` holds the Import report window's content (
 Emulated user input counts as the user's action: `ui.input` and `ui.key` (for example a Cmd+V paste or a click
 on a menu item) can open it. Commands sent through this channel with `engine.execute`, MCP, `window.new {path}`
 and files named on the command line never open it.
+`fontConsent` holds the question asked before the first download from a font source in a file
+(`{family, source, hosts}`, `null` while none is open; the Missing fonts and Fonts windows name the
+waiting family as `consent`). Only the person at the app can answer *Load*: `ui.input`, `ui.pointer`
+and `ui.key` can't press it.
 `file.open` and `file.import` return the counts as `summary`. While a prototype plays, `presenter`
 (full window) and `preview` (the preview pane) hold the player's state: the `current` frame and its
 `name`, `start`, `history`, open `overlays`, how many delayed mouse triggers are `waiting`, the screen's `scroll` offset and `scrollRange`, the
@@ -469,7 +473,7 @@ Invoke a menu item exactly like clicking it (this may open a dialog). Returns `{
 Switch panels and modes: `rightTab` `design|prototype|inspect`, `leftTab` `file|assets|plugins|context`, `theme`,
 `home` (bool), `homeSection` (`recents`, `online` or `templates`: which section the home screen shows, as `ui.inspect` reports it; opening
 `online` asks each server once what became of your online files), `homeRecentsView` (`grid|list`), `homeRecentsSort` (`modified|name|created`) and `homeRecentsOrder` (`desc|asc`): how the home screen shows its recent files (kept in the preferences; `ui.inspect` reports them under `homeRecents` with each file and whether its picture is in), `homeAccountView` (`grid|list`: Your files as cards or as a list, kept in the preferences), `homeAccountSort` (`name|modified`) and `homeAccountOrder` (`asc|desc`: how Your files are ordered, this run; `ui.inspect` reports them under `account` with `selected` and, for each file, `cover`: `picture`, `none`, `failed` or `loading`), `palette` (bool: the Actions palette), `mainMenu` (bool, or a top-level menu such
-as `"Plugins"` to open the main menu with it open), `homeSearch` (text, at most 256 characters: filters locally known open, recent and online files plus starter templates in Home; an empty string returns to the selected section),
+as `"Plugins"` to open the main menu with it open), `homeSearch` (text, at most 256 characters: searches the person's own files in Home (open, recent, online and the signed-in account's), not the templates; an empty string returns to the selected section),
 `pluginsWindow` (bool: Plugins ▸ Manage
 plugins…), `pluginsTab` (`installed|browse`: that window's tab), `pluginConfirm` (a plugin id of the
 directory listed last: its install confirmation shows, as its Install button would; `null` closes

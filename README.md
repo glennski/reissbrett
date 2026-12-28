@@ -308,7 +308,7 @@ sessions are a **preview**. Before you share anything that matters, know what sh
   lists it as missing; Download (in the Missing fonts or Fonts window) is the one thing that contacts
   the font hosts (`cdn.jsdelivr.net`, `raw.githubusercontent.com`), once per family, after you allowed
   downloads (Preferences ▸ Privacy switches it off again). The files are
-  checked against pinned checksums and kept in Reißbrett's font cache folder
+  checked against pinned checksums and kept in Reißbrett's font folder in your user data
   ([`docs/fonts.md`](docs/fonts.md)). Without a connection the text shows in a stand-in font.
   In the browser the page does the same after you allowed downloads: it fetches the file from
   `cdn.jsdelivr.net` or `raw.githubusercontent.com` (the hosts the font catalog names), without

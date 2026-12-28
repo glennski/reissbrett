@@ -1,12 +1,14 @@
 //! Where Reißbrett keeps fonts and which font files and folders the user added (RSB-112, RSB-113).
 //! Desktop only: the browser has no folders.
 //!
-//! - The **font cache** holds the fonts the font store downloaded: `reissbrett/Fonts` in the
-//!   operating system's cache folder (`~/Library/Caches` on macOS, `%LOCALAPPDATA%` on Windows,
-//!   `$XDG_CACHE_HOME` or `~/.cache` elsewhere). The scan reads it with the system's font folders.
+//! - The **font folder** holds the fonts the font store downloaded: `Reissbrett/Fonts` in the
+//!   per-user data folder (`~/Library/Application Support` on macOS, `%LOCALAPPDATA%` on Windows,
+//!   `$XDG_DATA_HOME` or `~/.local/share` elsewhere). The scan reads it with the system's font
+//!   folders. It is not a cache: earlier versions kept it in the operating system's cache folder,
+//!   which the system and cleaning tools may empty (RSB-68); [`move_fonts_out_of_cache`] moves it.
 //! - The user's **own fonts** stay where they are: a font file or folder the user added is only
 //!   *listed* here, in a file of its own beside the app's data, and the scan reads it too. Nothing
-//!   is copied into the cache, and nothing the user owns is ever deleted.
+//!   is copied into the font folder, and nothing the user owns is ever deleted.
 
 use std::path::{Path, PathBuf};
 use std::sync::{OnceLock, PoisonError, RwLock};
@@ -16,23 +18,24 @@ use craft_font_catalog::{FontEnv, Os, font_store_dir};
 /// The file name of the list of the user's font files and folders.
 const LIST_FILE: &str = "user-fonts.txt";
 
-/// Set by [`use_cache_dir`].
-static CACHE_DIR: OnceLock<PathBuf> = OnceLock::new();
+/// Set by [`use_font_dir`].
+static FONT_DIR: OnceLock<PathBuf> = OnceLock::new();
 /// The user's font files and folders, read from the list file on first use.
 static PATHS: RwLock<Option<Vec<PathBuf>>> = RwLock::new(None);
 
-/// Use `dir` as the font cache instead of the system's, for this process (a Nightly's profile,
+/// Use `dir` as the font folder instead of the user's, for this process (a Nightly's profile,
 /// tests: they never touch the user's folders). The list of the user's fonts goes inside it. The
 /// first call wins.
-pub fn use_cache_dir(dir: PathBuf) {
-    if CACHE_DIR.set(dir).is_ok() {
+pub fn use_font_dir(dir: PathBuf) {
+    if FONT_DIR.set(dir).is_ok() {
         // Whatever was read before came from the real list.
         *PATHS.write().unwrap_or_else(PoisonError::into_inner) = None;
     }
 }
 
-/// The font cache folder under `env`'s platform: `reissbrett/Fonts` in the cache folder.
-/// `xdg_cache_home` is `$XDG_CACHE_HOME`; a relative one is ignored, as the XDG specification says.
+/// Where earlier versions kept the downloaded fonts, under `env`'s platform: `reissbrett/Fonts` in
+/// the cache folder. `xdg_cache_home` is `$XDG_CACHE_HOME`; a relative one is ignored, as the XDG
+/// specification says.
 pub fn font_cache_dir_in(env: &FontEnv, xdg_cache_home: Option<&Path>) -> Option<PathBuf> {
     let base = match env.os {
         Os::MacOs => env.home.as_ref()?.join("Library/Caches"),
@@ -45,18 +48,71 @@ pub fn font_cache_dir_in(env: &FontEnv, xdg_cache_home: Option<&Path>) -> Option
     Some(base.join("reissbrett").join("Fonts"))
 }
 
-/// The folder the fonts the font store downloads go into; `None` where there is none.
-pub fn font_cache_dir() -> Option<PathBuf> {
-    if let Some(dir) = CACHE_DIR.get() {
-        return Some(dir.clone());
+/// The folder the downloaded fonts are kept in, under `env`'s platform: `Reissbrett/Fonts` in the
+/// data folder. On Windows that is where they were already (`%LOCALAPPDATA%` is not a cache).
+pub fn font_data_dir_in(env: &FontEnv) -> Option<PathBuf> {
+    if env.os == Os::Windows {
+        return font_cache_dir_in(env, None);
     }
+    font_store_dir(env).map(|d| d.with_file_name("Reissbrett").join("Fonts"))
+}
+
+/// The old cache folder of this process's user.
+fn cache_dir() -> Option<PathBuf> {
     font_cache_dir_in(&FontEnv::from_process(), std::env::var_os("XDG_CACHE_HOME").map(PathBuf::from).as_deref())
 }
 
+/// `data`, unless the fonts are still in `cache` (nothing moved them, or they couldn't be moved:
+/// a volume mounted there): then they stay in use where they are.
+fn chosen(data: PathBuf, cache: Option<PathBuf>) -> PathBuf {
+    match cache {
+        Some(old) if !data.is_dir() && old.is_dir() => old,
+        _ => data,
+    }
+}
+
+/// Move folder `from` to `to` in one step; nothing happens when there is nothing to move, `to` is
+/// there already, or the system can't rename it (another volume).
+fn move_dir(from: &Path, to: &Path) {
+    if !from.is_dir() || to.exists() {
+        return;
+    }
+    if to.parent().is_some_and(|p| std::fs::create_dir_all(p).is_ok()) {
+        // A failure leaves the fonts where they are, and [`chosen`] keeps using them there.
+        let _ = std::fs::rename(from, to);
+    }
+}
+
+/// Move the fonts an earlier version downloaded out of the system's cache folder. The programs call
+/// it once, first thing; libraries never move the user's folders.
+pub fn move_fonts_out_of_cache() {
+    if FONT_DIR.get().is_some() {
+        return;
+    }
+    if let (Some(from), Some(to)) = (cache_dir(), font_data_dir_in(&FontEnv::from_process())) {
+        move_dir(&from, &to);
+    }
+}
+
+/// The folder the fonts the font store downloads go into; `None` where there is none.
+pub fn font_dir() -> Option<PathBuf> {
+    if let Some(dir) = FONT_DIR.get() {
+        return Some(dir.clone());
+    }
+    font_data_dir_in(&FontEnv::from_process()).map(|data| chosen(data, cache_dir()))
+}
+
+/// The folders the scan reads downloaded fonts from: [`font_dir`], and the old cache folder while
+/// it is still there, so no font goes unlisted.
+pub fn downloaded_font_dirs() -> Vec<PathBuf> {
+    let old = if FONT_DIR.get().is_none() { cache_dir() } else { None };
+    font_dir().into_iter().chain(old).collect()
+}
+
 /// The list of the user's fonts. It is user data, not cache: beside the app's own data folder
-/// (where the icons are), or inside the folder [`use_cache_dir`] names.
+/// (where the icons are), or inside the folder [`use_font_dir`] names.
 fn list_file() -> Option<PathBuf> {
-    if let Some(dir) = CACHE_DIR.get() {
+    if let Some(dir) = FONT_DIR.get() {
         return Some(dir.join(LIST_FILE));
     }
     font_store_dir(&FontEnv::from_process()).map(|d| d.with_file_name("Reissbrett").join(LIST_FILE))

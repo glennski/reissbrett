@@ -1,6 +1,4 @@
-use super::{
-    FigApp, PendingAck, Value, cursors, dev_compare, home_recents, import_report, json, live, missing_fonts, online, present, tabs, windows,
-};
+use super::{FigApp, PendingAck, Value, cursors, dev_compare, home_recents, import_report, json, live, online, present, tabs, windows};
 
 impl FigApp {
     /// Queue raw input injected through the control channel for the window drawing next, tagged
@@ -112,9 +110,12 @@ impl FigApp {
         state["uiScale"] = json!({"choice": self.session.prefs.ui_scale, "zoom": self.ui.ui_scale.zoom, "drawn": self.ui.ui_scale.drawn, "limited": self.ui.ui_scale.limited});
         state["account"] = crate::home::account::inspect(self);
         state["pendingOpens"] = json!(self.ui.pending_opens.len());
-        state["missingFonts"] = json!(self.ui.missing_fonts.as_ref().map(missing_fonts::Shown::inspect));
+        // The family whose download waits for the user's consent, as both font windows name it.
+        let asking = self.ui.font_consent.as_ref().map(|a| a.family.as_str());
+        state["missingFonts"] = json!(self.ui.missing_fonts.as_ref().map(|s| s.inspect(asking)));
+        state["fontConsent"] = json!(self.ui.font_consent.as_ref().map(crate::dialogs::font_consent::Ask::inspect));
         state["fileConflict"] = crate::file_conflict::inspect(self);
-        state["fonts"] = json!(self.ui.fonts.as_ref().map(crate::fonts::Shown::inspect));
+        state["fonts"] = json!(self.ui.fonts.as_ref().map(|s| s.inspect(asking)));
         state["presentTabs"] = tabs::present_tabs_inspect(self);
         state["viewOnly"] = json!(self.ui.view_only.as_ref().map(crate::view_only::ViewOnly::inspect));
         state["frameTimes"] = self.frame_stats.times();

@@ -225,6 +225,7 @@ pub fn specs() -> Vec<CommandSpec> {
     ];
     list.extend(replace::specs());
     list.extend(embed::specs());
+    list.extend(consent::specs());
     #[cfg(not(target_arch = "wasm32"))]
     {
         list.extend(download::specs());
@@ -235,6 +236,7 @@ pub fn specs() -> Vec<CommandSpec> {
     list
 }
 
+pub mod consent;
 pub mod embed;
 pub mod listing;
 pub mod replace;

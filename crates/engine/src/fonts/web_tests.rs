@@ -50,9 +50,17 @@ struct FakeStorage {
     /// The most bytes it keeps (none: no limit).
     quota: Cell<Option<usize>>,
     broken: Cell<bool>,
+    /// The browser won't promise to keep what is stored; how often it was asked.
+    no_promise: Cell<bool>,
+    asked_to_persist: Cell<usize>,
 }
 
 impl FontStorage for FakeStorage {
+    async fn persist(&self) -> bool {
+        self.asked_to_persist.set(self.asked_to_persist.get() + 1);
+        !self.no_promise.get()
+    }
+
     async fn load_all(&self) -> std::result::Result<Vec<SavedFont>, StorageError> {
         if self.broken.get() {
             return Err(StorageError::Unavailable("no database".into()));
@@ -440,4 +448,26 @@ fn the_font_hosts_cover_every_address_of_the_bundled_index() {
         }
     }
     assert!(checked > 0, "the bundled index lists files");
+}
+
+/// The browser is asked once to keep the fonts for good; what it refuses is said, once, and the
+/// fonts are kept all the same.
+#[test]
+fn the_browser_is_asked_to_keep_fonts_and_a_refusal_is_said() {
+    let storage = FakeStorage::default();
+    storage.no_promise.set(true);
+    let web = WebFonts::default();
+    web.add_upload("one.ttf", synthetic_mono_font("Rsb68 One")).unwrap();
+    web.add_upload("two.ttf", synthetic_mono_font("Rsb68 Two")).unwrap();
+    block_on(web.pump(&FakeSource::default(), &storage));
+    assert_eq!(storage.kept.borrow().len(), 2);
+    assert_eq!(storage.asked_to_persist.get(), 1);
+    let notes = web.take_notes();
+    assert!(notes.len() == 1 && notes[0].contains("may delete them"), "{notes:?}");
+
+    let granted = FakeStorage::default();
+    let web = WebFonts::default();
+    web.add_upload("three.ttf", synthetic_mono_font("Rsb68 Three")).unwrap();
+    block_on(web.pump(&FakeSource::default(), &granted));
+    assert!(granted.asked_to_persist.get() == 1 && web.take_notes().is_empty());
 }

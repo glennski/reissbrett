@@ -158,7 +158,7 @@ fn font_downloads_are_allowed_only_by_the_flag_or_the_variable_of_whoever_starts
     let allowed = |args: &[&str], variable: Option<&str>| {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_reissbrett-cli"));
         cmd.arg("run").arg(&script).args(args).env("REISSBRETT_NO_SYSTEM_FONTS", "1").env_remove("REISSBRETT_ALLOW_FONT_DOWNLOADS");
-        for name in ["HOME", "USERPROFILE", "LOCALAPPDATA", "XDG_CACHE_HOME"] {
+        for name in ["HOME", "USERPROFILE", "LOCALAPPDATA", "XDG_CACHE_HOME", "XDG_DATA_HOME"] {
             cmd.env(name, &d);
         }
         if let Some(value) = variable {

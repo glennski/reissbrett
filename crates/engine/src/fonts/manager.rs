@@ -8,7 +8,7 @@
 //! can give.
 //!
 //! Two kinds of fonts are the app's, and they are kept apart. The fonts the store downloaded live
-//! in Reißbrett's font cache (`reissbrett/Fonts` in the system's cache folder); `font.remove`
+//! in Reißbrett's font folder (`Reissbrett/Fonts` in the user's data folder); `font.remove`
 //! deletes them from there. The user's own fonts are **not copied** anywhere: `font.add` lists the
 //! file or folder where it is (`reissbrett_text::userfonts`) and the font scan reads it; `font.forget`
 //! takes it off the list and never deletes the user's file. Reading the file to add goes through the
@@ -21,7 +21,7 @@ use craft_font_store::{Caller, Error as StoreError};
 use reissbrett_text::fontfile::{EmbeddingRights, embedding_rights, read_faces};
 use serde_json::{Value, json};
 
-use super::download::{downloads_allowed, index, store, store_dir};
+use super::download::{index, store, store_dir};
 pub use super::listing::{FileInfo, Found, Info, Installed, Origin, embedding_note};
 use super::listing::{found_json, info_json, installed_json, rights_json};
 use crate::cmd::CommandSpec;
@@ -366,7 +366,7 @@ pub struct Removed {
     pub files: usize,
 }
 
-/// Remove an installed family the font store downloaded: its files leave the font cache. The user's
+/// Remove an installed family the font store downloaded: its files leave the font folder. The user's
 /// own fonts are only listed, never deleted ([`forget`]); a system or built-in font isn't the
 /// app's to remove.
 pub fn remove(family: &str) -> Result<Removed> {
@@ -419,12 +419,12 @@ fn installed_cmd(_: &mut Session, p: &Value) -> Result<Value> {
     Ok(json!({"count": families.len(), "indexing": !reissbrett_text::installed_fonts_known(), "families": families}))
 }
 
-fn search_cmd(_: &mut Session, p: &Value) -> Result<Value> {
+fn search_cmd(s: &mut Session, p: &Value) -> Result<Value> {
     let query = string(p, "query").unwrap_or_default();
     let limit = num(p, "limit").map_or(50, |n| n.clamp(1.0, 500.0) as usize);
     let (total, found) = search(&query, limit);
     let families: Vec<Value> = found.iter().map(found_json).collect();
-    Ok(json!({"total": total, "families": families, "downloadsAllowed": downloads_allowed()}))
+    Ok(json!({"total": total, "families": families, "downloadsAllowed": s.font_downloads_allowed_here()}))
 }
 
 fn info_cmd(_: &mut Session, p: &Value) -> Result<Value> {
@@ -501,7 +501,7 @@ pub fn specs() -> Vec<CommandSpec> {
         spec!(
             "font.remove",
             "Remove font",
-            "{family}  deletes the files of a family the font store downloaded from the font cache (Reißbrett's folder in the system's cache folder; downloading it again is font.download), and text in it falls back to another font. Not undoable: the deleted files are not kept, so edit.undo can't bring them back (the result says so). Fonts added with font.add are the user's own: font.forget stops using them. System and built-in fonts are refused → {removed: [families], files, refitted: [ids], undoable: false, note}",
+            "{family}  deletes the files of a family the font store downloaded from the font folder (Reißbrett's own, in the user's data folder; downloading it again is font.download), and text in it falls back to another font. Not undoable: the deleted files are not kept, so edit.undo can't bring them back (the result says so). Fonts added with font.add are the user's own: font.forget stops using them. System and built-in fonts are refused → {removed: [families], files, refitted: [ids], undoable: false, note}",
             false,
             remove_cmd
         ),

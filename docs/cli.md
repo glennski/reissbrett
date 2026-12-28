@@ -91,7 +91,7 @@ missing families. Downloading a font (`font.download`) needs consent. In the app
 window, so whoever starts it gives the consent: `--allow-font-downloads` (any subcommand) or
 `REISSBRETT_ALLOW_FONT_DOWNLOADS=1`. Then `font.download` in a script fetches a family from the
 font store (Google Fonts, Noto; checked against the store's pinned size and sha256) into the font
-cache, and nothing is saved for the app. A script, an agent or a command can't switch it on: without
+folder, and nothing is saved for the app. A script, an agent or a command can't switch it on: without
 the flag or the variable the command is refused, and a run on a machine without the font (a container
 without a connection, say) goes on with the stand-in and says so in its result and on stderr: take its
 text sizes and exports as approximate. A container image can instead be built with the families

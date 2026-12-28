@@ -119,3 +119,23 @@ fn the_operators_switch_allows_downloading_without_saving_it_and_a_command_canno
     assert_eq!(download_store(false).unwrap().network(), Network::Off, "nothing was saved for the user's app");
     assert!(!downloads_allowed(), "no command or test turned the process switch on");
 }
+
+/// The store takes a file that is there for installed: a damaged one is deleted before the next
+/// download, so that it is fetched again. Good files stay.
+#[test]
+fn a_damaged_font_file_is_cleared_for_the_next_download_and_good_ones_stay() {
+    let dir = std::env::temp_dir().join(format!("reissbrett-damaged-font-{}", std::process::id()));
+    let folder = dir.join("ofl/one");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("Good.ttf"), b"good").unwrap();
+    std::fs::write(folder.join("Bad.ttf"), b"cut off").unwrap();
+    let file =
+        |name: &str, of: &[u8]| json!({"name": name, "path": name, "size": of.len(), "sha256": craft_font_store::sha256_hex(of), "commit": "c"});
+    let manifest = json!({"version": 1, "families": [{"family": "One", "source": "s", "dir": "ofl/one", "license": "OFL",
+        "license_file": null, "files": [file("Good.ttf", b"good"), file("Bad.ttf", b"the whole file")]}]});
+    std::fs::write(dir.join("manifest.json"), manifest.to_string()).unwrap();
+
+    super::drop_damaged(&craft_font_store::FontStore::new(dir.clone(), craft_font_store::Caller::Agent), "s", "One");
+    assert!(folder.join("Good.ttf").is_file() && !folder.join("Bad.ttf").exists());
+    let _ = std::fs::remove_dir_all(dir);
+}

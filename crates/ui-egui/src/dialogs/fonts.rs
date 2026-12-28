@@ -3,11 +3,11 @@
 //! own font files to add (Add fonts). Everything it changes goes through the engine's `font.*`
 //! commands (`font.add`, `font.forget`, `font.remove`, `font.download`), so the CLI and MCP do the
 //! same; what it shows it reads through the engine's `fonts::manager`. Downloaded fonts are removed
-//! from Reißbrett's font cache; the user's own fonts stay where they are and are only taken off the
+//! from Reißbrett's font folder; the user's own fonts stay where they are and are only taken off the
 //! list.
 //!
-//! Downloading is the user's decision, in this window as in Missing fonts: the first Download asks
-//! to turn it on (the setting every Craft app shares), and nothing is requested before that.
+//! Downloading is the user's decision, in this window as in Missing fonts: the first Download from a
+//! source in a file asks ([`crate::dialogs::font_consent`]), and nothing is requested before that.
 //!
 //! The Installed tab also offers **Embed in document** for the selected family (RSB-113): it is
 //! optional and never on by itself, runs `font.embed` or `font.unembed`, says how much larger the
@@ -28,7 +28,7 @@ use reissbrett_engine::fonts::listing::{Found, Info, Installed, Origin};
 use reissbrett_engine::fonts::manager;
 #[cfg(target_arch = "wasm32")]
 use reissbrett_engine::fonts::web_manager as manager;
-use reissbrett_engine::fonts::{Download, allow_downloads, downloads, downloads_allowed};
+use reissbrett_engine::fonts::{Download, downloads};
 use reissbrett_text::fontfile::{Embedding, EmbeddingRights};
 use serde_json::{Value, json};
 
@@ -100,8 +100,6 @@ pub struct Shown {
     offer: Option<Result<u64, String>>,
     /// The family waiting for the user to confirm its removal.
     confirm_remove: Option<String>,
-    /// The family whose Download asks the user to turn downloading on.
-    pub(crate) consent: Option<String>,
     /// What the last Add fonts did, one line per file: (text, a warning).
     added: Vec<(String, bool)>,
     /// Families downloading as of the last frame: when this changes, the lists are read again.
@@ -123,7 +121,8 @@ impl Shown {
         Self { tab, stale: true, store_stale: true, focus: true, ..Self::default() }
     }
 
-    pub fn inspect(&self) -> Value {
+    /// `consent`: the family whose download waits for the user's answer.
+    pub fn inspect(&self, consent: Option<&str>) -> Value {
         json!({
             "tab": self.tab.id(),
             "installed": self.all.iter().filter(|f| matches(&f.family, &self.query)).map(|f| json!({
@@ -137,7 +136,7 @@ impl Shown {
                 Err(why) => json!({"refused": why}),
             }),
             "confirmRemove": self.confirm_remove,
-            "consent": self.consent,
+            "consent": consent,
             "added": self.added.iter().map(|(t, warn)| json!({"text": t, "warning": warn})).collect::<Vec<_>>(),
         })
     }
@@ -173,7 +172,6 @@ enum Action {
     Embed(String),
     /// Take them out again (`font.unembed`).
     Unembed(String),
-    Consent(bool),
     PickFiles,
     PickFolder,
 }
@@ -253,11 +251,6 @@ fn body(ui: &mut egui::Ui, t: &Tokens, shown: &mut Shown, embedding: &EmbedView)
         Tab::Store => store_tab(ui, t, shown, &mut focus),
         Tab::Add => add_tab(ui, t, shown, &mut focus),
     };
-    if shown.consent.is_some()
-        && let Some(allow) = crate::dialogs::missing_fonts::consent_prompt(ui, t)
-    {
-        action = Some(Action::Consent(allow));
-    }
     ui.add_space(16.0);
     if widgets::button(ui, tr("Close"), false, true).clicked() {
         action = Some(Action::Close);
@@ -567,14 +560,12 @@ fn store_tab(ui: &mut egui::Ui, t: &Tokens, shown: &mut Shown, focus: &mut bool)
         shown.store_stale = true;
     }
     ui.add_space(4.0);
-    if !downloads_allowed() {
-        ui.add(
-            egui::Label::new(
-                RichText::new(tr("Downloading fonts is off until you allow it. Download asks first.")).color(t.text_secondary).font(regular(11.0)),
-            )
-            .wrap(),
-        );
-    }
+    ui.add(
+        egui::Label::new(
+            RichText::new(tr("The first download from a source in a file asks for your permission.")).color(t.text_secondary).font(regular(11.0)),
+        )
+        .wrap(),
+    );
     ui.add_space(4.0);
     if shown.found.is_empty() {
         ui.label(RichText::new(tr("No font in the store matches")).color(t.text_secondary));
@@ -703,25 +694,7 @@ fn act(app: &mut FigApp, action: Action) {
                 });
             }
         }
-        Action::Download(family) => {
-            if downloads_allowed() {
-                app.run("font.download", json!({"family": family}));
-            } else {
-                set(app, |s| s.consent = Some(family));
-            }
-        }
-        Action::Consent(allow) => {
-            let Some(family) = app.ui.fonts.as_mut().and_then(|s| s.consent.take()) else { return };
-            if !allow {
-                return;
-            }
-            match allow_downloads() {
-                Ok(()) => {
-                    app.run("font.download", json!({"family": family}));
-                }
-                Err(e) => app.show_error(e),
-            }
-        }
+        Action::Download(family) => crate::dialogs::font_consent::download(app, &family),
         Action::PickFiles => {
             let kinds: &[&str] = if WEB { &["ttf", "otf", "woff2"] } else { &["ttf", "otf", "ttc", "otc"] };
             app.pick_file(tr("Add a font file"), kinds, false, add);

@@ -21,12 +21,49 @@ fn the_font_cache_is_a_reissbrett_folder_in_the_systems_cache_folder() {
 }
 
 #[test]
+fn downloaded_fonts_are_kept_in_the_data_folder_not_in_a_cache() {
+    let under = |os| font_data_dir_in(&env(os));
+    let reissbrett = PathBuf::from("Reissbrett").join("Fonts");
+    assert_eq!(under(Os::MacOs), Some(PathBuf::from("/home/u/Library/Application Support").join(&reissbrett)));
+    assert_eq!(under(Os::Unix), Some(PathBuf::from("/home/u/.local/share").join(&reissbrett)));
+    assert_eq!(under(Os::Windows), font_cache_dir_in(&env(Os::Windows), None), "where they were: not a cache there");
+    assert_eq!(under(Os::None), None);
+}
+
+/// The fonts an earlier version put into the cache move to the data folder once, with everything
+/// beside them; while they can't move they stay in use where they are.
+#[test]
+fn fonts_in_the_cache_move_to_the_data_folder_and_are_never_lost() {
+    let root = std::env::temp_dir().join(format!("reissbrett-fontmove-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let (cache, data) = (root.join("cache/reissbrett/Fonts"), root.join("data/Reissbrett/Fonts"));
+    assert_eq!(chosen(data.clone(), Some(cache.clone())), data, "nothing yet: the data folder");
+    std::fs::create_dir_all(cache.join("ofl/one")).unwrap();
+    std::fs::write(cache.join("ofl/one/One.ttf"), b"font").unwrap();
+    std::fs::write(cache.join("manifest.json"), b"{}").unwrap();
+    assert_eq!(chosen(data.clone(), Some(cache.clone())), cache, "not moved yet: still read where they are");
+
+    move_dir(&cache, &data);
+    assert_eq!(std::fs::read(data.join("ofl/one/One.ttf")).unwrap(), b"font");
+    assert!(data.join("manifest.json").is_file() && !cache.exists());
+    assert_eq!(chosen(data.clone(), Some(cache.clone())), data);
+
+    // An older version downloads into the cache again: the data folder is not overwritten.
+    std::fs::create_dir_all(&cache).unwrap();
+    std::fs::write(cache.join("manifest.json"), b"old").unwrap();
+    move_dir(&cache, &data);
+    assert_eq!(std::fs::read(data.join("manifest.json")).unwrap(), b"{}");
+    assert!(cache.join("manifest.json").is_file());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
 fn the_users_font_list_keeps_paths_where_they_are() {
     // The list is process-wide: this is the only test that uses it, in a folder of its own.
     let dir = std::env::temp_dir().join(format!("reissbrett-userfonts-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
-    use_cache_dir(dir.clone());
-    if font_cache_dir().as_deref() != Some(dir.as_path()) {
+    use_font_dir(dir.clone());
+    if font_dir().as_deref() != Some(dir.as_path()) {
         return eprintln!("skipped: another test chose the cache folder first");
     }
     let (file, folder) = (PathBuf::from("/fonts/a/One.ttf"), PathBuf::from("/fonts/b"));

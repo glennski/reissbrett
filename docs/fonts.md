@@ -10,7 +10,7 @@ document that names a font this machine lacks (RSB-113, RSB-112, RSB-108).
 | built-in | The core embedded in the program (below) | listed, cannot be removed |
 | system | The operating system's and the user's font folders | listed |
 | own | Files the user added (`font.add`), where they are | `font.forget` takes them off the list, never deletes |
-| store | Families downloaded from the font store (Google Fonts, Noto) into `reissbrett/Fonts` in the OS cache folder | `font.remove` deletes the files |
+| store | Families downloaded from the font store (Google Fonts, Noto) into `Reissbrett/Fonts` in the user's data folder (`~/Library/Application Support`, `%LOCALAPPDATA%`, `$XDG_DATA_HOME`) | `font.remove` deletes the files; nothing else does |
 | session | Loaded for this session only (`text.loadFont`) | listed |
 | in document | A font file an open document embeds, and no other copy is installed (Embedded fonts, below) | listed as "In document" |
 
@@ -88,8 +88,8 @@ Nothing disappears; the font is one download away.
 1. Opening the file lists the family as missing, with where it comes from (`source`: Google Fonts or
    Noto), in the Missing fonts window and in `text.missingFonts`. The text is laid out and drawn in
    the stand-in font (Inter) until the font is there.
-2. The window offers Download, with the user's consent as for any font (`font.download`; the setting
-   is the user's alone). The font is checked against the store's pinned checksum, lands in the store
+2. The window offers Download, with the user's consent as for any font (`font.download`; see
+   Consent to downloads). The font is checked against the store's pinned checksum, lands in the store
    origin and the text is fitted to it. The window also offers a dropdown to replace the family by an
    installed one (`font.replace`) and Use it again to take that back exactly.
 3. The font catalog is built into the program (`Index::bundled`): there is no request at start-up and
@@ -99,13 +99,28 @@ Nothing disappears; the font is one download away.
 store knows every family the build left out, so adding a family to the exclusion without a store
 entry fails a test, not a user.
 
-### Switching downloads off again
+### Consent to downloads
 
-Preferences ▸ Privacy has the switch "Allow font downloads" (on the desktop it writes the store's
-setting, in the browser the local-storage key above) and shows the hosts the app would contact.
-Switching it off stops new downloads at once and keeps the fonts already installed. Like turning it
-on, it is the user's click only: no command allows or revokes downloads, and the user's off beats an
-operator's `--allow-font-downloads` for that process.
+A download needs the person's yes for the **file**, the **person** (the signed-in account, else this
+computer) and the **source** (Google Fonts, Noto). Before the first one the app asks, naming the
+source and the hosts it connects to (jsDelivr, GitHub), with *Cancel* and *Load*; Cancel, Escape and
+closing allow and fetch nothing. One yes covers the source's further fonts in that file
+(`crates/engine/src/fonts/consent.rs`).
+
+- The file is the account's or the server's file (by its id), a file on this computer (by its path)
+  or a joined file. A copy or *Save as* asks again, and so does a file renamed or moved outside the
+  app; renaming the document's title or the account's file doesn't. A file that was never saved has
+  its consent for this run; the first save keeps it.
+- It is kept in the person's preferences, never in the document.
+- Only the app's dialog gives it. There is no command for it, and input injected through the control
+  channel doesn't press *Load*. Agents and scripts can list permissions and take them back
+  (`font.consents`, `font.revokeConsent`).
+- Preferences ▸ Privacy ▸ *Manage permissions* lists them, each with *Revoke*. Revoking stops new
+  requests; downloaded fonts stay (`font.remove` deletes them). With the last one gone the store's
+  own download switch is turned off too, which also beats an operator's flag below.
+- Fonts that are installed or already downloaded are used without any request or question.
+
+A change to what is sent, or to whom, raises `CONSENT_VERSION`, and everyone is asked again.
 
 ### Headless, offline
 
@@ -118,8 +133,8 @@ start with it), or let the run fetch the real font: whoever starts it allows dow
 `reissbrett-cli --allow-font-downloads` or `REISSBRETT_ALLOW_FONT_DOWNLOADS=1` (the variable also
 reaches the MCP server and the server image; `packaging/server/docker-compose.yml` passes it
 through), and `font.download` then works as it does in the app. This is the operator's consent for
-that process alone: nothing is saved for the app, the user's own saved choice there (off) still wins,
-and no command, script or agent can turn it on. Without a connection, build the image with
+that process alone and covers every file it opens: nothing is saved for the app, the user's own saved
+choice there (off) still wins, and no command, script or agent can turn it on. Without a connection, build the image with
 `REISSBRETT_EMBED_FONTS=all` (`--build-arg` in `packaging/server/Dockerfile`).
 
 ### Build switch
