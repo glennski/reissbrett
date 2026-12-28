@@ -162,6 +162,9 @@ pub struct Prefs {
     /// view setting of this app: it is not part of the file and not in exports or covers. On by
     /// default, also for settings saved before it existed. Boards have their own (`board.grid`).
     pub canvas_dots: bool,
+    /// The dots near the pointer light up while it moves over the canvas (`pref.dotHighlight`;
+    /// off with reduced motion). On by default, also for settings saved before it existed.
+    pub dot_highlight: bool,
     /// While an attached AI agent changes the file, the canvas shows the change only after the
     /// agent's cursor has arrived and drawn the area in its colour (`pref.agentPreview`; needs
     /// `view.agentCursors`, and is off with reduced motion). A view setting of this app: the file,
@@ -242,6 +245,7 @@ impl Default for Prefs {
             design_review_ignored: BTreeMap::new(),
             board_grid: Default::default(),
             canvas_dots: true,
+            dot_highlight: true,
             agent_preview: true,
             agent_preview_seconds: crate::agent_preview::SCREEN_CAP as u32,
             recent_actions: Vec::new(),

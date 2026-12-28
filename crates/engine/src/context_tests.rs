@@ -190,12 +190,15 @@ fn entries_sync_in_a_live_session_and_undo_there() {
     assert!(s.live().syncing());
     let f = frame(&mut s, "Shared frame", 0.0);
     let id = add(&mut s, json!({"title": "Tone", "markdown": "warm", "target": f}));
+    let g = frame(&mut s, "Second frame", 400.0);
+    ex(&mut s, "context.bind", json!({"id": id, "target": g, "add": true}));
     s.live_sync();
     push(&script, relay(&script, &mut server, me));
     s.live_poll();
     let remote = server.document().context_entry(id).expect("the server has the entry").clone();
     assert_eq!((remote.title.as_deref(), remote.markdown.as_str()), (Some("Tone"), "warm"));
     assert_eq!(remote.placement.kind(), "layer");
+    assert_eq!(remote.links, [g], "further links travel too");
     assert_eq!(id >> 32, u64::from(me), "a new entry takes its id in this client's space");
     // An edit and a placement change travel as well, and undo reverses them for everyone.
     ex(&mut s, "context.edit", json!({"id": id, "markdown": "warm, brief"}));
@@ -336,4 +339,130 @@ fn a_card_is_resized_in_one_undo_step_and_keeps_its_size_wherever_it_goes() {
     assert!(s.execute("context.resize", &json!({"id": id})).is_err());
     ex(&mut s, "context.toRail", json!({"id": id}));
     assert!(s.execute("context.resize", &json!({"id": id, "width": 300})).is_err(), "no card to resize");
+}
+
+/// The linked layers of entry `id`, as `context.get` reports them.
+fn links(s: &mut Session, id: u64) -> Vec<NodeId> {
+    get(s, id)["links"].as_array().map(|l| l.iter().map(|v| idv(&json!({"id": v["target"]}))).collect()).unwrap_or_default()
+}
+
+fn position(s: &mut Session, id: u64) -> (Option<f64>, Option<f64>) {
+    let v = get(s, id);
+    (v["x"].as_f64(), v["y"].as_f64())
+}
+
+#[test]
+fn an_entry_links_to_several_layers_and_each_link_can_be_moved_or_removed() {
+    let mut s = Session::new();
+    let (a, b, c) = (frame(&mut s, "A", 0.0), frame(&mut s, "B", 400.0), frame(&mut s, "C", 800.0));
+    let id = add(&mut s, json!({"title": "Rule", "x": 100, "y": 300}));
+    ex(&mut s, "context.bind", json!({"id": id, "target": a, "add": true}));
+    assert_eq!(position(&mut s, id), (Some(100.0), Some(300.0)), "linking does not move the card");
+    ex(&mut s, "context.bind", json!({"id": id, "target": b, "add": true}));
+    assert_eq!(links(&mut s, id), [a, b]);
+    let undo = s.ds().unwrap().history.undo.len();
+    ex(&mut s, "context.bind", json!({"id": id, "target": b, "add": true}));
+    assert_eq!(s.ds().unwrap().history.undo.len(), undo, "linking the same layer again is no edit");
+    // Each linked layer finds the entry once.
+    for layer in [a, b] {
+        let listed = ex(&mut s, "context.list", json!({"node": layer}));
+        assert_eq!(listed["entries"].as_array().unwrap().len(), 1);
+        assert_eq!(listed["entries"][0]["relation"], "target");
+    }
+    // Moving a link's end onto another layer, and taking one link away.
+    ex(&mut s, "context.bind", json!({"id": id, "target": c, "replace": b}));
+    assert_eq!(links(&mut s, id), [a, c]);
+    ex(&mut s, "context.unbind", json!({"id": id, "target": a}));
+    assert_eq!(links(&mut s, id), [c]);
+    assert_eq!(position(&mut s, id), (Some(100.0), Some(300.0)), "the card stays where it is");
+    ex(&mut s, "context.unbind", json!({"id": id, "target": c}));
+    assert_eq!((get(&mut s, id)["placement"].as_str(), links(&mut s, id)), (Some("canvas"), Vec::new()));
+    // Wrong targets link nothing.
+    let page = s.page().unwrap();
+    for p in [json!({"id": id, "target": page}), json!({"id": id, "target": 987654}), json!({"id": id, "target": a, "replace": b})] {
+        assert!(s.execute("context.bind", &p).is_err(), "{p}");
+    }
+    assert!(s.execute("context.unbind", &json!({"id": id, "target": a})).is_err());
+    assert_eq!(get(&mut s, id)["placement"], "canvas");
+    // Without `add`, binding replaces every link, as it did before there were several.
+    ex(&mut s, "context.bind", json!({"id": id, "target": a, "add": true}));
+    ex(&mut s, "context.bind", json!({"id": id, "target": b, "add": true}));
+    ex(&mut s, "context.bind", json!({"id": id, "target": c}));
+    assert_eq!(links(&mut s, id), [c]);
+    // Taken off the canvas, it keeps its text and no link.
+    ex(&mut s, "context.bind", json!({"id": id, "target": a, "add": true}));
+    ex(&mut s, "context.toRail", json!({"id": id}));
+    assert!(s.doc().unwrap().context_entry(id).unwrap().links.is_empty());
+}
+
+#[test]
+fn deleting_the_followed_layer_hands_the_card_to_the_next_link_and_undo_restores_it() {
+    let mut s = Session::new();
+    let (a, b) = (frame(&mut s, "A", 0.0), frame(&mut s, "B", 400.0));
+    let id = add(&mut s, json!({"markdown": "text", "target": a}));
+    ex(&mut s, "context.bind", json!({"id": id, "target": b, "add": true}));
+    let before = position(&mut s, id);
+    ex(&mut s, "edit.delete", json!({"ids": [a]}));
+    let e = get(&mut s, id);
+    assert_eq!((e["placement"].as_str(), e["target"].clone(), e["missing"].clone()), (Some("layer"), json!(b), json!([a])));
+    assert_eq!(position(&mut s, id), (before.0.map(|x| x + 400.0), before.1), "the same offset beside the next layer");
+    // Moving the card while the first layer is gone keeps that link for the undo.
+    ex(&mut s, "context.move", json!({"id": id, "x": 50, "y": 60}));
+    assert_eq!(position(&mut s, id), (Some(50.0), Some(60.0)));
+    ex(&mut s, "edit.undo", json!({}));
+    ex(&mut s, "edit.undo", json!({}));
+    assert_eq!(links(&mut s, id), [a, b]);
+    assert_eq!(position(&mut s, id), before);
+    // With every linked layer gone the entry reads as unlinked, and undo brings the links back.
+    ex(&mut s, "edit.delete", json!({"ids": [a, b]}));
+    let e = get(&mut s, id);
+    assert_eq!((e["placement"].as_str(), e["detached"].as_bool(), e["links"].clone()), (Some("rail"), Some(true), json!([])));
+    ex(&mut s, "edit.undo", json!({}));
+    assert_eq!(links(&mut s, id), [a, b]);
+}
+
+#[test]
+fn a_duplicate_of_a_linked_layer_is_not_linked_and_moving_the_layer_keeps_the_link() {
+    let mut s = Session::new();
+    let a = frame(&mut s, "A", 0.0);
+    let id = add(&mut s, json!({"markdown": "text", "target": a}));
+    ex(&mut s, "edit.duplicate", json!({"ids": [a]}));
+    assert_eq!(links(&mut s, id), [a]);
+    let copy = s.selection()[0];
+    assert_ne!(copy, a);
+    let on_copy = ex(&mut s, "context.list", json!({"node": copy}));
+    assert!(on_copy["entries"].as_array().unwrap().is_empty(), "{on_copy}");
+    let before = position(&mut s, id);
+    ex(&mut s, "node.set", json!({"ids": [a], "props": {"x": 100}}));
+    assert_eq!(position(&mut s, id), (before.0.map(|x| x + 100.0), before.1));
+}
+
+#[test]
+fn a_new_card_takes_a_size_and_context_on_canvas_is_a_view_preference() {
+    let mut s = Session::new();
+    let id = add(&mut s, json!({"x": 0, "y": 0, "width": 560, "height": 320}));
+    let e = get(&mut s, id);
+    assert_eq!((e["width"].as_f64(), e["height"].as_f64()), (Some(560.0), Some(320.0)));
+    let before = s.doc().unwrap().clone();
+    let undo = s.ds().unwrap().history.undo.len();
+    assert_eq!(ex(&mut s, "view.contextOnCanvas", json!({}))["on"], false);
+    assert!(!s.ds().unwrap().view.context_cards);
+    assert_eq!((s.doc().unwrap(), s.ds().unwrap().history.undo.len()), (&before, undo), "no edit of the file");
+    assert_eq!(s.prefs.view.get("view.contextOnCanvas"), Some(&false), "kept between runs");
+    // The entries are still there for the list, a script and an agent.
+    assert_eq!(ex(&mut s, "context.list", json!({}))["entries"].as_array().unwrap().len(), 1);
+    ex(&mut s, "file.new", json!({}));
+    assert!(!s.ds().unwrap().view.context_cards, "files opened later start with it");
+}
+
+#[test]
+fn a_design_export_holds_no_context() {
+    let mut s = Session::new();
+    let a = frame(&mut s, "A", 0.0);
+    let svg = |s: &mut Session| ex(s, "file.export", json!({"ids": [a], "format": "svg"}));
+    let before = svg(&mut s);
+    let id = add(&mut s, json!({"title": "Secretive title", "markdown": "private remark", "target": a}));
+    add(&mut s, json!({"markdown": "free remark", "x": 20, "y": 20}));
+    ex(&mut s, "context.bind", json!({"id": id, "target": a, "add": true}));
+    assert_eq!(svg(&mut s), before, "no card, connector or text in the export");
 }

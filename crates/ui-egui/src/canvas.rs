@@ -17,6 +17,7 @@ use crate::theme::{COMPONENT, Tokens, doc_c32, regular, semibold};
 mod autopan;
 mod background;
 mod builder;
+pub(crate) mod dot_glow;
 mod drag_sprite;
 mod frost;
 pub(crate) mod input;
@@ -57,6 +58,9 @@ pub mod widget_bar;
 
 pub struct CanvasState {
     pub rect: Rect,
+    /// The pointer's light on the dot grid, and the grid's level of detail.
+    glow: dot_glow::Glow,
+    pub(crate) dot_level: std::cell::Cell<Option<i32>>,
     texture: Option<egui::TextureHandle>,
     tex_pixels: Option<Arc<egui::ColorImage>>,
     tex_view: Option<reissbrett_render::View>,
@@ -172,6 +176,8 @@ impl Default for CanvasState {
     fn default() -> Self {
         Self {
             rect: Rect::NOTHING,
+            glow: Default::default(),
+            dot_level: Default::default(),
             texture: None,
             tex_pixels: None,
             tex_view: None,
@@ -679,6 +685,7 @@ pub fn show(app: &mut FigApp, ui: &mut Ui, worker: &mut Worker) {
             painter.image(sharp.id(), presented_image_rect(app.to_screen(v.origin.0, v.origin.1), v, zoom, ppp, false), uv, Color32::WHITE);
         }
     }
+    dot_glow::draw(app, &painter, &resp, dots, bg);
     drag_sprite::draw(app, &painter, ppp);
     crate::dev_mode::refresh_measurements(app);
     app.session.tool.labels = overlays(app, &painter, &t);

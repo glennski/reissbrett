@@ -6,7 +6,7 @@ use serde_json::json;
 use super::*;
 
 fn entry(id: u64, title: Option<&str>, markdown: &str, placement: ContextPlacement) -> ContextEntry {
-    ContextEntry { id, title: title.map(str::to_string), markdown: markdown.to_string(), placement, size: None, stamp: None }
+    ContextEntry { id, title: title.map(str::to_string), markdown: markdown.to_string(), placement, links: Vec::new(), size: None, stamp: None }
 }
 
 #[test]
@@ -145,4 +145,30 @@ fn a_resized_cards_size_is_saved_and_an_entry_without_one_has_the_default() {
     .unwrap();
     assert_eq!(odd.context[0].card_size(), reissbrett_doc::CONTEXT_CARD_SIZE);
     assert_eq!(odd.context[1].card_size(), [reissbrett_doc::CONTEXT_CARD_MAX[0], reissbrett_doc::CONTEXT_CARD_MIN[1]]);
+}
+
+#[test]
+fn further_links_survive_save_and_reopen_and_a_file_without_them_is_unchanged() {
+    let mut d = Document::new("context");
+    let page = d.first_page().unwrap();
+    let a = d.create(page, NodeKind::Frame, "A", 0.0, 0.0, 10.0, 10.0).unwrap();
+    let b = d.create(page, NodeKind::Frame, "B", 20.0, 0.0, 10.0, 10.0).unwrap();
+    d.context = vec![entry(1, None, "one link", ContextPlacement::Layer { target: a, x: 1.0, y: 2.0 })];
+    let v = to_json(&d).unwrap();
+    assert!(v["context"]["entries"][0].get("links").is_none(), "one link writes no list: {v}");
+    d.context[0].links = vec![b];
+    let (back, issues) = load_bytes(&save_bytes(&d, None).unwrap()).unwrap();
+    assert!(issues.is_empty(), "{issues:?}");
+    assert_eq!(back.context, d.context);
+}
+
+#[test]
+fn a_version_1_block_opens_as_it_was_and_unreadable_links_keep_the_entry() {
+    let target = json!({"kind": "layer", "target": 5, "x": 1.0, "y": 2.0});
+    let (back, _) = from_json(&with_context(json!({"version": 1, "entries": [{"id": 1, "markdown": "old", "placement": target}]}))).unwrap();
+    assert_eq!((back.context[0].markdown.as_str(), back.context[0].links.len()), ("old", 0));
+    assert_eq!(back.context[0].placement.kind(), "layer");
+    let (back, _) =
+        from_json(&with_context(json!({"version": 9, "entries": [{"id": 2, "markdown": "new", "placement": target, "links": "all"}]}))).unwrap();
+    assert_eq!((back.context[0].placement.kind(), back.context[0].links.len()), ("layer", 0));
 }

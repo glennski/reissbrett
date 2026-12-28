@@ -4,6 +4,7 @@
 //! its layer, and Save a copy says what a copy without context leaves out.
 
 use egui::{Event, Pos2};
+use reissbrett_doc::NodeId;
 use reissbrett_engine::Session;
 use serde_json::{Value, json};
 
@@ -634,4 +635,143 @@ fn tab_goes_from_a_row_to_its_menu_and_enter_opens_it() {
     u.frame(vec![key(egui::Key::Enter)]);
     frames(&mut u);
     assert!(node(&mut u, "Remove from canvas").is_some(), "the menu of that entry is open");
+}
+
+fn drag(u: &mut Ui, from: Pos2, to: Pos2) {
+    u.frame(vec![Event::PointerMoved(from)]);
+    u.button(from, true);
+    for k in [0.3, 0.6, 1.0] {
+        u.frame(vec![Event::PointerMoved(from.lerp(to, k))]);
+    }
+    u.button(to, false);
+    frames(u);
+}
+
+/// Two frames and a free card, all in view: the card's screen rect starts at `card`.
+fn ui_to_link() -> (Ui, u64, [NodeId; 2]) {
+    let mut s = Session::new();
+    let ids = ["First", "Second"]
+        .map(|n| NodeId(ex(&mut s, "frame.create", json!({"x": 0, "y": 0, "width": 120, "height": 80, "name": n}))["id"].as_u64().unwrap()));
+    let card = ex(&mut s, "context.add", json!({"title": "Tone", "markdown": "warm", "x": 0, "y": 0}))["id"].as_u64().unwrap();
+    let mut u = Ui::new(s);
+    u.ctx.enable_accesskit();
+    frames(&mut u);
+    // The card at the left of the canvas, the frames to its right, one below the other.
+    let origin = u.app.canvas.rect.min;
+    let at = u.app.to_page(origin + egui::vec2(20.0, 40.0));
+    ex(&mut u.app.session, "context.move", json!({"id": card, "x": at.x, "y": at.y}));
+    for (i, id) in ids.iter().enumerate() {
+        let p = u.app.to_page(origin + egui::vec2(560.0, 60.0 + 200.0 * i as f32));
+        ex(&mut u.app.session, "node.set", json!({"ids": [id], "props": {"x": p.x, "y": p.y}}));
+    }
+    frames(&mut u);
+    (u, card, ids)
+}
+
+fn centre(u: &Ui, layer: NodeId) -> Pos2 {
+    let b = u.app.session.doc().unwrap().world_bounds(layer).unwrap();
+    u.app.to_screen((b.x0 + b.x1) / 2.0, (b.y0 + b.y1) / 2.0)
+}
+
+fn targets(u: &Ui, id: u64) -> Vec<NodeId> {
+    u.app.session.doc().unwrap().context_entry(id).unwrap().targets().collect()
+}
+
+#[test]
+fn dragging_a_cards_dot_onto_a_layer_links_it_and_its_end_moves_the_link() {
+    let (mut u, card, [first, second]) = ui_to_link();
+    let (dot, _) = node(&mut u, "Link Tone").expect("the card's dot");
+    // Onto empty canvas: nothing is linked.
+    let empty = u.app.canvas.rect.min + egui::vec2(500.0, 600.0);
+    drag(&mut u, dot, empty);
+    assert_eq!(targets(&u, card), []);
+    let undo = u.app.session.ds().unwrap().history.undo.len();
+    let to = centre(&u, first);
+    drag(&mut u, dot, to);
+    assert_eq!(targets(&u, card), [first]);
+    assert_eq!(u.app.session.ds().unwrap().history.undo.len(), undo + 1, "one drag is one undo step");
+    // The link's far end, on the facing side of the layer, dragged to the other layer.
+    let b = u.app.session.doc().unwrap().world_bounds(first).unwrap();
+    let end = u.app.to_screen(b.x0, (b.y0 + b.y1) / 2.0);
+    let to = centre(&u, second);
+    drag(&mut u, end, to);
+    assert_eq!(targets(&u, card), [second]);
+    // A further drag from the card's dot adds a second link.
+    let (dot, _) = node(&mut u, "Link Tone").unwrap();
+    let to = centre(&u, first);
+    drag(&mut u, dot, to);
+    assert_eq!(targets(&u, card), [second, first]);
+    assert!(node(&mut u, "Tone").unwrap().1.contains("First") || node(&mut u, "Tone").unwrap().1.contains("Second"), "the card says what it follows");
+}
+
+#[test]
+fn enter_on_the_dot_links_the_selected_layer() {
+    let (mut u, card, [first, _]) = ui_to_link();
+    ex(&mut u.app.session, "select.set", json!({"ids": [first]}));
+    frames(&mut u);
+    u.ctx.memory_mut(|m| m.request_focus(egui::Id::unique(("context_link", card)).with("dot")));
+    u.frame(vec![]);
+    u.frame(vec![key(egui::Key::Enter)]);
+    frames(&mut u);
+    assert_eq!(targets(&u, card), [first]);
+}
+
+#[test]
+fn hiding_context_leaves_nothing_to_hit_and_the_panel_brings_it_back() {
+    let (mut u, card, [first, _]) = ui_to_link();
+    ex(&mut u.app.session, "context.bind", json!({"id": card, "target": first}));
+    u.app.ui.left_tab = LeftTab::Context;
+    frames(&mut u);
+    let (head, _) = node(&mut u, "Edit Tone").expect("the card");
+    press(&mut u, "Hide context");
+    for gone in ["Edit Tone", "More for Tone", "Link Tone", "Resize Tone"] {
+        assert!(node(&mut u, gone).is_none(), "{gone} is hidden");
+    }
+    click(&mut u, head);
+    frames(&mut u);
+    assert_eq!(u.app.inspect()["context"]["editor"], json!(null), "nothing takes the click");
+    assert!(node(&mut u, "Tone").is_some(), "the document stays in the list");
+    assert_eq!(targets(&u, card), [first], "and keeps its link");
+    press(&mut u, "Show context");
+    assert!(node(&mut u, "Edit Tone").is_some(), "the card is back");
+    // Jumping to a card from the list brings hidden context back.
+    press(&mut u, "Hide context");
+    let ctx = u.ctx.clone();
+    crate::context_panel::show_on_canvas(&mut u.app, &ctx, card);
+    frames(&mut u);
+    assert!(node(&mut u, "Edit Tone").is_some());
+}
+
+#[test]
+fn a_document_added_on_the_canvas_is_written_in_its_card() {
+    let mut u = Ui::new(Session::new());
+    u.ctx.enable_accesskit();
+    frames(&mut u);
+    let p = u.app.to_page(u.app.canvas.rect.min + egui::vec2(20.0, 20.0));
+    crate::context_panel::add_on_canvas(&mut u.app, Some((p.x, p.y)), None);
+    frames(&mut u);
+    assert_eq!(u.app.inspect()["context"]["editor"], json!("card"));
+    u.frame(vec![Event::Text("Start here".into())]);
+    crate::context_panel::flush(&mut u.app);
+    let doc = u.app.session.doc().unwrap();
+    assert_eq!((doc.context.len(), doc.context[0].markdown.as_str(), doc.context[0].card_size()), (1, "Start here", [560.0, 320.0]));
+}
+
+/// Cards out of view are not built, however many there are.
+#[test]
+fn only_the_cards_in_view_are_drawn() {
+    let mut s = Session::new();
+    for i in 0..400 {
+        ex(&mut s, "context.add", json!({"title": format!("Far {i}"), "x": 100_000 + i * 600, "y": 0}));
+    }
+    ex(&mut s, "context.add", json!({"title": "Near", "x": 0, "y": 0}));
+    let mut u = Ui::new(s);
+    u.ctx.enable_accesskit();
+    frames(&mut u);
+    let p = u.app.to_page(u.app.canvas.rect.min + egui::vec2(40.0, 40.0));
+    let near = u.app.session.doc().unwrap().context.last().unwrap().id;
+    ex(&mut u.app.session, "context.move", json!({"id": near, "x": p.x, "y": p.y}));
+    frames(&mut u);
+    let cards: Vec<String> = tree(&mut u).iter().filter_map(|n| n.label().filter(|l| l.starts_with("More for ")).map(str::to_string)).collect();
+    assert_eq!(cards, ["More for Near"]);
 }

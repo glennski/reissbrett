@@ -552,7 +552,15 @@ fn appearance(app: &mut FigApp, ui: &mut Ui, t: &Tokens, prefs: &Prefs) {
         }
     });
     group(ui, t, tr("Canvas and board"), |ui| {
-        toggles(app, ui, t, &[(tr("Show dot grid"), tr("Make the background grid visible in the editor."), prefs.canvas_dots, "pref.canvasDots")]);
+        toggles(
+            app,
+            ui,
+            t,
+            &[
+                (tr("Show dot grid"), tr("Make the background grid visible in the editor."), prefs.canvas_dots, "pref.canvasDots"),
+                (tr("Light dots near the pointer"), "", prefs.dot_highlight, "pref.dotHighlight"),
+            ],
+        );
         padded(ui, |ui| crate::board_bar::grid_settings(app, ui));
     });
 }
