@@ -11,6 +11,9 @@ pub fn check(root: &Path) -> bool {
     let mut files = vec![root.join("ROADMAP.md")];
     if let Ok(rd) = std::fs::read_dir(root.join("docs")) {
         let mut docs: Vec<_> = rd.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "md")).collect();
+        // The MCP tool reference is generated, and a server test compares it byte for byte: tools
+        // share parameters, so its tables repeat rows on purpose.
+        docs.retain(|p| !p.ends_with("mcp-tools.md"));
         docs.sort();
         files.extend(docs);
     }
