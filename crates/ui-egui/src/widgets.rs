@@ -302,7 +302,7 @@ pub fn number_field_mixed(ui: &mut Ui, id: Id, lead: Lead, value: Option<f64>, s
 /// [`number_field`] that shows `empty` (dim) for no value instead of "Mixed" (e.g. "Auto"): there
 /// is no value to edit relative to, so `+4` is 4.
 pub fn number_field_or(ui: &mut Ui, id: Id, value: Option<f64>, empty: &str, width: f32, step: f64) -> Option<FieldEdit> {
-    number_field_impl(ui, id, Lead::None, value, "", width, step, None, Empty::Text(empty)).0?.settled()
+    number_field_impl(ui, id, Lead::None, value, "", width, step, None, Empty::Text(empty), None).0?.settled()
 }
 
 /// [`number_field`] that can bind a variable: `binding` None = not bindable, `Some(None)` = shows
@@ -320,7 +320,7 @@ pub fn number_field_bindable(
     binding: Option<Option<&str>>,
     empty: Empty<'_>,
 ) -> (Option<Edit>, Option<BindEvent>) {
-    number_field_impl(ui, id, lead, value, suffix, width, step, binding, empty)
+    number_field_impl(ui, id, lead, value, suffix, width, step, binding, empty, None)
 }
 
 /// A save admitted for another document cannot make this reused field commit its cached draft.
@@ -483,6 +483,7 @@ fn number_field_impl(
     step: f64,
     binding: Option<Option<&str>>,
     empty: Empty<'_>,
+    inner: Option<Color32>,
 ) -> (Option<Edit>, Option<BindEvent>) {
     cancel_retargeted_field_save(ui, id);
     let t = Tokens::get(ui.ctx());
@@ -516,16 +517,26 @@ fn number_field_impl(
     let alt_scrub = editing.is_none() && if field_resp.drag_started() { alt_now } else { scrubbing };
     ui.data_mut(|d| d.insert_temp(scrubbing_id, alt_scrub && field_resp.dragged() && !field_resp.drag_stopped()));
     a11y::number(&field_resp, lead.name(), value, suffix, empty.text());
-    a11y::ring_around(ui, rect, &field_resp);
+    // Inside a colour field the box is a pill of its own, inset from the outer one's edge.
+    let (shape, radius, fill) = match inner {
+        Some(fill) => {
+            let shape = rect.shrink2(vec2(0.0, PAINT_INSET));
+            (shape, pill(shape.height()).nw, fill)
+        }
+        None => (rect, FIELD_RADIUS, t.field),
+    };
+    let round = CornerRadius::same(radius);
+    a11y::ring_around(ui, shape, &field_resp);
+    a11y::ring_radius(&field_resp, radius);
     // The label scrubs with the pointer; the keyboard stops at the value only.
     let lead_resp = ui.interact(lead_rect, id.with("lead"), Sense::CLICK | Sense::DRAG);
     let hovered = field_resp.hovered() || lead_resp.hovered() || editing.is_some();
-    ui.painter().rect_filled(rect, CornerRadius::same(FIELD_RADIUS), t.field);
-    paint_field_edge(ui, rect, &t);
+    ui.painter().rect_filled(shape, round, fill);
+    paint_edge(ui, shape, &t, radius);
     if editing.is_some() {
-        ui.painter().rect_stroke(rect, CornerRadius::same(FIELD_RADIUS), Stroke::new(1.0, Tokens::get(ui.ctx()).focus), StrokeKind::Inside);
+        ui.painter().rect_stroke(shape, round, Stroke::new(1.0, Tokens::get(ui.ctx()).focus), StrokeKind::Inside);
     } else if hovered {
-        ui.painter().rect_stroke(rect, CornerRadius::same(FIELD_RADIUS), Stroke::new(1.0, t.field_hover_border), StrokeKind::Inside);
+        ui.painter().rect_stroke(shape, round, Stroke::new(1.0, t.field_hover_border), StrokeKind::Inside);
     }
     paint_number_field_lead(ui, &lead, lead_rect, rect, lead_w, &lead_resp, &t);
     if lead_resp.hovered() || lead_resp.dragged() || (alt_now && editing.is_none() && field_resp.hovered()) || (alt_scrub && field_resp.dragged()) {
@@ -776,20 +787,20 @@ pub fn bound_field(ui: &mut Ui, id: Id, lead: Lead, rect: Rect, name: &str) -> O
 /// A text field that commits on Enter / focus loss. Returns the new text when committed.
 pub fn text_field(ui: &mut Ui, id: Id, value: &str, width: f32, placeholder: &str) -> Option<String> {
     let (rect, _) = ui.allocate_exact_size(vec2(width, FIELD_H), Sense::hover());
-    text_field_in(ui, id, value, rect, placeholder, placeholder, false)
+    text_field_in(ui, id, value, rect, placeholder, placeholder, false, FIELD_RADIUS)
 }
 
 /// [`text_field`] without a placeholder, named `name` for screen readers (its label is beside it).
 pub fn text_field_named(ui: &mut Ui, id: Id, value: &str, width: f32, name: &str) -> Option<String> {
     let (rect, _) = ui.allocate_exact_size(vec2(width, FIELD_H), Sense::hover());
-    text_field_in(ui, id, value, rect, "", name, false)
+    text_field_in(ui, id, value, rect, "", name, false, FIELD_RADIUS)
 }
 
 /// [`text_field_named`] for a secret (a server key): it shows dots, typing included, and screen
 /// readers hear dots too.
 pub fn secret_field_named(ui: &mut Ui, id: Id, value: &str, width: f32, name: &str) -> Option<String> {
     let (rect, _) = ui.allocate_exact_size(vec2(width, FIELD_H), Sense::hover());
-    text_field_in(ui, id, value, rect, "", name, true)
+    text_field_in(ui, id, value, rect, "", name, true, FIELD_RADIUS)
 }
 
 /// A multi-line text field across the panel (descriptions, notes) that commits when it loses
@@ -834,7 +845,7 @@ pub fn multiline_field(ui: &mut Ui, id: Id, value: &str, hint: &str, rows: usize
 pub fn combo_field(ui: &mut Ui, id: Id, value: &str, width: f32, options: &[String]) -> Option<String> {
     let t = Tokens::get(ui.ctx());
     let (rect, _) = ui.allocate_exact_size(vec2(width, FIELD_H), Sense::hover());
-    let mut out = text_field_in(ui, id, value, rect, "", "", false);
+    let mut out = text_field_in(ui, id, value, rect, "", "", false, pill(rect.height()).nw);
     // The chevron sits on top of the field's right end.
     let chev = Rect::from_min_max(pos2(rect.max.x - 18.0, rect.min.y), rect.max);
     let resp = ui.interact(chev, id.with("menu"), Sense::click());
@@ -853,7 +864,7 @@ pub fn combo_field(ui: &mut Ui, id: Id, value: &str, width: f32, options: &[Stri
 }
 
 /// [`text_field`] drawn into `rect`; `name` names it for screen readers.
-fn text_field_in(ui: &mut Ui, id: Id, value: &str, rect: Rect, placeholder: &str, name: &str, secret: bool) -> Option<String> {
+fn text_field_in(ui: &mut Ui, id: Id, value: &str, rect: Rect, placeholder: &str, name: &str, secret: bool, radius: u8) -> Option<String> {
     cancel_retargeted_field_save(ui, id);
     let t = Tokens::get(ui.ctx());
     let editing_id = id.with("editing");
@@ -862,12 +873,14 @@ fn text_field_in(ui: &mut Ui, id: Id, value: &str, rect: Rect, placeholder: &str
     let resp = ui.interact(rect, id.with("click"), field_sense(editing.is_some()));
     let shown = if secret { std::borrow::Cow::Owned("•".repeat(value.chars().count())) } else { std::borrow::Cow::Borrowed(value) };
     a11y::text(&resp, name, &shown);
-    ui.painter().rect_filled(rect, CornerRadius::same(FIELD_RADIUS), t.field);
-    paint_field_edge(ui, rect, &t);
+    let round = CornerRadius::same(radius);
+    a11y::ring_radius(&resp, radius);
+    ui.painter().rect_filled(rect, round, t.field);
+    paint_edge(ui, rect, &t, radius);
     if editing.is_some() {
-        ui.painter().rect_stroke(rect, CornerRadius::same(FIELD_RADIUS), Stroke::new(1.0, Tokens::get(ui.ctx()).focus), StrokeKind::Inside);
+        ui.painter().rect_stroke(rect, round, Stroke::new(1.0, Tokens::get(ui.ctx()).focus), StrokeKind::Inside);
     } else {
-        crate::anim::ring(ui, &resp, rect, CornerRadius::same(FIELD_RADIUS), Stroke::new(1.0, t.field_hover_border));
+        crate::anim::ring(ui, &resp, rect, round, Stroke::new(1.0, t.field_hover_border));
     }
     let started = editing.is_none() && resp.clicked();
     if started {
@@ -1079,19 +1092,16 @@ pub fn dropdown_lead(ui: &mut Ui, label: &str, width: f32, lead: Option<DropLead
     let (rect, resp) = ui.allocate_exact_size(vec2(width, FIELD_H), Sense::click());
     let open = a11y::menu_open(&resp);
     a11y::combo(&resp, "", label, open);
-    let bg = t.field;
-    ui.painter().rect_filled(rect, CornerRadius::same(FIELD_RADIUS), bg);
+    // A dropdown is a pill, its radius from its height; hover and focus follow it.
+    let round = pill(rect.height());
+    ui.painter().rect_filled(rect, round, t.field);
     let hover = anim::hover(ui, &resp, true);
     if hover > 0.0 {
-        ui.painter().rect_stroke(
-            rect,
-            CornerRadius::same(FIELD_RADIUS),
-            Stroke::new(1.0, t.field_hover_border.gamma_multiply(hover)),
-            StrokeKind::Inside,
-        );
+        ui.painter().rect_stroke(rect, round, Stroke::new(1.0, t.field_hover_border.gamma_multiply(hover)), StrokeKind::Inside);
     }
+    a11y::ring_radius(&resp, round.nw);
     if anim::keyboard_focus(ui, &resp) {
-        anim::focus_ring(ui.painter(), rect, FIELD_RADIUS, t.focus);
+        anim::focus_ring(ui.painter(), rect, round.nw, t.focus);
     }
     let inset = content_inset(width);
     let mut x = rect.min.x + inset;
@@ -1466,9 +1476,22 @@ pub fn divider(ui: &mut Ui) {
     ui.painter().line_segment([rect.left_center() + vec2(inset, 0.0), rect.right_center() - vec2(inset, 0.0)], Stroke::new(1.0, t.border));
 }
 
-/// Shared sidebar paint control: one background, the round swatch,
-/// caller-provided colour content, and a separated, scrubbable opacity field.
-/// The caller owns picker routing and commands; this widget only draws and reports edits.
+/// How far a colour field's swatch and opacity pill stand in from its edge (RSB-81).
+const PAINT_INSET: f32 = 2.0;
+
+/// Where a colour field `r` holds its swatch, value and opacity, the value `gap` from the swatch
+/// and `end` before an opacity `op_w` wide. The swatch and the opacity pill stand [`PAINT_INSET`]
+/// in from the outer pill's ends, so their rounded ends share its circles' centres.
+fn paint_field_layout(r: Rect, gap: f32, op_w: f32, end: f32) -> (Rect, Rect, Rect) {
+    let swatch = Rect::from_min_size(pos2(r.min.x + PAINT_INSET, r.center().y - SWATCH / 2.0), Vec2::splat(SWATCH));
+    let opacity = Rect::from_min_max(pos2(r.max.x - PAINT_INSET - op_w, r.min.y), pos2(r.max.x - PAINT_INSET, r.max.y));
+    let value = Rect::from_min_max(pos2(swatch.max.x + gap, r.min.y), pos2(opacity.min.x - end, r.max.y));
+    (swatch, value, opacity)
+}
+
+/// Shared sidebar paint control: one pill, the round swatch, caller-provided colour content and
+/// the opacity in an inner pill of its own, scrubbable. The caller owns picker routing and
+/// commands; this widget only draws and reports edits.
 pub fn paint_field(
     ui: &mut Ui,
     id: Id,
@@ -1479,22 +1502,23 @@ pub fn paint_field(
 ) -> (Response, Option<FieldEdit>) {
     let t = Tokens::get(ui.ctx());
     let (r, _) = ui.allocate_exact_size(vec2(width, FIELD_H), Sense::hover());
-    ui.painter().rect_filled(r, CornerRadius::same(FIELD_RADIUS), t.field);
-    let sw = Rect::from_min_size(pos2(r.min.x + 2.0, r.center().y - SWATCH / 2.0), Vec2::splat(SWATCH));
+    ui.painter().rect_filled(r, pill(r.height()), t.field);
+    // In a narrow panel the opacity field and the gaps give way, so any hex colour reads in full.
+    let (gap, op_w, end) = if width < 130.0 { (2.0, 38.0, 0.0) } else { (6.0, 48.0, 4.0) };
+    let (sw, text_r, op_r) = paint_field_layout(r, gap, op_w, end);
     paint_swatch(ui.painter(), sw, paint);
     let swatch = ui.interact(sw.expand((SWATCH_HIT - SWATCH) / 2.0), id, Sense::click()).tip(tr("Edit colour"));
     let value = if a11y::active(&swatch.ctx) { paint_name(paint) } else { String::new() };
     a11y::color(&swatch, tr("Edit colour"), &value);
     swatch::focus(ui, &swatch, sw);
-    // In a narrow panel the opacity field and the gaps give way, so any hex colour reads in full.
-    let (gap, op_w, end) = if width < 130.0 { (2.0, 40.0, 0.0) } else { (6.0, 48.0, 4.0) };
-    let text_r = Rect::from_min_max(pos2(sw.max.x + gap, r.min.y), pos2(r.max.x - op_w - end, r.max.y));
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(text_r));
     content(&mut child, text_r);
-    let op_r = Rect::from_min_max(pos2(r.max.x - op_w, r.min.y), r.max);
-    ui.painter().line_segment([pos2(op_r.min.x, r.min.y + 4.0), pos2(op_r.min.x, r.max.y - 4.0)], Stroke::new(1.0, t.panel));
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(op_r));
-    let opacity = number_field(&mut child, opacity_id, Lead::Named(tr("Opacity")), Some(f64::from(paint.opacity) * 100.0), "%", op_w, 1.0);
+    let percent = Some(f64::from(paint.opacity) * 100.0);
+    let lead = Lead::Named(tr("Opacity"));
+    let opacity = number_field_impl(&mut child, opacity_id, lead, percent, "%", op_w, 1.0, None, Empty::Text(tr("Mixed")), Some(t.panel))
+        .0
+        .and_then(Edit::settled);
     (swatch, opacity)
 }
 
@@ -1544,12 +1568,17 @@ fn outline(rect: Rect, radius: f32, step: f32) -> Vec<Pos2> {
 /// small lamp: the stretch of edge nearest the pointer brightens and the light fades out along the
 /// edge (only the edge, nothing else of the field).
 pub(crate) fn paint_field_edge(ui: &Ui, rect: Rect, t: &Tokens) {
-    let radius = f32::from(FIELD_RADIUS);
+    paint_edge(ui, rect, t, FIELD_RADIUS);
+}
+
+/// [`paint_field_edge`] round corners of `corner`.
+fn paint_edge(ui: &Ui, rect: Rect, t: &Tokens, corner: u8) {
+    let radius = f32::from(corner);
     let reach = edge_reach(ui.ctx());
     let pointer = ui.input(|i| i.pointer.hover_pos());
     let near = pointer.is_some_and(|p| rect.expand(reach).contains(p));
     let Some(pointer) = pointer.filter(|_| near) else {
-        ui.painter().rect_stroke(rect, CornerRadius::same(FIELD_RADIUS), Stroke::new(1.0, t.field_edge), StrokeKind::Inside);
+        ui.painter().rect_stroke(rect, CornerRadius::same(corner), Stroke::new(1.0, t.field_edge), StrokeKind::Inside);
         return;
     };
     let (base, hot) = (t.field_edge, t.field_edge_hot);
@@ -1843,5 +1872,26 @@ mod edge_tests {
         let points = outline(rect, 6.0, 3.0);
         assert!(points.len() > 100, "a point every few points along the long sides");
         assert!(points.iter().all(|p| rect.expand(0.01).contains(*p)));
+    }
+}
+
+#[cfg(test)]
+mod paint_field_tests {
+    use super::*;
+
+    #[test]
+    fn the_swatch_and_the_opacity_pill_share_the_outer_pills_circles() {
+        for width in [224.0, 120.0] {
+            let r = Rect::from_min_size(pos2(10.0, 20.0), vec2(width, FIELD_H));
+            let (gap, op_w, end) = if width < 130.0 { (2.0, 38.0, 0.0) } else { (6.0, 48.0, 4.0) };
+            let (swatch, value, opacity) = paint_field_layout(r, gap, op_w, end);
+            let outer = f32::from(pill(r.height()).nw);
+            let inner = f32::from(pill(r.height() - 2.0 * PAINT_INSET).nw);
+            assert_eq!(outer - inner, PAINT_INSET, "concentric radii");
+            assert_eq!(swatch.center(), pos2(r.min.x + outer, r.center().y));
+            assert_eq!(opacity.max.x - inner, r.max.x - outer);
+            assert_eq!((swatch.min.x - r.min.x, r.max.x - opacity.max.x), (PAINT_INSET, PAINT_INSET));
+            assert!(swatch.max.x < value.min.x && value.max.x <= opacity.min.x, "{width}: nothing overlaps");
+        }
     }
 }

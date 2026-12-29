@@ -274,6 +274,8 @@ struct Shared {
     /// The focused widget's ring goes round this rectangle (clipped to the second) instead of the
     /// widget: a control made of several widgets, a row whose visible part is inset.
     ring_rect: Option<(Id, Rect, Rect)>,
+    /// The corner radius of the focused widget's ring, where it isn't the controls' own (a pill).
+    ring_radius: Option<(Id, u8)>,
     /// The focused control's name (`ui.inspect` › `focus.control`).
     name: String,
     /// `ui.inspect {a11y}` asked for the tree: it is built at the end of every frame from now on.
@@ -451,6 +453,7 @@ pub fn begin(app: &mut FigApp, ctx: &Context) {
         s.keyboard = keyboard;
         s.ring = None;
         s.ring_rect = None;
+        s.ring_radius = None;
         s.canvas_companion = None;
         s.card_stops.clear();
         // Written again by the focused control as it draws.
@@ -971,7 +974,9 @@ fn popups(app: &mut FigApp, ctx: &Context, focused: Option<Id>, widget: Option<e
 /// The focus ring around the focused control (unless it showed its focus itself).
 fn ring(ctx: &Context) {
     let Some(id) = ctx.memory(|m| m.focused()) else { return };
-    let (own, canvas, custom) = shared(ctx, |s| (s.ring == Some(id), s.canvas == Some(id), s.ring_rect.filter(|r| r.0 == id)));
+    let (own, canvas, custom, radius) =
+        shared(ctx, |s| (s.ring == Some(id), s.canvas == Some(id), s.ring_rect.filter(|r| r.0 == id), s.ring_radius.filter(|r| r.0 == id)));
+    let radius = radius.map_or(crate::theme::RADIUS_CONTROL, |r| r.1.saturating_add(1));
     if own {
         return;
     }
@@ -983,15 +988,15 @@ fn ring(ctx: &Context) {
         None => (w.interact_rect.expand(1.0), painter),
     };
     if rect.is_positive() {
-        paint_ring(&painter, rect);
+        paint_ring(&painter, rect, radius);
     }
 }
 
-fn paint_ring(painter: &egui::Painter, rect: Rect) {
+fn paint_ring(painter: &egui::Painter, rect: Rect, radius: u8) {
     let t = Tokens::get(painter.ctx());
     // A neutral 1.5 pt outline and, outside it, a 3 pt ring in the same ink at a third of its
     // strength (the design's focus: contour plus ring), so the keyboard shows on any surface.
-    let radius = CornerRadius::same(crate::theme::RADIUS_CONTROL);
+    let radius = CornerRadius::same(radius);
     painter.rect_stroke(rect.expand(1.5), radius, Stroke::new(3.0, t.focus.gamma_multiply(0.35)), StrokeKind::Outside);
     painter.rect_stroke(rect, radius, Stroke::new(1.5, t.focus), StrokeKind::Outside);
 }
@@ -1002,6 +1007,13 @@ pub fn ring_around(ui: &Ui, rect: Rect, resp: &Response) {
     if resp.has_focus() {
         let clip = ui.clip_rect().expand(4.0);
         shared(&resp.ctx, |s| s.ring_rect = Some((resp.id, rect, clip)));
+    }
+}
+
+/// While `resp` has the keyboard, its ring has corners of `radius`: a pill's.
+pub fn ring_radius(resp: &Response, radius: u8) {
+    if resp.has_focus() {
+        shared(&resp.ctx, |s| s.ring_radius = Some((resp.id, radius)));
     }
 }
 
