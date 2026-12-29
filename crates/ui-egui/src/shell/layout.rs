@@ -2,8 +2,8 @@
 //! wide it was asked to be: a pure function, so the arrangement is the same whatever order things
 //! draw in, and tests read it without a window.
 //!
-//! The page and the canvas's image are painted over the whole area, under the floating rail and
-//! panes. [`Layout::canvas`] is the free area between them, which the document is fitted to, zoomed
+//! The page and the canvas's image are painted over the whole window, under the floating top bar,
+//! rail and panes. [`Layout::canvas`] is the free area between them, which the document is fitted to, zoomed
 //! in, hit-tested and ruled: nothing of the document hides behind a panel.
 
 use egui::{Rect, pos2};

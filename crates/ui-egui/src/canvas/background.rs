@@ -1,6 +1,6 @@
 //! The transparency grid behind the page; rendered pixels already contain the page colour.
 
-use egui::{Color32, CornerRadius, Id, Painter, Rect, TextureHandle, TextureId, pos2};
+use egui::{Color32, CornerRadius, Id, Rect, Shape, TextureHandle, TextureId, pos2};
 
 /// Reuse the checkerboard texture, updating its pixels when the active theme changes.
 fn grid_texture(ctx: &egui::Context) -> TextureHandle {
@@ -28,12 +28,19 @@ fn grid_texture(ctx: &egui::Context) -> TextureHandle {
 /// Draw the transparency grid, and where the rendered image doesn't reach the coarse image around
 /// the view (`surround`: its texture and screen rect), and the page colour past that. Returns the
 /// share of `rect` that only the page colour covers.
-pub(super) fn paint(painter: &Painter, rect: Rect, background: Color32, rendered: Option<Rect>, surround: Option<(TextureId, Rect)>) -> f32 {
+pub(super) fn shapes(
+    ctx: &egui::Context,
+    rect: Rect,
+    background: Color32,
+    rendered: Option<Rect>,
+    surround: Option<(TextureId, Rect)>,
+) -> (Vec<Shape>, f32) {
+    let mut shapes = Vec::new();
     if background.a() < 255 {
         // Repeat four pixels instead of allocating one shape per square on a large canvas.
-        let texture = grid_texture(painter.ctx());
+        let texture = grid_texture(ctx);
         let uv = Rect::from_min_size(egui::Pos2::ZERO, rect.size() / 16.0);
-        painter.image(texture.id(), rect, uv, Color32::WHITE);
+        shapes.push(Shape::image(texture.id(), rect, uv, Color32::WHITE));
     }
     // Renders contain the page colour and its alpha. Painting that colour (or the coarse image)
     // beneath one applies alpha twice (50% becomes 75%): each area gets exactly one of them.
@@ -41,19 +48,21 @@ pub(super) fn paint(painter: &Painter, rect: Rect, background: Color32, rendered
     for area in outside(rect, rendered) {
         let rest = match surround {
             Some((texture, at)) => {
-                if area.intersect(at).is_positive() {
-                    painter.with_clip_rect(area).image(texture, at, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+                let part = area.intersect(at);
+                if part.is_positive() {
+                    let uv = |p: egui::Pos2| pos2((p.x - at.min.x) / at.width(), (p.y - at.min.y) / at.height());
+                    shapes.push(Shape::image(texture, part, Rect::from_min_max(uv(part.min), uv(part.max)), Color32::WHITE));
                 }
                 outside(area, Some(at))
             }
             None => outside(area, None),
         };
         for r in rest {
-            painter.rect_filled(r, CornerRadius::ZERO, background);
+            shapes.push(Shape::rect_filled(r, CornerRadius::ZERO, background));
             bare += r.area();
         }
     }
-    if rect.area() > 0.0 { (bare / rect.area()).clamp(0.0, 1.0) } else { 0.0 }
+    (shapes, if rect.area() > 0.0 { (bare / rect.area()).clamp(0.0, 1.0) } else { 0.0 })
 }
 
 /// The parts of `rect` outside `covered`: at most four strips that don't overlap.
@@ -73,7 +82,13 @@ fn outside(rect: Rect, covered: Option<Rect>) -> impl Iterator<Item = Rect> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use egui::{Mesh, TextureId, vec2};
+    use egui::{Mesh, Painter, TextureId, vec2};
+
+    fn paint(painter: &Painter, rect: Rect, background: Color32, rendered: Option<Rect>, surround: Option<(TextureId, Rect)>) -> f32 {
+        let (shapes, bare) = super::shapes(painter.ctx(), rect, background, rendered, surround);
+        painter.extend(shapes);
+        bare
+    }
 
     /// Paint a small canvas and consume its texture uploads as the UI harness does.
     fn shapes(alpha: u8, rendered: Option<Rect>) -> egui::FullOutput {
@@ -90,10 +105,22 @@ mod tests {
         Rect::from_min_size(egui::Pos2::ZERO, vec2(100.0, 100.0))
     }
 
+    /// Every shape painted, each with its clip, taking apart the list the canvas puts under the bar
+    /// and the panels.
+    fn flat(out: &egui::FullOutput) -> Vec<egui::epaint::ClippedShape> {
+        out.shapes
+            .iter()
+            .flat_map(|c| match &c.shape {
+                egui::Shape::Vec(v) => v.iter().map(|shape| egui::epaint::ClippedShape { shape: shape.clone(), ..c.clone() }).collect(),
+                _ => vec![c.clone()],
+            })
+            .collect()
+    }
+
     /// Check the actual checkerboard quad, including clipping and its screen-sized UV mapping.
     fn assert_grid(out: &egui::FullOutput, tile: TextureId, rect: Rect) -> usize {
-        let meshes: Vec<_> = out
-            .shapes
+        let painted = flat(out);
+        let meshes: Vec<_> = painted
             .iter()
             .enumerate()
             .filter_map(|(index, shape)| match &shape.shape {
@@ -175,10 +202,11 @@ mod tests {
         let out = ui.frame_output(vec![]);
         let (tile, _) =
             ui.ctx.data(|d| d.get_temp::<(TextureHandle, [Color32; 2])>(Id::unique("canvas_transparency_grid"))).expect("the canvas checkerboard");
-        let grid_index = assert_grid(&out, tile.id(), ui.app.canvas.rect);
+        // The whole window: the canvas runs behind the top bar and the panels.
+        let grid_index = assert_grid(&out, tile.id(), Rect::from_min_size(egui::Pos2::ZERO, ui.screen));
         let rendered = ui.app.canvas.texture.as_ref().unwrap().id();
         let render_index =
-            out.shapes.iter().position(|s| matches!(&s.shape, egui::Shape::Mesh(m) if m.texture_id == rendered)).expect("the rendered page");
+            flat(&out).iter().position(|s| matches!(&s.shape, egui::Shape::Mesh(m) if m.texture_id == rendered)).expect("the rendered page");
         assert!(grid_index < render_index, "the checkerboard is behind the rendered page");
     }
 
@@ -267,7 +295,7 @@ mod tests {
         out.textures_delta.clear();
         let coarse: Vec<_> = out.shapes.iter().filter(|s| matches!(&s.shape, egui::Shape::Mesh(m) if m.texture_id == around)).collect();
         assert_eq!(coarse.len(), 1, "one strip of the canvas lies past the render");
-        assert_eq!(coarse[0].clip_rect, Rect::from_min_max(pos2(50.0, 0.0), pos2(100.0, 100.0)), "clipped to past the render");
+        assert_eq!(coarse[0].shape.visual_bounding_rect(), Rect::from_min_max(pos2(50.0, 0.0), pos2(80.0, 100.0)), "cut to past the render");
         let fills: Vec<Rect> = out
             .shapes
             .iter()

@@ -55,10 +55,12 @@ pub(crate) fn column(ui: &mut Ui, id: &str, rect: Rect) -> Ui {
     child
 }
 
-/// What lies around a surface: the colour its rounded corners show.
+/// What lies around a surface and shows in its rounded corners: the canvas's image, and the page
+/// colour where there is none.
 #[derive(Clone, Copy)]
 pub(crate) struct Under {
     pub page: egui::Color32,
+    pub image: Option<(egui::TextureId, Rect)>,
 }
 
 /// Where a pane is in coming or going: `presence` 0 to 1 (see [`motion::presence`]), from and
@@ -95,7 +97,7 @@ pub(crate) fn pane(
             ui.expand_to_include_rect(surface);
             ui.painter().add(surface::fill(ui.ctx(), surface, theme::RADIUS_PANEL, Material::Panel));
             add(app, ui);
-            theme::round_corners_over(ui.painter(), surface, f32::from(theme::RADIUS_PANEL), under.page, None, None);
+            theme::round_corners_over(ui.painter(), surface, f32::from(theme::RADIUS_PANEL), under.page, under.image, None);
             surface
         })
         .inner;

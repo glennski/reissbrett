@@ -133,6 +133,9 @@ fn tab_drop_position(visible: &[(usize, Rect)], from: usize, pointer_x: f32) -> 
     }
 }
 
+/// The width of one of the window buttons of a frameless window.
+const WINDOW_BUTTON_W: f32 = 46.0;
+
 /// Whether a file's canvas is in front, where the bar is the docked panel.
 fn editor(app: &FigApp) -> bool {
     !app.ui.home && app.has_files() && app.ui.present.is_none()
@@ -158,9 +161,24 @@ fn panel_rect(app: &FigApp, rect: Rect, buttons_w: f32) -> Rect {
 /// where they start and end, and the width of the window buttons.
 fn surface(app: &mut FigApp, ui: &mut Ui, t: &Tokens, editor: bool) -> (Rect, f32, f32, f32) {
     let rect = ui.max_rect();
-    ui.painter().rect_filled(rect, 0.0, t.chrome);
-    let buttons_w =
-        if app.ui.title_bar == TitleBar::Custom { window_buttons(app, ui, Rect::from_min_size(rect.min, vec2(rect.width(), HEIGHT))) } else { 0.0 };
+    let band = ui.painter().add(egui::epaint::RectShape::filled(rect, 0.0, t.chrome));
+    if editor {
+        // The canvas runs behind the bar: it puts its image where the band was reserved, under
+        // everything drawn after it, across the whole window.
+        app.canvas.backdrop = Some((band, ui.ctx().content_rect()));
+    }
+    let buttons_w = if app.ui.title_bar == TitleBar::Custom {
+        let bar = Rect::from_min_size(rect.min, vec2(rect.width(), HEIGHT));
+        if editor {
+            // The window's buttons keep a surface of their own over whatever the canvas shows.
+            let under = Rect::from_min_max(pos2(bar.max.x - 3.0 * WINDOW_BUTTON_W, bar.min.y), bar.max);
+            let corner = CornerRadius { sw: crate::theme::RADIUS_PANEL, ..CornerRadius::ZERO };
+            ui.painter().rect(under, corner, t.canvas, Stroke::new(1.0, t.border), egui::StrokeKind::Inside);
+        }
+        window_buttons(app, ui, bar)
+    } else {
+        0.0
+    };
     if !editor {
         let x = rect.min.x + if app.ui.title_bar == TitleBar::Inset { LIGHTS } else { 8.0 };
         return (rect, x, rect.max.x - buttons_w - crate::topbar::MARGIN, buttons_w);
@@ -788,7 +806,7 @@ pub fn live_lost(app: &FigApp, uid: u64) -> bool {
 
 /// Minimise, maximise/restore and close at the right end of the title bar; returns their width.
 fn window_buttons(app: &mut FigApp, ui: &mut Ui, bar: Rect) -> f32 {
-    const W: f32 = 46.0;
+    const W: f32 = WINDOW_BUTTON_W;
     let t = Tokens::get(ui.ctx());
     let max = ui.input(|i| i.viewport().maximized.unwrap_or(false));
     let buttons = [

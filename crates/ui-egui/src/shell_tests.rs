@@ -114,6 +114,41 @@ fn hiding_the_interface_gives_the_canvas_the_whole_window_below_the_top_bar() {
     assert!(hidden.min.y < shown.min.y + 1.0 && hidden.max.x >= u.screen.x - 0.5, "it reaches the window's far edges: {hidden:?}");
 }
 
+/// The canvas runs behind the top bar and the panes: its image covers the whole window and is
+/// painted under everything else, while input, rulers and zoom keep to the canvas's own rect.
+#[test]
+fn the_canvas_is_painted_behind_the_top_bar_and_the_panels() {
+    let mut s = Session::new();
+    s.execute("shape.rectangle", &json!({"x": 0, "y": 0, "width": 300, "height": 200})).unwrap();
+    let mut u = Ui::new(s);
+    let window = Rect::from_min_size(Pos2::ZERO, u.screen);
+    let start = std::time::Instant::now();
+    loop {
+        let out = u.frame_output(vec![]);
+        let canvas = out.shapes.iter().enumerate().find_map(|(at, c)| match &c.shape {
+            egui::Shape::Vec(under) => Some((at, c.clip_rect, under)),
+            _ => None,
+        });
+        let (at, clip, under) = canvas.expect("the canvas's list of shapes");
+        // Only egui's own empty frame comes before it.
+        assert!(
+            out.shapes[..at].iter().all(|c| match &c.shape {
+                egui::Shape::Noop => true,
+                egui::Shape::Rect(r) => r.fill == egui::Color32::TRANSPARENT && r.stroke.is_empty(),
+                _ => false,
+            }),
+            "the canvas is painted under everything else"
+        );
+        assert_eq!(clip, window);
+        if under.iter().any(|s| matches!(s, egui::Shape::Mesh(_)) && s.visual_bounding_rect().contains_rect(window)) {
+            break;
+        }
+        assert!(start.elapsed() < std::time::Duration::from_secs(10), "no image of the whole window");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(u.app.canvas.rect.min.y >= tabs::HEIGHT, "input and rulers stay below the bar");
+}
+
 /// Every text painted in `shapes`, with the rectangle it covers.
 fn texts(shapes: &[egui::epaint::ClippedShape]) -> Vec<(String, Rect)> {
     fn walk(shape: &egui::Shape, out: &mut Vec<(String, Rect)>) {

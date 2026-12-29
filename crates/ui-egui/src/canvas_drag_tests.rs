@@ -147,6 +147,28 @@ pub(crate) fn drag_frames(u: &mut Ui, p: egui::Pos2, n: u32) {
     }
 }
 
+/// The sprite goes under the top bar with the rest of the canvas's image: past the canvas's top
+/// edge a dragged layer is not cut off.
+#[test]
+fn a_dragged_sprite_is_not_cut_off_at_the_canvas_top_edge() {
+    let (mut u, _, p) = frame_with_child(false);
+    let top = u.app.canvas.rect.min.y;
+    // The pointer stays inside the canvas (no autopan) while the frame's upper part leaves it.
+    let to = egui::pos2(p.x, top + 80.0);
+    u.button(p, true);
+    u.frame(vec![Event::PointerMoved(p.lerp(to, 0.5))]);
+    u.frame(vec![Event::PointerMoved(to)]);
+    settle(&mut u);
+    let out = u.frame_output(vec![]);
+    let sprite = u.app.canvas.sprite_rect(&u.app).expect("a sprite");
+    assert!(sprite.min.y < top, "it reaches past the canvas: {sprite:?}");
+    let painted = out.shapes.iter().any(|c| {
+        let egui::Shape::Vec(under) = &c.shape else { return false };
+        c.clip_rect.contains_rect(sprite) && under.iter().any(|s| matches!(s, egui::Shape::Mesh(_)) && s.visual_bounding_rect() == sprite)
+    });
+    assert!(painted, "the whole sprite is painted");
+}
+
 #[test]
 fn dragging_a_plain_frame_draws_its_sprite_with_the_outline() {
     let (mut u, f, p) = frame_with_child(false);

@@ -121,18 +121,19 @@ pub(super) fn screen_rect(app: &FigApp, ppp: f32) -> Option<Rect> {
     app.canvas.sprite.as_ref().map(|s| s.rect(app, ppp))
 }
 
-/// Draw the sprite, above the canvas image.
-pub(super) fn draw(app: &FigApp, painter: &egui::Painter, ppp: f32) {
-    let Some(s) = &app.canvas.sprite else { return };
+/// The sprite, which goes above the canvas image, cut to the frames that clip its layers.
+pub(super) fn shape(app: &FigApp, ppp: f32) -> Option<egui::Shape> {
+    let s = app.canvas.sprite.as_ref()?;
     let r = s.rect(app, ppp);
-    let painter = match s.clip {
-        Some(c) => {
-            let (a, b) = (app.to_screen(c.x0, c.y0), app.to_screen(c.x1, c.y1));
-            painter.with_clip_rect(painter.clip_rect().intersect(Rect::from_two_pos(a, b)))
-        }
-        None => painter.clone(),
+    let part = match s.clip {
+        Some(c) => r.intersect(Rect::from_two_pos(app.to_screen(c.x0, c.y0), app.to_screen(c.x1, c.y1))),
+        None => r,
     };
-    painter.image(s.tex.id(), r, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+    if !part.is_positive() {
+        return None;
+    }
+    let uv = |p: egui::Pos2| pos2((p.x - r.min.x) / r.width(), (p.y - r.min.y) / r.height());
+    Some(egui::Shape::image(s.tex.id(), part, Rect::from_min_max(uv(part.min), uv(part.max)), Color32::WHITE))
 }
 
 /// A finished image of the canvas, asked for at `at`, is on screen: a sprite that is ending goes.

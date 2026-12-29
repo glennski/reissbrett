@@ -106,6 +106,10 @@ pub struct CanvasState {
     pub refine_latency_ms: Option<f64>,
     /// The share of the canvas no render covered last frame: the page background showed there.
     pub uncovered: f32,
+    /// The shape the top bar reserved under everything this frame, and the window it stands for:
+    /// the canvas's image goes there, so it runs behind the bar and the floating panels. `None`:
+    /// the canvas paints its own rect only.
+    pub(crate) backdrop: Option<(egui::layers::ShapeIdx, Rect)>,
     dragging: bool,
     space_pan: bool,
     middle_pan: Option<(Pos2, f64, f64)>,
@@ -199,6 +203,7 @@ impl Default for CanvasState {
             preview_latency_ms: None,
             refine_latency_ms: None,
             uncovered: 0.0,
+            backdrop: None,
             dragging: false,
             space_pan: false,
             middle_pan: None,
@@ -475,6 +480,15 @@ pub(crate) fn page_background(app: &FigApp, ctx: &egui::Context, t: &Tokens) -> 
         .unwrap_or(t.canvas)
 }
 
+/// The canvas's image on screen as last rendered, for the corners of the surfaces floating over it:
+/// `None` before the first render of the file and page shown.
+pub(crate) fn image(app: &FigApp, ppp: f32) -> Option<(egui::TextureId, Rect)> {
+    let ds = app.session.ds().ok()?;
+    let (texture, view) = app.canvas.shown_texture(Some((ds.uid, ds.page)))?;
+    let pixel_preview = ds.view.pixel_preview_scale() == Some(view.scale);
+    Some((texture.id(), presented_image_rect(app.to_screen(view.origin.0, view.origin.1), view, ds.view.zoom, ppp, pixel_preview)))
+}
+
 /// The blurred image of what the canvas shows around the view, with the screen rect it covers,
 /// for a side panel's glass to lie over: `None` before the first render of the file and page
 /// shown, in pixel preview (which keeps no image around the view), or in a browser's first frames.
@@ -597,9 +611,13 @@ pub fn show(app: &mut FigApp, ui: &mut Ui, worker: &mut Worker) {
     // Page background (also behind a stale/partial texture).
     let bg = page_background(app, &ctx, &t);
     let dots = crate::board_bar::dots(app, bg, &t);
+    // What the image is rendered and painted for: the whole window when the bar reserved it, so
+    // the canvas shows behind the floating surfaces; input, rulers and overlays stay in `rect`.
+    let backdrop = app.canvas.backdrop.take();
+    let behind = backdrop.map_or(rect, |(_, window)| window.union(rect));
     // An agent's change shows once its cursor has come (or at once: see `live::preview`).
     crate::live::preview::tick(app, &ctx);
-    request_render(app, worker, &ctx, ppp, max_texture_side, dots);
+    request_render(app, worker, &ctx, behind, ppp, max_texture_side, dots);
     drag_sprite::drop_orphan(&mut app.canvas);
     // Every finished render is shown, even when a newer one is already on its way: renders finish
     // in order, and an edit every frame (a drag) would otherwise never show until it stopped.
@@ -637,16 +655,8 @@ pub fn show(app: &mut FigApp, ui: &mut Ui, worker: &mut Worker) {
     }
     let painter = ui.painter_at(rect);
     crate::theme::set_canvas_page(&ctx, bg);
-    let image = if let Some((tex, v)) = app.canvas.shown_texture(shown) {
-        // Re-project the last render onto the current view.
-        let tl = app.to_screen(v.origin.0, v.origin.1);
-        let zoom = app.session.ds().map(|d| d.view.zoom).unwrap_or(1.0);
-        let pixel_preview = app.session.ds().ok().and_then(|ds| ds.view.pixel_preview_scale()) == Some(v.scale);
-        let image_rect = presented_image_rect(tl, v, zoom, ppp, pixel_preview);
-        Some((tex.id(), image_rect))
-    } else {
-        None
-    };
+    // The last render re-projected onto the current view.
+    let image = image(app, ppp);
     // Not in pixel preview: its pixels are the point, and it keeps no image around the view.
     let pixel_preview = app.session.ds().ok().and_then(|ds| ds.view.pixel_preview_scale()).is_some();
     let surround = match (&app.canvas.surround, pixel_preview) {
@@ -656,17 +666,31 @@ pub fn show(app: &mut FigApp, ui: &mut Ui, worker: &mut Worker) {
         }
         _ => None,
     };
-    app.canvas.uncovered = background::paint(&painter, rect, bg, image.map(|(_, r)| r), surround);
+    let (rest, uncovered) = background::shapes(&ctx, behind, bg, image.map(|(_, r)| r), surround);
+    app.canvas.uncovered = uncovered;
+    let mut shapes = vec![egui::Shape::rect_filled(behind, CornerRadius::ZERO, t.canvas)];
+    shapes.extend(rest);
     let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
     if let Some((texture, image_rect)) = image {
-        painter.image(texture, image_rect, uv, Color32::WHITE);
+        shapes.push(egui::Shape::image(texture, image_rect, uv, Color32::WHITE));
         if let Some((sharp, v)) = app.canvas.sharper() {
             let zoom = app.session.ds().map(|d| d.view.zoom).unwrap_or(1.0);
-            painter.image(sharp.id(), presented_image_rect(app.to_screen(v.origin.0, v.origin.1), v, zoom, ppp, false), uv, Color32::WHITE);
+            let at = presented_image_rect(app.to_screen(v.origin.0, v.origin.1), v, zoom, ppp, false);
+            shapes.push(egui::Shape::image(sharp.id(), at, uv, Color32::WHITE));
+        }
+    }
+    shapes.extend(drag_sprite::shape(app, ppp));
+    match backdrop {
+        Some((slot, _)) => {
+            let mut under = ui.painter().clone();
+            under.set_clip_rect(behind);
+            under.set(slot, egui::Shape::Vec(shapes));
+        }
+        None => {
+            painter.extend(shapes);
         }
     }
     dot_glow::draw(app, &painter, &resp, dots, bg);
-    drag_sprite::draw(app, &painter, ppp);
     crate::dev_mode::refresh_measurements(app);
     app.session.tool.labels = overlays(app, &painter, &t);
     crate::frame_labels::rename_field(app, ui);

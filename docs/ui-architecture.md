@@ -20,21 +20,24 @@ tied to the egui panel that hosted them.
 | Part | Where | What it does |
 |---|---|---|
 | Layout | `shell/layout.rs` | A pure function from the window and what is open to the rectangles of rail, panels, dock and canvas. |
-| Shell | `shell.rs` | Draws one frame in those rectangles: page, rail, panels, dock, canvas with its toolbar, then the floating outlines and the panels' resize edges. |
-| Top bar | `tabs.rs`, `topbar.rs` | One rounded panel docked above the canvas: Home and the file tabs, and the global actions at its end. |
+| Shell | `shell.rs` | Draws one frame in those rectangles: rail, panels, dock, canvas with its toolbar, then the floating outlines and the panels' resize edges. |
+| Top bar | `tabs.rs`, `topbar.rs` | One rounded, opaque panel docked at the top, over the canvas: Home and the file tabs, and the global actions at its end. |
 | Panels | `shell/panel.rs` | `Panel` (accessibility region, name, body) is what is shown; `side` and `pane` are the containers; `column` is a clipped child `Ui`; `resize_edge` sizes a panel. |
 | Surfaces | `surface.rs` | The glass materials (`Panel`, `Toolbar`, `Dialog`): blurred canvas and tint, or the tint opaque without a blurred image. |
 | Overlays | `popover.rs`, `panels/right/menu.rs`, `dialogs.rs` | Anchored panels (`Popover`), menus (`menu_popup`, `context_popup`), modal dialogs (`DialogExt::show_dialog`) and tool windows (`DialogExt::show_tool`); questions asked in the middle of another action use `egui::Modal`. How they come and go is `motion.rs`, below. |
 
 ## The floating workspace
 
-(0.23.0, RSB-52, RSB-82.) There is no framed workspace and no gutter strip: the page's colour
-covers the window, and the panels are outlined surfaces on it without a shadow. The canvas's image
-is only blurred inside their glass; the gaps between them hold no copy of the document. The rail is
-a card as high as what it holds and as wide as its widest label needs (56 to 112 pt,
-`layers::rail_width`); the side panels are floating surfaces 8 pt from the window's edges. `Layout::canvas` is the area between them, and the only one the document is
-fitted to, zoomed in, hit-tested and ruled in, so nothing of it hides behind a panel. The toolbar
-is centred in that area, 20 pt above the window's bottom edge.
+(0.23.0, RSB-52, RSB-74, RSB-82.) There is no framed workspace and no gutter strip: the canvas is
+painted over the whole window, and the top bar, rail and panels are outlined surfaces on it without
+a shadow. Its image shows sharp between them and blurred only inside the glass of the panels; no
+coarser copy of the document is laid into the gaps. `canvas::show` puts the image into the place
+`tabs.rs` reserves under everything else (`CanvasState::backdrop`). The rail is a card as high as
+what it holds and as wide as its widest label needs (56 to 112 pt, `layers::rail_width`); the side
+panels are floating surfaces 8 pt from the window's edges. `Layout::canvas` is the area between
+them, and the only one the document is fitted to, zoomed in, hit-tested and ruled in: fitting puts
+nothing behind a panel, and what is panned there stays in sight behind it. The toolbar is centred in
+that area, 20 pt above the window's bottom edge.
 
 - Panels are anchored. Their facing edge resizes them: 240 pt by default, 200 to 420, and narrower
   than asked where the canvas would get less than 480 pt (`fit_panels`). Widths and which panels

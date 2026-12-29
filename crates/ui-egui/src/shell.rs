@@ -75,16 +75,13 @@ pub(crate) fn show(app: &mut FigApp, ui: &mut Ui, v: Visible) -> bool {
         dock: motion_panel::wanted(app, !hidden && !minimized && mobile.is_none()),
     });
 
-    // The page's own background under the whole window below the top bar: the floating rail and
-    // panes hover over one canvas. The gaps between them hold no copy of what it shows, which is
-    // blurred only inside their glass (RSB-82).
+    // The canvas runs behind the top bar, the rail and the panes (see `canvas::show`): sharp
+    // between them, blurred only inside their glass (RSB-82). Their rounded corners show it too.
     let page = canvas::page_background(app, &ctx, &t);
-    if !hidden {
-        ui.painter().rect_filled(area, 0.0, page);
-    }
+    let image = canvas::image(app, ctx.pixels_per_point()).filter(|_| page.is_opaque());
     // For the surfaces drawn before the canvas: what it showed last.
     canvas::publish_frost(app, &ctx);
-    let under = panel::Under { page };
+    let under = panel::Under { page, image };
     if let Some(rect) = at.rail {
         let mut col = panel::column(ui, "left_rail", rect);
         a11y::region(&mut app.ui.nav, &col, a11y::Region::Layers, Role::Navigation, i18n::tr("Sidebar"));
@@ -166,9 +163,7 @@ const TOGGLE_INSET: f32 = 14.0;
 /// The canvas in what the layout left free, with the floating toolbar over it.
 fn canvas_area(app: &mut FigApp, ui: &mut Ui, rect: Rect, with_toolbar: bool) {
     let ctx = ui.ctx().clone();
-    let t = Tokens::get(&ctx);
     let mut area = panel::column(ui, "canvas_area", rect);
-    area.painter().rect_filled(rect, 0.0, t.canvas);
     let worker = app.worker.take();
     let mut worker = worker.unwrap_or_else(|| crate::render_worker::Worker::new(ctx.clone()));
     canvas::show(app, &mut area, &mut worker);

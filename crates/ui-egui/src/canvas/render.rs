@@ -1,4 +1,5 @@
 use super::{Arc, CanvasState, Done, FigApp, Job, NodeId, Worker};
+use egui::Rect;
 
 #[derive(Clone, PartialEq)]
 pub(super) struct JobKey {
@@ -59,6 +60,7 @@ pub(super) fn request_render(
     app: &mut FigApp,
     worker: &mut Worker,
     ctx: &egui::Context,
+    rect: Rect,
     ppp: f32,
     max_texture_side: u32,
     dots: Option<reissbrett_render::Dots>,
@@ -66,8 +68,12 @@ pub(super) fn request_render(
     // A dragged layer drawn as a sprite: the render is of the document the drag started from, without it.
     let sprite = super::drag_sprite::sync(app, ctx, ppp, max_texture_side);
     let Ok(ds) = app.session.ds() else { return };
-    let rect = app.canvas.rect;
+    // `rect` is what the image has to cover; the view's origin is at the canvas rect's corner.
+    let canvas = app.canvas.rect;
     let (mut ox, mut oy) = ds.view.origin();
+    let zoom = ds.view.zoom.max(1e-9);
+    ox += f64::from(rect.min.x - canvas.min.x) / zoom;
+    oy += f64::from(rect.min.y - canvas.min.y) / zoom;
     let (scale, visible_w, visible_h) = if let Some(k) = ds.view.pixel_preview_scale() {
         // Pixel preview: render `k` pixels per page unit from a whole-pixel origin, shown magnified
         // without smoothing.
