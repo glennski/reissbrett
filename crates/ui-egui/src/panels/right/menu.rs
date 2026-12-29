@@ -115,35 +115,38 @@ impl Menu {
         let popup = if bar_clicked { self.0.close_behavior(egui::PopupCloseBehavior::IgnoreClicks) } else { self.0 };
         let rows_ui = egui::UiBuilder::new().scope_id(rows);
         let anchor = popup.get_anchor_rect();
-        let shown = popup.show(|ui| {
-            let glass = ui.painter().add(egui::Shape::Noop);
-            let window = ui.ctx().content_rect().height();
-            let max_height = (window - ui.style().spacing.menu_margin.sum().y - 2.0 * MENU_WINDOW_GAP).max(0.0);
-            let rows_height = ui.scope_id().with("menu_rows_height");
-            let last = ui.data(|d| d.get_temp::<f32>(rows_height)).unwrap_or(0.0);
-            let (inner, height) = if last > max_height {
-                let out = egui::ScrollArea::vertical()
-                    .id_salt("menu_rows")
-                    .max_height(max_height)
-                    .scroll_source(egui::scroll_area::ScrollSource::MOUSE_WHEEL | egui::scroll_area::ScrollSource::SCROLL_BAR)
-                    .show(ui, |ui| ui.scope_builder(rows_ui, content).inner);
-                // egui's id for a scroll area's vertical bar (a test in `menu_scroll_tests` clicks it).
-                ui.data_mut(|d| d.insert_temp(bar_key, out.id.with(1_usize)));
-                (out.inner, out.content_size.y)
-            } else {
-                let inner = ui.scope_builder(rows_ui, content).inner;
-                let height = ui.min_rect().height();
-                if height > max_height {
-                    ui.ctx().request_repaint();
-                }
-                (inner, height)
-            };
-            ui.data_mut(|d| d.insert_temp(rows_height, height));
-            // The popover's glass lies over the blurred canvas, like a dialog's.
-            let frame = ui.min_rect() + ui.style().spacing.menu_margin;
-            let radius = ui.style().visuals.menu_corner_radius;
-            ui.painter().set(glass, crate::surface::fill(ui.ctx(), frame, radius.nw, crate::surface::Material::Dialog));
-            inner
+        let layer = egui::LayerId::new(egui::Order::Foreground, popup.get_id());
+        let shown = crate::motion::unfaded_by_key(&ctx, layer, || {
+            popup.show(|ui| {
+                let glass = ui.painter().add(egui::Shape::Noop);
+                let window = ui.ctx().content_rect().height();
+                let max_height = (window - ui.style().spacing.menu_margin.sum().y - 2.0 * MENU_WINDOW_GAP).max(0.0);
+                let rows_height = ui.scope_id().with("menu_rows_height");
+                let last = ui.data(|d| d.get_temp::<f32>(rows_height)).unwrap_or(0.0);
+                let (inner, height) = if last > max_height {
+                    let out = egui::ScrollArea::vertical()
+                        .id_salt("menu_rows")
+                        .max_height(max_height)
+                        .scroll_source(egui::scroll_area::ScrollSource::MOUSE_WHEEL | egui::scroll_area::ScrollSource::SCROLL_BAR)
+                        .show(ui, |ui| ui.scope_builder(rows_ui, content).inner);
+                    // egui's id for a scroll area's vertical bar (a test in `menu_scroll_tests` clicks it).
+                    ui.data_mut(|d| d.insert_temp(bar_key, out.id.with(1_usize)));
+                    (out.inner, out.content_size.y)
+                } else {
+                    let inner = ui.scope_builder(rows_ui, content).inner;
+                    let height = ui.min_rect().height();
+                    if height > max_height {
+                        ui.ctx().request_repaint();
+                    }
+                    (inner, height)
+                };
+                ui.data_mut(|d| d.insert_temp(rows_height, height));
+                // The popover's glass lies over the blurred canvas, like a dialog's.
+                let frame = ui.min_rect() + ui.style().spacing.menu_margin;
+                let radius = ui.style().visuals.menu_corner_radius;
+                ui.painter().set(glass, crate::surface::fill(ui.ctx(), frame, radius.nw, crate::surface::Material::Dialog));
+                inner
+            })
         });
         // It grows out of the button or the point it was opened at.
         if let Some(r) = &shown {
@@ -200,7 +203,8 @@ fn lit_row(
     let (r, resp) = ui.allocate_exact_size(vec2(w, MENU_ROW_H), Sense::click());
     a11y::menu_item(&resp, label, shortcut, None);
     // The rows of an opening menu fade in one after another (restored below).
-    let opacity = crate::anim::menu_row_in(ui, r, &resp);
+    let coming = crate::anim::menu_row_in(ui, r, &resp);
+    let r = r.translate(coming.offset);
     // The keyboard's item is highlighted like the hovered one.
     a11y::own_focus(&resp);
     let shown = crate::anim::lit(ui, &resp, lit || resp.hovered() || resp.has_focus());
@@ -226,7 +230,7 @@ fn lit_row(
     // In RTL, anchor right-aligned trailing artwork near the reading end (left) so it stays opposite the label.
     let art_r = if rtl && art_w > 0.0 { Rect::from_min_max(r.min, pos2((r.min.x + art_w + MENU_PAD).min(r.max.x), r.max.y)) } else { r };
     art(ui.painter(), art_r, col);
-    ui.set_opacity(opacity);
+    ui.set_opacity(coming.opacity);
     resp
 }
 

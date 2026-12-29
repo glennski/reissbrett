@@ -410,7 +410,7 @@ pub(super) fn indented_item(ui: &mut Ui, label: &str, shortcut: &str, enabled: b
     let (r, resp) = ui.allocate_exact_size(vec2(w, 28.0), Sense::click());
     a11y::menu_item(&resp, label, shortcut, checked.then_some(true));
     // The rows of an opening menu fade in one after another (restored below).
-    let opacity = crate::anim::menu_row_in(ui, r, &resp);
+    let coming = crate::anim::menu_row_in(ui, r, &resp);
     if !enabled {
         a11y::disabled(&resp);
     }
@@ -425,6 +425,7 @@ pub(super) fn indented_item(ui: &mut Ui, label: &str, shortcut: &str, enabled: b
         ui.painter().rect_filled(r, crate::theme::menu_row_radius(), t.menu_hover.gamma_multiply(lit));
     }
     let col = if enabled { t.menu_text } else { t.menu_dim };
+    let r = r.translate(coming.offset);
     if checked {
         icons::paint(ui.painter(), Rect::from_center_size(pos2(r.min.x + 12.0, r.center().y), vec2(12.0, 12.0)), Icon::Check, col);
     } else if locked {
@@ -438,7 +439,7 @@ pub(super) fn indented_item(ui: &mut Ui, label: &str, shortcut: &str, enabled: b
     if let Some(k) = keys {
         ui.painter().galley(pos2(r.max.x - 10.0 - k.size().x, r.center().y - k.size().y / 2.0), k, col);
     }
-    ui.set_opacity(opacity);
+    ui.set_opacity(coming.opacity);
     resp.clicked()
 }
 
