@@ -10,6 +10,10 @@ name = "Bosanski"
 status = "draft — needs native review"
 
 [ui]
+"Collapse inspector" = "Sažmi inspektor"
+"Show inspector" = "Prikaži inspektor"
+"More actions" = "Više radnji"
+"Active participants" = "Aktivni učesnici"
 
 "% of all commits" = "% svih commitova"
 "(no longer published)" = "(više nije objavljeno)"

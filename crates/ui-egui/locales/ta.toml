@@ -6,6 +6,10 @@ name = "தமிழ்"
 status = "draft — needs native review"
 
 [ui]
+"Collapse inspector" = "ஆய்வாளரைச் சுருக்கு"
+"Show inspector" = "ஆய்வாளரைக் காட்டு"
+"More actions" = "மேலும் செயல்கள்"
+"Active participants" = "செயலில் உள்ள பங்கேற்பாளர்கள்"
 "% of all commits" = "அனைத்து கமிட்களில் %"
 "(no longer published)" = "(இனி வெளியிடப்படவில்லை)"
 "({n} warnings: some entries were skipped)" = { one = "({n} எச்சரிக்கை: சில உள்ளீடுகள் தவிர்க்கப்பட்டன)", other = "({n} எச்சரிக்கைகள்: சில உள்ளீடுகள் தவிர்க்கப்பட்டன)" }

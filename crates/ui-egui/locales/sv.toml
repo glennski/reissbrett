@@ -8,6 +8,10 @@
 name = "Svenska"
 
 [ui]
+"Collapse inspector" = "Fäll ihop inspektören"
+"Show inspector" = "Visa inspektören"
+"More actions" = "Fler åtgärder"
+"Active participants" = "Aktiva deltagare"
 
 "% of all commits" = "% av alla commits"
 "(no longer published)" = "(publiceras inte längre)"

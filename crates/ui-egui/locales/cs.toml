@@ -5,6 +5,10 @@ name = "Čeština"
 status = "draft — needs native review"
 
 [ui]
+"Collapse inspector" = "Sbalit inspektor"
+"Show inspector" = "Zobrazit inspektor"
+"More actions" = "Další akce"
+"Active participants" = "Aktivní účastníci"
 "% of all commits" = "% všech commitů"
 "(no longer published)" = "(již nepublikováno)"
 "({n} warnings: some entries were skipped)" = { one = "({n} varování: některé položky byly přeskočeny)", few = "({n} varování: některé položky byly přeskočeny)", other = "({n} varování: některé položky byly přeskočeny)" }

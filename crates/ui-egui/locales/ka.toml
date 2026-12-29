@@ -11,6 +11,10 @@ name = "ქართული"
 status = "draft — reviewed by a native speaker, awaiting a maintainer's approval"
 
 [ui]
+"Collapse inspector" = "ინსპექტორის აკეცვა"
+"Show inspector" = "ინსპექტორის ჩვენება"
+"More actions" = "მეტი მოქმედება"
+"Active participants" = "აქტიური მონაწილეები"
 "% of all commits" = "ყველა კომიტის %"
 "(no longer published)" = "(აღარ არის გამოქვეყნებული)"
 "({n} warnings: some entries were skipped)" = { one = "(გაფრთხილება: {n}; ზოგი ჩანაწერი გამოტოვებულია)", other = "(გაფრთხილება: {n}; ზოგი ჩანაწერი გამოტოვებულია)" }

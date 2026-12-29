@@ -10,6 +10,10 @@ name = "한국어"
 status = "draft — needs native review"
 
 [ui]
+"Collapse inspector" = "인스펙터 접기"
+"Show inspector" = "인스펙터 표시"
+"More actions" = "추가 작업"
+"Active participants" = "활성 참여자"
 "% of all commits" = "전체 커밋 중 %"
 "(no longer published)" = "(게시 중단됨)"
 "({n} warnings: some entries were skipped)" = { other = "(경고 {n}개: 일부 항목을 건너뜀)" }

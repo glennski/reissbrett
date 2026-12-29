@@ -13,9 +13,20 @@ use crate::present::{PresentTab, Presenter};
 use crate::theme::{Tokens, regular};
 use crate::{FigApp, TitleBar};
 
+/// The strip's height on Home and while presenting; in an editor the row of tabs in the docked
+/// panel ([`EDITOR_HEIGHT`]).
 pub const HEIGHT: f32 = 40.0;
+/// The bar over a canvas: the docked panel and the room above and below it (RSB-74).
+pub const EDITOR_HEIGHT: f32 = crate::topbar::PANEL_H + 2.0 * crate::topbar::PANEL_GAP;
+/// The editor's Home button and new-tab button.
+const EDITOR_BUTTON: f32 = 44.0;
+/// Where the tabs start after the Home button's left end: the button, the line after it and the
+/// room around the line.
+const HOME_ROOM: f32 = 53.0;
+/// The room the Inset title bar's traffic lights take, left of the bar's content.
+const LIGHTS: f32 = 76.0;
 const MIN_TAB_WIDTH: f32 = 96.0;
-const OVERFLOW_WIDTH: f32 = 32.0;
+const OVERFLOW_WIDTH: f32 = 56.0;
 /// Size of the Home, new tab and theme icons, and of a tab's file, live and play marks and the
 /// overflow chevron. 20 pt is drawn at 20 pt at 100 % and 200 % display scale (`icons::paint`
 /// steps the 16 pt grid by quarters).
@@ -122,27 +133,57 @@ fn tab_drop_position(visible: &[(usize, Rect)], from: usize, pointer_x: f32) -> 
     }
 }
 
+/// Whether a file's canvas is in front, where the bar is the docked panel.
+fn editor(app: &FigApp) -> bool {
+    !app.ui.home && app.has_files() && app.ui.present.is_none()
+}
+
+/// How high the top bar is now.
+pub fn height(app: &FigApp) -> f32 {
+    if editor(app) { EDITOR_HEIGHT } else { HEIGHT }
+}
+
+/// The docked panel in the editor's bar `rect`: inset from the window's edges, after the traffic
+/// lights of an inset title bar and before the window buttons `buttons_w` wide.
+fn panel_rect(app: &FigApp, rect: Rect, buttons_w: f32) -> Rect {
+    let left = if app.ui.title_bar == TitleBar::Inset { LIGHTS } else { crate::topbar::MARGIN };
+    let right = if buttons_w > 0.0 { buttons_w + crate::topbar::PANEL_GAP } else { crate::topbar::MARGIN };
+    Rect::from_min_max(
+        pos2(rect.min.x + left, rect.min.y + crate::topbar::PANEL_GAP),
+        pos2(rect.max.x - right, rect.min.y + crate::topbar::PANEL_GAP + crate::topbar::PANEL_H),
+    )
+}
+
 /// Draw the top tab bar: Home, document and presenter tabs, new-tab and window controls,
 /// open/close/reorder animation and tab closing, pausing the presenter when going Home.
 pub fn tab_bar(app: &mut FigApp, ui: &mut Ui) {
     let t = Tokens::get(ui.ctx());
-    // Over a file's canvas the bar fades from the shell's colour into the page, which runs on
-    // behind it; elsewhere it is the shell's colour. No line under it.
-    let editor = !app.ui.home && app.has_files() && app.ui.present.is_none();
-    egui::Panel::top("tab_bar").exact_size(HEIGHT).show_separator_line(false).frame(egui::Frame::NONE).show(ui, |ui| {
+    // Over a file's canvas the bar is a panel docked above it; elsewhere it is a strip of the
+    // shell's colour.
+    let editor = editor(app);
+    egui::Panel::top("tab_bar").exact_size(height(app)).show_separator_line(false).frame(egui::Frame::NONE).show(ui, |ui| {
         let rect = ui.max_rect();
-        if editor {
+        ui.painter().rect_filled(rect, 0.0, t.chrome);
+        let buttons_w = if app.ui.title_bar == TitleBar::Custom {
+            window_buttons(app, ui, Rect::from_min_size(rect.min, vec2(rect.width(), HEIGHT)))
+        } else {
+            0.0
+        };
+        // `row` holds the tabs and actions; `x` and `right` are where they start and end.
+        let (row, mut x, right) = if editor {
             // F6 reaches the bar; its global actions are no longer in the Design panel.
             if !app.session.ds().is_ok_and(|d| d.view.ui_hidden) {
                 crate::a11y::region(&mut app.ui.nav, ui, crate::a11y::Region::Topbar, egui::accesskit::Role::Toolbar, tr("Top bar"));
             }
-            fade(app, ui, &t, rect);
+            let panel = panel_rect(app, rect, buttons_w);
+            ui.painter().rect(panel, CornerRadius::same(crate::theme::RADIUS_PANEL), t.canvas, Stroke::new(1.0, t.border), egui::StrokeKind::Inside);
+            let row = Rect::from_center_size(panel.center(), vec2(panel.width(), HEIGHT));
+            (row, panel.min.x + crate::topbar::PANEL_PAD, panel.max.x - crate::topbar::PANEL_PAD)
         } else {
-            ui.painter().rect_filled(rect, 0.0, t.chrome);
-        }
-        let buttons_w = if app.ui.title_bar == TitleBar::Custom { window_buttons(app, ui, rect) } else { 0.0 };
-        let mut x = rect.min.x + if app.ui.title_bar == TitleBar::Inset { 76.0 } else { 8.0 };
-        x += home_tab(app, ui, &t, x, rect);
+            let x = rect.min.x + if app.ui.title_bar == TitleBar::Inset { LIGHTS } else { 8.0 };
+            (rect, x, rect.max.x - buttons_w - crate::topbar::MARGIN)
+        };
+        x += home_tab(app, ui, &t, x, row, editor);
         let document_tabs: Vec<usize> = app.session.docs.iter().enumerate().filter_map(|(i, d)| app.shows(d.uid).then_some(i)).collect();
         let now = ui.input(|input| input.time);
         let motion_id = ui.scope_id().with("tab_motion");
@@ -158,7 +199,6 @@ pub fn tab_bar(app: &mut FigApp, ui: &mut Ui) {
         let present_pref: Vec<f32> = app.ui.presents.iter().map(present_tab_width).collect();
         // The global actions take what two tabs and the new-tab button leave; then the tabs take the
         // rest, less a gap to drag the window by.
-        let right = rect.max.x - buttons_w - crate::topbar::MARGIN;
         let tabs_want = (preferred.iter().chain(&present_pref).sum::<f32>()).min(2.0 * MIN_TAB_WIDTH + OVERFLOW_WIDTH);
         let plan = crate::topbar::plan(app, ui, editor, (right - x - tabs_want - NEW_TAB_ROOM - DRAG_GAP).max(0.0));
         let actions_x = right - plan.width();
@@ -173,7 +213,7 @@ pub fn tab_bar(app: &mut FigApp, ui: &mut Ui) {
         let mut tab_rects = Vec::with_capacity(layout.widths.len());
         let mut tab_x = x;
         for &width in &layout.widths {
-            tab_rects.push(Rect::from_min_size(pos2(tab_x, rect.min.y), vec2(width, HEIGHT)));
+            tab_rects.push(Rect::from_min_size(pos2(tab_x, row.min.y), vec2(width, HEIGHT)));
             tab_x += width;
         }
         let mut switch = None;
@@ -197,7 +237,7 @@ pub fn tab_bar(app: &mut FigApp, ui: &mut Ui) {
             let close_r = Rect::from_min_max(body_r.right_top(), r.max);
             let resp = ui.interact(body_r, ui.scope_id().with(("tab", d.uid)), Sense::click_and_drag());
             let cresp = ui.interact(close_r, ui.scope_id().with(("tabclose", d.uid)), Sense::click()).tip(tr("Close tab"));
-            match tab_gesture(ui, &resp, rect, several) {
+            match tab_gesture(ui, &resp, row, several) {
                 Some(TabGesture::Detach(p)) => detach = Some((i, Some(p))),
                 Some(TabGesture::Drop(x)) => dropped = Some((i, x)),
                 Some(TabGesture::Drag(p)) => dragging = Some((i, p)),
@@ -217,7 +257,9 @@ pub fn tab_bar(app: &mut FigApp, ui: &mut Ui) {
                 d.branch_of.as_ref().and_then(|(main, _)| app.session.docs.iter().find(|m| m.uid == *main)).map(|m| m.doc.name.as_str());
             let label =
                 if lost { trf("{name}, disconnected from its live session", &[("name", name)]) } else { tab_label(name, branch_parent, live) };
-            let resp = if live.is_some() || lost || branch_parent.is_some() { resp.on_hover_text(&label) } else { resp };
+            // A title the tab cuts short is spelled out under the pointer.
+            let cut = ui.painter().layout_no_wrap(name.clone(), regular(12.0), t.text).size().x > w - TITLE_AT - CLOSE_ROOM;
+            let resp = if live.is_some() || lost || branch_parent.is_some() || cut { resp.on_hover_text(&label) } else { resp };
             crate::a11y::tab(&resp, &label, active);
             let progress = open_progress(&opening, d.uid, now);
             let tab = TabPaint {
@@ -246,14 +288,15 @@ pub fn tab_bar(app: &mut FigApp, ui: &mut Ui) {
         }
         let visible: Vec<(usize, Rect)> = tab_rects.iter().copied().enumerate().map(|(slot, r)| (document_tabs[layout.first + slot], r)).collect();
         if let Some((from, p)) = dragging
-            && (rect.min.y - 12.0..=rect.max.y + 12.0).contains(&p.y)
+            && (row.min.y - 12.0..=row.max.y + 12.0).contains(&p.y)
             && let Some((_, at)) = tab_drop_position(&visible, from, p.x)
         {
-            ui.painter().line_segment([pos2(at, rect.min.y + 5.0), pos2(at, rect.max.y - 5.0)], Stroke::new(3.0, crate::theme::MARK));
+            ui.painter().line_segment([pos2(at, row.min.y + 5.0), pos2(at, row.max.y - 5.0)], Stroke::new(3.0, crate::theme::MARK));
         }
         let reorder = dropped.and_then(|(from, at)| tab_drop_position(&visible, from, at).map(|(to, _)| (from, to)));
         if layout.overflow {
-            let resp = overflow_button(ui, &t, pos2(x, rect.min.y), "tab_overflow", tr("Open files"));
+            let hidden = document_tabs.len() - layout.widths.len();
+            let resp = overflow_button(ui, &t, pos2(x, row.min.y), "tab_overflow", tr("Open files"), hidden);
             switch = doc_overflow_menu(app, &resp, &document_tabs).or(switch);
             x += OVERFLOW_WIDTH;
         }
@@ -263,7 +306,7 @@ pub fn tab_bar(app: &mut FigApp, ui: &mut Ui) {
         let mut close_present_tab = None;
         for (tab, &w) in app.ui.presents.iter().skip(present_layout.first).zip(&present_layout.widths) {
             let active = present_on == Some(tab.id);
-            let (clicked, closed) = present_tab(ui, &t, tab, Rect::from_min_size(pos2(x, rect.min.y), vec2(w, HEIGHT)), active);
+            let (clicked, closed) = present_tab(ui, &t, tab, Rect::from_min_size(pos2(x, row.min.y), vec2(w, HEIGHT)), active);
             if clicked && !active {
                 to_present = Some(tab.id);
             }
@@ -273,23 +316,32 @@ pub fn tab_bar(app: &mut FigApp, ui: &mut Ui) {
             x += w;
         }
         if present_layout.overflow {
-            let resp = overflow_button(ui, &t, pos2(x, rect.min.y), "present_overflow", tr("Open presentations"));
+            let hidden = app.ui.presents.len() - present_layout.widths.len();
+            let resp = overflow_button(ui, &t, pos2(x, row.min.y), "present_overflow", tr("Open presentations"), hidden);
             to_present = present_overflow_menu(app, &resp, present_on).or(to_present);
             x += OVERFLOW_WIDTH;
         }
         // New tab.
-        let nr = Rect::from_center_size(pos2(x + 22.0, rect.center().y), Vec2::splat(BAR_BUTTON));
+        let size = if editor { EDITOR_BUTTON } else { BAR_BUTTON };
+        let nr = Rect::from_center_size(pos2(x + 4.0 + size / 2.0, row.center().y), Vec2::splat(size));
         let nresp = ui.interact(nr, ui.scope_id().with("newtab"), Sense::click()).tip(crate::shortcuts::tip(tr("New design file"), "file.new"));
-        crate::anim::wash(ui, &nresp, nr, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
-        icons::paint(ui.painter(), Rect::from_center_size(nr.center(), Vec2::splat(BAR_ICON)), Icon::Plus, t.icon);
+        let round = if editor { 12 } else { crate::theme::RADIUS_CONTROL };
+        crate::anim::wash(ui, &nresp, nr, CornerRadius::same(round), t.hover);
+        let glyph = if editor { 16.0 } else { BAR_ICON };
+        icons::paint(ui.painter(), Rect::from_center_size(nr.center(), Vec2::splat(glyph)), Icon::Plus, t.icon);
         if nresp.clicked() {
             pause_present(app);
             crate::menus::invoke(app, "file.new");
             app.ui.home = false;
         }
-        crate::topbar::show(app, ui, &t, rect, actions_x, &plan);
+        crate::topbar::show(app, ui, &t, row, actions_x, &plan);
         if app.ui.title_bar != TitleBar::Native {
-            drag_free_space(ui, rect, nr.max.x, actions_x);
+            drag_free_space(ui, rect, "titlebar_drag", nr.max.x, actions_x);
+            // The room above the docked panel drags the window too.
+            if editor {
+                let above = Rect::from_min_max(rect.min, pos2(rect.max.x - buttons_w, row.center().y - crate::topbar::PANEL_H / 2.0));
+                drag_free_space(ui, above, "titlebar_drag_above", above.min.x, above.max.x);
+            }
         }
         if let Some(i) = switch {
             pause_present(app);
@@ -318,24 +370,26 @@ pub fn tab_bar(app: &mut FigApp, ui: &mut Ui) {
     });
 }
 
-/// The chevron button at `at` that opens a menu of the tabs that did not fit.
-fn overflow_button(ui: &mut Ui, t: &Tokens, at: egui::Pos2, salt: &str, label: &'static str) -> egui::Response {
+/// The button at `at` that opens a menu of the tabs that did not fit: how many there are.
+fn overflow_button(ui: &mut Ui, t: &Tokens, at: egui::Pos2, salt: &str, label: &'static str, hidden: usize) -> egui::Response {
     let r = Rect::from_min_size(at, vec2(OVERFLOW_WIDTH, HEIGHT));
     let resp = ui.interact(r, ui.scope_id().with(salt), Sense::click()).tip(label);
     crate::a11y::menu_button(&resp, label, crate::a11y::menu_open(&resp));
-    crate::anim::wash(ui, &resp, r, CornerRadius::ZERO, t.hover);
-    icons::paint(ui.painter(), Rect::from_center_size(r.center(), Vec2::splat(BAR_ICON)), Icon::Chevron, t.icon);
+    crate::anim::wash(ui, &resp, r.shrink(TAB_INSET), TAB_RADIUS, t.hover);
+    ui.painter().text(pos2(r.center().x - 8.0, r.center().y), Align2::CENTER_CENTER, format!("+{hidden}"), regular(12.0), t.text);
+    let chevron = Rect::from_center_size(pos2(r.center().x + 13.0, r.center().y), Vec2::splat(12.0));
+    icons::paint(ui.painter(), chevron, Icon::Chevron, t.icon_secondary);
     resp
 }
 
 /// Only the free space between `from_x` and `to_x` drags the window (a full-bar drag target would
 /// steal tab drags); double click maximizes.
-fn drag_free_space(ui: &mut Ui, rect: Rect, from_x: f32, to_x: f32) {
+fn drag_free_space(ui: &mut Ui, rect: Rect, salt: &str, from_x: f32, to_x: f32) {
     if from_x >= to_x {
         return;
     }
     let free = Rect::from_min_max(pos2(from_x, rect.min.y), pos2(to_x, rect.max.y));
-    let drag = ui.interact(free, ui.scope_id().with("titlebar_drag"), Sense::click_and_drag());
+    let drag = ui.interact(free, ui.scope_id().with(salt), Sense::click_and_drag());
     if drag.drag_started() {
         ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
     }
@@ -357,46 +411,32 @@ fn close_tab(app: &mut FigApp, ui: &Ui, i: usize) {
     }
 }
 
-/// The Home tab at `x`; returns its width. Without inset window buttons its divider continues the
-/// icon rail's edge below (a mirrored window has the rail on the right: no edge to continue).
-fn home_tab(app: &mut FigApp, ui: &mut Ui, t: &Tokens, x: f32, rect: Rect) -> f32 {
-    // Over the rail the tab is the rail's own width, so its icon sits on the rail's centre line
-    // like the icons below it; the next tab still starts at `x + w`.
-    let (w, hr) = if app.ui.title_bar == TitleBar::Inset || app.ui.mirrored {
-        (44.0, Rect::from_min_size(pos2(x, rect.min.y), vec2(44.0, HEIGHT)))
+/// The Home tab at `x` on `row`; returns its width. In the editor's panel it is a 44 pt button
+/// with a line before the tabs; elsewhere it is the rail's own width, so its icon sits on the
+/// rail's centre line like the icons below it.
+fn home_tab(app: &mut FigApp, ui: &mut Ui, t: &Tokens, x: f32, row: Rect, editor: bool) -> f32 {
+    let (w, hr) = if editor {
+        (HOME_ROOM, Rect::from_min_size(pos2(x, row.center().y - EDITOR_BUTTON / 2.0), Vec2::splat(EDITOR_BUTTON)))
+    } else if app.ui.title_bar == TitleBar::Inset || app.ui.mirrored {
+        (44.0, Rect::from_min_size(pos2(x, row.min.y), vec2(44.0, HEIGHT)))
     } else {
-        (rect.min.x + crate::layers::RAIL_WIDTH - x, Rect::from_min_size(rect.min, vec2(crate::layers::RAIL_WIDTH, HEIGHT)))
+        (row.min.x + crate::layers::RAIL_WIDTH - x, Rect::from_min_size(row.min, vec2(crate::layers::RAIL_WIDTH, HEIGHT)))
     };
     let hresp = ui.interact(hr, ui.scope_id().with("home"), Sense::click()).tip(tr("Home"));
     let home_active = (app.ui.home || !app.has_files()) && app.ui.present.is_none();
     crate::a11y::tab(&hresp, tr("Home"), home_active);
-    crate::anim::state_wash(ui, &hresp, home_active, hr.shrink(TAB_INSET), TAB_RADIUS, t.tab_active, t.hover);
-    icons::paint(ui.painter(), Rect::from_center_size(hr.center(), Vec2::splat(BAR_ICON)), Icon::Home, t.icon);
+    let (plate, round, glyph) = if editor { (hr, CornerRadius::same(12), 16.0) } else { (hr.shrink(TAB_INSET), TAB_RADIUS, BAR_ICON) };
+    crate::anim::state_wash(ui, &hresp, home_active, plate, round, t.tab_active, t.hover);
+    icons::paint(ui.painter(), Rect::from_center_size(hr.center(), Vec2::splat(glyph)), Icon::Home, t.icon);
+    if editor {
+        let at = hr.max.x + 4.0;
+        ui.painter().line_segment([pos2(at, row.center().y - 10.0), pos2(at, row.center().y + 10.0)], Stroke::new(1.0, t.separator));
+    }
     if hresp.clicked() {
         pause_present(app);
         app.ui.home = true;
     }
     w
-}
-
-/// The bar's ground over a canvas: the page and the canvas's image, under a fade of the shell's
-/// colour from the top edge down to nothing.
-fn fade(app: &FigApp, ui: &Ui, t: &Tokens, rect: Rect) {
-    let page = crate::canvas::page_background(app, ui.ctx(), t);
-    ui.painter().rect_filled(rect, 0.0, page);
-    crate::canvas::paint_backdrop(app, ui.painter(), rect);
-    let mut mesh = egui::Mesh::default();
-    let stops = [(rect.min.y, t.chrome), (rect.center().y, t.chrome.gamma_multiply(0.8)), (rect.max.y, Color32::TRANSPARENT)];
-    for (i, (y, color)) in stops.into_iter().enumerate() {
-        mesh.colored_vertex(pos2(rect.min.x, y), color);
-        mesh.colored_vertex(pos2(rect.max.x, y), color);
-        if i > 0 {
-            let v = 2 * i as u32;
-            mesh.add_triangle(v - 2, v - 1, v);
-            mesh.add_triangle(v - 1, v + 1, v);
-        }
-    }
-    ui.painter().add(egui::Shape::mesh(mesh));
 }
 
 /// What a drag on a document tab is doing.

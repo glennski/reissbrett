@@ -8,6 +8,10 @@ name = "Italiano"
 status = "draft — needs native review"
 
 [ui]
+"Collapse inspector" = "Comprimi l’ispettore"
+"Show inspector" = "Mostra l’ispettore"
+"More actions" = "Altre azioni"
+"Active participants" = "Partecipanti attivi"
 "% of all commits" = "% di tutti i commit"
 "(no longer published)" = "(non più pubblicato)"
 "({n} warnings: some entries were skipped)" = { one = "({n} avviso: alcune voci sono state saltate)", other = "({n} avvisi: alcune voci sono state saltate)" }

@@ -9,6 +9,10 @@ name = "Français"
 status = "draft — needs native review"
 
 [ui]
+"Collapse inspector" = "Réduire l’inspecteur"
+"Show inspector" = "Afficher l’inspecteur"
+"More actions" = "Autres actions"
+"Active participants" = "Participants actifs"
 "% of all commits" = "% de tous les commits"
 "(no longer published)" = "(plus publié)"
 "({n} warnings: some entries were skipped)" = { one = "({n} avertissement : certaines entrées ont été ignorées)", other = "({n} avertissements : certaines entrées ont été ignorées)" }

@@ -41,7 +41,7 @@ fn the_canvas_runs_to_the_windows_edge_between_the_rail_and_the_panels() {
         assert!((canvas.max.y - u.screen.y).abs() < 0.5, "mirrored {mirrored}: the canvas ends at {}", canvas.max.y);
         let panel = u.app.ui.right_panel_rect.expect("the Design panel shows");
         assert!(!canvas.shrink(0.5).intersects(panel), "mirrored {mirrored}: {canvas:?} runs under {panel:?}");
-        let rail = layers::RAIL_WIDTH;
+        let rail = layers::RAIL_WIDTH_EN;
         let clear = if mirrored { canvas.max.x <= u.screen.x - rail } else { canvas.min.x >= rail };
         assert!(clear, "mirrored {mirrored}: the canvas runs under the rail: {canvas:?}");
     }
@@ -80,7 +80,7 @@ fn every_panel_combination_reflows_the_canvas_and_is_remembered() {
         u.frame(vec![]);
         let canvas = u.app.canvas.rect;
         let why = format!("left closed {left_closed}, right closed {right_closed}");
-        assert_eq!(canvas.min.x > layers::RAIL_WIDTH + 1.0, !left_closed, "{why}: {canvas:?}");
+        assert_eq!(canvas.min.x > layers::RAIL_WIDTH_EN + 1.0, !left_closed, "{why}: {canvas:?}");
         assert_eq!(canvas.max.x < u.screen.x - 1.0, !right_closed, "{why}: {canvas:?}");
         assert_eq!(u.app.ui.right_panel_rect.is_some(), !right_closed, "{why}");
         assert_eq!(u.app.inspector_shown(), !right_closed, "{why}: the toggle says so");

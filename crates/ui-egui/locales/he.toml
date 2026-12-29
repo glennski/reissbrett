@@ -7,6 +7,10 @@ name = "עברית"
 status = "draft — needs native review"
 
 [ui]
+"Collapse inspector" = "כיווץ המפקח"
+"Show inspector" = "הצגת המפקח"
+"More actions" = "פעולות נוספות"
+"Active participants" = "משתתפים פעילים"
 "% of all commits" = "% מכלל ההפקדות"
 "(no longer published)" = "(כבר אינו מפורסם)"
 "({n} warnings: some entries were skipped)" = { one = "({n} אזהרה: חלק מהרשומות דולגו)", other = "({n} אזהרות: חלק מהרשומות דולגו)" }

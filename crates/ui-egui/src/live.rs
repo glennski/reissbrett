@@ -719,30 +719,73 @@ fn people_menu(
     peers: &[(u32, String, Color32)],
     follow: Option<u32>,
 ) -> Option<u32> {
-    let t = Tokens::get(&cresp.ctx);
     let mut clicked = None;
-    menu_popup(cresp).width(220.0).show(|ui| {
-        let row = |ui: &mut Ui, label: &str, fill: Color32, check: bool| {
-            menu_item_with(ui, label, if check { tr("Following") } else { "" }, 22.0, |p, r, _| {
-                avatar(p, pos2(r.max.x - 15.0, r.center().y), 8.0, label, fill)
-            })
-        };
-        row(ui, &trf("{name} (you)", &[("name", &me_name)]), me_fill, false);
-        for (id, name, fill) in peers {
-            if row(ui, name, *fill, follow == Some(*id)) {
-                clicked = Some(*id);
+    menu_popup(cresp).width(220.0).show(|ui| clicked = person_rows(app, ui, (me_name, me_fill), peers, follow));
+    clicked
+}
+
+/// A menu row for you and for everyone else in the file; the person clicked (to follow).
+fn person_rows(app: &FigApp, ui: &mut Ui, (me_name, me_fill): (&str, Color32), peers: &[(u32, String, Color32)], follow: Option<u32>) -> Option<u32> {
+    let t = Tokens::get(ui.ctx());
+    let mut clicked = None;
+    let row = |ui: &mut Ui, label: &str, fill: Color32, check: bool| {
+        menu_item_with(ui, label, if check { tr("Following") } else { "" }, 22.0, |p, r, _| {
+            avatar(p, pos2(r.max.x - 15.0, r.center().y), 8.0, label, fill)
+        })
+    };
+    row(ui, &trf("{name} (you)", &[("name", &me_name)]), me_fill, false);
+    for (id, name, fill) in peers {
+        if row(ui, name, *fill, follow == Some(*id)) {
+            clicked = Some(*id);
+            ui.close();
+        }
+    }
+    if peers.is_empty() {
+        widgets::label(
+            ui,
+            if app.session.live().status.active() { tr("Nobody else is here yet") } else { tr("Not in a live session") },
+            t.text_secondary,
+        );
+    }
+    clicked
+}
+
+/// The active participants as rows of the top bar's "More actions" menu, where its people row
+/// does not fit; picking one follows them (again to stop).
+pub(crate) fn people_rows(app: &mut FigApp, ui: &mut Ui) {
+    let t = Tokens::get(ui.ctx());
+    let live = app.session.live();
+    let me_name = match live.info.as_ref() {
+        Some(i) if !i.name.is_empty() => i.name.clone(),
+        _ => app.session.prefs.user_name.clone(),
+    };
+    let me_fill = live.info.as_ref().map_or(t.success, |i| color(&i.color));
+    let peers: Vec<(u32, String, Color32)> = live.peers.values().map(|p| (p.client_id, p.name.clone(), color(&p.color))).collect();
+    let follow = live.follow;
+    let (in_session, spotlighting) = (live.status == Status::Live, live.spotlighting);
+    let can_remove = reissbrett_engine::live::can_remove_people(&app.session);
+    let agent = agent::shown(app, ui.ctx()).map(|p| p.name.clone());
+    widgets::label(ui, tr("Active participants"), t.text_secondary);
+    if let Some(id) = person_rows(app, ui, (&me_name, me_fill), &peers, follow) {
+        let params = if follow == Some(id) { json!({}) } else { json!({"client": id}) };
+        app.run("collab.follow", params);
+    }
+    if let Some(name) = &agent {
+        agent::row(ui, name);
+    }
+    if in_session && menu_item(ui, if spotlighting { tr("Stop spotlighting") } else { tr("Spotlight me") }, "") {
+        app.run("collab.spotlight", json!({"on": !spotlighting}));
+        ui.close();
+    }
+    if can_remove {
+        for (id, name, _) in &peers {
+            if menu_item(ui, &trf("Remove {name} from session", &[("name", name)]), "") {
+                // A server is asked without the window waiting for it.
+                app.run_background(&ui.ctx().clone(), "collab.removePerson", json!({"client": id}), Box::new(|_, _, _| {}));
                 ui.close();
             }
         }
-        if peers.is_empty() {
-            widgets::label(
-                ui,
-                if app.session.live().status.active() { tr("Nobody else is here yet") } else { tr("Not in a live session") },
-                t.text_secondary,
-            );
-        }
-    });
-    clicked
+    }
 }
 
 /// The Share button's popover: the live session (start, invite link, stop or leave) and export.

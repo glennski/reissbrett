@@ -78,7 +78,7 @@ fn hiding_the_bar_widens_the_canvas_and_is_kept() {
     u.frame(vec![]);
     let hidden = canvas(&u);
     assert!(hidden.0 < shown.0 && hidden.1 == shown.1, "the canvas takes the bar's width: {shown:?} → {hidden:?}");
-    assert_eq!(shown.0 - hidden.0, layers::RAIL_WIDTH);
+    assert_eq!(shown.0 - hidden.0, layers::RAIL_WIDTH_EN);
     assert_eq!(reissbrett_engine::cmd::view::checked(&u.app.session, COMMAND), Some(true), "the View menu item is checked");
     assert_eq!(kept.lock().unwrap().last(), Some(&true), "kept at once");
     assert_eq!(u.app.inspect()["navBar"], json!({"autoHide": true, "out": false}));
@@ -115,13 +115,13 @@ fn the_window_edge_brings_the_bar_out_over_the_layers_panel() {
     assert!(out(&u));
     assert_eq!(canvas(&u), before, "over the panels, not pushing them");
     let assets = control(&mut u, Role::Tab, "Assets").expect("the bar's Assets tab shows");
-    assert!(assets.x < layers::RAIL_WIDTH, "at the window's edge: {assets:?}");
+    assert!(assets.x < layers::RAIL_WIDTH_EN, "at the window's edge: {assets:?}");
     // Its controls work, and it stays while the pointer is on it.
     click(&mut u, assets);
     assert_eq!(u.app.ui.left_tab, LeftTab::Assets);
     assert!(out(&u));
     // Off the bar (over the layers panel) it goes.
-    point(&mut u, pos2(layers::RAIL_WIDTH + 20.0, 400.0));
+    point(&mut u, pos2(layers::RAIL_WIDTH_EN + 20.0, 400.0));
     assert!(!out(&u));
     assert!(control(&mut u, Role::Tab, "Assets").is_none());
     // The pointer leaving the window at the edge takes it too.
@@ -139,7 +139,7 @@ fn a_mirrored_window_brings_it_out_at_the_right_edge() {
     point(&mut u, pos2(WINDOW_W - 1.0, 400.0));
     assert!(out(&u));
     let assets = control(&mut u, Role::Tab, "Assets").expect("the bar's Assets tab shows");
-    assert!(assets.x > WINDOW_W - layers::RAIL_WIDTH, "at the right edge: {assets:?}");
+    assert!(assets.x > WINDOW_W - layers::RAIL_WIDTH_EN, "at the right edge: {assets:?}");
 }
 
 #[test]

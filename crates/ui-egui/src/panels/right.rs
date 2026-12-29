@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use egui::{Align2, Color32, CornerRadius, Id, Pos2, Rect, Sense, Stroke, Ui, pos2, vec2};
+use egui::{Align2, Color32, CornerRadius, Id, Pos2, Rect, Sense, Stroke, Ui, Vec2, pos2, vec2};
 use reissbrett_color::{BlendMode, Paint, PaintKind};
 use reissbrett_doc::{
     Blur, BlurType, BoolOp, Brush, Document, Effect, EffectKind, ExportFormat, ExportSetting, Glass, GridAlign, GridKind, LayoutGrid,
@@ -124,6 +124,23 @@ impl FigApp {
     }
 }
 
+/// How wide two texts `want` wide may be in `room` for both: the shorter keeps its width while it
+/// takes at most half, the longer has the rest.
+fn fit_two(want: [f32; 2], room: f32) -> [f32; 2] {
+    let [a, b] = want;
+    if a + b <= room {
+        return want;
+    }
+    let half = room / 2.0;
+    if a <= half {
+        [a, room - a]
+    } else if b <= half {
+        [room - b, b]
+    } else {
+        [half, half]
+    }
+}
+
 /// Draw the right panel: the Design/Prototype tabs, then the scroll area with comments, frame
 /// presets, design, prototype or inspect. Global actions are in the top bar ([`crate::topbar`]).
 pub fn right_panel(app: &mut FigApp, ui: &mut Ui) {
@@ -134,17 +151,28 @@ pub fn right_panel(app: &mut FigApp, ui: &mut Ui) {
     let w = ui.available_width();
     // Tabs row.
     let (tabs, _) = ui.allocate_exact_size(vec2(w, 40.0), Sense::hover());
+    let toggle = Rect::from_center_size(pos2(tabs.max.x - 4.0 - crate::topbar::ACTION / 2.0, tabs.center().y), Vec2::splat(crate::topbar::ACTION));
     let mut x = tabs.min.x + 8.0;
-    for (tab, label) in [(RightTab::Design, tr("Design")), (RightTab::Prototype, tr("Prototype"))] {
-        let galley = ui.painter().layout_no_wrap(label.into(), semibold(11.0), t.text);
-        let r = Rect::from_min_size(pos2(x, tabs.center().y - 12.0), vec2(galley.size().x + 16.0, 24.0));
+    // The tabs end where the inspector's toggle begins: in a narrow panel they sit closer and then
+    // give up their ends.
+    let names = [tr("Design"), tr("Prototype")];
+    let wide = names.map(|n| ui.painter().layout_no_wrap(n.into(), semibold(11.0), t.text).size().x);
+    let room = toggle.min.x - 2.0 - x - 2.0;
+    let pad = if wide[0] + wide[1] + 32.0 > room { 4.0 } else { 8.0 };
+    let most = fit_two(wide, (room - 4.0 * pad).max(0.0));
+    for (((tab, label), natural), most) in [RightTab::Design, RightTab::Prototype].into_iter().zip(names).zip(wide).zip(most) {
+        let mut job = egui::text::LayoutJob::simple_singleline(label.into(), semibold(11.0), t.text);
+        job.wrap = egui::text::TextWrapping::truncate_at_width(most);
+        let galley = ui.painter().layout_job(job);
+        let r = Rect::from_min_size(pos2(x, tabs.center().y - 12.0), vec2(galley.size().x + 2.0 * pad, 24.0));
         let resp = ui.interact(r, ui.scope_id().with(("rtab", label)), Sense::click());
         let active = app.ui.right_tab == tab;
         a11y::tab(&resp, label, active);
         if active {
             ui.painter().rect_filled(r, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
         }
-        ui.painter().galley(pos2(r.min.x + 8.0, r.center().y - galley.size().y / 2.0), galley, if active { t.text } else { t.text_secondary });
+        let resp = if natural > most + 0.5 { resp.on_hover_text(label) } else { resp };
+        ui.painter().galley(pos2(r.min.x + pad, r.center().y - galley.size().y / 2.0), galley, if active { t.text } else { t.text_secondary });
         if resp.clicked() {
             if app.ui.right_tab != tab {
                 crate::proto_panel::open_editor(ui.ctx(), None);
@@ -153,6 +181,8 @@ pub fn right_panel(app: &mut FigApp, ui: &mut Ui) {
         }
         x = r.max.x + 2.0;
     }
+    // The inspector closes from the end of its own header (RSB-74).
+    crate::topbar::inspector_toggle(app, ui, toggle, false);
     // Dividers keep a 16 pt inset from the surface's sides.
     ui.painter().line_segment([tabs.left_bottom() + vec2(16.0, 0.0), tabs.right_bottom() - vec2(16.0, 0.0)], Stroke::new(1.0, t.border));
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {

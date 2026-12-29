@@ -224,8 +224,8 @@ fn expanding_collapsing_and_revealing() {
 #[test]
 fn sweeping_across_eyes_and_padlocks_sets_several_layers() {
     let (mut u, [a, b, c, d]) = four();
-    // The eye and padlock are at the row's right end (the left panel spans 72…312).
-    let (eye, padlock) = (280.0, 258.0);
+    // The eye and padlock are at the row's right end (the left panel spans 80…320).
+    let (eye, padlock) = (288.0, 266.0);
     let (rd, rb) = (u.row_at(d), u.row_at(b));
     let steps = u.app.session.undo_depth().0;
     let from = Pos2::new(eye, rd.y);
@@ -291,7 +291,7 @@ fn a_padlock_sweep_skips_the_children_of_a_locked_frame() {
     u.frame(vec![]);
     u.app.run("select.none", json!({}));
     u.frame(vec![]);
-    let padlock = 258.0;
+    let padlock = 266.0;
     let (rs, rc) = (u.row_at(sibling), u.row_at(c1));
     let from = Pos2::new(padlock, rs.y);
     u.frame(vec![Event::PointerMoved(from)]);
@@ -472,7 +472,8 @@ fn pages_drag_to_reorder_and_dividers_open_nothing() {
 /// The page opened by a click on each spot from just under the pages header down to `to`.
 fn pages_down_to(u: &mut Ui, to: f32) -> Vec<NodeId> {
     let mut opened = Vec::new();
-    for y in (190..to as i32).step_by(8) {
+    // Below the panel's header and the Pages heading, under the top bar.
+    for y in (crate::tabs::EDITOR_HEIGHT as i32 + 150..to as i32).step_by(8) {
         click(u, Pos2::new(150.0, y as f32), Modifiers::NONE);
         opened.push(u.app.session.page().unwrap());
     }

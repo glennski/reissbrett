@@ -11,6 +11,10 @@
 name = "Türkçe"
 
 [ui]
+"Collapse inspector" = "Denetleyiciyi daralt"
+"Show inspector" = "Denetleyiciyi göster"
+"More actions" = "Diğer işlemler"
+"Active participants" = "Etkin katılımcılar"
 "% of all commits" = "Tüm commit'lerin %'si"
 "(no longer published)" = "(artık yayımlanmıyor)"
 "({n} warnings: some entries were skipped)" = { other = "({n} uyarı: bazı girdiler atlandı)" }

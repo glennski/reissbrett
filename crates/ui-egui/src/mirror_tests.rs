@@ -44,7 +44,7 @@ fn the_design_panel_is_on_the_left_and_the_layers_on_the_right() {
     let u = ui(true);
     let (left, right) = canvas(&u);
     assert_eq!(left, RIGHT_DEFAULT, "the Design panel, from the window's left edge");
-    assert_eq!(right, WINDOW_W - layers::RAIL_WIDTH - PANEL_DEFAULT, "the layers panel and the rail on the right");
+    assert_eq!(right, WINDOW_W - layers::RAIL_WIDTH_EN - PANEL_DEFAULT, "the layers panel and the rail on the right");
     // The panel's visible surface is inset from its pane, except on the side facing the canvas.
     let design = u.app.ui.right_panel_rect.expect("the Design panel drew");
     assert_eq!((design.min.x, design.max.x), (WORKSPACE_INSET, RIGHT_DEFAULT));
@@ -55,7 +55,7 @@ fn the_design_panel_is_on_the_left_and_the_layers_on_the_right() {
 fn an_english_window_is_as_it_was() {
     let u = ui(false);
     let (left, right) = canvas(&u);
-    assert_eq!((left, right), (layers::RAIL_WIDTH + PANEL_DEFAULT, WINDOW_W - RIGHT_DEFAULT));
+    assert_eq!((left, right), (layers::RAIL_WIDTH_EN + PANEL_DEFAULT, WINDOW_W - RIGHT_DEFAULT));
     let design = u.app.ui.right_panel_rect.expect("the Design panel drew");
     assert_eq!((design.min.x, design.max.x), (WINDOW_W - RIGHT_DEFAULT, WINDOW_W - WORKSPACE_INSET));
     assert!(!u.ctx.global_style().right_to_left);
@@ -82,7 +82,7 @@ fn closing_the_layers_panel_gives_the_canvas_the_right_side() {
     let mut u = ui(true);
     u.app.ui.close_left_panel();
     u.frame(vec![]);
-    assert_eq!(canvas(&u), (RIGHT_DEFAULT, WINDOW_W - layers::RAIL_WIDTH), "only the rail is left on the right");
+    assert_eq!(canvas(&u), (RIGHT_DEFAULT, WINDOW_W - layers::RAIL_WIDTH_EN), "only the rail is left on the right");
 }
 
 #[test]
@@ -91,7 +91,7 @@ fn switching_back_unmirrors_the_window_and_egui() {
     u.app.ui.mirrored = false;
     u.frame(vec![]);
     u.frame(vec![]);
-    assert_eq!(canvas(&u), (layers::RAIL_WIDTH + PANEL_DEFAULT, WINDOW_W - RIGHT_DEFAULT));
+    assert_eq!(canvas(&u), (layers::RAIL_WIDTH_EN + PANEL_DEFAULT, WINDOW_W - RIGHT_DEFAULT));
     assert!(!u.ctx.global_style().right_to_left);
 }
 
@@ -209,7 +209,7 @@ fn a_double_click_on_a_mirrored_layers_icon_zooms_to_it() {
         u.frame(vec![Event::PointerMoved(p)]);
         u.app.session.ds().unwrap().hover == Some(far)
     };
-    let panel_end = WINDOW_W - layers::RAIL_WIDTH;
+    let panel_end = WINDOW_W - layers::RAIL_WIDTH_EN;
     let ys: Vec<f32> = (60..900).step_by(2).map(|y| y as f32).filter(|&y| over(&mut u, pos2(panel_end - 40.0, y))).collect();
     let y = (ys.first().expect("the row") + ys.last().expect("the row")) / 2.0;
     let right = (0..120).map(|d| panel_end - d as f32).find(|&x| over(&mut u, pos2(x, y))).expect("the row's right edge");
@@ -244,9 +244,9 @@ fn a_wide_layers_list_starts_where_its_rows_start() {
         u.frame(vec![]);
         u.frame(vec![]);
         let panel = if mirrored {
-            (WINDOW_W - layers::RAIL_WIDTH - PANEL_DEFAULT)..=(WINDOW_W - layers::RAIL_WIDTH)
+            (WINDOW_W - layers::RAIL_WIDTH_EN - PANEL_DEFAULT)..=(WINDOW_W - layers::RAIL_WIDTH_EN)
         } else {
-            layers::RAIL_WIDTH..=(layers::RAIL_WIDTH + PANEL_DEFAULT)
+            layers::RAIL_WIDTH_EN..=(layers::RAIL_WIDTH_EN + PANEL_DEFAULT)
         };
         for (name, at_start_edge) in [("Short", true), ("Size=small", false)] {
             let (_, p, size) = painted(&mut u, name);

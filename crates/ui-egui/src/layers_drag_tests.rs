@@ -10,7 +10,7 @@ use serde_json::json;
 use crate::{FigApp, NoServices};
 
 /// An x in a layer row's name, beside its icon (the panel starts past the 72 pt rail column).
-const ROW_X: f32 = 158.0;
+const ROW_X: f32 = 166.0;
 
 pub(crate) struct Ui {
     pub(crate) ctx: egui::Context,

@@ -46,9 +46,12 @@ pub(crate) fn status_badge(painter: &egui::Painter, n: &reissbrett_doc::Node, at
     Some(r)
 }
 
+/// How wide the rulers are.
+pub(crate) const RULER: f32 = 20.0;
+
 pub(super) fn rulers(app: &FigApp, painter: &egui::Painter, t: &Tokens, doc: &Document, sel: &[NodeId]) {
     let r = app.canvas.rect;
-    let size = 20.0;
+    let size = RULER;
     painter.rect_filled(Rect::from_min_size(r.min, vec2(r.width(), size)), CornerRadius::ZERO, t.panel);
     painter.rect_filled(Rect::from_min_size(r.min, vec2(size, r.height())), CornerRadius::ZERO, t.panel);
     let zoom = app.session.ds().map(|d| d.view.zoom).unwrap_or(1.0);

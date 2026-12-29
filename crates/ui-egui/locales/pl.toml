@@ -9,6 +9,10 @@
 name = "Polski"
 
 [ui]
+"Collapse inspector" = "Zwiń inspektor"
+"Show inspector" = "Pokaż inspektor"
+"More actions" = "Więcej działań"
+"Active participants" = "Aktywni uczestnicy"
 "% of all commits" = "% wszystkich commitów"
 "(no longer published)" = "(już niepublikowane)"
 "({n} warnings: some entries were skipped)" = { one = "({n} ostrzeżenie: niektóre wpisy zostały pominięte)", few = "({n} ostrzeżenia: niektóre wpisy zostały pominięte)", many = "({n} ostrzeżeń: niektóre wpisy zostały pominięte)", other = "({n} ostrzeżeń: niektóre wpisy zostały pominięte)" }

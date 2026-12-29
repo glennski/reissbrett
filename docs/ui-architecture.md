@@ -20,18 +20,19 @@ tied to the egui panel that hosted them.
 | Part | Where | What it does |
 |---|---|---|
 | Layout | `shell/layout.rs` | A pure function from the window and what is open to the rectangles of rail, panels, dock and canvas. |
-| Shell | `shell.rs` | Draws one frame in those rectangles: page and canvas image, rail, panels, dock, canvas with its toolbar, then the floating outlines and the panels' resize edges. |
-| Top bar | `tabs.rs`, `topbar.rs` | Home, the tabs and the global actions, over a fade of the shell's colour. |
+| Shell | `shell.rs` | Draws one frame in those rectangles: page, rail, panels, dock, canvas with its toolbar, then the floating outlines and the panels' resize edges. |
+| Top bar | `tabs.rs`, `topbar.rs` | One rounded panel docked above the canvas: Home and the file tabs, and the global actions at its end. |
 | Panels | `shell/panel.rs` | `Panel` (accessibility region, name, body) is what is shown; `side` and `pane` are the containers; `column` is a clipped child `Ui`; `resize_edge` sizes a panel. |
 | Surfaces | `surface.rs` | The glass materials (`Panel`, `Toolbar`, `Dialog`): blurred canvas and tint, or the tint opaque without a blurred image. |
 | Overlays | `popover.rs`, `panels/right/menu.rs`, `dialogs.rs` | Anchored panels (`Popover`), menus (`menu_popup`, `context_popup`), modal dialogs (`DialogExt::show_dialog`) and tool windows (`DialogExt::show_tool`); questions asked in the middle of another action use `egui::Modal`. How they come and go is `motion.rs`, below. |
 
 ## The floating workspace
 
-(0.23.0, RSB-52.) There is no framed workspace and no gutter strip: the page's colour and the
-canvas's image cover the whole window below the top bar, and run on behind it under its fade. The
-rail is a floating card as high as what it holds; the side panels are floating surfaces 8 pt from
-the window's edges. `Layout::canvas` is the area between them, and the only one the document is
+(0.23.0, RSB-52, RSB-82.) There is no framed workspace and no gutter strip: the page's colour
+covers the window, and the panels are outlined surfaces on it without a shadow. The canvas's image
+is only blurred inside their glass; the gaps between them hold no copy of the document. The rail is
+a card as high as what it holds and as wide as its widest label needs (56 to 112 pt,
+`layers::rail_width`); the side panels are floating surfaces 8 pt from the window's edges. `Layout::canvas` is the area between them, and the only one the document is
 fitted to, zoomed in, hit-tested and ruled in, so nothing of it hides behind a panel. The toolbar
 is centred in that area, 20 pt above the window's bottom edge.
 
@@ -41,13 +42,14 @@ is centred in that area, 20 pt above the window's bottom edge.
 - Without room for both panels at 200 pt and the canvas's 480, one folds away (the inspector,
   unless it is the one just opened) and comes back with the room. A folded panel is not kept as
   closed in the preferences (`fold_panels`).
-- The layers side closes from the rail or `view.leftSidebar`; the inspector from the top bar's
-  Inspector toggle or `view.rightSidebar`. Asking for one of the inspector's tabs opens it. Minimize
+- The layers side closes from the rail or `view.leftSidebar`; the inspector from the toggle in its
+  tab row (at the canvas's edge while it is closed, in the strip of a narrow window) or
+  `view.rightSidebar`. Asking for one of the inspector's tabs opens it. Minimize
   and Hide UI work as before.
 - Zoom, Present and Preview, Export, Share, presence, notifications and theme are in the top bar
   and nowhere else. Presence shows only with a live session or an agent at work. When the bar is
-  short of room, theme, export, preview, zoom and the inspector toggle move, in that order, into
-  its More menu; Share, presence and the bell stay (`topbar::fit`).
+  short of room, theme, notifications, presence, export, preview and zoom move, in that order, into
+  its More menu; Share stays (`topbar::fit`).
 - The top bar is a keyboard region (F6 after the properties panel; `ui.set focusRegion topbar`).
   A press on it leaves the keyboard where it was.
 
@@ -88,12 +90,15 @@ is blurred once per canvas render, never once per surface.
 | `Timing::HOVER` | 90 | 90 | Hover and focus washes. |
 | `Timing::CHIP` | 120 | 90 | Chips, tabs, segmented indicators, chevrons, sections. |
 | `Timing::TOOLTIP` | 100 | 80 | Tooltips: 4 pt travel. |
-| `Timing::MENU` | 140 | 100 | Menus, flyouts, popovers, pickers: scale 0.96, 6 pt from the anchor. |
+| `Timing::MENU` | 220 | 100 | Menus, flyouts, popovers, pickers: open from the anchor edge, unscaled; rows follow. |
 | `Timing::DIALOG` | 180 | 120 | Dialog windows: scale 0.98. Blocking dialogs fade only. |
 | `Timing::PANEL` | 200 | 160 | Side panels and the dock: 16 pt from the window's edge. |
 
 Entering runs on `cubic-bezier(0.2, 0, 0, 1)`, leaving on `(0.4, 0, 1, 1)`, moving on
-`(0.2, 0, 0, 1)`. Nothing is longer than `MAX_MS` (240) and nothing overshoots.
+`(0.2, 0, 0, 1)`. Nothing is longer than `MAX_MS` (240) and nothing overshoots, with one exception:
+a menu's surface opens in 220 ms (`MENU_REVEAL_MS`) and its rows then fade in from the anchor edge
+(`anim::menu_row_in`), all of it within 500 ms (RSB-79). A menu opened from the keyboard is there at
+once.
 
 ### Using it
 
