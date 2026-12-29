@@ -690,7 +690,10 @@ pub fn show(app: &mut FigApp, ui: &mut Ui, worker: &mut Worker) {
             painter.extend(shapes);
         }
     }
-    dot_glow::draw(app, &painter, &resp, dots, bg);
+    // Not over a dragged layer's sprite: the render the glow reads the bare dots from leaves it out.
+    if app.canvas.sprite.is_none() {
+        dot_glow::draw(app, &painter, &resp, dots, bg);
+    }
     crate::dev_mode::refresh_measurements(app);
     app.session.tool.labels = overlays(app, &painter, &t);
     crate::frame_labels::rename_field(app, ui);

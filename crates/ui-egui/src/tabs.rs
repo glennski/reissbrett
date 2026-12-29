@@ -162,11 +162,10 @@ fn panel_rect(app: &FigApp, rect: Rect, buttons_w: f32) -> Rect {
 fn surface(app: &mut FigApp, ui: &mut Ui, t: &Tokens, editor: bool) -> (Rect, f32, f32, f32) {
     let rect = ui.max_rect();
     let band = ui.painter().add(egui::epaint::RectShape::filled(rect, 0.0, t.chrome));
-    if editor {
-        // The canvas runs behind the bar: it puts its image where the band was reserved, under
-        // everything drawn after it, across the whole window.
-        app.canvas.backdrop = Some((band, ui.ctx().content_rect()));
-    }
+    // Over a file the canvas runs behind the bar: it puts its image where the band was reserved,
+    // under everything drawn after it, across the whole window. Set every pass, so a place reserved
+    // before a switch to Home or a presenter is not taken up by a later one.
+    app.canvas.backdrop = editor.then(|| (band, ui.ctx().content_rect()));
     let buttons_w = if app.ui.title_bar == TitleBar::Custom {
         let bar = Rect::from_min_size(rect.min, vec2(rect.width(), HEIGHT));
         if editor {

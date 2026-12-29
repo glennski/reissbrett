@@ -147,6 +147,11 @@ fn the_canvas_is_painted_behind_the_top_bar_and_the_panels() {
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
     assert!(u.app.canvas.rect.min.y >= tabs::HEIGHT, "input and rulers stay below the bar");
+    // Home has no canvas behind its bar, and no place for one is left over from the editor.
+    u.app.ui.home = true;
+    u.frame(vec![]);
+    u.frame(vec![]);
+    assert!(u.app.canvas.backdrop.is_none());
 }
 
 /// Every text painted in `shapes`, with the rectangle it covers.
