@@ -247,3 +247,23 @@ fn the_rails_last_label_clears_the_cards_rounded_foot() {
     let gap = gap.expect("the Variables label on the rail");
     assert!(gap >= f32::from(theme::RADIUS_PANEL) * 0.6, "{gap}");
 }
+
+/// The inspector's toggle keeps the keyboard when closing moves it to the canvas's edge and when
+/// opening moves it back into the header (RSB-74).
+#[test]
+fn the_inspector_toggle_keeps_the_keyboard_where_it_moves() {
+    let mut u = Ui::new(Session::new());
+    u.frame(vec![]);
+    let toggle = egui::Id::unique("inspector_toggle");
+    u.ctx.memory_mut(|m| m.request_focus(toggle));
+    u.frame(vec![]);
+    for closed in [true, false] {
+        for pressed in [true, false] {
+            u.frame(vec![egui::Event::Key { key: egui::Key::Enter, physical_key: None, pressed, repeat: false, modifiers: Default::default() }]);
+        }
+        u.frame(vec![]);
+        u.frame(vec![]);
+        assert_eq!(u.app.ui.right_collapsed, closed);
+        assert_eq!(u.ctx.memory(|m| m.focused()), Some(toggle), "closed {closed}");
+    }
+}
