@@ -781,6 +781,36 @@ mod tests {
         assert_eq!(shown(1.4, vec![]).expect("painted").height(), 60.0);
     }
 
+    #[test]
+    fn a_menu_closed_while_it_opens_starts_over_when_it_is_opened_again() {
+        let ctx = settled();
+        enable(&ctx);
+        let layer = LayerId::new(Order::Foreground, Id::unique("popup"));
+        let frame = |t: f64, open: bool| {
+            let out = pass(&ctx, t, vec![], |ctx| {
+                if open {
+                    popup_of(ctx, Kind::Menu);
+                }
+                end_pass(ctx);
+            });
+            let c = out.shapes.iter().find(|c| matches!(&c.shape, egui::Shape::Rect(r) if r.rect.width() == 100.0));
+            c.map(|c| c.clip_rect.intersect(c.shape.visual_bounding_rect()).height())
+        };
+        frame(1.0, true);
+        let early = frame(1.016, true).expect("painted");
+        for k in 2..6 {
+            frame(1.0 + f64::from(k) * 0.016, true);
+        }
+        // Closed half way, gone after its exit, then opened again.
+        for k in 0..30 {
+            frame(1.1 + f64::from(k) * 0.016, false);
+        }
+        assert!(opening(&ctx, layer).is_none(), "nothing is left of it");
+        frame(2.0, true);
+        let again = frame(2.016, true).expect("painted");
+        assert!((again - early).abs() < 0.5, "from the anchor edge again: {again} against {early}");
+    }
+
     /// The whole editor in a hosted window: a menu and a side panel come, rest and leave, and the
     /// window goes quiet; with reduced motion nothing does any of it.
     #[test]

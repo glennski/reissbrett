@@ -337,6 +337,32 @@ fn a_menu_opened_from_the_keyboard_takes_it_and_escape_gives_it_back() {
 }
 
 #[test]
+fn escape_gives_the_top_bars_menus_their_focus_back() {
+    for (width, button) in [(1440.0, "Main menu"), (600.0, "More actions")] {
+        let (mut u, ..) = setup();
+        u.screen.x = width;
+        u.frame(vec![]);
+        while region(&u) != Region::Topbar {
+            f6(&mut u, false);
+        }
+        for _ in 0..100 {
+            if name(&u) == button {
+                break;
+            }
+            press(&mut u, Key::Tab, Modifiers::NONE);
+        }
+        assert_eq!(name(&u), button);
+        press(&mut u, Key::Enter, Modifiers::NONE);
+        u.frame(vec![]);
+        u.frame(vec![]);
+        assert_ne!(name(&u), button, "the menu takes the keyboard");
+        press(&mut u, Key::Escape, Modifiers::NONE);
+        u.frame(vec![]);
+        assert_eq!(name(&u), button, "at {width}");
+    }
+}
+
+#[test]
 fn a_pointer_press_ends_keyboard_mode() {
     let (mut u, ..) = setup();
     f6(&mut u, false);

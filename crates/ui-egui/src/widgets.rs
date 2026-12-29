@@ -1883,6 +1883,27 @@ mod paint_field_tests {
     use super::*;
 
     #[test]
+    fn a_long_dropdown_value_is_cut_in_the_field_and_whole_for_assistive_technology() {
+        let full = "SemiBold SemiCondensed Italic";
+        let ctx = crate::framework::headless_context();
+        ctx.enable_accesskit();
+        let frame = || {
+            let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+                dropdown(ui, full, 90.0, None);
+            });
+            out.textures_delta.clear();
+            out
+        };
+        frame();
+        let out = frame();
+        let painted: Vec<&str> =
+            out.shapes.iter().filter_map(|c| if let egui::Shape::Text(t) = &c.shape { Some(t.galley.text()) } else { None }).collect();
+        assert!(painted.iter().any(|s| s.strip_suffix('…').is_some_and(|cut| full.starts_with(cut))), "{painted:?}");
+        let nodes = out.platform_output.accesskit_update.expect("an AccessKit update").nodes;
+        assert!(nodes.iter().any(|(_, n)| n.value() == Some(full)), "the whole value");
+    }
+
+    #[test]
     fn the_swatch_and_the_opacity_pill_share_the_outer_pills_circles() {
         for width in [224.0, 120.0] {
             let r = Rect::from_min_size(pos2(10.0, 20.0), vec2(width, FIELD_H));
