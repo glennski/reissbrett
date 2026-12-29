@@ -1095,6 +1095,7 @@ pub fn dropdown_lead(ui: &mut Ui, label: &str, width: f32, lead: Option<DropLead
     // A dropdown is a pill, its radius from its height; hover and focus follow it.
     let round = pill(rect.height());
     ui.painter().rect_filled(rect, round, t.field);
+    ui.painter().rect_stroke(rect, round, Stroke::new(1.0, t.border), StrokeKind::Inside);
     let hover = anim::hover(ui, &resp, true);
     if hover > 0.0 {
         ui.painter().rect_stroke(rect, round, Stroke::new(1.0, t.field_hover_border.gamma_multiply(hover)), StrokeKind::Inside);
@@ -1503,6 +1504,8 @@ pub fn paint_field(
     let t = Tokens::get(ui.ctx());
     let (r, _) = ui.allocate_exact_size(vec2(width, FIELD_H), Sense::hover());
     ui.painter().rect_filled(r, pill(r.height()), t.field);
+    // The design's quiet outline (RSB-80).
+    ui.painter().rect_stroke(r, pill(r.height()), Stroke::new(1.0, t.border), StrokeKind::Inside);
     // In a narrow panel the opacity field and the gaps give way, so any hex colour reads in full.
     let (gap, op_w, end) = if width < 130.0 { (2.0, 38.0, 0.0) } else { (6.0, 48.0, 4.0) };
     let (sw, text_r, op_r) = paint_field_layout(r, gap, op_w, end);
