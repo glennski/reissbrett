@@ -115,6 +115,7 @@
 
 ### Fixed
 - The rail's last label (Variables) no longer spills over the rounded foot of its card, the Recents place has its own clock icon, and the notifications bell and the dialogs' close buttons are named in German.
+- Tab no longer stops in the top bar on the invisible areas that drag the window. (RSB-74)
 - Automation: `ui.inspect {a11y: true}` answers with the screen-reader tree on the home screen, the first start and while presenting; before, it stayed `pending` there.
 - Moving a linked context card in Reißbrett 0.22 during a live session no longer removes the card's further links for everyone: the server keeps them. Update the server before the apps; a 0.22 app that saves a file on its own still drops the further links (RSB-54).
 - Saving a copy of a shared file under another name no longer renames the shared file (RSB-37).

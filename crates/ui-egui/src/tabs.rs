@@ -391,7 +391,8 @@ fn drag_free_space(ui: &mut Ui, rect: Rect, salt: &str, from_x: f32, to_x: f32) 
         return;
     }
     let free = Rect::from_min_max(pos2(from_x, rect.min.y), pos2(to_x, rect.max.y));
-    let drag = ui.interact(free, ui.scope_id().with(salt), Sense::click_and_drag());
+    // For the pointer alone: nothing here can be done from the keyboard, so Tab passes it by.
+    let drag = ui.interact(free, ui.scope_id().with(salt), Sense::CLICK | Sense::DRAG);
     if drag.drag_started() {
         ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
     }

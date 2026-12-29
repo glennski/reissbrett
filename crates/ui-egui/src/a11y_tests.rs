@@ -363,6 +363,26 @@ fn escape_gives_the_top_bars_menus_their_focus_back() {
 }
 
 #[test]
+fn tab_never_stops_on_the_windows_drag_areas() {
+    use crate::state::TitleBar;
+    for title_bar in [TitleBar::Custom, TitleBar::Inset] {
+        let (mut u, ..) = setup();
+        u.app.ui.title_bar = title_bar;
+        u.frame(vec![]);
+        while region(&u) != Region::Topbar {
+            f6(&mut u, false);
+        }
+        for _ in 0..40 {
+            assert!(!name(&u).is_empty(), "{title_bar:?}: a stop without a name");
+            press(&mut u, Key::Tab, Modifiers::NONE);
+            if region(&u) != Region::Topbar {
+                break;
+            }
+        }
+    }
+}
+
+#[test]
 fn a_pointer_press_ends_keyboard_mode() {
     let (mut u, ..) = setup();
     f6(&mut u, false);
