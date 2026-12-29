@@ -57,7 +57,8 @@ fn open_menu(u: &mut Ui) -> Vec<Node> {
     let all = nodes(u);
     let button = all.iter().find(|n| n.label() == Some("Boolean groups")).expect("the Design panel's Boolean groups button");
     click(u, bounds(button).center());
-    for _ in 0..10 {
+    // The rows are all there half a second after a pointer opens it (RSB-79).
+    for _ in 0..40 {
         u.frame(vec![]);
     }
     nodes(u)

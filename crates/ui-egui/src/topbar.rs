@@ -1,29 +1,39 @@
-//! The top bar's global actions, right of the tabs (RSB-52): the inspector's toggle, zoom,
-//! preview, export, share, presence, notifications and theme. They stay there whether or not the
-//! inspector shows. What does not fit moves into "More"; Share, presence and the bell never do.
+//! The top bar's global actions, right of the tabs (RSB-52, RSB-74): zoom and preview, export and
+//! share, then presence, notifications and appearance. In an editor the bar is a docked panel
+//! above the canvas. What does not fit moves into "More actions"; Share never does. The
+//! inspector's toggle ([`inspector_toggle`]) sits with the inspector, not here.
 
-use egui::{Align2, CornerRadius, Rect, Response, Sense, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
+use egui::{Align2, CornerRadius, Rect, Response, Sense, Stroke, Ui, Vec2, pos2, vec2};
 use serde_json::json;
 
 use crate::FigApp;
 use crate::a11y::{self, Tip};
-use crate::i18n::tr;
+use crate::i18n::{tr, trf};
 use crate::icons::{self, Icon};
 use crate::right::{menu_check, menu_item, menu_popup};
-use crate::theme::{Tokens, regular, semibold};
+use crate::theme::{Tokens, regular};
 
-/// Height of an action, and the width of a round one.
-const ACTION: f32 = 32.0;
-const GAP: f32 = 8.0;
-/// Between the last action and the window's edge (or its window buttons).
+/// An action's hit target (the design's 44 pt), and the width of an icon-only one.
+pub(crate) const ACTION: f32 = 44.0;
+/// Between actions of one group, and around the line between two groups.
+const GAP: f32 = 4.0;
+const GROUP_GAP: f32 = 8.0;
+/// Between the docked panel and the window's edge, and the room above and below it.
 pub(crate) const MARGIN: f32 = 12.0;
-const ICON: f32 = 20.0;
-const ZOOM_W: f32 = 64.0;
-const PLAY_W: f32 = 48.0;
+pub(crate) const PANEL_GAP: f32 = 8.0;
+pub(crate) const PANEL_H: f32 = 56.0;
+/// The panel's content starts and ends this far inside it.
+pub(crate) const PANEL_PAD: f32 = 9.0;
+const ICON: f32 = 16.0;
+/// The round plate under an icon-only action, and the height of Export's and Share's buttons.
+const PLATE: f32 = 32.0;
+const BUTTON_H: f32 = 28.0;
+const ZOOM_W: f32 = 76.0;
+const PLAY_W: f32 = 56.0;
+const LABEL_PAD: f32 = 12.0;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Action {
-    Inspector,
     Zoom,
     Preview,
     Export,
@@ -35,7 +45,26 @@ pub(crate) enum Action {
 }
 
 /// The actions that move into More while the bar is short of room, the first to go first.
-const DROPS: [Action; 5] = [Action::Theme, Action::Export, Action::Preview, Action::Zoom, Action::Inspector];
+const DROPS: [Action; 6] = [Action::Theme, Action::Bell, Action::Presence, Action::Export, Action::Preview, Action::Zoom];
+
+/// Which of the bar's groups an action is in: a line divides two of them. "More" stands with what
+/// comes before it.
+fn group(a: Action) -> Option<u8> {
+    match a {
+        Action::Zoom | Action::Preview => Some(0),
+        Action::Export | Action::Share => Some(1),
+        Action::Presence | Action::Bell | Action::Theme => Some(2),
+        Action::More => None,
+    }
+}
+
+/// The room between `a` and the action `b` right of it.
+fn gap(a: Action, b: Action) -> f32 {
+    match (group(a), group(b)) {
+        (Some(x), Some(y)) if x != y => 2.0 * GROUP_GAP + 1.0,
+        _ => GAP,
+    }
+}
 
 /// What the bar shows: the actions left to right with their widths, and those in More.
 pub(crate) struct Plan {
@@ -51,7 +80,7 @@ impl Plan {
 }
 
 fn width_of(actions: &[(Action, f32)]) -> f32 {
-    actions.iter().map(|(_, w)| w).sum::<f32>() + GAP * actions.len().saturating_sub(1) as f32
+    actions.iter().map(|(_, w)| w).sum::<f32>() + actions.windows(2).map(|p| gap(p[0].0, p[1].0)).sum::<f32>()
 }
 
 /// Fit `all` into `room`: actions leave for More in the order of [`DROPS`] until the rest fits.
@@ -72,7 +101,7 @@ fn fit(mut shown: Vec<(Action, f32)>, room: f32) -> Plan {
 }
 
 fn text_width(ui: &Ui, label: &str) -> f32 {
-    ui.painter().layout_no_wrap(label.to_owned(), semibold(11.5), egui::Color32::WHITE).size().x
+    ui.painter().layout_no_wrap(label.to_owned(), regular(12.0), egui::Color32::WHITE).size().x
 }
 
 /// The actions for `room`. `editor`: a file's canvas is in front; elsewhere only the bell and the
@@ -80,11 +109,10 @@ fn text_width(ui: &Ui, label: &str) -> f32 {
 pub(crate) fn plan(app: &FigApp, ui: &Ui, editor: bool, room: f32) -> Plan {
     let mut all = Vec::new();
     if editor {
-        all.push((Action::Inspector, text_width(ui, tr("Inspector")) + 46.0));
         all.push((Action::Zoom, ZOOM_W));
         all.push((Action::Preview, PLAY_W));
-        all.push((Action::Export, text_width(ui, tr("Export")) + 28.0));
-        all.push((Action::Share, (text_width(ui, tr("Share")) + 28.0).max(56.0)));
+        all.push((Action::Export, text_width(ui, tr("Export")) + 2.0 * LABEL_PAD));
+        all.push((Action::Share, (text_width(ui, tr("Share")) + 2.0 * LABEL_PAD).max(64.0)));
         if let Some(w) = crate::live::people_width(app, ui.ctx()) {
             all.push((Action::Presence, w));
         }
@@ -94,38 +122,43 @@ pub(crate) fn plan(app: &FigApp, ui: &Ui, editor: bool, room: f32) -> Plan {
     fit(all, room)
 }
 
-/// An action's round plate: outlined, filled while `selected`, washed under the pointer.
-fn plate(ui: &Ui, t: &Tokens, r: Rect, resp: &Response, selected: bool) {
-    let round = CornerRadius::same((ACTION / 2.0) as u8);
-    if selected {
-        ui.painter().rect_filled(r, round, t.tab_active);
-    }
-    crate::anim::wash(ui, resp, r, round, t.hover);
-    ui.painter().rect_stroke(r, round, Stroke::new(1.0, t.edge), StrokeKind::Inside);
-}
-
 fn click(ui: &mut Ui, id: &str, r: Rect) -> Response {
     ui.interact(r, ui.scope_id().with(id), Sense::click())
 }
 
-fn label(ui: &Ui, t: &Tokens, center: egui::Pos2, text: &str) {
-    ui.painter().text(center, Align2::CENTER_CENTER, text, semibold(11.5), t.text);
+/// The wash under a round icon-only action.
+fn round_wash(ui: &Ui, t: &Tokens, r: Rect, resp: &Response) {
+    crate::anim::wash(ui, resp, Rect::from_center_size(r.center(), Vec2::splat(PLATE)), CornerRadius::same((PLATE / 2.0) as u8), t.hover);
 }
 
-/// Draw `plan` with its left end at `x`, centred in the bar `rect`.
-pub(crate) fn show(app: &mut FigApp, ui: &mut Ui, t: &Tokens, rect: Rect, mut x: f32, plan: &Plan) {
+fn icon_at(ui: &Ui, center: egui::Pos2, icon: Icon, color: egui::Color32) {
+    icons::paint(ui.painter(), Rect::from_center_size(center, Vec2::splat(ICON)), icon, color);
+}
+
+/// Draw `plan` with its left end at `x`, centred on the bar's `row`.
+pub(crate) fn show(app: &mut FigApp, ui: &mut Ui, t: &Tokens, row: Rect, mut x: f32, plan: &Plan) {
+    let mut before = None;
     for &(action, w) in &plan.shown {
-        let r = Rect::from_min_size(pos2(x, rect.center().y - ACTION / 2.0), vec2(w, ACTION));
-        x = r.max.x + GAP;
+        if let Some(a) = before {
+            let g = gap(a, action);
+            if g > GAP {
+                let at = x + GROUP_GAP + 0.5;
+                ui.painter().line_segment([pos2(at, row.center().y - 10.0), pos2(at, row.center().y + 10.0)], Stroke::new(1.0, t.separator));
+            }
+            x += g;
+        }
+        before = Some(action);
+        let r = Rect::from_min_size(pos2(x, row.center().y - ACTION / 2.0), vec2(w, ACTION));
+        x = r.max.x;
         match action {
-            Action::Inspector => inspector(app, ui, t, r),
             Action::Zoom => zoom(app, ui, t, r),
             Action::Preview => preview(app, ui, t, r),
             Action::Export => {
                 let resp = click(ui, "export", r).tip(crate::shortcuts::tip(tr("Export"), "file.export"));
                 a11y::button(&resp, tr("Export"));
-                plate(ui, t, r, &resp, false);
-                label(ui, t, r.center(), tr("Export"));
+                let plate = Rect::from_center_size(r.center(), vec2(w, BUTTON_H));
+                crate::anim::wash(ui, &resp, plate, CornerRadius::same(8), t.hover);
+                ui.painter().text(r.center(), Align2::CENTER_CENTER, tr("Export"), regular(12.0), t.text);
                 if resp.clicked() {
                     crate::menus::invoke(app, "file.export");
                 }
@@ -133,8 +166,10 @@ pub(crate) fn show(app: &mut FigApp, ui: &mut Ui, t: &Tokens, rect: Rect, mut x:
             Action::Share => {
                 let resp = click(ui, "share", r).tip(tr("Share: live session, export"));
                 a11y::button(&resp, tr("Share"));
-                plate(ui, t, r, &resp, false);
-                label(ui, t, r.center(), tr("Share"));
+                let plate = Rect::from_center_size(r.center(), vec2(w, BUTTON_H));
+                ui.painter().rect_filled(plate, CornerRadius::same(8), t.accent);
+                crate::anim::wash(ui, &resp, plate, CornerRadius::same(8), t.accent_hover);
+                ui.painter().text(r.center(), Align2::CENTER_CENTER, tr("Share"), regular(12.0), t.accent_on);
                 crate::live::share_popover(app, &resp);
             }
             Action::Presence => crate::live::people_bar(app, ui, r),
@@ -144,9 +179,8 @@ pub(crate) fn show(app: &mut FigApp, ui: &mut Ui, t: &Tokens, rect: Rect, mut x:
             Action::Theme => {
                 let resp = click(ui, "theme", r).tip(tr("Toggle light/dark theme"));
                 a11y::button(&resp, tr("Toggle light/dark theme"));
-                crate::anim::wash(ui, &resp, r, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
-                let icon = if app.ui.dark { Icon::Sun } else { Icon::Moon };
-                icons::paint(ui.painter(), Rect::from_center_size(r.center(), Vec2::splat(ICON)), icon, t.icon);
+                round_wash(ui, t, r, &resp);
+                icon_at(ui, r.center(), if app.ui.dark { Icon::Sun } else { Icon::Moon }, t.icon);
                 if resp.clicked() {
                     toggle_theme(app);
                 }
@@ -161,13 +195,21 @@ fn toggle_theme(app: &mut FigApp) {
     app.run(cmd, json!({}));
 }
 
-fn inspector(app: &mut FigApp, ui: &mut Ui, t: &Tokens, r: Rect) {
+/// The inspector's toggle (RSB-74): the panel icon in a 44 pt target `r`, at the end of the
+/// inspector's header, or with `alone` on a compact surface of its own while the inspector is
+/// closed. Both are the same control, so the keyboard stays on it when it moves.
+pub(crate) fn inspector_toggle(app: &mut FigApp, ui: &mut Ui, r: Rect, alone: bool) {
+    let t = Tokens::get(ui.ctx());
     let on = app.inspector_shown();
-    let resp = click(ui, "inspector_toggle", r).tip(tr("Show/Hide right sidebar"));
-    a11y::toggle(&resp, tr("Inspector"), on);
-    plate(ui, t, r, &resp, on);
-    icons::paint(ui.painter(), Rect::from_center_size(pos2(r.min.x + 20.0, r.center().y), Vec2::splat(16.0)), Icon::Adjust, t.icon);
-    ui.painter().text(pos2(r.min.x + 34.0, r.center().y), Align2::LEFT_CENTER, tr("Inspector"), semibold(11.5), t.text);
+    let name = if on { tr("Collapse inspector") } else { tr("Show inspector") };
+    let resp = ui.interact(r, egui::Id::unique("inspector_toggle"), Sense::click()).tip(name);
+    a11y::toggle(&resp, name, on);
+    let round = CornerRadius::same(12);
+    if alone {
+        ui.painter().rect(r, round, t.panel, Stroke::new(1.0, t.border), egui::StrokeKind::Inside);
+    }
+    crate::anim::wash(ui, &resp, r.shrink(if alone { 0.0 } else { 6.0 }), round, t.hover);
+    icon_at(ui, r.center(), Icon::Panels, t.icon);
     if resp.clicked() {
         app.run("view.rightSidebar", json!({}));
     }
@@ -180,10 +222,9 @@ fn zoom(app: &mut FigApp, ui: &mut Ui, t: &Tokens, r: Rect) {
     // The value is only spelled out while a screen reader reads the tree.
     let value = if a11y::active(&resp.ctx) { shown.clone() } else { String::new() };
     a11y::combo(&resp, tr("Zoom"), &value, a11y::menu_open(&resp));
-    plate(ui, t, r, &resp, false);
-    ui.painter().text(pos2(r.min.x + 12.0, r.center().y), Align2::LEFT_CENTER, shown, regular(11.5), t.text);
-    let chevron = Rect::from_center_size(pos2(r.max.x - 13.0, r.center().y), Vec2::splat(12.0));
-    icons::paint(ui.painter(), chevron, Icon::Chevron, t.icon_secondary);
+    crate::anim::wash(ui, &resp, r, CornerRadius::same(12), t.hover);
+    ui.painter().text(pos2(r.min.x + 9.0, r.center().y), Align2::LEFT_CENTER, shown, regular(13.0), t.text);
+    icon_at(ui, pos2(r.max.x - 16.0, r.center().y), Icon::Chevron, t.icon_secondary);
     menu_popup(&resp).width(200.0).show(|ui| zoom_menu(app, ui));
 }
 
@@ -234,18 +275,16 @@ fn present_keys() -> String {
 
 /// Play presents; its chevron opens the play menu (present, or preview in a pane).
 fn preview(app: &mut FigApp, ui: &mut Ui, t: &Tokens, r: Rect) {
-    let split = r.max.x - 18.0;
+    let split = r.min.x + 30.0;
     let play = Rect::from_min_max(r.min, pos2(split, r.max.y));
     let keys = present_keys();
     let presp = click(ui, "play", play).tip(format!("{}  {keys}", tr("Present")));
     a11y::button(&presp, tr("Present"));
     let mresp = click(ui, "play_menu", Rect::from_min_max(pos2(split, r.min.y), r.max)).tip(tr("Present or preview"));
     a11y::menu_button(&mresp, tr("Present or preview"), a11y::menu_open(&mresp));
-    let round = CornerRadius::same((ACTION / 2.0) as u8);
-    crate::anim::wash_on(ui, &mresp, presp.hovered(), r, round, t.hover);
-    ui.painter().rect_stroke(r, round, Stroke::new(1.0, t.edge), StrokeKind::Inside);
-    icons::paint(ui.painter(), Rect::from_center_size(pos2(play.center().x + 2.0, play.center().y), Vec2::splat(18.0)), Icon::Play, t.icon);
-    icons::paint(ui.painter(), Rect::from_center_size(pos2(split + 6.0, r.center().y), Vec2::splat(12.0)), Icon::Chevron, t.icon_secondary);
+    crate::anim::wash_on(ui, &mresp, presp.hovered(), r, CornerRadius::same(12), t.hover);
+    icon_at(ui, pos2(r.min.x + 20.0, r.center().y), Icon::Play, t.icon);
+    icon_at(ui, pos2(r.min.x + 38.0, r.center().y), Icon::Chevron, t.icon_secondary);
     if presp.clicked() {
         app.run("proto.present", json!({}));
     }
@@ -268,36 +307,58 @@ fn preview_item(app: &mut FigApp, ui: &mut Ui) {
 
 /// What did not fit, as a menu.
 fn more(app: &mut FigApp, ui: &mut Ui, t: &Tokens, r: Rect, dropped: &[Action]) {
-    let resp = click(ui, "topbar_more", r).tip(tr("More"));
-    a11y::menu_button(&resp, tr("More"), a11y::menu_open(&resp));
-    crate::anim::wash(ui, &resp, r, CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
-    icons::paint(ui.painter(), Rect::from_center_size(r.center(), Vec2::splat(ICON)), Icon::Dots, t.icon);
+    let has = |a: Action| dropped.contains(&a);
+    let unread = if has(Action::Bell) { app.ui.notices.unread() } else { 0 };
+    let mut name = tr("More actions").to_owned();
+    if unread > 0 {
+        name = format!("{name} · {}", trf("Notifications, {n} unread", &[("n", &unread)]));
+    }
+    let resp = click(ui, "topbar_more", r).tip(name.as_str());
+    a11y::menu_button(&resp, &name, a11y::menu_open(&resp));
+    crate::anim::wash(ui, &resp, r, CornerRadius::same(12), t.hover);
+    icon_at(ui, r.center(), Icon::Dots, t.icon);
+    if unread > 0 {
+        ui.painter().circle(r.center() + vec2(8.0, -7.0), 3.5, t.accent_text, Stroke::new(1.5, t.canvas));
+    }
     menu_popup(&resp).width(220.0).show(|ui| {
-        let has = |a: Action| dropped.contains(&a);
-        if has(Action::Inspector) && menu_check(ui, app.inspector_shown(), tr("Inspector"), "") {
-            app.run("view.rightSidebar", json!({}));
+        if has(Action::Export) && menu_item(ui, tr("Export"), crate::shortcuts::shortcut("file.export").unwrap_or("")) {
+            crate::menus::invoke(app, "file.export");
+            ui.close();
+        }
+        if has(Action::Presence) {
+            crate::live::people_rows(app, ui);
+        }
+        if has(Action::Bell) {
+            let label = if unread == 0 { tr("Notifications").to_owned() } else { trf("Notifications, {n} unread", &[("n", &unread)]) };
+            if menu_item(ui, &label, "") {
+                app.ui.notices.set_open(true);
+                ui.close();
+            }
+        }
+        if has(Action::Theme) && menu_item(ui, tr("Toggle light/dark theme"), "") {
+            toggle_theme(app);
             ui.close();
         }
         if has(Action::Preview) {
+            ui.separator();
             if menu_item(ui, tr("Present"), &present_keys()) {
                 app.run("proto.present", json!({}));
                 ui.close();
             }
             preview_item(app, ui);
         }
-        if has(Action::Export) && menu_item(ui, tr("Export"), crate::shortcuts::shortcut("file.export").unwrap_or("")) {
-            crate::menus::invoke(app, "file.export");
-            ui.close();
-        }
-        if has(Action::Theme) && menu_item(ui, tr("Toggle light/dark theme"), "") {
-            toggle_theme(app);
-            ui.close();
-        }
         if has(Action::Zoom) {
             ui.separator();
             zoom_menu(app, ui);
         }
     });
+    // Without the bell on the bar its list hangs from here.
+    if has(Action::Bell) {
+        if app.ui.notices.is_open() {
+            a11y::popup(&mut app.ui.nav, resp.id, crate::notices::list_id());
+        }
+        crate::notices::list(app, ui.ctx(), t, r);
+    }
 }
 
 #[cfg(test)]
@@ -306,20 +367,26 @@ mod tests {
 
     fn all() -> Vec<(Action, f32)> {
         use Action::*;
-        vec![(Inspector, 100.0), (Zoom, 64.0), (Preview, 48.0), (Export, 70.0), (Share, 60.0), (Bell, 32.0), (Theme, 32.0)]
+        vec![(Zoom, 76.0), (Preview, 56.0), (Export, 92.0), (Share, 64.0), (Presence, 104.0), (Bell, 44.0), (Theme, 44.0)]
     }
 
     #[test]
-    fn actions_leave_for_more_by_priority_and_share_and_the_bell_stay() {
+    fn actions_leave_for_more_by_priority_and_share_stays() {
         let wide = fit(all(), 1000.0);
         assert_eq!((wide.shown.len(), wide.more.len()), (7, 0));
+        // The design's widths: two lines between the three groups.
+        assert_eq!(wide.width(), 480.0 + 4.0 * GAP + 2.0 * (2.0 * GROUP_GAP + 1.0));
         let narrow = fit(all(), 0.0);
         assert_eq!(narrow.more, DROPS);
         let shown: Vec<Action> = narrow.shown.iter().map(|(a, _)| *a).collect();
-        assert_eq!(shown, [Action::Share, Action::Bell, Action::More]);
+        assert_eq!(shown, [Action::Share, Action::More]);
+        // The compact bar of the design: zoom, preview, share and the rest in More.
+        let compact = fit(all(), 270.0);
+        let shown: Vec<Action> = compact.shown.iter().map(|(a, _)| *a).collect();
+        assert_eq!(shown, [Action::Zoom, Action::Preview, Action::Share, Action::More]);
         // Every width shows each action once, on the bar or in More, and keeps to its room where
         // it can.
-        for room in (150..600).step_by(10) {
+        for room in (100..700).step_by(10) {
             let p = fit(all(), room as f32);
             let on_bar = p.shown.iter().filter(|(a, _)| *a != Action::More).count();
             assert_eq!(on_bar + p.more.len(), 7, "{room}");

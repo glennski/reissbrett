@@ -28,6 +28,11 @@ pub(super) fn avatar(ui: &mut Ui, c: Pos2, r: f32, name: &str) {
     ui.painter().circle_stroke(c, r + 2.5, Stroke::new(2.0, AGENT));
 }
 
+/// The agent's row among the participants in the top bar's "More actions" menu.
+pub(super) fn row(ui: &mut Ui, name: &str) {
+    crate::right::menu_item_with(ui, name, "", 22.0, |p, r, _| super::avatar(p, pos2(r.max.x - 15.0, r.center().y), 8.0, name, AGENT));
+}
+
 /// Its layers on the page in front outlined in its colour, its name over them.
 pub fn draw(app: &FigApp, painter: &egui::Painter, ctx: &egui::Context) {
     // Not while the canvas holds the agent's change back (it would show it before the cursor came).

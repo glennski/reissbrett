@@ -22,7 +22,7 @@ pub struct Input {
     /// A narrow window: one side panel at a time, over the whole width less the button strip.
     pub narrow: bool,
     /// The rail takes a column of its own (it doesn't while hidden or when it hides itself).
-    pub rail: bool,
+    pub rail: Option<f32>,
     /// The widths asked for the open side panels; `None`: closed.
     pub left: Option<f32>,
     pub right: Option<f32>,
@@ -64,7 +64,7 @@ pub fn solve(input: &Input) -> Layout {
         return Layout { rail: None, left: None, right: None, dock: None, canvas: area };
     }
     let mut rest = area;
-    let rail = input.rail.then(|| take(&mut rest, crate::layers::RAIL_WIDTH, true, mirrored));
+    let rail = input.rail.map(|width| take(&mut rest, width, true, mirrored));
     let (left_width, right_width) = if narrow {
         let w = (rest.width() - MOBILE_STRIP).max(0.0);
         (input.left.map_or(0.0, |_| w), input.right.map_or(0.0, |_| w))
@@ -95,7 +95,7 @@ mod tests {
             mirrored: false,
             hidden: false,
             narrow: false,
-            rail: true,
+            rail: Some(RAIL_WIDTH),
             left: Some(240.0),
             right: Some(272.0),
             dock: false,
@@ -124,7 +124,7 @@ mod tests {
                 for left in [None, Some(240.0)] {
                     for right in [None, Some(272.0)] {
                         for dock in [false, true] {
-                            let input = Input { mirrored, rail, left, right, dock, ..window(1440.0, 900.0) };
+                            let input = Input { mirrored, rail: rail.then_some(RAIL_WIDTH), left, right, dock, ..window(1440.0, 900.0) };
                             let l = solve(&input);
                             let why = format!("mirrored {mirrored} rail {rail} left {left:?} right {right:?} dock {dock}");
                             assert_apart(&l, &why);

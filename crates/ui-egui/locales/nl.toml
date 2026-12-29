@@ -9,6 +9,10 @@ name = "Nederlands"
 status = "draft — needs native review"
 
 [ui]
+"Collapse inspector" = "Inspector inklappen"
+"Show inspector" = "Inspector tonen"
+"More actions" = "Meer acties"
+"Active participants" = "Actieve deelnemers"
 
 "% of all commits" = "% van alle commits"
 "(no longer published)" = "(niet langer gepubliceerd)"

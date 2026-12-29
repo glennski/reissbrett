@@ -5,12 +5,12 @@
 pub(crate) mod layout;
 pub(crate) mod panel;
 
-use egui::{Id, Rect, Ui, accesskit::Role, pos2};
+use egui::{Id, Rect, Ui, Vec2, accesskit::Role, pos2};
 
 use crate::motion::{self, Timing};
 use crate::state::{MOBILE_STRIP, MobilePanel};
 use crate::theme::{self, Tokens};
-use crate::{FigApp, RightTab, a11y, canvas, i18n, layers, motion_panel, toolbar};
+use crate::{FigApp, RightTab, a11y, canvas, i18n, layers, motion_panel, toolbar, topbar};
 
 /// What of the interface shows this frame.
 #[derive(Clone, Copy, Debug)]
@@ -69,27 +69,25 @@ pub(crate) fn show(app: &mut FigApp, ui: &mut Ui, v: Visible) -> bool {
         mirrored,
         hidden,
         narrow,
-        rail: rail_shown && !auto_hide,
+        rail: (rail_shown && !auto_hide).then(|| layers::rail_width(app, &ctx)),
         left,
         right,
         dock: motion_panel::wanted(app, !hidden && !minimized && mobile.is_none()),
     });
 
-    // The page's own background under the whole window below the top bar, and the canvas's image
-    // over it: the floating rail and panes hover over one continuous canvas.
+    // The page's own background under the whole window below the top bar: the floating rail and
+    // panes hover over one canvas. The gaps between them hold no copy of what it shows, which is
+    // blurred only inside their glass (RSB-82).
     let page = canvas::page_background(app, &ctx, &t);
     if !hidden {
         ui.painter().rect_filled(area, 0.0, page);
-        canvas::paint_backdrop(app, ui.painter(), area);
     }
     // For the surfaces drawn before the canvas: what it showed last.
     canvas::publish_frost(app, &ctx);
-    let under = panel::Under { page, image: canvas::backdrop(app, ctx.pixels_per_point()) };
-    let mut rail_card = None;
+    let under = panel::Under { page };
     if let Some(rect) = at.rail {
         let mut col = panel::column(ui, "left_rail", rect);
         a11y::region(&mut app.ui.nav, &col, a11y::Region::Layers, Role::Navigation, i18n::tr("Sidebar"));
-        rail_card = Some(layers::rail_card(app, rect));
         layers::rail(app, &mut col);
     }
     // How far each pane is in coming, asked every frame so that opening one moves it.
@@ -118,14 +116,19 @@ pub(crate) fn show(app: &mut FigApp, ui: &mut Ui, v: Visible) -> bool {
     motion_panel::show(app, ui, at.dock, under, dock_there);
     canvas_area(app, ui, at.canvas, !hidden && mobile.is_none());
 
-    // The floating panes' shadow and outline over the canvas (the design's `UI/edge`).
+    // The floating panes' outlines over the canvas (the design's `UI/edge`).
     if !hidden {
-        panel::lift(ui, &panes, area, &t);
-        // With no panel beside it, the canvas starts right of the rail: its shadow goes over it too.
-        if let (Some(card), None) = (rail_card, at.left) {
-            let shadow = ui.painter().with_clip_rect(at.canvas.intersect(card.expand(40.0)));
-            theme::float_shadow(&shadow, card, theme::RADIUS_PANEL, &t);
-        }
+        panel::lift(ui, &panes, &t);
+    }
+    // With the inspector closed its toggle stays where it was in the header, on a surface of its
+    // own at the canvas's edge (a narrow window has it in its strip).
+    if !hidden && !narrow && !right_open {
+        // It stays clear of the rulers: the top one, and in a mirrored window the left one too.
+        let ruler = if app.session.ds().is_ok_and(|d| d.view.rulers) { canvas::RULER } else { 0.0 };
+        let x = if mirrored { at.canvas.min.x + ruler + TOGGLE_INSET } else { at.canvas.max.x - TOGGLE_INSET - topbar::ACTION };
+        // The header's row is 40 pt high at the top of the inset surface.
+        let y = at.canvas.min.y + ruler + theme::WORKSPACE_INSET + 20.0 - topbar::ACTION / 2.0;
+        topbar::inspector_toggle(app, ui, Rect::from_min_size(pos2(x, y), Vec2::splat(topbar::ACTION)), true);
     }
     // The window is used up, as far as egui's own pointer bookkeeping goes.
     ui.advance_cursor_after_rect(area);
@@ -134,7 +137,7 @@ pub(crate) fn show(app: &mut FigApp, ui: &mut Ui, v: Visible) -> bool {
     if narrow {
         // In the strip beside the open panel; with none open, on the Design panel's side.
         let at_right = (mobile == Some(MobilePanel::Left)) != mirrored;
-        let x = if at_right { ctx.content_rect().max.x - MOBILE_STRIP + 4.0 } else { ctx.content_rect().min.x + 4.0 };
+        let x = if at_right { ctx.content_rect().max.x - MOBILE_STRIP + 2.0 } else { ctx.content_rect().min.x + 2.0 };
         app.mobile_buttons(&ctx, pos2(x, rows.min + 8.0));
     } else {
         if minimized {
@@ -156,6 +159,9 @@ pub(crate) fn show(app: &mut FigApp, ui: &mut Ui, v: Visible) -> bool {
     }
     left_open
 }
+
+/// The closed inspector's toggle is this far from the window's edge.
+const TOGGLE_INSET: f32 = 14.0;
 
 /// The canvas in what the layout left free, with the floating toolbar over it.
 fn canvas_area(app: &mut FigApp, ui: &mut Ui, rect: Rect, with_toolbar: bool) {

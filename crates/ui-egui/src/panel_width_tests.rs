@@ -190,14 +190,14 @@ fn the_widths_come_back_with_the_preferences() {
     u.frame(vec![]);
     assert_eq!(widths(&u), (360.0, 300.0));
     let (left, right) = edges(&u);
-    assert_eq!(right - left, 1440.0 - layers::RAIL_WIDTH - 360.0 - 300.0, "the canvas between them, with no gutter");
+    assert_eq!(right - left, 1440.0 - layers::RAIL_WIDTH_EN - 360.0 - 300.0, "the canvas between them, with no gutter");
     // Widths from a damaged file are brought within the limits when drawn.
     let mut s = Session::new();
     s.prefs.panel_widths = (-5.0, f32::NAN);
     let mut u = Ui::new(s);
     u.frame(vec![]);
     let (left, right) = edges(&u);
-    assert_eq!((left, 1440.0 - right), (layers::RAIL_WIDTH + *LEFT_PANEL.start(), RIGHT_DEFAULT));
+    assert_eq!((left, 1440.0 - right), (layers::RAIL_WIDTH_EN + *LEFT_PANEL.start(), RIGHT_DEFAULT));
     // Widths saved under the old limits (left 200 to 480, right up to 480) or over the new ones
     // are clamped when loaded, not rejected.
     for (stored, want) in
@@ -229,7 +229,7 @@ fn minimize_ui_hides_the_panels_and_keeps_their_widths() {
     // The left sidebar alone: its edge goes with it, the right panel stays.
     u.app.run("view.leftSidebar", json!({}));
     u.frame(vec![]);
-    assert_eq!(edges(&u), (layers::RAIL_WIDTH, shown.1));
+    assert_eq!(edges(&u), (layers::RAIL_WIDTH_EN, shown.1));
 }
 
 /// The middle of the accessible control with `role` and `label`, if one shows.
@@ -300,7 +300,7 @@ fn the_smallest_window_keeps_its_canvas_whatever_the_widths() {
         }
         let canvas = app.canvas.rect;
         // 800 pt has no room for the canvas's full 480 beside the rail: both panels go to their least.
-        let room = 800.0 - layers::RAIL_WIDTH - LEFT_PANEL.start() - RIGHT_PANEL.start();
+        let room = 800.0 - layers::RAIL_WIDTH_EN - LEFT_PANEL.start() - RIGHT_PANEL.start();
         assert!(canvas.width() >= room.min(CANVAS_MIN), "{asked:?}: the canvas is {} wide", canvas.width());
         assert!(screen.contains_rect(canvas), "{asked:?}: the canvas {canvas:?} is in the window");
         assert!(canvas.height() > 300.0, "{asked:?}: and has its height");

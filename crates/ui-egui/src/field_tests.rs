@@ -1598,7 +1598,8 @@ fn page_background_colour_and_opacity_fit_a_resized_sidebar() {
         assert!(hex.left() >= u.app.canvas.rect.right(), "the colour stays in the sidebar");
         assert!(hex.right() < alpha.left(), "the colour and opacity never overlap");
         // Half a point permits device-pixel rounding, not an arbitrary gap from the panel edge.
-        assert!((alpha.right() - (panel.right() - crate::widgets::PAD_RIGHT)).abs() <= 0.5, "opacity stays at the right edge");
+        // Its pill sits 2 pt inside the field's (RSB-81).
+        assert!((alpha.right() - (panel.right() - crate::widgets::PAD_RIGHT - 2.0)).abs() <= 0.5, "opacity stays at the right edge");
         assert!((hex.center().y - alpha.center().y).abs() <= 0.5, "both fields stay on the same row");
         let (text, clip) = out.shapes.iter().find_map(|s| hex_text(&s.shape).map(|text| (text, s.clip_rect))).expect("the HEX text");
         assert!(!text.galley.elided, "the whole HEX value fits at {width} pt");

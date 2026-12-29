@@ -14,6 +14,10 @@ name = "العربية"
 status = "draft — needs native review"
 
 [ui]
+"Collapse inspector" = "طي المفتش"
+"Show inspector" = "إظهار المفتش"
+"More actions" = "مزيد من الإجراءات"
+"Active participants" = "المشاركون النشطون"
 "% of all commits" = "% من إجمالي الإيداعات"
 "(no longer published)" = "(لم يعد منشورًا)"
 "({n} warnings: some entries were skipped)" = { other = "(عدد التحذيرات: {n}؛ تم تخطي بعض الإدخالات)" }

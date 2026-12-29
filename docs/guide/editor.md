@@ -8,10 +8,10 @@ The canvas fills the window. Everything else floats over it:
 
 | Part | Where | What it holds |
 |---|---|---|
-| Top bar | top | Home, the file tabs, and on the right the Inspector toggle, zoom, preview and present, export, share, people in the session, notifications and theme |
+| Top bar | top | Home and the file tabs, and at its end zoom, preview and present, export, share, people in the session, notifications and theme |
 | Rail | left edge | the main menu, and the switch between the left panels |
 | Left panel | left | **File** (pages and layers), **Assets**, **Icons**, **Agent** (desktop), **Context**, and **Plugins** while a plugin's panel is docked. **Variables** on the rail opens a window |
-| Inspector | right | **Design** and **Prototype** tabs, or the **Inspect** view in Developer Mode |
+| Inspector | right | **Design** and **Prototype** tabs, or the **Inspect** view in Developer Mode; the button at the end of the tab row closes it |
 | Toolbar | bottom centre | tools, Actions and the mode switch |
 | Motion timeline | bottom | when opened ([motion](prototype-and-handoff.md#motion)) |
 
@@ -28,7 +28,7 @@ variables, fonts, missing fonts, keyboard shortcuts, the import report and plugi
 |---|---|---|
 | Show or hide the whole interface | View ▸ Panels ▸ Show/Hide UI | ⌘\ / Ctrl+\ |
 | Minimize the panels | | ⇧⌘\ / Ctrl+Shift+\ |
-| Close the right panel | **Inspector** in the top bar, or View ▸ Panels ▸ Show/Hide right sidebar | |
+| Close or open the right panel | **Collapse inspector** in its tab row, **Show inspector** at the canvas edge, or View ▸ Panels ▸ Show/Hide right sidebar | |
 | Move the keyboard between toolbar, layers, canvas, properties and top bar | | F6, Shift+F6 |
 | Find any command | **Actions** | ⌘K / Ctrl+K |
 

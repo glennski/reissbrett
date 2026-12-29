@@ -71,8 +71,15 @@ const RAIL_CARD: f32 = 56.0;
 const RAIL_HEAD: f32 = 72.0;
 /// The room under the last item, so its label clears the card's rounded corners.
 const RAIL_FOOT: f32 = 12.0;
-/// The rail's column: the floating card and the space on each side of it.
+/// The rail's column, the floating card and the space on each side of it, at its narrowest.
 pub const RAIL_WIDTH: f32 = RAIL_CARD + 2.0 * crate::theme::WORKSPACE_INSET;
+/// The column with English labels, where "Variables" widens it (RSB-75).
+#[cfg(test)]
+pub const RAIL_WIDTH_EN: f32 = RAIL_WIDTH + 8.0;
+/// The room left of the widest label and right of it.
+const RAIL_PAD: f32 = 8.0;
+/// The widest the card grows for a long label; past that the label is cut.
+const RAIL_CARD_MAX: f32 = 112.0;
 /// Size of the rail's tab icons: 20 pt, which `icons::paint` draws at 20 pt at 100 % and 200 %
 /// display scale.
 const RAIL_ICON: f32 = 20.0;
@@ -160,6 +167,20 @@ fn rail_items(app: &FigApp) -> Vec<(Icon, &'static str, Option<LeftTab>)> {
     items
 }
 
+/// The card for a widest label `widest` wide in a window `window` wide: the label and its
+/// padding, at least the design's width, at most a fifth of the window.
+fn card_width(widest: f32, window: f32) -> f32 {
+    (widest + 2.0 * RAIL_PAD).ceil().min(RAIL_CARD_MAX).min(window * 0.2).max(RAIL_CARD)
+}
+
+/// The rail's column, as wide as the widest label it shows needs in the language and scale on
+/// screen (RSB-75).
+pub(crate) fn rail_width(app: &FigApp, ctx: &egui::Context) -> f32 {
+    let measure = |label: &str| ctx.fonts_mut(|f| f.layout_no_wrap(label.to_owned(), regular(11.0), Color32::PLACEHOLDER).size().x);
+    let widest = rail_items(app).into_iter().map(|(_, label, _)| measure(label)).fold(0.0, f32::max);
+    card_width(widest, ctx.content_rect().width()) + 2.0 * crate::theme::WORKSPACE_INSET
+}
+
 /// The rail's floating card in its `column`: inset from the window's edge and as high as what it
 /// holds (never past the column).
 pub(crate) fn rail_card(app: &FigApp, column: Rect) -> Rect {
@@ -167,7 +188,8 @@ pub(crate) fn rail_card(app: &FigApp, column: Rect) -> Rect {
     let height = RAIL_HEAD + RAIL_ITEM * rail_items(app).len() as f32 + RAIL_FOOT;
     let top = column.min.y + inset;
     let height = height.min((column.max.y - inset - top).max(0.0));
-    Rect::from_min_size(pos2(column.center().x - RAIL_CARD / 2.0, top), vec2(RAIL_CARD, height))
+    let width = (column.width() - 2.0 * inset).max(RAIL_CARD);
+    Rect::from_min_size(pos2(column.center().x - width / 2.0, top), vec2(width, height))
 }
 
 /// The slim icon rail at the far left, a floating card: main menu, File, Assets, Variables. Returns
@@ -176,8 +198,6 @@ pub fn rail(app: &mut FigApp, ui: &mut Ui) -> bool {
     let t = Tokens::get(ui.ctx());
     let card = rail_card(app, ui.max_rect());
     let radius = crate::theme::RADIUS_PANEL;
-    let around = ui.painter().with_clip_rect(card.expand(40.0));
-    crate::theme::float_shadow(&around, card, radius, &t);
     ui.painter().add(crate::surface::fill(ui.ctx(), card, radius, crate::surface::Material::Panel));
     crate::theme::float_outline(ui.painter(), card, radius, &t);
     // What the card holds is centred in it and stays in it.
@@ -223,7 +243,7 @@ pub fn rail(app: &mut FigApp, ui: &mut Ui) -> bool {
             if t.dark { t.rail_hover } else { t.rail_hover.gamma_multiply(0.55) },
         );
         icons::paint(ui.painter(), Rect::from_center_size(ir.center(), Vec2::splat(RAIL_ICON)), icon, if active { t.accent_text } else { t.icon });
-        let shown = crate::widgets::elide_font(ui, label, (r.width() - 4.0).max(0.0), regular(11.0));
+        let shown = crate::widgets::elide_font(ui, label, (r.width() - 2.0 * RAIL_PAD).max(0.0), regular(11.0));
         ui.painter().text(pos2(r.center().x, y + 56.5), Align2::CENTER_CENTER, shown, regular(11.0), if active { t.text } else { t.text_secondary });
         if resp.clicked() {
             match tab {
@@ -1980,5 +2000,19 @@ fn layers(app: &mut FigApp, ui: &mut Ui) {
     }
     if let Some((id, m)) = clicked {
         select_clicked(app, &rows, &sel, id, m);
+    }
+}
+
+#[cfg(test)]
+mod rail_tests {
+    use super::{RAIL_CARD, RAIL_CARD_MAX, card_width};
+
+    #[test]
+    fn the_rail_holds_its_widest_label_with_room_and_stays_within_the_window() {
+        assert_eq!(card_width(20.0, 1440.0), RAIL_CARD, "never narrower than the design");
+        assert_eq!(card_width(64.5, 1440.0), 81.0, "the label and 8 pt on each side");
+        assert_eq!(card_width(400.0, 1440.0), RAIL_CARD_MAX, "a very long label is cut");
+        assert_eq!(card_width(90.0, 400.0), 80.0, "a narrow window keeps most of itself");
+        assert_eq!(card_width(90.0, 200.0), RAIL_CARD);
     }
 }

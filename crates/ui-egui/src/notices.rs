@@ -41,7 +41,7 @@ pub(crate) fn bell_id() -> egui::Id {
 }
 
 /// The list's egui area.
-fn list_id() -> egui::Id {
+pub(crate) fn list_id() -> egui::Id {
     egui::Id::unique("notices")
 }
 
@@ -181,7 +181,8 @@ pub fn bell(app: &mut FigApp, ui: &mut Ui, t: &Tokens, center: egui::Pos2, size:
     let unread = app.ui.notices.unread();
     let tip = if unread == 0 { tr("Notifications").to_owned() } else { trf("Notifications, {n} unread", &[("n", &unread)]) };
     let resp = ui.interact(r, bell_id(), Sense::click()).on_hover_text(tip.as_str());
-    crate::anim::wash_on(ui, &resp, app.ui.notices.is_open(), r, egui::CornerRadius::same(crate::theme::RADIUS_CONTROL), t.hover);
+    // The design's 32 pt round plate inside the 44 pt target.
+    crate::anim::wash_on(ui, &resp, app.ui.notices.is_open(), r.shrink(6.0), egui::CornerRadius::same(16), t.hover);
     let glyph = Rect::from_center_size(r.center(), Vec2::splat(icon));
     icons::paint(ui.painter(), glyph, Icon::Bell, t.icon);
     if unread > 0 {
@@ -201,7 +202,7 @@ pub fn bell(app: &mut FigApp, ui: &mut Ui, t: &Tokens, center: egui::Pos2, size:
 }
 
 /// The open list under the bell at `anchor`.
-fn list(app: &mut FigApp, ctx: &egui::Context, t: &Tokens, anchor: Rect) {
+pub(crate) fn list(app: &mut FigApp, ctx: &egui::Context, t: &Tokens, anchor: Rect) {
     let Some(mut pop) = app.ui.notices.pop.take() else { return };
     let at = pos2((anchor.max.x - WIDTH).max(8.0), anchor.max.y + 4.0);
     let notices = &mut app.ui.notices;

@@ -11,6 +11,10 @@ name = "日本語"
 status = "draft — needs native review"
 
 [ui]
+"Collapse inspector" = "インスペクタを折りたたむ"
+"Show inspector" = "インスペクタを表示"
+"More actions" = "その他の操作"
+"Active participants" = "参加中のユーザー"
 "% of all commits" = "全コミット中の %"
 "(no longer published)" = "（公開終了）"
 "({n} warnings: some entries were skipped)" = { other = "（警告 {n} 件：一部の項目をスキップ）" }

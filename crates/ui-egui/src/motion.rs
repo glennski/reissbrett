@@ -318,6 +318,70 @@ impl Kind {
     }
 }
 
+/// How long a menu's surface takes to open from its anchor edge to its full height (RSB-79). Its
+/// rows follow ([`crate::anim::menu_row_in`]), so a menu's whole opening is longer than [`MAX_MS`].
+pub const MENU_REVEAL_MS: f32 = 220.0;
+/// How far past its rectangle a menu's shadow reaches.
+const MENU_SHADOW: f32 = 40.0;
+
+/// What a menu's rows need to know of its opening: the surface's rectangle and whether it opens
+/// upward, its anchor below it.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Opening {
+    pub rect: Rect,
+    pub upward: bool,
+    /// Opened from the keyboard.
+    pub instant: bool,
+}
+
+/// Whether a key is down or was pressed this pass: what the keyboard opens shows at once.
+pub(crate) fn by_key(ctx: &Context) -> bool {
+    ctx.input(|i| !i.keys_down.is_empty() || i.events.iter().any(|e| matches!(e, egui::Event::Key { pressed: true, .. })))
+}
+
+/// Draws the menu on `layer` with `show`, without egui's own fade when the keyboard opened it.
+pub(crate) fn unfaded_by_key<R>(ctx: &Context, layer: LayerId, show: impl FnOnce() -> R) -> R {
+    if !by_key(ctx) && !opening(ctx, layer).is_some_and(|o| o.instant) {
+        return show();
+    }
+    let time = ctx.global_style().animation_time;
+    ctx.global_style_mut(|s| s.animation_time = 0.0);
+    let out = show();
+    ctx.global_style_mut(|s| s.animation_time = time);
+    out
+}
+
+/// The opening of the menu on `layer`, once it has been drawn.
+pub(crate) fn opening(ctx: &Context, layer: LayerId) -> Option<Opening> {
+    let id = overlays_id(ctx);
+    let shown =
+        ctx.data_mut(|d| d.get_temp_mut_or_default::<Overlays>(id).shown.iter().find(|s| s.key == layer.id).map(|s| (s.rect, s.pivot, s.instant)));
+    shown.map(|(rect, pivot, instant)| Opening { rect, upward: opens_upward(rect, pivot), instant })
+}
+
+fn opens_upward(rect: Rect, pivot: Pivot) -> bool {
+    pivot.resolve(rect).y > rect.max.y - 1.0
+}
+
+/// Clips what `layer` painted to the part of its menu in `rect` that has opened `p` (0 to 1) of
+/// the way from its anchor edge. Text and icons keep their size: nothing is scaled.
+fn reveal(ctx: &Context, layer: LayerId, rect: Rect, upward: bool, p: f32) {
+    let height = rect.height() * p;
+    let mut open = rect.expand(MENU_SHADOW);
+    if upward {
+        open.min.y = rect.max.y - height;
+    } else {
+        open.max.y = rect.min.y + height;
+    }
+    ctx.graphics_mut(|g| {
+        let list = g.entry(layer);
+        let count = list.all_entries().len();
+        for i in 0..count {
+            list.mutate_shape(egui::layers::ShapeIdx(i), |s| s.clip_rect = s.clip_rect.intersect(open));
+        }
+    });
+}
+
 /// A thing as it was last drawn: enough to show it leaving after its code stopped drawing it.
 #[derive(Clone)]
 struct Shown {
@@ -330,6 +394,8 @@ struct Shown {
     kind: Kind,
     pivot: Pivot,
     opened: f64,
+    /// Opened from the keyboard: a menu then shows whole at once.
+    instant: bool,
     /// The pass it was last registered in.
     pass: u64,
     shapes: Arc<Vec<ClippedShape>>,
@@ -353,7 +419,7 @@ fn overlays_id(ctx: &Context) -> Id {
 
 /// Keeps `shown` for this pass and returns when it opened and the pivot it opened with, which it
 /// keeps wherever the pointer goes meanwhile.
-fn register(ctx: &Context, shown: Shown) -> (f64, Pivot) {
+fn register(ctx: &Context, shown: Shown) -> (f64, Pivot, bool) {
     // Before the lock below: it reads the context too.
     let id = overlays_id(ctx);
     ctx.data_mut(|d| {
@@ -361,12 +427,12 @@ fn register(ctx: &Context, shown: Shown) -> (f64, Pivot) {
         all.leaving.retain(|l| l.shown.key != shown.key);
         match all.shown.iter_mut().find(|s| s.key == shown.key) {
             Some(s) => {
-                let (opened, pivot) = (s.opened, s.pivot);
-                *s = Shown { opened, pivot, ..shown };
-                (opened, pivot)
+                let (opened, pivot, instant) = (s.opened, s.pivot, s.instant);
+                *s = Shown { opened, pivot, instant, ..shown };
+                (opened, pivot, instant)
             }
             None => {
-                let first = (shown.opened, shown.pivot);
+                let first = (shown.opened, shown.pivot, shown.instant);
                 all.shown.push(shown);
                 first
             }
@@ -398,8 +464,18 @@ pub fn overlay(ctx: &Context, layer: LayerId, rect: Rect, kind: Kind, pivot: Piv
     }
     let now = ctx.input(|i| i.time);
     let pass = ctx.cumulative_pass_nr();
-    let shown = Shown { key: layer.id, layer: Some(layer), order: layer.order, rect, kind, pivot, opened: now, pass, shapes };
-    let (opened, pivot) = register(ctx, shown);
+    let instant = by_key(ctx);
+    let shown = Shown { key: layer.id, layer: Some(layer), order: layer.order, rect, kind, pivot, opened: now, instant, pass, shapes };
+    let (opened, pivot, instant) = register(ctx, shown);
+    if kind == Kind::Menu {
+        let age = ((now - opened) * 1000.0) as f32 + FIRST_STEP as f32 * 1000.0;
+        if !instant && age < MENU_REVEAL_MS {
+            reveal(ctx, layer, rect, opens_upward(rect, pivot), crate::anim::ease_out(age / MENU_REVEAL_MS));
+            ctx.request_repaint();
+        }
+        ctx.set_transform_layer(layer, TSTransform::IDENTITY);
+        return;
+    }
     let timing = kind.timing();
     let t = Transition { from: 0.0, to: 1.0, start: opened - FIRST_STEP, ms: timing.in_ms, easing: timing.enter };
     let (_, transform) = kind.tracks().sample(t.value(now), rect, pivot);
@@ -438,7 +514,7 @@ pub fn keep(ctx: &Context, key: Id, layer: LayerId, first: usize, rect: Rect, ki
     }
     let shapes = Arc::new(painted(ctx, layer, first));
     let (now, pass) = (ctx.input(|i| i.time), ctx.cumulative_pass_nr());
-    register(ctx, Shown { key, layer: None, order: Order::Middle, rect, kind, pivot, opened: now, pass, shapes });
+    register(ctx, Shown { key, layer: None, order: Order::Middle, rect, kind, pivot, opened: now, instant: false, pass, shapes });
 }
 
 /// Once per pass of each window, after everything drew: tooltips get their motion, and whatever no
@@ -641,11 +717,15 @@ mod tests {
     }
 
     fn popup(ctx: &Context) {
+        popup_of(ctx, Kind::Dialog);
+    }
+
+    fn popup_of(ctx: &Context, kind: Kind) {
         let area = egui::Area::new(Id::unique("popup")).order(Order::Foreground).fixed_pos(pos2(50.0, 50.0)).fade_in(false).show(ctx, |ui| {
             let (rect, _) = ui.allocate_exact_size(vec2(100.0, 60.0), egui::Sense::click());
             ui.painter().rect_filled(rect, 0.0, egui::Color32::from_rgb(1, 2, 3));
         });
-        overlay(ctx, area.response.layer_id, area.response.rect, Kind::Menu, Pivot::Norm(0.0, 0.0));
+        overlay(ctx, area.response.layer_id, area.response.rect, kind, Pivot::Norm(0.0, 0.0));
     }
 
     #[test]
@@ -675,6 +755,32 @@ mod tests {
         assert!(!out.viewport_output.values().any(|o| o.repaint_delay.is_zero()));
     }
 
+    #[test]
+    fn a_menu_opens_from_its_anchor_edge_without_scaling() {
+        let ctx = settled();
+        enable(&ctx);
+        let layer = LayerId::new(Order::Foreground, Id::unique("popup"));
+        // How much of the popup's 60 pt the frame leaves unclipped.
+        let shown = |t: f64, events: Vec<egui::Event>| {
+            let out = pass(&ctx, t, events, |ctx| {
+                popup_of(ctx, Kind::Menu);
+                end_pass(ctx);
+            });
+            assert!(ctx.layer_transform_to_global(layer).is_none(), "nothing is scaled");
+            let c = out.shapes.iter().find(|c| matches!(&c.shape, egui::Shape::Rect(r) if r.rect.width() == 100.0))?;
+            Some(c.clip_rect.intersect(c.shape.visual_bounding_rect()))
+        };
+        // egui sizes a new area in a pass that paints nothing.
+        shown(1.0, vec![]);
+        let first = shown(1.016, vec![]).expect("painted");
+        assert_eq!(first.min.y, 50.0, "the anchor edge stays");
+        assert!(first.height() < 60.0, "{first:?}");
+        for k in 1..20 {
+            shown(1.016 + f64::from(k) * 0.016, vec![]);
+        }
+        assert_eq!(shown(1.4, vec![]).expect("painted").height(), 60.0);
+    }
+
     /// The whole editor in a hosted window: a menu and a side panel come, rest and leave, and the
     /// window goes quiet; with reduced motion nothing does any of it.
     #[test]
@@ -691,7 +797,9 @@ mod tests {
             h.app.ui.context_menu = Some((pos2(700.0, 300.0), vec![rect]));
             h.frame(vec![]);
             h.frame(vec![]);
-            assert_eq!(h.ctx.layer_transform_to_global(menu).is_some(), !reduce, "reduce {reduce}: it grows in");
+            let cut = h.ctx.graphics(|g| g.get(menu).is_none());
+            assert!(!cut, "the menu is drawn");
+            assert_eq!(opening(&h.ctx, menu).is_some(), !reduce, "reduce {reduce}: it opens from its edge");
             for _ in 0..20 {
                 h.frame(vec![]);
             }

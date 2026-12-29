@@ -9,6 +9,10 @@ name = "Tiếng Việt"
 status = "draft — needs native review"
 
 [ui]
+"Collapse inspector" = "Thu gọn bảng kiểm tra"
+"Show inspector" = "Hiện bảng kiểm tra"
+"More actions" = "Thao tác khác"
+"Active participants" = "Người đang tham gia"
 "% of all commits" = "% tổng số commit"
 "(no longer published)" = "(không còn được xuất bản)"
 "({n} warnings: some entries were skipped)" = { other = "({n} cảnh báo: một số mục đã bị bỏ qua)" }

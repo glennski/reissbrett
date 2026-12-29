@@ -55,11 +55,10 @@ pub(crate) fn column(ui: &mut Ui, id: &str, rect: Rect) -> Ui {
     child
 }
 
-/// What lies around a surface: the colour and the image its rounded corners show.
+/// What lies around a surface: the colour its rounded corners show.
 #[derive(Clone, Copy)]
 pub(crate) struct Under {
     pub page: egui::Color32,
-    pub image: Option<(egui::TextureId, Rect)>,
 }
 
 /// Where a pane is in coming or going: `presence` 0 to 1 (see [`motion::presence`]), from and
@@ -70,10 +69,9 @@ pub(crate) struct Coming {
     pub edge: Pivot,
 }
 
-/// A pane: `add` on the panel surface that `margin` leaves of `rect`. The surface's shadow is
-/// painted first and its corners are cut after the contents, which egui can only clip square. It
-/// slides and fades in as `coming` says, and is shown leaving once it isn't drawn. Returns the
-/// surface.
+/// A pane: `add` on the panel surface that `margin` leaves of `rect`. The surface's corners are cut
+/// after the contents, which egui can only clip square. It slides and fades in as `coming` says,
+/// and is shown leaving once it isn't drawn. Returns the surface.
 pub(crate) fn pane(
     app: &mut FigApp,
     ui: &mut Ui,
@@ -84,7 +82,6 @@ pub(crate) fn pane(
     coming: Coming,
     add: impl FnOnce(&mut FigApp, &mut Ui),
 ) -> Rect {
-    let t = Tokens::get(ui.ctx());
     let (opacity, travel) = Kind::Panel.tracks().sample(coming.presence, rect, coming.edge);
     let rect = travel.mul_rect(rect);
     let layer = ui.layer_id();
@@ -96,10 +93,9 @@ pub(crate) fn pane(
         .show(&mut col, |ui| {
             let surface = ui.max_rect();
             ui.expand_to_include_rect(surface);
-            theme::float_shadow(ui.painter(), surface, theme::RADIUS_PANEL, &t);
             ui.painter().add(surface::fill(ui.ctx(), surface, theme::RADIUS_PANEL, Material::Panel));
             add(app, ui);
-            theme::round_corners_over(ui.painter(), surface, f32::from(theme::RADIUS_PANEL), under.page, under.image, Some(&t));
+            theme::round_corners_over(ui.painter(), surface, f32::from(theme::RADIUS_PANEL), under.page, None, None);
             surface
         })
         .inner;
@@ -128,30 +124,22 @@ pub(crate) fn side(
         a11y::region(&mut app.ui.nav, ui, panel.region, Role::Pane, panel.label);
         (panel.body)(app, ui);
     });
-    Floating { surface, canvas_on_right, presence }
+    Floating { surface, presence }
 }
 
 /// A side panel drawn this frame, to be lifted over the canvas.
 #[derive(Clone, Copy)]
 pub(crate) struct Floating {
     surface: Rect,
-    canvas_on_right: bool,
     presence: f32,
 }
 
-/// The floating panes' shadow over the canvas, and their outline, once the canvas has drawn. The
-/// canvas starts at a surface's edge, so the shadow [`pane`] painted before it is covered on that
-/// side: it is painted again, over the canvas, in the strip it spreads into.
-pub(crate) fn lift(ui: &Ui, panes: &[Floating], area: Rect, t: &Tokens) {
-    const REACH: f32 = 40.0;
-    for &Floating { surface, canvas_on_right, presence } in panes {
+/// The floating panes' outlines, once the canvas has drawn: the canvas starts at a surface's edge
+/// and would cover that side of it. A calm line marks them, not a soft shadow (RSB-82).
+pub(crate) fn lift(ui: &Ui, panes: &[Floating], t: &Tokens) {
+    for &Floating { surface, presence } in panes {
         let mut painter = ui.painter().clone();
         painter.multiply_opacity(presence);
-        let (x0, x1) = if canvas_on_right { (surface.max.x, surface.max.x + REACH) } else { (surface.min.x - REACH, surface.min.x) };
-        // Down past the surface too, so the shadow follows the rounded corner instead of being cut
-        // off flat at the surface's bottom edge.
-        let strip = Rect::from_min_max(egui::pos2(x0, surface.min.y), egui::pos2(x1, surface.max.y + REACH)).intersect(area);
-        theme::float_shadow(&painter.with_clip_rect(strip), surface, theme::RADIUS_PANEL, t);
         theme::float_outline(&painter, surface, theme::RADIUS_PANEL, t);
     }
 }

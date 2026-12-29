@@ -9,6 +9,10 @@ name = "বাংলা"
 status = "draft — needs native review"
 
 [ui]
+"Collapse inspector" = "ইন্সপেক্টর গুটিয়ে নিন"
+"Show inspector" = "ইন্সপেক্টর দেখান"
+"More actions" = "আরও অ্যাকশন"
+"Active participants" = "সক্রিয় অংশগ্রহণকারী"
 "% of all commits" = "সমস্ত কমিটের শতাংশ"
 "(no longer published)" = "(প্রকাশিত নয়)"
 "({n} warnings: some entries were skipped)" = { one = "({n}টি সতর্কতা: কিছু এন্ট্রি বাদ দেওয়া হয়েছে)", other = "({n}টি সতর্কতা: কিছু এন্ট্রি বাদ দেওয়া হয়েছে)" }

@@ -10,7 +10,7 @@
 
 use std::f32::consts::{FRAC_PI_2, PI};
 
-use egui::{Color32, Context, CornerRadius, Id, Mesh, Painter, Pos2, Rect, Response, Shape, Stroke, StrokeKind, Ui, vec2};
+use egui::{Color32, Context, CornerRadius, Id, Mesh, Painter, Pos2, Rect, Response, Shape, Stroke, StrokeKind, Ui, Vec2, vec2};
 
 use crate::icons::{self, Icon};
 pub use crate::motion::reduced;
@@ -25,15 +25,16 @@ pub const EXIT_MS: f32 = motion::HOVER_MS;
 /// A dropdown's surface opening (also how long egui fades a popup or window in, see
 /// [`SURFACE_S`]).
 pub const SURFACE_MS: f32 = motion::MENU_IN_MS;
-/// One dropdown row fading in.
-pub const ROW_MS: f32 = 90.0;
-/// How much later each following dropdown row starts.
-pub const ROW_STAGGER_MS: f32 = 10.0;
-/// The most the stagger adds, however long the menu is: with [`ROW_MS`] the rows end with the
-/// menu's surface.
-pub const ROW_STAGGER_CAP_MS: f32 = 50.0;
-/// Where the first row starts after the menu opened.
-pub const ROW_DELAY_MS: f32 = 0.0;
+/// One dropdown row fading in (RSB-79).
+pub const ROW_MS: f32 = 120.0;
+/// How much later each following dropdown row starts, from the anchor edge.
+pub const ROW_STAGGER_MS: f32 = 32.0;
+/// The most the stagger adds, however long the menu is: the rows of a long menu share it.
+pub const ROW_STAGGER_CAP_MS: f32 = 160.0;
+/// Where the first row starts after the menu opened: once its surface is open.
+pub const ROW_DELAY_MS: f32 = motion::MENU_REVEAL_MS;
+/// How far a row moves as it fades in, in the direction the menu opens.
+const ROW_TRAVEL: f32 = 3.0;
 /// A chevron turning, a checkbox or radio confirming, a selection indicator moving.
 pub const TOGGLE_MS: f32 = motion::CHIP_MS;
 /// A section opening or closing.
@@ -337,36 +338,51 @@ struct Opened {
 /// A menu whose rows were last drawn this many passes ago or fewer is the same menu, still open.
 const SAME_MENU_PASSES: u64 = 2;
 
-/// When row `i` starts, in ms after the menu opened.
-pub fn row_delay_ms(i: usize) -> f32 {
-    ROW_DELAY_MS + (i as f32 * ROW_STAGGER_MS).min(ROW_STAGGER_CAP_MS)
+/// When row `i` of `n` (counted from the anchor edge) starts, in ms after the menu opened.
+pub fn row_delay_ms(i: usize, n: usize) -> f32 {
+    let steps = n.saturating_sub(1);
+    let spacing = if steps == 0 { 0.0 } else { ROW_STAGGER_MS.min(ROW_STAGGER_CAP_MS / steps as f32) };
+    ROW_DELAY_MS + i.min(steps) as f32 * spacing
 }
 
-/// How visible row `i` is `elapsed_ms` after its menu opened, 0 to 1.
-pub fn row_opacity(elapsed_ms: f32, i: usize) -> f32 {
-    ease_out((elapsed_ms - row_delay_ms(i)) / ROW_MS)
+/// How visible row `i` of `n` is `elapsed_ms` after its menu opened, 0 to 1.
+pub fn row_opacity(elapsed_ms: f32, i: usize, n: usize) -> f32 {
+    ease_out((elapsed_ms - row_delay_ms(i, n)) / ROW_MS)
 }
 
 /// The latest any row of any menu is fully shown, in ms after the menu opened.
 pub fn rows_end_ms() -> f32 {
-    row_delay_ms(usize::MAX) + ROW_MS
+    ROW_DELAY_MS + ROW_STAGGER_CAP_MS + ROW_MS
+}
+
+/// Where row `row` of a menu in `menu` stands, counted from the anchor edge, and how many rows
+/// the menu shows.
+fn row_place(menu: Rect, upward: bool, row: Rect) -> (usize, usize) {
+    let h = row.height().max(1.0);
+    let from = if upward { menu.max.y - row.max.y } else { row.min.y - menu.min.y };
+    let n = (menu.height() / h).floor().max(1.0) as usize;
+    ((from / h).floor().max(0.0) as usize, n)
+}
+
+/// A menu row on its way in: the opacity to put back with `ui.set_opacity` once the row is
+/// painted, and how far from its place to paint it meanwhile.
+#[derive(Clone, Copy, Debug)]
+pub struct RowIn {
+    pub opacity: f32,
+    pub offset: Vec2,
 }
 
 /// Fades the menu row at `row` (just allocated, with its response `resp`) in as the rows of an
-/// opening menu do: row `i` starts `20 + min(i * 12, 60)` ms after the menu opened and takes
-/// [`ROW_MS`], so the last one is done within [`rows_end_ms`] however long the menu is. The
-/// surface itself fades through egui's popup fade ([`SURFACE_S`]). A hovered or focused row is
-/// always fully shown, and so is every row of a menu the keyboard opened. Nothing happens under
-/// reduced motion. Returns the opacity the ui had: put it back with `ui.set_opacity` after the
-/// row is drawn. Only a menu opening starts it (not a scroll or a filter); the menu is told apart
-/// from one that closed and opened again by its rows missing from the passes in between.
-pub fn menu_row_in(ui: &mut Ui, row: Rect, resp: &Response) -> f32 {
-    let before = ui.opacity();
+/// opening menu do (RSB-79): from the anchor edge toward the other, once the surface is open,
+/// each [`ROW_MS`] long and moving [`ROW_TRAVEL`] points in the direction the menu opens, the
+/// last one done within [`rows_end_ms`] however long the menu is. A hovered or focused row is
+/// shown at once, and so is every row of a menu opened from the keyboard or with reduced motion.
+pub fn menu_row_in(ui: &mut Ui, row: Rect, resp: &Response) -> RowIn {
+    let mut out = RowIn { opacity: ui.opacity(), offset: Vec2::ZERO };
     let ctx = ui.ctx().clone();
-    if reduced(&ctx) || resp.hovered() || resp.has_focus() {
-        return before;
-    }
-    let (now, by_key) = ctx.input(|i| (i.time, !i.keys_down.is_empty()));
+    let now = ctx.input(|i| i.time);
+    let opening = crate::motion::opening(&ctx, ui.layer_id());
+    let by_key = crate::motion::by_key(&ctx) || opening.is_some_and(|o| o.instant);
     let pass = ctx.cumulative_pass_nr();
     let key = Id::unique(("anim-menu-opened", ui.layer_id()));
     let opened = match ctx.data(|d| d.get_temp::<Opened>(key)) {
@@ -375,19 +391,27 @@ pub fn menu_row_in(ui: &mut Ui, row: Rect, resp: &Response) -> f32 {
         _ => Opened { since: if by_key { now - 1.0 } else { now }, pass },
     };
     ctx.data_mut(|d| d.insert_temp(key, Opened { pass, ..opened }));
+    // Noted as open first: a menu of one hovered row must not count as new when the pointer leaves.
+    if reduced(&ctx) || by_key || resp.hovered() || resp.has_focus() {
+        return out;
+    }
     let elapsed = ((now - opened.since) * 1000.0) as f32;
     if elapsed >= rows_end_ms() {
-        return before;
+        return out;
     }
-    let index = ((row.min.y - ui.min_rect().min.y) / row.height().max(1.0)).round().max(0.0) as usize;
-    let shown = row_opacity(elapsed, index);
+    // Before the menu has been drawn once its rows are all still to come.
+    let upward = opening.is_some_and(|o| o.upward);
+    let (i, n) = opening.map_or((0, 1), |o| row_place(o.rect, o.upward, row));
+    let shown = row_opacity(elapsed, i, n);
     if shown < 1.0 {
         // Never quite 0: egui leaves what an invisible painter draws out of the frame, and a row
         // belongs to it from the start.
-        ui.set_opacity(before * shown.max(f32::EPSILON));
+        ui.set_opacity(out.opacity * shown.max(f32::EPSILON));
+        let toward = if upward { 1.0 } else { -1.0 };
+        out.offset = egui::vec2(0.0, toward * ROW_TRAVEL * (1.0 - shown));
         ctx.request_repaint();
     }
-    before
+    out
 }
 
 #[cfg(test)]
@@ -466,16 +490,28 @@ mod tests {
     }
 
     #[test]
-    fn a_long_menu_stays_inside_the_budget() {
-        assert!(rows_end_ms() <= BUDGET_MS, "{} ms", rows_end_ms());
-        for i in 1..100 {
-            assert!(row_delay_ms(i) >= row_delay_ms(i - 1), "rows start in order");
+    fn a_menu_opens_within_half_a_second_however_long_it_is() {
+        assert!(rows_end_ms() <= 500.0, "{} ms", rows_end_ms());
+        assert_eq!(row_delay_ms(0, 6), ROW_DELAY_MS, "the first row follows the surface");
+        assert_eq!(row_delay_ms(1, 6) - row_delay_ms(0, 6), ROW_STAGGER_MS);
+        for n in [1, 2, 6, 7, 40] {
+            for i in 1..n {
+                assert!(row_delay_ms(i, n) >= row_delay_ms(i - 1, n), "rows start in order");
+            }
+            assert!(row_delay_ms(n - 1, n) + ROW_MS <= rows_end_ms() + 0.01, "{n} rows");
+            assert!(row_opacity(0.0, 0, n) < 1e-3, "hidden while the surface opens");
+            assert!(row_opacity(rows_end_ms(), n - 1, n) > 0.999);
         }
-        // Row 0 is still hidden when the menu opens and every row is shown at the end.
-        assert!(row_opacity(0.0, 0) < 1e-3);
-        assert!(row_opacity(rows_end_ms(), 1000) > 0.999);
-        // A later row is never ahead of an earlier one.
-        assert!(row_opacity(60.0, 4) <= row_opacity(60.0, 0));
+    }
+
+    #[test]
+    fn rows_are_counted_from_the_anchor_edge() {
+        let menu = Rect::from_min_size(pos2(0.0, 100.0), egui::vec2(200.0, 6.0 * 28.0 + 16.0));
+        let row = |i: usize| Rect::from_min_size(pos2(8.0, 108.0 + 28.0 * i as f32), egui::vec2(184.0, 28.0));
+        assert_eq!(row_place(menu, false, row(0)), (0, 6), "downward: the top row first");
+        assert_eq!(row_place(menu, false, row(5)), (5, 6));
+        assert_eq!(row_place(menu, true, row(5)), (0, 6), "upward: the bottom row first");
+        assert_eq!(row_place(menu, true, row(0)), (5, 6));
     }
 
     #[test]

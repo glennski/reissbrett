@@ -147,8 +147,10 @@ fn inspect_assets(app: &mut FigApp, ui: &mut Ui, doc: &Document, assets: &[reiss
         let btn = Rect::from_min_size(pos2(x, r.min.y + 31.0), vec2(74.0, 20.0));
         let btn_resp = ui.interact(btn, Id::unique(("inspect_asset_format", a.id)), Sense::click());
         a11y::combo(&btn_resp, tr("Format"), fmt.label(), a11y::menu_open(&btn_resp));
-        ui.painter().rect_filled(btn, CornerRadius::same(5), t.field);
-        crate::anim::ring(ui, &btn_resp, btn, CornerRadius::same(5), Stroke::new(1.0, t.field_hover_border));
+        let round = crate::widgets::pill(btn.height());
+        a11y::ring_radius(&btn_resp, round.nw);
+        ui.painter().rect_filled(btn, round, t.field);
+        crate::anim::ring(ui, &btn_resp, btn, round, Stroke::new(1.0, t.field_hover_border));
         ui.painter().text(pos2(btn.min.x + 8.0, btn.center().y), Align2::LEFT_CENTER, fmt.label(), regular(11.0), t.text);
         icons::paint(ui.painter(), Rect::from_center_size(pos2(btn.max.x - 9.0, btn.center().y), vec2(10.0, 10.0)), Icon::Chevron, t.icon_secondary);
         menu_popup(&btn_resp).show(|ui| {

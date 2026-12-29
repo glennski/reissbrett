@@ -2,7 +2,6 @@ use super::{
     Arc, CJK_CHANGES, FigApp, LEFT_PANEL, MobilePanel, PANEL_DEFAULT, RIGHT_DEFAULT, RIGHT_PANEL, RightTab, ToastClock, Value, a11y, cjk, i18n,
     icons, json, repaint_in, theme,
 };
-use crate::layers::RAIL_WIDTH;
 use crate::notices::Origin;
 use crate::state::{CANVAS_MIN, fold_panels};
 
@@ -272,8 +271,8 @@ impl FigApp {
 
     /// In a window `width` wide with no room for both side panels and the canvas's least, fold
     /// one away, and bring it back with the room (see [`fold_panels`]).
-    pub(crate) fn fold_crowded_panels(&mut self, width: f32) {
-        let rail = if self.session.prefs.nav_bar_auto_hide { 0.0 } else { RAIL_WIDTH };
+    pub(crate) fn fold_crowded_panels(&mut self, ctx: &egui::Context, width: f32) {
+        let rail = if self.session.prefs.nav_bar_auto_hide { 0.0 } else { crate::layers::rail_width(self, ctx) };
         let room = width - rail >= LEFT_PANEL.start() + RIGHT_PANEL.start() + CANVAS_MIN;
         let board = self.session.doc().is_ok_and(reissbrett_engine::board::is_board);
         let right = if board { self.ui.board_panel } else { !self.ui.right_collapsed };
@@ -287,7 +286,7 @@ impl FigApp {
         self.ui.folded_panel = folded;
     }
 
-    /// Whether the inspector is showing: what its toggle in the top bar says.
+    /// Whether the inspector is showing: what its toggle says.
     pub(crate) fn inspector_shown(&self) -> bool {
         let Ok(ds) = self.session.ds() else { return false };
         if ds.view.ui_hidden {
@@ -334,11 +333,25 @@ impl FigApp {
         }
         let t = theme::Tokens::get(ctx);
         egui::Area::new(egui::Id::unique("mobile_panel_buttons")).order(egui::Order::Foreground).fixed_pos(at).show(ctx, |ui| {
-            for (side, icon, name) in
-                [(MobilePanel::Left, icons::Icon::Layers, i18n::tr("Layers")), (MobilePanel::Right, icons::Icon::Panels, i18n::tr("Design"))]
-            {
+            for side in [MobilePanel::Left, MobilePanel::Right] {
                 let open = self.ui.mobile_panel == Some(side);
-                let (r, resp) = ui.allocate_exact_size(egui::vec2(40.0, 40.0), egui::Sense::click());
+                let (icon, name) = match side {
+                    MobilePanel::Left => (icons::Icon::Layers, i18n::tr("Layers")),
+                    MobilePanel::Right if open => (icons::Icon::Panels, i18n::tr("Collapse inspector")),
+                    MobilePanel::Right => (icons::Icon::Panels, i18n::tr("Show inspector")),
+                };
+                let size = egui::Vec2::splat(crate::topbar::ACTION);
+                // The closed inspector's toggle is the same control as the one in its header, so
+                // the keyboard stays on it.
+                let (r, resp) = if side == MobilePanel::Right && !open {
+                    let r = ui.allocate_exact_size(size, egui::Sense::hover()).0;
+                    (r, ui.interact(r, egui::Id::unique("inspector_toggle"), egui::Sense::click()))
+                } else {
+                    ui.allocate_exact_size(size, egui::Sense::click())
+                };
+                if side == MobilePanel::Right {
+                    a11y::toggle(&resp, name, open);
+                }
                 let resp = resp.tip(name);
                 let fill = if open { t.accent } else { t.panel };
                 ui.painter().rect(r, 8.0, fill, egui::Stroke::new(1.0, t.border), egui::StrokeKind::Inside);
@@ -363,7 +376,7 @@ impl FigApp {
         /// How far in from the window's edge the pointer brings the bar out.
         const EDGE: f32 = 4.0;
         let at_edge = |w: f32| if mirrored { room.with_min_x(room.max.x - w) } else { room.with_max_x(room.min.x + w) };
-        let bar = at_edge(crate::layers::RAIL_WIDTH);
+        let bar = at_edge(crate::layers::rail_width(self, ctx));
         let (pointer, down) = ctx.input(|i| (i.pointer.hover_pos(), i.pointer.any_down()));
         let over = |r: egui::Rect| pointer.is_some_and(|p| r.contains(p));
         // A drag that reaches the edge (a layer row, a panel's edge) doesn't bring it out.

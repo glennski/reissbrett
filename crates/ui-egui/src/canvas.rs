@@ -35,7 +35,7 @@ pub(crate) use outline::{TextOnScreen, node_quad};
 use overlays::{accent, overlays};
 use render::{JobKey, request_render, shows};
 pub use rulers::fmt;
-pub(crate) use rulers::{status_badge, status_label};
+pub(crate) use rulers::{RULER, status_badge, status_label};
 pub mod board_bar;
 pub mod board_connect;
 pub mod board_facilitate;
@@ -479,33 +479,13 @@ pub(crate) fn page_background(app: &FigApp, ctx: &egui::Context, t: &Tokens) -> 
 /// for a side panel's glass to lie over: `None` before the first render of the file and page
 /// shown, in pixel preview (which keeps no image around the view), or in a browser's first frames.
 pub(crate) fn frost_backdrop(app: &FigApp, ppp: f32) -> Option<(egui::TextureId, Rect)> {
-    let (_, at) = backdrop(app, ppp)?;
-    Some((app.canvas.frost.as_ref()?.id(), at))
-}
-
-/// The coarse image around the view itself, sharp, with the screen rect it covers: what lies
-/// behind the side panels' gutters and rounded corners, so the canvas shows there and not the
-/// page's flat colour. `None` in the same cases as [`frost_backdrop`].
-pub(crate) fn backdrop(app: &FigApp, ppp: f32) -> Option<(egui::TextureId, Rect)> {
     let ds = app.session.ds().ok()?;
-    let (texture, view, of) = app.canvas.surround.as_ref()?;
+    let (_, view, of) = app.canvas.surround.as_ref()?;
     if (ds.uid, ds.page) != *of || ds.view.pixel_preview_scale().is_some() {
         return None;
     }
     let at = presented_image_rect(app.to_screen(view.origin.0, view.origin.1), view, ds.view.zoom, ppp, false);
-    Some((texture.id(), at))
-}
-
-/// Paint the canvas's image around the view over `rect` (square corners); false when there is
-/// none and what lies under it stays.
-pub(crate) fn paint_backdrop(app: &FigApp, painter: &egui::Painter, rect: Rect) -> bool {
-    let Some((texture, at)) = backdrop(app, painter.ctx().pixels_per_point()) else { return false };
-    if !at.is_positive() {
-        return false;
-    }
-    let uv = frost::uv_under(at, rect);
-    painter.add(egui::epaint::RectShape::filled(rect, egui::CornerRadius::ZERO, Color32::WHITE).with_texture(texture, uv));
-    true
+    Some((app.canvas.frost.as_ref()?.id(), at))
 }
 
 fn frost_shape(texture: egui::TextureId, at: Rect, surface: Rect, radius: u8) -> Option<egui::Shape> {

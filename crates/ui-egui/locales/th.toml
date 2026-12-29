@@ -13,6 +13,10 @@ name = "ไทย"
 status = "draft — needs native review"
 
 [ui]
+"Collapse inspector" = "ยุบตัวตรวจสอบ"
+"Show inspector" = "แสดงตัวตรวจสอบ"
+"More actions" = "การดำเนินการเพิ่มเติม"
+"Active participants" = "ผู้เข้าร่วมที่ใช้งานอยู่"
 "% of all commits" = "% ของคอมมิตทั้งหมด"
 "(no longer published)" = "(เลิกเผยแพร่แล้ว)"
 "({n} warnings: some entries were skipped)" = { other = "(คำเตือน {n} รายการ: ข้ามบางรายการ)" }

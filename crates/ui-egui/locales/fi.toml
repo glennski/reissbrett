@@ -10,6 +10,10 @@ name = "Suomi"
 status = "draft — needs native review"
 
 [ui]
+"Collapse inspector" = "Kutista tarkastelija"
+"Show inspector" = "Näytä tarkastelija"
+"More actions" = "Lisää toimintoja"
+"Active participants" = "Aktiiviset osallistujat"
 "% of all commits" = "% kaikista muutoksista"
 "(no longer published)" = "(ei enää julkaistu)"
 "({n} warnings: some entries were skipped)" = { one = "({n} varoitus: joitakin kohteita ohitettiin)", other = "({n} varoitusta: joitakin kohteita ohitettiin)" }

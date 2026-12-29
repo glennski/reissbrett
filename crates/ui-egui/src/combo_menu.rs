@@ -93,16 +93,19 @@ impl<'a> Menu<'a> {
         style.apply(&mut popup_style);
         let frame = Frame::popup(&popup_style).total_margin().sum().y;
         let height = height.min(room - frame).max(0.0);
-        let shown = popup.align(align).align_alternatives(&[]).width(field.width()).style(style).close_behavior(close_behavior).show(|ui| {
-            ui.set_min_width(ui.available_width());
-            // The popup offers last pass's height. Offer the full height instead: the scroll
-            // area takes what the header leaves of it, then shrinks to the list.
-            ui.set_max_height(height);
-            let header = header(ui);
-            // Labels widen a narrow menu rather than wrap early, as in egui's combo box. A
-            // list left with no room keeps ScrollArea's minimum scrolled height.
-            ui.style_mut().wrap_mode = Some(TextWrapMode::Extend);
-            list(ScrollArea::vertical().max_height(ui.available_height().max(0.0)), ui, header)
+        let popup = popup.align(align).align_alternatives(&[]).width(field.width()).style(style).close_behavior(close_behavior);
+        let shown = crate::motion::unfaded_by_key(&ctx, egui::LayerId::new(egui::Order::Foreground, id), || {
+            popup.show(|ui| {
+                ui.set_min_width(ui.available_width());
+                // The popup offers last pass's height. Offer the full height instead: the scroll
+                // area takes what the header leaves of it, then shrinks to the list.
+                ui.set_max_height(height);
+                let header = header(ui);
+                // Labels widen a narrow menu rather than wrap early, as in egui's combo box. A
+                // list left with no room keeps ScrollArea's minimum scrolled height.
+                ui.style_mut().wrap_mode = Some(TextWrapMode::Extend);
+                list(ScrollArea::vertical().max_height(ui.available_height().max(0.0)), ui, header)
+            })
         });
         // It grows out of its field.
         if let Some(r) = &shown {

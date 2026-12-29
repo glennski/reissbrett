@@ -9,6 +9,10 @@ name = "繁體中文（台灣）"
 status = "draft — needs native review"
 
 [ui]
+"Collapse inspector" = "收合檢閱器"
+"Show inspector" = "顯示檢閱器"
+"More actions" = "更多操作"
+"Active participants" = "目前參與者"
 "% of all commits" = "所有提交的百分比"
 "(no longer published)" = "(已不再發佈)"
 "({n} warnings: some entries were skipped)" = { other = "({n} 個警告：部分項目已略過)" }

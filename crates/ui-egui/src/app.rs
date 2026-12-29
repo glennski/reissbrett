@@ -334,7 +334,7 @@ impl FigApp {
         let mobile = self.ui.mobile_panel.filter(|_| narrow);
         self.ui.narrow = narrow;
         if !hidden && !narrow && !minimized {
-            self.fold_crowded_panels(ui.available_width());
+            self.fold_crowded_panels(&ctx, ui.available_width());
         }
         // A narrow window shows the right panel when its button asks for it, a board's too.
         let right_open = (self.right_panel_shown(hidden) && !narrow && !right_minimized) || mobile == Some(MobilePanel::Right);

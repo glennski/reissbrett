@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 
-use egui::{Align2, CornerRadius, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
+use egui::{Align2, CornerRadius, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
 use reissbrett_engine::board_templates::TEMPLATES;
 use serde_json::json;
 
@@ -28,7 +28,8 @@ const TITLE_H: f32 = 26.0;
 /// above the toolbar (whose top is `top`). The button's right edge: the toolbar puts the next
 /// button a GAP after it.
 pub(crate) fn button(app: &mut FigApp, ui: &mut Ui, at: Pos2, top: f32, t: &Tokens) -> f32 {
-    let r = Rect::from_min_size(pos2(at.x, at.y - 16.0), vec2(32.0, 32.0));
+    let cell = crate::toolbar::TOOL_CELL;
+    let r = Rect::from_min_size(pos2(at.x, at.y - cell / 2.0), Vec2::splat(cell));
     let open = app.ui.tool_flyout == Some(KEY);
     let resp = tool_cell(ui, t, r, "board_templates", Icon::Templates, open, tr("Templates"));
     if open {

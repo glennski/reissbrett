@@ -11,31 +11,36 @@ use crate::i18n::{tr, tr_noop, trf};
 use crate::icons::{self, Icon};
 use crate::theme::{Tokens, regular, semibold};
 
+/// The pill's height, and how much its metrics grew with it from 48 pt (RSB-77).
+const HEIGHT: f32 = 52.0;
+const SCALE: f32 = HEIGHT / 48.0;
 /// Every mark in the toolbar row is painted in a box this size, so they share one optical size
 /// and one stroke width (#737, #738).
-const GLYPH: f32 = 18.0;
+const GLYPH: f32 = 18.0 * SCALE;
+/// The mark in a smaller cell (a board's or the ink bar's), which didn't grow.
+const SMALL_GLYPH: f32 = 18.0;
 /// The flyout carets: smaller than the marks, but on a box whose stroke rounds to the same width
 /// as theirs at 1×, 1.5× and 2× (a 10-point box drew them one physical pixel thinner).
-const CARET: f32 = 14.0;
+const CARET: f32 = 14.0 * SCALE;
 /// A flyout caret's button: wide enough to hit, a little clear of its tool's (#988).
-const FLYOUT_W: f32 = 16.0;
-const FLYOUT_GAP: f32 = 2.0;
+const FLYOUT_W: f32 = 16.0 * SCALE;
+const FLYOUT_GAP: f32 = 2.0 * SCALE;
 
 // The pill's grid: every state of it (the tools, the vector and shape builder ones) is laid out on
-// one 32 pt cell, PAD in from its ends and GAP between its top-level items, the divider included.
+// one cell, PAD in from its ends and GAP between its top-level items, the divider included.
 /// A toolbar button's size: the cell everything in the pill is placed on.
-const TOOL_CELL: f32 = 32.0;
+pub(crate) const TOOL_CELL: f32 = 32.0 * SCALE;
 /// The pill's left and right padding.
-const PAD: f32 = 8.0;
+const PAD: f32 = 8.0 * SCALE;
 /// Between the pill's top-level items — the divider included.
-const GAP: f32 = 8.0;
+const GAP: f32 = 8.0 * SCALE;
 /// The divider's width.
 const DIVIDER: f32 = 1.0;
-/// The mode switcher's marks: smaller than the tools' (13–14 pt).
-const MODE_GLYPH: f32 = 14.0;
-/// The pill's corner radius (the design's action rail: R24). Its tool circles are the concentric
-/// 16 (24 less the 8 pt padding), a full circle on the 32 pt cell.
-const PILL_RADIUS: u8 = 24;
+/// The mode switcher's marks: smaller than the tools'.
+const MODE_GLYPH: f32 = 14.0 * SCALE;
+/// The pill's corner radius (the design's action rail: R24 at 48 pt, scaled with it). Its tool
+/// circles are concentric with it, a full circle on the cell.
+const PILL_RADIUS: u8 = 26;
 /// A flyout's row width and height (the design's `Popovers/*Flyout`: 240 pt rows in 8 pt padding).
 const FLYOUT_ROW_W: f32 = 240.0;
 const FLYOUT_ROW_H: f32 = 28.0;
@@ -572,7 +577,7 @@ fn builder_toolbar(app: &mut FigApp, ui: &mut Ui) {
 /// (Never wider than the canvas less a margin: on a phone the main toolbar scrolls inside it.)
 pub(crate) fn pill_rect(canvas: Rect, width: f32) -> Rect {
     let width = width.min((canvas.width() - 16.0).max(0.0));
-    Rect::from_center_size(pos2(canvas.center().x, canvas.max.y - 20.0 - 24.0), vec2(width, 48.0))
+    Rect::from_center_size(pos2(canvas.center().x, canvas.max.y - 20.0 - HEIGHT / 2.0), vec2(width, HEIGHT))
 }
 
 /// The floating pill (shadow, panel, border) `width` wide at the bottom centre of the canvas: the
@@ -607,7 +612,9 @@ pub(crate) fn tool_cell(ui: &mut Ui, t: &Tokens, r: Rect, id: impl egui::AsIdSal
     a11y::toggle(&resp, tip, active);
     let (on, ink) = on_fill(t);
     crate::anim::state_wash(ui, &resp, active, r, tool_radius(r), on, t.hover);
-    icons::paint(ui.painter(), glyph_rect(r), icon, if active { ink } else { t.icon });
+    // The bars with smaller cells keep their marks' size.
+    let glyph = if r.width() >= TOOL_CELL - 0.5 { glyph_rect(r) } else { Rect::from_center_size(r.center(), vec2(SMALL_GLYPH, SMALL_GLYPH)) };
+    icons::paint(ui.painter(), glyph, icon, if active { ink } else { t.icon });
     resp
 }
 
@@ -709,6 +716,9 @@ fn flyout(app: &mut FigApp, ui: &mut Ui, g: &Group, bottom_left: egui::Pos2) {
                 a11y::menu_item(&resp, tr(tid.label()), tid.shortcut(), Some(*tid == app.session.tool.tool));
                 // The keyboard's item is highlighted like the hovered one.
                 a11y::own_focus(&resp);
+                // The rows come one after another from the toolbar up.
+                let coming = crate::anim::menu_row_in(ui, r, &resp);
+                let r = r.translate(coming.offset);
                 crate::anim::wash_on(ui, &resp, resp.has_focus(), r, crate::theme::menu_row_radius(), t.menu_hover);
                 // The tool in use carries a check in its own column, so no label moves.
                 if *tid == app.session.tool.tool {
@@ -734,6 +744,7 @@ fn flyout(app: &mut FigApp, ui: &mut Ui, g: &Group, bottom_left: egui::Pos2) {
                     regular(crate::widgets::CONTROL_FONT),
                     t.menu_dim,
                 );
+                ui.set_opacity(coming.opacity);
                 if resp.clicked() {
                     chosen = Some(*tid);
                 }

@@ -39,18 +39,21 @@ fn pill(u: &Ui) -> Rect {
     crate::toolbar::pill_rect(u.app.canvas.rect, crate::toolbar::bar_width(&u.app))
 }
 
-/// The left edge of board toolbar group `i` (button 32 wide, a 16-wide caret 2 after it on the
-/// groups with flyouts, 8 between): move, ink, sticky, shapes, connector, text and code, section,
+/// The left edge of board toolbar group `i` (at 48 pt: button 32 wide, a 16-wide caret 2 after it
+/// on the groups with flyouts, 8 between): move, ink, sticky, shapes, connector, text and code, section,
 /// stamp, comment.
 fn group_x(u: &Ui, i: usize) -> f32 {
     const WIDTHS: [f32; 9] = [58.0, 58.0, 58.0, 58.0, 40.0, 58.0, 40.0, 58.0, 40.0];
-    pill(u).min.x + 8.0 + WIDTHS.iter().take(i).sum::<f32>()
+    pill(u).min.x + SCALE * (8.0 + WIDTHS.iter().take(i).sum::<f32>())
 }
+
+/// The pill's metrics at its 52 pt height, against those at 48 (RSB-77).
+const SCALE: f32 = 52.0 / 48.0;
 
 /// Open group `i`'s flyout from its caret and click option `n` in it (a row of 32-wide cells, 4
 /// apart, 8 in from the flyout's edge, the flyout's bottom 8 above the pill).
 fn pick_option(u: &mut Ui, i: usize, n: usize, of: usize) {
-    let caret = pos2(group_x(u, i) + 42.0, pill(u).center().y);
+    let caret = pos2(group_x(u, i) + 42.0 * SCALE, pill(u).center().y);
     click(u, caret);
     // Rows of up to eight, the last one just above the toolbar.
     let (row, col, rows) = (n / 8, n % 8, of.div_ceil(8));
@@ -83,10 +86,10 @@ fn the_board_toolbar_picks_tools_with_their_colours_shapes_and_stamps() {
     pick_option(&mut u, 7, 1, Stamp::ALL.len());
     assert_eq!((u.app.session.tool.tool, u.app.session.tool.board.stamp), (ToolId::Stamp, Stamp::Heart));
     // The connector's button picks it; the ink group's flyout lists the marker's siblings.
-    let connector = pos2(group_x(&u, 4) + 16.0, pill(&u).center().y);
+    let connector = pos2(group_x(&u, 4) + 16.0 * SCALE, pill(&u).center().y);
     click(&mut u, connector);
     assert_eq!(u.app.session.tool.tool, ToolId::Connector);
-    let ink_caret = pos2(group_x(&u, 1) + 42.0, pill(&u).center().y);
+    let ink_caret = pos2(group_x(&u, 1) + 42.0 * SCALE, pill(&u).center().y);
     click(&mut u, ink_caret);
     assert_eq!(u.app.ui.tool_flyout, Some("ink"));
 }
@@ -736,7 +739,7 @@ fn code_language(u: &Ui, block: NodeId) -> Option<reissbrett_doc::CodeLanguage> 
 #[test]
 fn the_text_flyout_and_the_backtick_key_choose_the_code_block_tool_a_click_places_and_types_in() {
     let mut u = board();
-    let caret = pos2(group_x(&u, 5) + 42.0, pill(&u).center().y);
+    let caret = pos2(group_x(&u, 5) + 42.0 * SCALE, pill(&u).center().y);
     click(&mut u, caret);
     let shapes = flat(&u.frame_output(vec![]).shapes);
     click(&mut u, text_center(&shapes, "Code block"));

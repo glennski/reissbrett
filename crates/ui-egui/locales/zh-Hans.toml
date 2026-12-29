@@ -11,6 +11,10 @@ name = "简体中文"
 status = "draft — needs native review"
 
 [ui]
+"Collapse inspector" = "收起检查器"
+"Show inspector" = "显示检查器"
+"More actions" = "更多操作"
+"Active participants" = "当前参与者"
 "% of all commits" = "占全部提交的 %"
 "(no longer published)" = "（已停止发布）"
 "({n} warnings: some entries were skipped)" = { other = "（{n} 条警告：已跳过部分条目）" }
