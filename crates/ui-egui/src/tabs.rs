@@ -154,6 +154,27 @@ fn panel_rect(app: &FigApp, rect: Rect, buttons_w: f32) -> Rect {
     )
 }
 
+/// Paints the bar and, over a canvas, its docked panel. Returns the row the tabs and actions are on,
+/// where they start and end, and the width of the window buttons.
+fn surface(app: &mut FigApp, ui: &mut Ui, t: &Tokens, editor: bool) -> (Rect, f32, f32, f32) {
+    let rect = ui.max_rect();
+    ui.painter().rect_filled(rect, 0.0, t.chrome);
+    let buttons_w =
+        if app.ui.title_bar == TitleBar::Custom { window_buttons(app, ui, Rect::from_min_size(rect.min, vec2(rect.width(), HEIGHT))) } else { 0.0 };
+    if !editor {
+        let x = rect.min.x + if app.ui.title_bar == TitleBar::Inset { LIGHTS } else { 8.0 };
+        return (rect, x, rect.max.x - buttons_w - crate::topbar::MARGIN, buttons_w);
+    }
+    // F6 reaches the bar; its global actions are no longer in the Design panel.
+    if !app.session.ds().is_ok_and(|d| d.view.ui_hidden) {
+        crate::a11y::region(&mut app.ui.nav, ui, crate::a11y::Region::Topbar, egui::accesskit::Role::Toolbar, tr("Top bar"));
+    }
+    let panel = panel_rect(app, rect, buttons_w);
+    ui.painter().rect(panel, CornerRadius::same(crate::theme::RADIUS_PANEL), t.canvas, Stroke::new(1.0, t.border), egui::StrokeKind::Inside);
+    let row = Rect::from_center_size(panel.center(), vec2(panel.width(), HEIGHT));
+    (row, panel.min.x + crate::topbar::PANEL_PAD, panel.max.x - crate::topbar::PANEL_PAD, buttons_w)
+}
+
 /// Draw the top tab bar: Home, document and presenter tabs, new-tab and window controls,
 /// open/close/reorder animation and tab closing, pausing the presenter when going Home.
 pub fn tab_bar(app: &mut FigApp, ui: &mut Ui) {
@@ -162,27 +183,8 @@ pub fn tab_bar(app: &mut FigApp, ui: &mut Ui) {
     // shell's colour.
     let editor = editor(app);
     egui::Panel::top("tab_bar").exact_size(height(app)).show_separator_line(false).frame(egui::Frame::NONE).show(ui, |ui| {
+        let (row, mut x, right, buttons_w) = surface(app, ui, &t, editor);
         let rect = ui.max_rect();
-        ui.painter().rect_filled(rect, 0.0, t.chrome);
-        let buttons_w = if app.ui.title_bar == TitleBar::Custom {
-            window_buttons(app, ui, Rect::from_min_size(rect.min, vec2(rect.width(), HEIGHT)))
-        } else {
-            0.0
-        };
-        // `row` holds the tabs and actions; `x` and `right` are where they start and end.
-        let (row, mut x, right) = if editor {
-            // F6 reaches the bar; its global actions are no longer in the Design panel.
-            if !app.session.ds().is_ok_and(|d| d.view.ui_hidden) {
-                crate::a11y::region(&mut app.ui.nav, ui, crate::a11y::Region::Topbar, egui::accesskit::Role::Toolbar, tr("Top bar"));
-            }
-            let panel = panel_rect(app, rect, buttons_w);
-            ui.painter().rect(panel, CornerRadius::same(crate::theme::RADIUS_PANEL), t.canvas, Stroke::new(1.0, t.border), egui::StrokeKind::Inside);
-            let row = Rect::from_center_size(panel.center(), vec2(panel.width(), HEIGHT));
-            (row, panel.min.x + crate::topbar::PANEL_PAD, panel.max.x - crate::topbar::PANEL_PAD)
-        } else {
-            let x = rect.min.x + if app.ui.title_bar == TitleBar::Inset { LIGHTS } else { 8.0 };
-            (rect, x, rect.max.x - buttons_w - crate::topbar::MARGIN)
-        };
         x += home_tab(app, ui, &t, x, row, editor);
         let document_tabs: Vec<usize> = app.session.docs.iter().enumerate().filter_map(|(i, d)| app.shows(d.uid).then_some(i)).collect();
         let now = ui.input(|input| input.time);
